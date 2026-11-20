@@ -80,5 +80,7 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
                     kernel.CloseHandle(handle)
             finally:
                 pane.stop()
+                if pane.job:
+                    pane.job.close()
                 if pane.reader:
-                    await asyncio.to_thread(pane.reader.join, 3)
+                    await asyncio.to_thread(pane.reader.join, 6)
