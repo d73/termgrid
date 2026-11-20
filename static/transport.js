@@ -1,0 +1,85 @@
+// Same-origin transport; the session token stays in memory and never enters a URL.
+export class ServerTransport {
+  constructor(onError) {
+    this.token = null;
+    this.onError = onError;
+  }
+
+  async request(path, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (options.method && options.method !== 'GET') {
+      headers.set('Content-Type', 'application/json');
+      headers.set('X-Termgrid-Token', this.token);
+    }
+    const response = await fetch(path, { ...options, headers, cache: 'no-store' });
+    if (!response.ok) {
+      let detail = {};
+      try { detail = await response.json(); } catch { /* use an actionable generic error */ }
+      throw new Error(`${detail.detail || 'Request failed.'} ${detail.action || 'Retry the action.'} (${detail.code || 'E_REQUEST'})`);
+    }
+    return response.json();
+  }
+
+  async bootstrap() {
+    const data = await this.request('/api/bootstrap');
+    this.token = data.sessionToken;
+    if (!this.token) throw new Error('Session token missing. Restart termgrid. (E_SESSION)');
+    delete data.sessionToken;
+    return data;
+  }
+
+  async saveSettings(settings) {
+    return this.request('/api/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+  }
+
+  async action(id, action) {
+    if (!['start', 'stop', 'restart'].includes(action)) throw new Error('Invalid pane action. (E_PANE_ACTION)');
+    return this.request(`/api/panes/${encodeURIComponent(id)}/${action}`, {
+      method: 'POST', body: '{}',
+    });
+  }
+
+  async heartbeat(clientId) {
+    return this.request('/api/heartbeat', { method: 'POST', body: JSON.stringify({ clientId }) });
+  }
+
+  connect(id, onData, onOpen, onExit) {
+    let socket;
+    let closed = false;
+    let exited = false;
+    let timer;
+    const connect = async () => {
+      try {
+        const { ticket } = await this.request('/api/ws-ticket', {
+          method: 'POST', body: JSON.stringify({ paneId: id }),
+        });
+        if (closed) return;
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const url = `${protocol}//${location.host}/ws/term/${encodeURIComponent(id)}?ticket=${encodeURIComponent(ticket)}`;
+        socket = new WebSocket(url);
+        socket.binaryType = 'arraybuffer';
+        socket.addEventListener('open', () => onOpen());
+        socket.addEventListener('message', event => {
+          if (typeof event.data !== 'string') onData(new Uint8Array(event.data));
+          else {
+            try {
+              const frame = JSON.parse(event.data);
+              if (Object.hasOwn(frame, 'exit')) { exited = true; onExit(frame.exit); }
+            } catch { this.onError('Invalid terminal message. Restart termgrid. (E_TERMINAL_FRAME)'); }
+          }
+        });
+        socket.addEventListener('close', () => {
+          if (!closed && !exited) timer = setTimeout(connect, 1000);
+        });
+      } catch (error) {
+        this.onError(error.message);
+        if (!closed) timer = setTimeout(connect, 3000);
+      }
+    };
+    connect();
+    return {
+      send(data) { if (socket?.readyState === WebSocket.OPEN) socket.send(data); },
+      close() { closed = true; clearTimeout(timer); socket?.close(); },
+    };
+  }
+}

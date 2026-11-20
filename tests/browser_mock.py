@@ -1,0 +1,69 @@
+"""Opt-in headless mock UI checks; starts only a loopback server on a spare port."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+root = Path(__file__).resolve().parent.parent
+handler = partial(SimpleHTTPRequestHandler, directory=str(root))
+server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+thread = Thread(target=server.serve_forever, daemon=True)
+thread.start()
+try:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            headless=True,
+            executable_path=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+            args=['--disable-gpu'],
+        )
+        page = browser.new_page(viewport={'width': 1280, 'height': 760})
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
+        assert page.locator('.tile').count() == 4
+        head = page.locator('.tile-head').first
+        first = page.locator('.tile').first
+        before = first.evaluate('(element) => element.style.gridColumn')
+        head.focus()
+        page.keyboard.press('Alt+ArrowRight')
+        after = first.evaluate('(element) => element.style.gridColumn')
+        assert before != after
+        page.wait_for_timeout(450)
+        page.reload(wait_until='networkidle')
+        assert page.locator('.tile').first.evaluate('(element) => element.style.gridColumn') == after
+        page.get_by_role('button', name='Team B').click()
+        assert page.locator('.tile').count() == 4
+        page.get_by_role('button', name='Team A').click()
+        assert page.locator('.tile').count() == 4
+        tile = page.locator('.tile').first
+        before_resize = tile.evaluate('(element) => element.style.gridColumn')
+        tile.locator('.resize-se').scroll_into_view_if_needed()
+        handle = tile.locator('.resize-se').bounding_box()
+        page.mouse.move(handle['x'] + 6, handle['y'] + 6)
+        page.mouse.down()
+        page.mouse.move(handle['x'] - 90, handle['y'] - 50, steps=5)
+        page.mouse.up()
+        assert tile.evaluate('(element) => element.style.gridColumn') != before_resize
+        page.get_by_role('button', name='Team A').drag_to(page.get_by_role('button', name='Team B'))
+        assert page.locator('.tab').all_text_contents() == ['Team B', 'Team A']
+        page.locator('.tile-head').first.focus()
+        page.keyboard.press('f')
+        assert page.locator('.tile.maximized').count() == 1
+        page.wait_for_timeout(450)
+        page.reload(wait_until='networkidle')
+        assert page.locator('.tile.maximized').count() == 1
+        page.keyboard.press('Escape')
+        assert page.locator('.tile.maximized').count() == 0
+        page.locator('.tile-head').first.drag_to(page.get_by_role('button', name='Team B'))
+        assert page.locator('.tile').count() == 3
+        page.get_by_role('button', name='Team B').click()
+        assert page.locator('.tile').count() == 5
+        assert not errors, errors
+        print('PASS: tabs, keyboard movement, maximize, reload persistence, no page errors')
+        browser.close()
+finally:
+    server.shutdown()
+    server.server_close()
+    thread.join()
