@@ -1,0 +1,27 @@
+"""Where the app lives and where its data lives. The app is fully portable: data sits beside it.
+
+Moving or copying the app folder moves everything. Deleting it removes everything (when no opt-in extras such as
+start-on-login were enabled). Nothing is written to the registry, AppData or the Start Menu by default.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+APP_NAME = "termgrid"
+ENV_PREFIX = APP_NAME.upper()  # TERMGRID_PORT, TERMGRID_DATA_DIR, ...
+
+
+def app_root() -> Path:
+    """The folder that holds the program: the exe's folder when frozen, the project folder in development."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def data_root() -> Path:
+    """Writable data (settings, cache, .env, logs, control file): `<app folder>/data` unless overridden."""
+    override = os.environ.get(f"{ENV_PREFIX}_DATA_DIR")
+    root = Path(override) if override else app_root() / "data"
+    root.mkdir(parents=True, exist_ok=True)  # raises a clear OSError if the folder is read-only
+    return root
