@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>termgrid mockup</title>
+<style>
+:root{--bg:#111827;--surface:#1d293b;--border:#34435a;--text:#f3f5f8;--muted:#9fb0c8;--accent:#aab8ff;--ok:#4ade80;--warn:#e9a840;--danger:#f87171}
+*{box-sizing:border-box}
+body{margin:0;width:1280px;height:760px;background:var(--bg);color:var(--text);font:15px "Segoe UI",sans-serif}
+.bar{height:44px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--border)}
+.bar b{font-size:16px;margin-right:14px}.tab{display:flex;align-items:center;gap:7px;padding:6px 14px;border-radius:7px 7px 0 0;background:#27364c;color:var(--muted)}.tab.on{background:var(--surface);color:var(--text);border:1px solid var(--accent);border-bottom:0}.strip{position:absolute;left:12px;right:12px;top:52px;height:30px;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--surface);border:1px solid var(--border);border-radius:7px;font:12.5px Consolas,monospace;color:var(--muted)}
+.ic{width:30px;height:30px;border-radius:7px;background:#27364c;border:1px solid var(--border);display:grid;place-items:center;font-size:15px}
+.pill{border-radius:999px;background:#27364c;padding:3px 10px;font-size:12px;color:var(--ok)}
+.grid{position:absolute;top:92px;left:12px;right:12px;bottom:12px;display:grid;gap:10px;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(12,1fr)}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);cursor:grab}
+.head span.t{margin-right:auto;font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%}
+.term{flex:1;background:#0b1220;margin:6px;border-radius:7px;padding:8px;font:12.5px Consolas,monospace;color:#cfe0ff;line-height:1.45;overflow:hidden}
+.term i{color:var(--muted);font-style:normal}
+.hint{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--muted) 50%,var(--muted) 60%,transparent 60%,transparent 75%,var(--muted) 75%)}
+.drop{outline:2px dashed var(--accent);outline-offset:-4px}
+.note{position:absolute;left:50%;top:330px;background:#243247;border:1px solid var(--accent);border-radius:7px;padding:6px 10px;font-size:12px}
+</style></head><body>
+<div class="bar"><b>termgrid</b><div class="tab on">Team A <span class="dot" style="background:var(--warn)"></span></div><div class="tab">Team B <span class="dot" style="background:var(--ok)"></span></div><div class="ic" title="New tab">＋</div><span style="margin-right:auto"></span><span class="pill">● 8 running</span>
+<div class="ic" title="Layout preset">▦</div><div class="ic" title="Add pane">＋</div><div class="ic" title="Theme">◐</div><div class="ic" title="Settings">⚙</div></div>
+<div class="strip">▤ Launcher · agentchattr ok · dashboard ok · Github&gt; _</div>
+<div class="grid">
+<div class="tile" style="grid-column:1/7;grid-row:1/7"><div class="head"><span style="color:#f2a">◆</span><span class="t">Claude</span><span class="dot" style="background:var(--ok)"></span><span>⛶</span><span>↻</span><span>⧉</span><span>✕</span></div><div class="term">● Reviewing diff in gateway-tray.ahk…<br><i>  Read 1 file</i><br>&gt; _</div><div class="hint"></div></div>
+<div class="tile drop" style="grid-column:7/13;grid-row:1/7"><div class="head"><span style="color:#6cf">◆</span><span class="t">Agy</span><span class="dot" style="background:var(--warn)"></span><span>⛶</span><span>↻</span><span>⧉</span><span>✕</span></div><div class="term">Waiting for input: allow command? (y/n)<br>&gt; _</div><div class="hint"></div></div>
+<div class="tile" style="grid-column:1/7;grid-row:7/13"><div class="head"><span style="color:#fff">◆</span><span class="t">Codex 1</span><span class="dot" style="background:var(--ok)"></span><span>⛶</span><span>↻</span><span>⧉</span><span>✕</span></div><div class="term">Running tests… 6 passed<br>&gt; _</div><div class="hint"></div></div>
+<div class="tile" style="grid-column:7/13;grid-row:7/13"><div class="head"><span style="color:#fff">◆</span><span class="t">Codex 2</span><span class="dot" style="background:var(--muted)"></span><span>⛶</span><span>↻</span><span>⧉</span><span>✕</span></div><div class="term">idle<br>&gt; _</div><div class="hint"></div></div>
+</div>
+<div class="note">Dragging Agy: dashed outline = drop target · drag a tile onto a tab to move it</div>
+</body></html>
