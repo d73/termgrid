@@ -43,7 +43,29 @@ export class ServerTransport {
     return this.request('/api/heartbeat', { method: 'POST', body: JSON.stringify({ clientId }) });
   }
 
-  connect(id, onData, onOpen, onExit) {
+  connectPresence() {
+    let socket;
+    let timer;
+    let closed = false;
+    const connect = async () => {
+      try {
+        const { ticket } = await this.request('/api/ws-ticket', {
+          method: 'POST', body: JSON.stringify({ purpose: 'presence' }),
+        });
+        if (closed) return;
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        socket = new WebSocket(`${protocol}//${location.host}/ws/presence?ticket=${encodeURIComponent(ticket)}`);
+        socket.addEventListener('close', () => { if (!closed) timer = setTimeout(connect, 1000); });
+      } catch (error) {
+        this.onError(error.message);
+        if (!closed) timer = setTimeout(connect, 3000);
+      }
+    };
+    connect();
+    return { close() { closed = true; clearTimeout(timer); socket?.close(); } };
+  }
+
+  connect(id, onData, onOpen, onExit, onOwnership) {
     let socket;
     let closed = false;
     let exited = false;
@@ -65,10 +87,12 @@ export class ServerTransport {
             try {
               const frame = JSON.parse(event.data);
               if (Object.hasOwn(frame, 'exit')) { exited = true; onExit(frame.exit); }
+              if (typeof frame.inputOwner === 'boolean') onOwnership(frame.inputOwner);
             } catch { this.onError('Invalid terminal message. Restart termgrid. (E_TERMINAL_FRAME)'); }
           }
         });
         socket.addEventListener('close', () => {
+          onOwnership(false);
           if (!closed && !exited) timer = setTimeout(connect, 1000);
         });
       } catch (error) {

@@ -17,8 +17,8 @@ test('session token is sent in headers and only the one-time ticket appears in t
   };
   globalThis.WebSocket = class {
     static OPEN = 1;
-    constructor(url) { this.url = url; this.readyState = 1; sockets.push(this); }
-    addEventListener() {}
+    constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; sockets.push(this); }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
     send() {}
     close() {}
   };
@@ -27,12 +27,23 @@ test('session token is sent in headers and only the one-time ticket appears in t
     const bootstrap = await transport.bootstrap();
     assert.equal(bootstrap.sessionToken, undefined);
     await transport.saveSettings({ version: 1 });
-    const connection = transport.connect('pane-1', () => {}, () => {}, () => {});
+    const ownership = [];
+    const connection = transport.connect('pane-1', () => {}, () => {}, () => {}, value => ownership.push(value));
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(requests[1].options.headers.get('X-Termgrid-Token'), 'secret-session');
     assert.equal(requests[2].options.headers.get('X-Termgrid-Token'), 'secret-session');
     assert.match(sockets[0].url, /ticket=single-use/);
     assert.equal(sockets[0].url.includes('secret-session'), false);
+    sockets[0].listeners.message({ data: JSON.stringify({ inputOwner: true }) });
+    sockets[0].listeners.message({ data: JSON.stringify({ inputOwner: false }) });
+    assert.deepEqual(ownership, [true, false]);
+    const presence = transport.connectPresence();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(JSON.parse(requests[3].options.body).purpose, 'presence');
+    assert.equal(requests[3].options.headers.get('X-Termgrid-Token'), 'secret-session');
+    assert.match(sockets[1].url, /\/ws\/presence\?ticket=single-use/);
+    assert.equal(sockets[1].url.includes('secret-session'), false);
+    presence.close();
     connection.close();
   } finally {
     globalThis.fetch = originalFetch;

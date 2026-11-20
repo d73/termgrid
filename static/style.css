@@ -27,6 +27,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .tile.dragging { opacity:.65; }
 .tile-head { min-height:37px; display:flex; align-items:center; gap:7px; padding:3px 7px; border-bottom:1px solid var(--border); cursor:grab; touch-action:none; }
 .tile-title { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600; }
+.read-only { color:var(--muted); font-size:12px; white-space:nowrap; }
 .tile-status { color:var(--ok); }
 .tile-status[data-status=exited], .tile-status[data-status=stopped], .tile-status[data-status=unknown] { color:var(--muted); }
 .terminal { flex:1; min-height:0; margin:6px; padding:5px; background:var(--terminal); border-radius:7px; overflow:hidden; }

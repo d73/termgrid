@@ -25,6 +25,7 @@ export class MockTransport {
   }
   async action() { return true; }
   async heartbeat() { return true; }
+  connectPresence() { return { close() {} }; }
   connect(id, onData) {
     const encoder = new TextEncoder();
     const timer = setTimeout(() => onData(encoder.encode(`\x1b[36m${id}\x1b[0m · mock terminal\r\n> `)), 50);

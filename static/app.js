@@ -126,7 +126,7 @@ function fitAll() {
     if (id !== 'launcher' && !workspace().layout[id]) continue;
     try {
       entry.fit.fit();
-      entry.socket.send(JSON.stringify({ resize: [entry.term.cols, entry.term.rows] }));
+      if (entry.owner) entry.socket.send(JSON.stringify({ resize: [entry.term.cols, entry.term.rows] }));
     } catch { /* hidden or not yet measurable */ }
   }
 }
@@ -143,11 +143,22 @@ function setupTerminal(pane, element) {
     term.loadAddon(webgl);
   } catch { /* xterm DOM renderer remains available */ }
   const pending = [];
+  const entry = { term, fit, socket: null, pending, owner: mockMode };
+  const reflectOwnership = owner => {
+    entry.owner = owner;
+    term.options.disableStdin = !owner;
+    const badge = tiles.get(pane.id)?.querySelector('.read-only');
+    if (badge) badge.hidden = owner;
+    if (owner) requestAnimationFrame(fitAll);
+  };
+  reflectOwnership(mockMode);
   const socket = pane.status === 'running' ? transport.connect(pane.id, data => {
     if (dragging === pane.id) pending.push(data);
     else term.write(data);
   }, () => {
     term.reset();
+    reflectOwnership(mockMode);
+    if (document.activeElement === term.textarea) socket.send(JSON.stringify({ focus: true }));
     requestAnimationFrame(fitAll);
   }, code => {
     pane.status = 'exited';
@@ -158,10 +169,12 @@ function setupTerminal(pane, element) {
       status.title = 'exited';
     }
     term.write(`\r\n\x1b[33mProcess exited (code ${Number(code)}). Use Restart in the header.\x1b[0m\r\n`);
-  }) : { send() {}, close() {} };
+  }, reflectOwnership) : { send() {}, close() {} };
+  entry.socket = socket;
   if (pane.status !== 'running') term.write('Pane is not running. Use Start in the header.');
-  term.onData(data => socket.send(new TextEncoder().encode(data)));
-  terminals.set(pane.id, { term, fit, socket, pending });
+  term.textarea.addEventListener('focus', () => socket.send(JSON.stringify({ focus: true })));
+  term.onData(data => { if (entry.owner) socket.send(new TextEncoder().encode(data)); });
+  terminals.set(pane.id, entry);
 }
 
 function flush(id) {
@@ -313,10 +326,12 @@ function tileFor(pane) {
   head.setAttribute('aria-label', `${pane.title}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
   const icon = document.createElement('span'); icon.textContent = '◆'; icon.setAttribute('aria-hidden', 'true');
   const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = pane.title;
+  const readOnly = document.createElement('span'); readOnly.className = 'read-only'; readOnly.textContent = 'Read only';
+  readOnly.hidden = mockMode;
   const status = document.createElement('span'); status.className = 'tile-status'; status.textContent = '●'; status.title = pane.status || 'unknown';
   status.dataset.status = pane.status || 'unknown';
   status.setAttribute('role', 'img'); status.setAttribute('aria-label', pane.status || 'unknown');
-  head.append(icon, title, status);
+  head.append(icon, title, readOnly, status);
   head.append(button('Maximize or restore', '⛶', () => toggleMaximize(pane.id)));
   if (pane.status === 'running') {
     head.append(button('Restart pane', '↻', () => confirmAction('Restart pane?', `Restart ${pane.title}?`, () => paneAction(pane, 'restart'))));
@@ -400,6 +415,7 @@ async function start() {
   if (launcher) setupTerminal(launcher, strip);
   else strip.textContent = 'Launcher unavailable';
   const clientId = crypto.randomUUID();
+  transport.connectPresence();
   const heartbeat = () => transport.heartbeat(clientId).catch(error => showNotice(error.message));
   heartbeat();
   setInterval(heartbeat, 3000);
