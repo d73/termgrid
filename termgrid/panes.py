@@ -1,7 +1,10 @@
 """ConPTY pane lifecycle. Output stays in memory and is bounded per pane."""
 import asyncio
+import secrets
+import sys
 import threading
 from collections import deque
+from pathlib import Path
 
 
 class Pane:
@@ -17,6 +20,8 @@ class Pane:
         self.buffer = deque()
         self.buffer_size = 0
         self.lock = threading.Lock()
+        self.job = None
+        self.reader = None
 
     def snapshot(self):
         return {key: self.definition[key] for key in ('id', 'title', 'role')} | {'status': self.status}
@@ -29,13 +34,37 @@ class Pane:
             spawn = PtyProcess.spawn
         else:
             spawn = self.spawn
-        self.process = spawn(self.definition['command'], cwd=self.definition['cwd'], dimensions=(30, 100))
+        # Gate the bootstrap until it is in its kill-on-close job: otherwise a
+        # fast wrapper can create descendants before assignment.
+        from termgrid.winjob import Gate, Job
+        name = 'Local\\termgrid-' + secrets.token_hex(16)
+        job, gate, process = None, None, None
+        try:
+            job, gate = Job(), Gate(name)
+            bootstrap = str(Path(__file__).with_name('pane_bootstrap.py'))
+            python = Path(sys.executable)
+            if python.name.lower() == 'pythonw.exe':
+                python = python.with_name('python.exe')
+            process = spawn([str(python), bootstrap, name, *self.definition['command']],
+                            cwd=self.definition['cwd'], dimensions=(30, 100))
+            job.assign(process.pid)
+            gate.release()
+        except Exception:
+            if job:
+                job.close()
+            if process:
+                process.close(force=True)
+            if gate:
+                gate.close()
+            raise
+        self.process, self.job = process, job
         self.status = 'running'
         self.buffer.clear()
         self.buffer_size = 0
-        threading.Thread(target=self._reader, args=(self.process,), daemon=True).start()
+        self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate), daemon=True)
+        self.reader.start()
 
-    def _reader(self, process):
+    def _reader(self, process, job, gate):
         try:
             while process.isalive():
                 text = process.read(4096)
@@ -46,10 +75,19 @@ class Pane:
         except (EOFError, OSError, RuntimeError):
             pass
         finally:
+            job.close()
+            gate.close()
             try:
                 process.close(force=True)
             except (OSError, EOFError, RuntimeError):
                 pass
+            finally:
+                # pywinpty 3.1 marks itself closed in isalive() without closing
+                # its reader sockets, so close those even after process exit.
+                for name in ('fileobj', '_server'):
+                    stream = getattr(process, name, None)
+                    if stream:
+                        stream.close()
             try:
                 self.loop.call_soon_threadsafe(self._exited, process)
             except RuntimeError:
@@ -83,6 +121,7 @@ class Pane:
 
     def stop(self):
         process = self.process
+        job = self.job
         if process and self.status == 'running':
             try:
                 process.sendintr()
@@ -90,8 +129,8 @@ class Pane:
                 pass
             def terminate_later():
                 try:
-                    if process.isalive():
-                        process.terminate(force=True)
+                    if job:
+                        job.close()
                 except (OSError, EOFError):
                     pass
             timer = threading.Timer(5, terminate_later)

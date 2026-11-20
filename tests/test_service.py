@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from fastapi.testclient import TestClient
 from termgrid import service
 
@@ -26,3 +28,19 @@ class ServiceSecurityTests(unittest.TestCase):
         with self.assertRaises(WebSocketDisconnect):
             with self.client.websocket_connect('ws://127.0.0.1:8791/ws/presence?ticket=' + ticket, headers=self.origin):
                 pass
+
+
+class SettingsRecoveryTests(unittest.TestCase):
+    def test_read_does_not_move_corrupt_file(self):
+        with tempfile.TemporaryDirectory(dir=r'C:\Users\DL\Documents\Github\Temp') as tmp:
+            old = service.DATA
+            service.DATA = Path(tmp)
+            self.addCleanup(setattr, service, 'DATA', old)
+            path = service.DATA / 'settings.json'
+            path.write_text('{broken', encoding='utf-8')
+            self.assertEqual(service.settings_load()['version'], 1)
+            self.assertTrue(path.exists())
+            self.assertFalse((service.DATA / 'settings.json.bad').exists())
+            service.settings_save({'version': 1, 'workspaces': []})
+            self.assertEqual((service.DATA / 'settings.json.bad').read_text(encoding='utf-8'), '{broken')
+            self.assertTrue(path.exists())

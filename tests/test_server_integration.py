@@ -1,5 +1,6 @@
 """Opt-in hidden server/real ConPTY test on an isolated data directory and port."""
 import asyncio
+import ctypes
 import json
 import os
 import socket
@@ -11,13 +12,87 @@ import unittest
 import urllib.request
 import urllib.error
 from pathlib import Path
+from ctypes import wintypes
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMP = Path(r'C:\Users\DL\Documents\Github\Temp')
+SERVER_PYTHON = str(Path(sys.executable).with_name('pythonw.exe')) if os.environ.get('TERMGRID_TEST_PYTHONW') == '1' else sys.executable
 
 
 @unittest.skipUnless(os.environ.get('TERMGRID_TEST_CONPTY') == '1', 'opt-in Windows ConPTY test')
 class ServerIntegrationTest(unittest.TestCase):
+    def test_crash_releases_lock_and_replaces_stale_control_file(self):
+        with tempfile.TemporaryDirectory(prefix='termgrid-restart-test-', dir=TEMP) as tmp:
+            marker = Path(tmp) / 'child.pid'
+            script = Path(tmp) / 'tree.py'
+            script.write_text('import subprocess,sys,time,pathlib\n'
+                              'p=subprocess.Popen([sys.executable,"-c","import time;time.sleep(60)"])\n'
+                              'pathlib.Path(sys.argv[1]).write_text(str(p.pid))\n'
+                              'time.sleep(60)\n', encoding='utf-8')
+            (Path(tmp) / 'panes.json').write_text(json.dumps([{'id': 'tree', 'title': 'Tree', 'role': 'cmd',
+                'command': [sys.executable, str(script), str(marker)], 'cwd': tmp}]), encoding='utf-8')
+            with socket.socket() as listener:
+                listener.bind(('127.0.0.1', 0))
+                port = listener.getsockname()[1]
+            env = os.environ | {'TERMGRID_DATA_DIR': tmp, 'TERMGRID_PORT': str(port)}
+            base = f'http://127.0.0.1:{port}'
+            path = Path(tmp) / f'.termgrid-control-{port}.json'
+            children = []
+            def start():
+                child = subprocess.Popen([SERVER_PYTHON, '-m', 'termgrid.service'], cwd=ROOT, env=env,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW)
+                children.append(child)
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    try:
+                        urllib.request.urlopen(base + '/api/health', timeout=.2).close()
+                        return child
+                    except OSError:
+                        if child.poll() is not None:
+                            self.fail('server exited before startup')
+                        time.sleep(.1)
+                self.fail('server did not start')
+            try:
+                first = start()
+                old = json.loads(path.read_text())['token']
+                bootstrap = json.load(urllib.request.urlopen(base + '/api/bootstrap'))
+                headers = {'Origin': base, 'X-Termgrid-Token': bootstrap['sessionToken'], 'Content-Type': 'application/json'}
+                req = urllib.request.Request(base + '/api/panes/tree/start', data=b'{}', headers=headers, method='POST')
+                urllib.request.urlopen(req, timeout=5).close()
+                deadline = time.monotonic() + 10
+                while (not marker.exists() or not marker.stat().st_size) and time.monotonic() < deadline:
+                    time.sleep(.1)
+                self.assertTrue(marker.exists(), 'descendant did not start')
+                pid = int(marker.read_text())
+                kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+                kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+                kernel.OpenProcess.restype = wintypes.HANDLE
+                kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+                kernel.WaitForSingleObject.restype = wintypes.DWORD
+                kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+                handle = kernel.OpenProcess(0x00100000, False, pid)
+                self.assertTrue(handle)
+                first.kill()
+                first.wait(timeout=5)
+                try:
+                    self.assertEqual(kernel.WaitForSingleObject(handle, 10000), 0, 'descendant survived server crash')
+                finally:
+                    kernel.CloseHandle(handle)
+                self.assertTrue(path.exists())
+                second = start()
+                new = json.loads(path.read_text())['token']
+                self.assertNotEqual(old, new)
+                req = urllib.request.Request(base + '/api/control/stop?force=true', data=b'{}', method='POST',
+                    headers={'X-Control-Token': new, 'Content-Type': 'application/json'})
+                urllib.request.urlopen(req, timeout=2).close()
+                self.assertEqual(second.wait(timeout=10), 0)
+            finally:
+                for child in children:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=5)
+
     def test_pty_websocket_and_owned_stop(self):
         import websockets
         with tempfile.TemporaryDirectory(prefix='termgrid-server-test-', dir=TEMP) as tmp:
@@ -28,7 +103,7 @@ class ServerIntegrationTest(unittest.TestCase):
             (data / 'panes.json').write_text(json.dumps([{'id': 'test', 'title': 'Test', 'role': 'cmd',
                 'command': [r'C:\Windows\System32\cmd.exe', '/Q', '/K'], 'cwd': tmp}]), encoding='utf-8')
             env = os.environ | {'TERMGRID_DATA_DIR': tmp, 'TERMGRID_PORT': str(port)}
-            process = subprocess.Popen([sys.executable, '-m', 'termgrid.service'], cwd=ROOT, env=env,
+            process = subprocess.Popen([SERVER_PYTHON, '-m', 'termgrid.service'], cwd=ROOT, env=env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 creationflags=subprocess.CREATE_NO_WINDOW)
             self.addCleanup(lambda: process.poll() is None and process.kill())

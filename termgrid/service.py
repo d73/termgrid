@@ -26,11 +26,13 @@ PRESENCE = Presence()
 PANES = {}
 SHUTDOWN = None
 CONTROL_TOKEN = None
+SETTINGS_NOTICE = None
 DEFAULT_SETTINGS = {'version': 1, 'theme': 'system', 'fontSize': 14, 'scrollback': 5000,
                     'workspaces': [], 'activeWorkspaceId': None}
 
 
-def settings_load():
+def settings_load(repair=False):
+    global SETTINGS_NOTICE
     path = DATA / 'settings.json'
     if not path.exists():
         return dict(DEFAULT_SETTINGS)
@@ -40,12 +42,15 @@ def settings_load():
             raise ValueError('settings must be an object')
     except (ValueError, UnicodeError) as exc:
         backup = path.with_name(path.name + '.bad')
-        if backup.exists():
-            raise HTTPException(409, f'Invalid settings at {path}; backup already exists at {backup}') from exc
-        try:
-            os.rename(path, backup)
-        except OSError as move_error:
-            raise HTTPException(409, f'Could not back up invalid settings: {move_error}') from move_error
+        SETTINGS_NOTICE = f'Invalid settings in {path}; defaults are in use.'
+        if repair:
+            if backup.exists():
+                raise HTTPException(409, f'Invalid settings at {path}; backup already exists at {backup}') from exc
+            try:
+                os.rename(path, backup)
+                SETTINGS_NOTICE = f'Invalid settings were backed up to {backup}; defaults are in use.'
+            except OSError as move_error:
+                raise HTTPException(409, f'Could not back up invalid settings: {move_error}') from move_error
         return dict(DEFAULT_SETTINGS)
     except OSError as exc:
         raise HTTPException(409, f'Settings could not be read: {path} ({exc})') from exc
@@ -59,6 +64,7 @@ def settings_save(value):
         raise HTTPException(400, 'Invalid settings version')
     if len(json.dumps(value)) > 1024 * 1024:
         raise HTTPException(413, 'Settings exceed 1 MiB')
+    settings_load(repair=True)
     DATA.mkdir(parents=True, exist_ok=True)
     name = None
     try:
@@ -108,6 +114,10 @@ async def lifespan(_app):
     PRESENCE = Presence()
     PANES.clear()
     loop = asyncio.get_running_loop()
+    try:
+        settings_load(repair=True)
+    except HTTPException:
+        pass  # Preserve newer or unrepairable files; later API calls report the error.
     for definition in load_panes():
         PANES[definition['id']] = Pane(definition, loop)
     task = asyncio.create_task(presence_watch())
@@ -121,6 +131,9 @@ async def lifespan(_app):
             if not any(p.process and p.process.isalive() for p in PANES.values()):
                 break
             await asyncio.sleep(.1)
+        for pane in PANES.values():
+            if pane.reader:
+                await asyncio.to_thread(pane.reader.join, 2)
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -169,7 +182,9 @@ async def index():
 
 @app.get('/api/bootstrap')
 async def bootstrap():
-    return {'settings': settings_load(), 'panes': [p.snapshot() for p in PANES.values()], 'sessionToken': TOKEN}
+    settings = settings_load()
+    return {'settings': settings, 'panes': [p.snapshot() for p in PANES.values()],
+            'sessionToken': TOKEN, 'notice': SETTINGS_NOTICE}
 
 
 @app.get('/api/health')
@@ -293,6 +308,8 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
             elif message.get('text'):
                 try:
                     event = json.loads(message['text'])
+                    if not isinstance(event, dict):
+                        raise ValueError('terminal control frame must be an object')
                     if event.get('focus') is True:
                         pane.owner = queue
                         for peer in tuple(pane.clients):
@@ -317,6 +334,8 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
 def main():
     import uvicorn
     import sys
+    import socket
+    from termgrid.instance_lock import InstanceLock
     global SHUTDOWN, CONTROL_TOKEN
     DATA.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
@@ -327,18 +346,31 @@ def main():
     CONTROL_TOKEN = secrets.token_urlsafe(32)
     control_path = DATA / f'.termgrid-control-{PORT}.json'
     owns_control_file = False
+    temporary = None
+    lock = InstanceLock(DATA / f'.termgrid-instance-{PORT}.lock')
     try:
-        descriptor = os.open(control_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        owns_control_file = True
-        with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                probe.bind(('127.0.0.1', PORT))
+        except OSError as exc:
+            raise RuntimeError(f'Port {PORT} is already in use; no process was stopped') from exc
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=DATA, delete=False) as file:
+            temporary = file.name
             json.dump({'token': CONTROL_TOKEN}, file)
+        os.replace(temporary, control_path)
+        owns_control_file = True
         server.run()
     finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
         try:
             if owns_control_file and json.loads(control_path.read_text(encoding='utf-8')).get('token') == CONTROL_TOKEN:
                 control_path.unlink()
         except (OSError, ValueError):
             pass
+        lock.close()
         CONTROL_TOKEN = None
 
 

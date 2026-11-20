@@ -1,7 +1,13 @@
 """Opt-in hidden ConPTY smoke test; never starts an agent."""
 import asyncio
 import os
+import ctypes
+import re
+import sys
+import tempfile
 import unittest
+from ctypes import wintypes
+from pathlib import Path
 from termgrid.panes import Pane
 
 
@@ -31,4 +37,48 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
                 if not pane.process or not pane.process.isalive():
                     break
                 await asyncio.sleep(.1)
+            if pane.reader:
+                await asyncio.to_thread(pane.reader.join, 2)
             self.assertFalse(pane.process and pane.process.isalive())
+
+    async def test_job_close_terminates_descendant(self):
+        root = Path(r'C:\Users\DL\Documents\Github\Temp')
+        with tempfile.TemporaryDirectory(prefix='termgrid-job-test-', dir=root) as tmp:
+            script = Path(tmp) / 'child.py'
+            script.write_text('import subprocess, sys, time\n'
+                              'p=subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)"])\n'
+                              'print("CHILD_PID="+str(p.pid), flush=True)\n'
+                              'time.sleep(60)\n', encoding='utf-8')
+            pane = Pane({'id': 'test', 'title': 'Test', 'role': 'cmd',
+                         'command': [sys.executable, str(script)], 'cwd': tmp}, asyncio.get_running_loop())
+            queue = asyncio.Queue(maxsize=512)
+            pane.clients.add(queue)
+            try:
+                pane.start()
+                async def child_pid():
+                    data = b''
+                    while True:
+                        kind, value = await queue.get()
+                        if kind == 'bytes':
+                            data += value
+                            match = re.search(rb'CHILD_PID=(\d+)', data)
+                            if match:
+                                return int(match.group(1))
+                pid = await asyncio.wait_for(child_pid(), 15)
+                kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+                kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+                kernel.OpenProcess.restype = wintypes.HANDLE
+                kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+                kernel.WaitForSingleObject.restype = wintypes.DWORD
+                kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+                handle = kernel.OpenProcess(0x00100000, False, pid)
+                self.assertTrue(handle)
+                try:
+                    pane.job.close()  # Equivalent to the OS closing the server's job handle on crash.
+                    self.assertEqual(await asyncio.to_thread(kernel.WaitForSingleObject, handle, 10000), 0)
+                finally:
+                    kernel.CloseHandle(handle)
+            finally:
+                pane.stop()
+                if pane.reader:
+                    await asyncio.to_thread(pane.reader.join, 3)
