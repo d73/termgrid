@@ -47,6 +47,13 @@ export class ServerTransport {
     let socket;
     let timer;
     let closed = false;
+    let failures = 0;
+    const retry = () => {
+      failures += 1;
+      if (closed) return;
+      if (failures >= 5) this.onError('Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)');
+      else timer = setTimeout(connect, 1000);
+    };
     const connect = async () => {
       try {
         const { ticket } = await this.request('/api/ws-ticket', {
@@ -55,11 +62,9 @@ export class ServerTransport {
         if (closed) return;
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         socket = new WebSocket(`${protocol}//${location.host}/ws/presence?ticket=${encodeURIComponent(ticket)}`);
-        socket.addEventListener('close', () => { if (!closed) timer = setTimeout(connect, 1000); });
-      } catch (error) {
-        this.onError(error.message);
-        if (!closed) timer = setTimeout(connect, 3000);
-      }
+        socket.addEventListener('open', () => { failures = 0; });
+        socket.addEventListener('close', retry);
+      } catch { retry(); }
     };
     connect();
     return { close() { closed = true; clearTimeout(timer); socket?.close(); } };
@@ -70,6 +75,13 @@ export class ServerTransport {
     let closed = false;
     let exited = false;
     let timer;
+    let failures = 0;
+    const retry = () => {
+      failures += 1;
+      if (closed || exited) return;
+      if (failures >= 5) this.onError('Terminal connection was lost. Restart termgrid, then reload. (E_TERMINAL_CONNECTION)');
+      else timer = setTimeout(connect, 1000);
+    };
     const connect = async () => {
       try {
         const { ticket } = await this.request('/api/ws-ticket', {
@@ -80,7 +92,7 @@ export class ServerTransport {
         const url = `${protocol}//${location.host}/ws/term/${encodeURIComponent(id)}?ticket=${encodeURIComponent(ticket)}`;
         socket = new WebSocket(url);
         socket.binaryType = 'arraybuffer';
-        socket.addEventListener('open', () => onOpen());
+        socket.addEventListener('open', () => { failures = 0; onOpen(); });
         socket.addEventListener('message', event => {
           if (typeof event.data !== 'string') onData(new Uint8Array(event.data));
           else {
@@ -93,12 +105,9 @@ export class ServerTransport {
         });
         socket.addEventListener('close', () => {
           onOwnership(false);
-          if (!closed && !exited) timer = setTimeout(connect, 1000);
+          retry();
         });
-      } catch (error) {
-        this.onError(error.message);
-        if (!closed) timer = setTimeout(connect, 3000);
-      }
+      } catch { retry(); }
     };
     connect();
     return {

@@ -51,3 +51,31 @@ test('session token is sent in headers and only the one-time ticket appears in t
     globalThis.WebSocket = originalSocket;
   }
 });
+
+test('presence retries stop after repeated ticket failures and show one actionable error', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalTimer = globalThis.setTimeout;
+  const timers = [];
+  const errors = [];
+  globalThis.setTimeout = callback => { timers.push(callback); return timers.length; };
+  globalThis.fetch = async path => path === '/api/bootstrap'
+    ? { ok: true, json: async () => ({ sessionToken: 'session' }) }
+    : { ok: false, json: async () => ({ detail: 'offline' }) };
+  try {
+    const transport = new ServerTransport(message => errors.push(message));
+    await transport.bootstrap();
+    const presence = transport.connectPresence();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await new Promise(resolve => setImmediate(resolve));
+      if (timers.length) timers.shift()();
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /E_CONNECTION/);
+    assert.equal(timers.length, 0);
+    presence.close();
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.setTimeout = originalTimer;
+  }
+});

@@ -23,6 +23,17 @@ try:
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
         assert page.locator('.tile').count() == 4
+        assert page.evaluate('''() => {
+            const el = document.createElement('div');
+            document.body.append(el);
+            const terminal = new Terminal({ disableStdin: true });
+            terminal.open(el);
+            terminal.focus();
+            const focused = document.activeElement === terminal.textarea;
+            terminal.dispose();
+            el.remove();
+            return focused;
+        }'''), 'read-only terminals must remain focusable to request ownership'
         head = page.locator('.tile-head').first
         first = page.locator('.tile').first
         before = first.evaluate('(element) => element.style.gridColumn')

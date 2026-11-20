@@ -416,9 +416,17 @@ async function start() {
   else strip.textContent = 'Launcher unavailable';
   const clientId = crypto.randomUUID();
   transport.connectPresence();
-  const heartbeat = () => transport.heartbeat(clientId).catch(error => showNotice(error.message));
+  let missedHeartbeats = 0;
+  let heartbeatTimer;
+  const heartbeat = () => transport.heartbeat(clientId).then(() => { missedHeartbeats = 0; }).catch(() => {
+    missedHeartbeats += 1;
+    if (missedHeartbeats >= 5) {
+      clearInterval(heartbeatTimer);
+      showNotice('Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)');
+    }
+  });
   heartbeat();
-  setInterval(heartbeat, 3000);
+  heartbeatTimer = setInterval(heartbeat, 3000);
   render();
 }
 
