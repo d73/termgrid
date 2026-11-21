@@ -29,6 +29,9 @@ stays held and that pane cannot be restarted until the write returns.
 When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and
 Codex 2 with `autoStart: true`, starting them in that order. Set `autoStart` to
 `false` to leave a pane stopped; existing definitions are never replaced.
+Agent prompt injection waits 2 seconds between bracketed paste and Enter by default.
+Set a pane's `injectDelay` to a number from 0.5 to 10 seconds to adjust this;
+typing in that pane waits during the delay.
 For an isolated integration test, create a file with content like:
 
 ```json

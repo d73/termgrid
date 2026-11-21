@@ -60,6 +60,17 @@ class DefaultPaneTests(unittest.TestCase):
             self.assertEqual(destination.read_text(encoding="utf-8"), "existing")
             self.assertEqual(list(Path(tmp).iterdir()), [destination])
 
+    def test_inject_delay_validation(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp, patch.object(service, "DATA", Path(tmp)):
+            base = {"id": "x", "title": "X", "role": "cmd", "command": ["cmd"], "cwd": tmp}
+            for delay in (0.5, 1.25, 10):
+                (service.DATA / "panes.json").write_text(json.dumps([base | {"injectDelay": delay}]))
+                self.assertEqual(service.load_panes()[0]["injectDelay"], delay)
+            for delay in (True, None, "2", 0.49, 10.01, float("nan"), float("inf")):
+                (service.DATA / "panes.json").write_text(json.dumps([base | {"injectDelay": delay}]))
+                with self.subTest(delay=delay), self.assertRaises(ValueError):
+                    service.load_panes()
+
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_true_starts_in_order(self):

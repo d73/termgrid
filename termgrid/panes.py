@@ -203,7 +203,7 @@ class Pane:
             if self.status != "running" or process is None:
                 raise RuntimeError("pane is not running")
             process.write("\x1b[200~" + text + "\x1b[201~")
-            time.sleep(0.5)
+            time.sleep(self.definition.get("injectDelay", 2))
             if self.process is not process or self.status != "running":
                 raise RuntimeError("pane stopped during injection")
             process.write("\r")
