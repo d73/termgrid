@@ -179,8 +179,9 @@ class ServerIntegrationTest(unittest.TestCase):
                 encoding="utf-8",
             )
             env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
+            frozen = os.environ.get("TERMGRID_TEST_FROZEN_EXE")
             process = subprocess.Popen(
-                [SERVER_PYTHON, "-m", "termgrid.service"],
+                [frozen] if frozen else [SERVER_PYTHON, "-m", "termgrid.service"],
                 cwd=ROOT,
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -232,6 +233,8 @@ class ServerIntegrationTest(unittest.TestCase):
                             message = await asyncio.wait_for(ws.recv(), 10)
                             if isinstance(message, bytes):
                                 output += message
+                            elif "exit" in json.loads(message):
+                                raise AssertionError(f"Pane exited before output: {message}; output={output!r}")
 
                 asyncio.run(exchange())
                 request("/api/panes/short/start", {}, auth)

@@ -50,7 +50,7 @@ def main():
                                env=clean_env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=FLAGS)
                 target = VENV / 'Scripts' / 'python.exe'
                 subprocess.run([str(target), '-m', 'pip', 'install', '--disable-pip-version-check',
-                                '--no-input', '-r', str(ROOT / 'requirements.lock')], check=True, env=clean_env, stdin=subprocess.DEVNULL,
+                                '--no-input', '--require-hashes', '--only-binary=:all:', '-r', str(ROOT / 'requirements.lock')], check=True, env=clean_env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=log, creationflags=FLAGS)
                 MARKER.unlink()
                 subprocess.Popen([str(target.with_name('pythonw.exe')), '-m', 'termgrid.launcher'],

@@ -63,7 +63,11 @@ class Pane:
         try:
             job, gate = Job(), Gate(name)
             if getattr(sys, "frozen", False):
-                bootstrap_command = [str(Path(sys.executable).with_name("termgrid-bootstrap.exe"))]
+                root = Path(sys.executable).parent
+                bootstrap_command = [
+                    str(root / "_bootstrap" / "python.exe"),
+                    str(root / "_bootstrap" / "pane_bootstrap.py"),
+                ]
             else:
                 python = Path(sys.executable)
                 if python.name.lower() == "pythonw.exe":
@@ -78,8 +82,9 @@ class Pane:
             if prepend:
                 environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
             environment.update(self.bridge_env)
+            spawn_command = [*bootstrap_command, name, *self.definition["command"]]
             process = spawn(
-                [*bootstrap_command, name, *self.definition["command"]],
+                spawn_command,
                 cwd=self.definition["cwd"],
                 dimensions=(30, 100),
                 env=environment,
