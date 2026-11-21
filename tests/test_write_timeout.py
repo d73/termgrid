@@ -2,6 +2,7 @@
 import asyncio
 import threading
 import unittest
+from unittest.mock import AsyncMock
 
 from termgrid.panes import Pane
 from termgrid import service
@@ -9,6 +10,76 @@ from termgrid.service import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_late_cleanup_does_not_touch_replacement_start(self):
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd'}, asyncio.get_running_loop())
+        old_process, old_bridge = object(), AsyncMock()
+        new_process, new_bridge = object(), AsyncMock()
+        pane.process, pane.bridge = old_process, old_bridge
+        await pane.input_gate.acquire()
+        cleanup = asyncio.create_task(service.cleanup_completed_start(pane, old_process, old_bridge))
+        try:
+            await asyncio.sleep(.02)
+            self.assertFalse(cleanup.done())
+            pane.process, pane.bridge = new_process, new_bridge
+            pane.status = 'running'
+            pane.input_gate.release()
+            await cleanup
+            self.assertEqual(pane.status, 'running')
+            self.assertIs(pane.bridge, new_bridge)
+            new_bridge.close.assert_not_awaited()
+            old_bridge.close.assert_not_awaited()
+        finally:
+            if pane.input_gate.locked():
+                pane.input_gate.release()
+            await asyncio.gather(cleanup, return_exceptions=True)
+
+    async def test_cancel_while_waiting_does_not_touch_existing_bridge(self):
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test'], 'ptyBridge': True},
+                    asyncio.get_running_loop())
+        bridge = pane.bridge = AsyncMock()
+        pane.bridge_env = {'TOKEN': 'existing'}
+        await pane.input_gate.acquire()
+        task = asyncio.create_task(service.start_pane(pane))
+        await asyncio.sleep(.02)
+        task.cancel()
+        pane.input_gate.release()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertIs(pane.bridge, bridge)
+        self.assertEqual(pane.bridge_env, {'TOKEN': 'existing'})
+        bridge.close.assert_not_awaited()
+        self.assertFalse(pane.input_gate.locked())
+
+    async def test_cancelled_start_keeps_gate_until_worker_stops_pane(self):
+        entered, finish = threading.Event(), threading.Event()
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())
+
+        def start(*, input_gate_held=False):
+            self.assertTrue(input_gate_held)
+            entered.set()
+            finish.wait(3)
+            pane.status = 'running'
+
+        pane.start = start
+        pane.stop = lambda: setattr(pane, 'status', 'stopped')
+        task = asyncio.create_task(service.start_pane(pane))
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+            task.cancel()
+            await asyncio.sleep(.02)
+            self.assertTrue(pane.input_gate.locked())
+            with self.assertRaisesRegex(RuntimeError, 'input is still in progress'):
+                await service.start_pane(pane)
+            self.assertTrue(pane.input_gate.locked())
+            finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(pane.status, 'stopped')
+            self.assertFalse(pane.input_gate.locked())
+        finally:
+            finish.set()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_start_waits_for_a_short_write(self):
         pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())
         pane.start = lambda **kwargs: setattr(pane, 'status', 'running')
