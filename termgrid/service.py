@@ -318,13 +318,15 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
             message = await ws.receive()
             if message['type'] == 'websocket.disconnect':
                 break
-            if message.get('bytes') is not None and pane.owner is queue:
+            if message.get('bytes') is not None:
                 data = message['bytes']
                 if len(data) > 65536:
                     await ws.close(code=1009)
                     break
                 try:
-                    await asyncio.to_thread(pane.write, data.decode('utf-8', errors='replace'))
+                    async with pane.input_gate:
+                        if pane.owner is queue:
+                            await asyncio.to_thread(pane.write, data.decode('utf-8', errors='replace'))
                 except RuntimeError:
                     await ws.close(code=1011)
                     break
@@ -334,21 +336,25 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
                     if not isinstance(event, dict):
                         raise ValueError('terminal control frame must be an object')
                     if event.get('focus') is True:
-                        pane.owner = queue
-                        for peer in tuple(pane.clients):
-                            peer.put_nowait(('owner', peer is queue))
-                    elif 'resize' in event and pane.owner is queue:
+                        async with pane.input_gate:
+                            pane.owner = queue
+                            for peer in tuple(pane.clients):
+                                peer.put_nowait(('owner', peer is queue))
+                    elif 'resize' in event:
                         cols, rows = event['resize']
                         if type(cols) is int and type(rows) is int and 2 <= cols <= 500 and 1 <= rows <= 300:
-                            await asyncio.to_thread(pane.resize, cols, rows)
+                            async with pane.input_gate:
+                                if pane.owner is queue:
+                                    await asyncio.to_thread(pane.resize, cols, rows)
                 except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                     await ws.close(code=1003)
                     break
     except WebSocketDisconnect:
         pass
     finally:
-        if pane.owner is queue:
-            pane.owner = None
+        async with pane.input_gate:
+            if pane.owner is queue:
+                pane.owner = None
         pane.clients.discard(queue)
         PRESENCE.disconnected(ws)
         task.cancel()

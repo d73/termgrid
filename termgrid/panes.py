@@ -22,6 +22,7 @@ class Pane:
         self.buffer = deque()
         self.buffer_size = 0
         self.lock = threading.Lock()
+        self.input_gate = asyncio.Lock()
         self.job = None
         self.reader = None
         self.monitor = None

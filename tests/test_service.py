@@ -1,5 +1,9 @@
 import unittest
+import asyncio
 import tempfile
+import threading
+import time
+from collections import deque
 from pathlib import Path
 from fastapi.testclient import TestClient
 from termgrid import service
@@ -28,6 +32,44 @@ class ServiceSecurityTests(unittest.TestCase):
         with self.assertRaises(WebSocketDisconnect):
             with self.client.websocket_connect('ws://127.0.0.1:8791/ws/presence?ticket=' + ticket, headers=self.origin):
                 pass
+
+    def test_focus_transfer_waits_for_prior_input(self):
+        entered, release, transferred = threading.Event(), threading.Event(), threading.Event()
+        class Pane:
+            clients = set()
+            owner = None
+            buffer = deque()
+            input_gate = asyncio.Lock()
+            def write(self, data):
+                entered.set()
+                release.wait(3)
+        pane = Pane()
+        service.PANES['test'] = pane
+        self.addCleanup(service.PANES.pop, 'test', None)
+        tickets = [self.client.post('/api/ws-ticket', headers=self.auth, json={'paneId': 'test'}).json()['ticket'] for _ in range(2)]
+        address = 'ws://127.0.0.1:8791/ws/term/test?ticket='
+        with self.client.websocket_connect(address + tickets[0], headers=self.origin) as first, \
+             self.client.websocket_connect(address + tickets[1], headers=self.origin) as second:
+            first.receive_json()
+            second.receive_json()
+            first.send_json({'focus': True})
+            self.assertTrue(first.receive_json()['inputOwner'])
+            self.assertFalse(second.receive_json()['inputOwner'])
+            first.send_bytes(b'x')
+            self.assertTrue(entered.wait(2))
+            second.send_json({'focus': True})
+            def receive_transfer():
+                if second.receive_json().get('inputOwner'):
+                    transferred.set()
+            reader = threading.Thread(target=receive_transfer, daemon=True)
+            reader.start()
+            try:
+                time.sleep(.1)
+                self.assertFalse(transferred.is_set())
+            finally:
+                release.set()
+                reader.join(3)
+            self.assertTrue(transferred.is_set())
 
 
 class SettingsRecoveryTests(unittest.TestCase):
