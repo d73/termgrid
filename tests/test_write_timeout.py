@@ -2,6 +2,7 @@
 import asyncio
 import threading
 import unittest
+from unittest.mock import AsyncMock
 
 from termgrid.panes import Pane
 from termgrid import service
@@ -9,6 +10,23 @@ from termgrid.service import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancel_while_waiting_does_not_touch_existing_bridge(self):
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test'], 'ptyBridge': True},
+                    asyncio.get_running_loop())
+        bridge = pane.bridge = AsyncMock()
+        pane.bridge_env = {'TOKEN': 'existing'}
+        await pane.input_gate.acquire()
+        task = asyncio.create_task(service.start_pane(pane))
+        await asyncio.sleep(.02)
+        task.cancel()
+        pane.input_gate.release()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertIs(pane.bridge, bridge)
+        self.assertEqual(pane.bridge_env, {'TOKEN': 'existing'})
+        bridge.close.assert_not_awaited()
+        self.assertFalse(pane.input_gate.locked())
+
     async def test_cancelled_start_keeps_gate_until_worker_stops_pane(self):
         entered, finish = threading.Event(), threading.Event()
         pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())

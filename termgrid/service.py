@@ -132,54 +132,62 @@ async def start_pane(pane):
                          wrapper.with_name('pty_bridge.py'), wrapper.with_name('pty_activity.py')):
             if not required.is_file():
                 raise RuntimeError(f'Agentchattr bridge prerequisite is missing: {required}. Update agentchattr and restart its server.')
-    if pane.definition.get('ptyBridge') is True:
-        if pane.bridge:
-            await pane.bridge.close()
-        pane.bridge = PaneBridge(pane)
-        pane.bridge_env = await pane.bridge.start()
-    try:
+    cancelled = asyncio.Event()
+    started = False
+
+    async def finish_start():
+        nonlocal started
         try:
             await asyncio.wait_for(pane.input_gate.acquire(), 1)
         except TimeoutError as exc:
             raise RuntimeError('pane input is still in progress') from exc
-        cancelled = asyncio.Event()
-
-        async def finish_start():
-            try:
-                await asyncio.to_thread(pane.start, input_gate_held=True)
-            finally:
-                try:
-                    if cancelled.is_set():
-                        pane.stop()
-                        if pane.bridge:
-                            await pane.bridge.close()
-                            pane.bridge = None
-                            pane.bridge_env = {}
-                finally:
-                    pane.input_gate.release()
-
-        worker = asyncio.create_task(finish_start())
-        worker.add_done_callback(lambda task: None if task.cancelled() else task.exception())
         try:
-            await asyncio.shield(worker)
-        except asyncio.CancelledError:
-            cancelled.set()
-            if worker.done():
-                pane.stop()
+            if cancelled.is_set():
+                return
+            if pane.process and pane.process.isalive():
+                raise RuntimeError('pane is still running or stopping')
+            try:
+                if pane.definition.get('ptyBridge') is True:
+                    if pane.bridge:
+                        await pane.bridge.close()
+                    pane.bridge = PaneBridge(pane)
+                    pane.bridge_env = await pane.bridge.start()
+                if cancelled.is_set():
+                    return
+                await asyncio.to_thread(pane.start, input_gate_held=True)
+                started = True
+            except BaseException:
                 if pane.bridge:
                     await pane.bridge.close()
                     pane.bridge = None
                     pane.bridge_env = {}
-            try:
-                await asyncio.shield(worker)
-            except Exception:
-                pass  # The cancelled caller receives cancellation after cleanup.
-            raise
-    except Exception:
-        if pane.bridge:
-            await pane.bridge.close()
-            pane.bridge = None
-            pane.bridge_env = {}
+                raise
+            finally:
+                if cancelled.is_set():
+                    pane.stop()
+                    if pane.bridge:
+                        await pane.bridge.close()
+                        pane.bridge = None
+                        pane.bridge_env = {}
+        finally:
+            pane.input_gate.release()
+
+    worker = asyncio.create_task(finish_start())
+    worker.add_done_callback(lambda task: None if task.cancelled() else task.exception())
+    try:
+        await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        cancelled.set()
+        if worker.done() and started:
+            pane.stop()
+            if pane.bridge:
+                await pane.bridge.close()
+                pane.bridge = None
+                pane.bridge_env = {}
+        try:
+            await asyncio.shield(worker)
+        except Exception:
+            pass  # The cancelled caller receives cancellation after cleanup.
         raise
 
 
