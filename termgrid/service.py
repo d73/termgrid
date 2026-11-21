@@ -296,11 +296,17 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
         return
     queue = asyncio.Queue(maxsize=512)
     history = tuple(pane.buffer)
+    exited_at_connect = pane.status == 'exited'
+    exit_code_at_connect = pane.exit_code if exited_at_connect else None
     pane.clients.add(queue)
     async def sender():
         await ws.send_json({'inputOwner': False})
         for item in history:
             await ws.send_bytes(item)
+        if exited_at_connect:
+            await ws.send_json({'exit': exit_code_at_connect})
+            await ws.close()
+            return
         while True:
             kind, value = await queue.get()
             if kind == 'bytes':

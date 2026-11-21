@@ -114,8 +114,12 @@ class ServerIntegrationTest(unittest.TestCase):
                 listener.bind(('127.0.0.1', 0))
                 port = listener.getsockname()[1]
             data = Path(tmp)
-            (data / 'panes.json').write_text(json.dumps([{'id': 'test', 'title': 'Test', 'role': 'cmd',
-                'command': [r'C:\Windows\System32\cmd.exe', '/Q', '/K'], 'cwd': tmp}]), encoding='utf-8')
+            (data / 'panes.json').write_text(json.dumps([
+                {'id': 'test', 'title': 'Test', 'role': 'cmd',
+                 'command': [r'C:\Windows\System32\cmd.exe', '/Q', '/K'], 'cwd': tmp},
+                {'id': 'short', 'title': 'Short', 'role': 'cmd',
+                 'command': [r'C:\Windows\System32\cmd.exe', '/Q', '/C', 'echo', 'TERMGRID_SHORT_REPLAY'], 'cwd': tmp}
+            ]), encoding='utf-8')
             env = os.environ | {'TERMGRID_DATA_DIR': tmp, 'TERMGRID_PORT': str(port)}
             process = subprocess.Popen([SERVER_PYTHON, '-m', 'termgrid.service'], cwd=ROOT, env=env,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -156,6 +160,27 @@ class ServerIntegrationTest(unittest.TestCase):
                             if isinstance(message, bytes):
                                 output += message
                 asyncio.run(exchange())
+                request('/api/panes/short/start', {}, auth)
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    panes = request('/api/bootstrap')['panes']
+                    if next(p for p in panes if p['id'] == 'short')['status'] == 'exited':
+                        break
+                    time.sleep(.1)
+                else:
+                    self.fail('short-lived pane did not exit')
+                short_ticket = request('/api/ws-ticket', {'paneId': 'short'}, auth)['ticket']
+                async def replay_after_exit():
+                    output = b''
+                    async with websockets.connect(f'ws://127.0.0.1:{port}/ws/term/short?ticket={short_ticket}', origin=base) as ws:
+                        while True:
+                            message = await asyncio.wait_for(ws.recv(), 10)
+                            if isinstance(message, bytes):
+                                output += message
+                            elif 'exit' in json.loads(message):
+                                self.assertEqual(json.loads(message)['exit'], 0)
+                                return output
+                self.assertIn(b'TERMGRID_SHORT_REPLAY', asyncio.run(replay_after_exit()))
                 token = json.loads((data / f'.termgrid-control-{port}.json').read_text())['token']
                 with self.assertRaises(urllib.error.HTTPError) as refused:
                     request('/api/control/stop', {}, {'X-Control-Token': token})

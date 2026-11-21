@@ -40,6 +40,8 @@ class ServiceSecurityTests(unittest.TestCase):
             owner = None
             buffer = deque()
             input_gate = asyncio.Lock()
+            status = 'running'
+            exit_code = None
             def write(self, data):
                 entered.set()
                 release.wait(3)
@@ -70,6 +72,22 @@ class ServiceSecurityTests(unittest.TestCase):
                 release.set()
                 reader.join(3)
             self.assertTrue(transferred.is_set())
+
+    def test_reconnect_replays_output_then_reports_prior_exit(self):
+        class ExitedPane:
+            clients = set()
+            owner = None
+            buffer = deque([b'last output'])
+            input_gate = asyncio.Lock()
+            status = 'exited'
+            exit_code = 17
+        service.PANES['test'] = ExitedPane()
+        self.addCleanup(service.PANES.pop, 'test', None)
+        ticket = self.client.post('/api/ws-ticket', headers=self.auth, json={'paneId': 'test'}).json()['ticket']
+        with self.client.websocket_connect('ws://127.0.0.1:8791/ws/term/test?ticket=' + ticket, headers=self.origin) as ws:
+            self.assertEqual(ws.receive_json(), {'inputOwner': False})
+            self.assertEqual(ws.receive_bytes(), b'last output')
+            self.assertEqual(ws.receive_json(), {'exit': 17})
 
 
 class SettingsRecoveryTests(unittest.TestCase):

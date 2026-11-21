@@ -17,6 +17,7 @@ class Pane:
         self.spawn = spawn
         self.process = None
         self.status = 'stopped'
+        self.exit_code = None
         self.clients = set()
         self.owner = None
         self.buffer = deque()
@@ -66,6 +67,7 @@ class Pane:
             raise
         self.process, self.job = process, job
         self.status = 'running'
+        self.exit_code = None
         self.buffer.clear()
         self.buffer_size = 0
         self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate), daemon=True)
@@ -129,6 +131,7 @@ class Pane:
             return
         self.status = 'exited' if self.status == 'running' else 'stopped'
         code = process.exitstatus
+        self.exit_code = code
         for queue in tuple(self.clients):
             try:
                 queue.put_nowait(('exit', code))
