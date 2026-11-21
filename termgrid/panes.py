@@ -36,6 +36,8 @@ class Pane:
         return {key: self.definition[key] for key in ('id', 'title', 'role')} | {'status': self.status}
 
     def start(self):
+        if self.input_gate.locked():
+            raise RuntimeError('pane input is still in progress')
         if self.process and self.process.isalive():
             raise RuntimeError('pane is still running or stopping')
         if self.spawn is None:

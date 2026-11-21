@@ -327,6 +327,25 @@ async def presence_socket(ws: WebSocket):
         PRESENCE.disconnected(ws)
 
 
+async def guarded_terminal_write(pane, owner, data, timeout=10):
+    """Keep ownership locked until the actual write thread has finished."""
+    async with pane.input_gate:
+        if pane.owner is not owner:
+            return
+        worker = asyncio.create_task(asyncio.to_thread(pane.write, data))
+        try:
+            await asyncio.wait_for(asyncio.shield(worker), timeout)
+        except TimeoutError:
+            pane.status = 'stopped'
+            if pane.job:
+                pane.job.close()
+            try:
+                await worker
+            except (OSError, EOFError, RuntimeError):
+                pass
+            raise RuntimeError('pane write timed out; pane stopped')
+
+
 @app.websocket('/ws/term/{pane_id}')
 async def terminal_socket(ws: WebSocket, pane_id: str):
     pane = PANES.get(pane_id)
@@ -370,10 +389,12 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
                     await ws.close(code=1009)
                     break
                 try:
-                    async with pane.input_gate:
-                        if pane.owner is queue:
-                            await asyncio.to_thread(pane.write, data.decode('utf-8', errors='replace'))
-                except RuntimeError:
+                    write = asyncio.create_task(guarded_terminal_write(
+                        pane, queue, data.decode('utf-8', errors='replace')))
+                    # A disconnected/cancelled socket must not cancel the gate owner.
+                    write.add_done_callback(lambda task: None if task.cancelled() else task.exception())
+                    await asyncio.shield(write)
+                except (RuntimeError, OSError, EOFError):
                     await ws.close(code=1011)
                     break
             elif message.get('text'):
