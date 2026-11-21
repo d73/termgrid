@@ -21,6 +21,20 @@ SERVER_PYTHON = str(Path(sys.executable).with_name('pythonw.exe')) if os.environ
 
 @unittest.skipUnless(os.environ.get('TERMGRID_TEST_CONPTY') == '1', 'opt-in Windows ConPTY test')
 class ServerIntegrationTest(unittest.TestCase):
+    def test_failed_hidden_start_is_written_to_log(self):
+        with tempfile.TemporaryDirectory(prefix='termgrid-start-fail-', dir=TEMP) as tmp:
+            with socket.socket() as listener:
+                listener.bind(('127.0.0.1', 0))
+                port = listener.getsockname()[1]
+            (Path(tmp) / 'panes.json').write_text('{invalid', encoding='utf-8')
+            env = os.environ | {'TERMGRID_DATA_DIR': tmp, 'TERMGRID_PORT': str(port)}
+            result = subprocess.run([sys.executable, '-m', 'termgrid.control', 'start'], cwd=ROOT, env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=25)
+            self.assertNotEqual(result.returncode, 0)
+            log = (Path(tmp) / 'termgrid.log').read_text(encoding='utf-8')
+            self.assertIn('JSONDecodeError', log)
+
     def test_crash_releases_lock_and_replaces_stale_control_file(self):
         with tempfile.TemporaryDirectory(prefix='termgrid-restart-test-', dir=TEMP) as tmp:
             marker = Path(tmp) / 'child.pid'

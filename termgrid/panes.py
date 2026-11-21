@@ -24,6 +24,7 @@ class Pane:
         self.lock = threading.Lock()
         self.job = None
         self.reader = None
+        self.monitor = None
         self.bridge = None
         self.bridge_env = {}
 
@@ -51,7 +52,7 @@ class Pane:
                 python = python.with_name('python.exe')
             process = spawn([str(python), bootstrap, name, *self.definition['command']],
                             cwd=self.definition['cwd'], dimensions=(30, 100),
-                            env=os.environ | self.bridge_env)
+                            env=os.environ | {'TERM': 'xterm-256color'} | self.bridge_env)
             job.assign(process.pid)
             gate.release()
         except Exception:
@@ -68,13 +69,22 @@ class Pane:
         self.buffer_size = 0
         self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate), daemon=True)
         self.reader.start()
+        self.monitor = threading.Thread(target=self._monitor, args=(self.process, job), daemon=True)
+        self.monitor.start()
+
+    def _monitor(self, process, job):
+        try:
+            process.wait()
+        finally:
+            # A pane may leave descendants alive after its main command exits.
+            job.close()
 
     def _reader(self, process, job, gate):
         try:
-            while process.isalive():
+            while True:
                 text = process.read(4096)
                 if not text:
-                    break
+                    continue
                 data = text.encode('utf-8', errors='replace')
                 self.loop.call_soon_threadsafe(self._publish, data)
         except (EOFError, OSError, RuntimeError):

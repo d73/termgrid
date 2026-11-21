@@ -53,21 +53,26 @@ def start(port: int) -> None:
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
         raise RuntimeError("A Windows project environment with pythonw.exe is required.")
-    subprocess.Popen(
-        [str(pythonw), "-m", "termgrid.service"],
-        cwd=app_root(),
-        env={**os.environ, f"{ENV_PREFIX}_PORT": str(port), f"{ENV_PREFIX}_BACKGROUND": "1"},
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        close_fds=True,
-        creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
-    )
+    log_path = data_root() / f'{APP_NAME}.log'
+    mode = 'wb' if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else 'ab'
+    with log_path.open(mode) as log:
+        child = subprocess.Popen(
+            [str(pythonw), "-m", "termgrid.service"],
+            cwd=app_root(),
+            env={**os.environ, f"{ENV_PREFIX}_PORT": str(port), f"{ENV_PREFIX}_BACKGROUND": "1"},
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            close_fds=True,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
+        )
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if control_request(port, "status"):
             print(f"{APP_NAME} started: http://127.0.0.1:{port}")
             return
+        if child.poll() is not None:
+            raise RuntimeError(f"{APP_NAME} exited during startup. Check {log_path}.")
         time.sleep(0.2)
     raise RuntimeError(
         f"{APP_NAME} did not start. Check the log at {data_root() / f'{APP_NAME}.log'} and that port {port} is free."
