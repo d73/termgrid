@@ -16,9 +16,16 @@ window focus. If setup fails, inspect `data/setup.log`; a missing bootstrap Pyth
 is recorded in `data/launcher.log`. An existing incomplete environment is never
 replaced automatically. Agent panes require the updated sibling agentchattr bridge
 files and its running server.
-The default Launcher is currently a command prompt: unlike ConsoleZ's Launcher,
-it does not yet start the dashboard or Gateway tray helper. Those tasks need a
-follow-up that starts them hidden without activating a window.
+When the Launcher pane starts, it also starts the existing localhost dashboard
+and IB Gateway tray helper if available. It does not open a browser, start Gateway,
+or sign in. These independent services stay running after termgrid closes. The
+dashboard keeps its own network configuration. Set `startSupportServices` to
+`false` on the Launcher in `data/panes.json` to disable these startup tasks; an
+existing Launcher without that field defaults to enabled. Set `TERMGRID_AHK_EXE`
+to the AutoHotkey v2 executable if it is not installed at
+`C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`. Missing components or
+an unrecognized dashboard port are reported in `data/termgrid.log`; dashboard
+startup output goes to `data/launcher-support.log`.
 `stop.bat` refuses to stop running panes; `stop.bat --force` stops them. The control
 scripts stop only a server that proves ownership using its per-instance control file.
 

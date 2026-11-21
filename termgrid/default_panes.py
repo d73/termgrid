@@ -26,6 +26,7 @@ def make_default_panes(project_root, env=None):
             "command": [console, "/d", "/q", "/k"],
             "cwd": str(project_root.parent),
             "autoStart": True,
+            "startSupportServices": True,
         }
     ]
     for pane_id, title, role in [

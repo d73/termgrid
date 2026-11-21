@@ -26,6 +26,7 @@ class DefaultPaneTests(unittest.TestCase):
             panes = make_default_panes(root, env)
             self.assertEqual([p["id"] for p in panes], ["launcher", "claude", "agy", "codex-1", "codex-2"])
             self.assertTrue(all(p["autoStart"] for p in panes))
+            self.assertTrue(panes[0]["startSupportServices"])
             self.assertTrue(all(p["ptyBridge"] for p in panes[1:]))
             self.assertEqual(panes[1]["command"][1], str((agent / "wrapper.py").resolve()))
             self.assertEqual(panes[3]["command"][-3:], ["--", "--no-daemon", "--approve-for-me"])
@@ -42,7 +43,11 @@ class DefaultPaneTests(unittest.TestCase):
             service.DATA = Path(tmp)
             self.addCleanup(setattr, service, "DATA", old)
             base = {"id": "x", "title": "X", "role": "cmd", "command": ["cmd"], "cwd": tmp}
-            for extra in ({"autoStart": "yes"}, {"env": {"TERMGRID_BRIDGE_TOKEN": "override"}}):
+            for extra in (
+                {"autoStart": "yes"},
+                {"startSupportServices": "yes"},
+                {"env": {"TERMGRID_BRIDGE_TOKEN": "override"}},
+            ):
                 (service.DATA / "panes.json").write_text(json.dumps([base | extra]), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     service.load_panes()
