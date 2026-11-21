@@ -37,6 +37,8 @@ folder next to the termgrid folder, or uses `TERMGRID_AGENTCHATTR_DIR` as the fu
 agentchattr checkout. Portable defaults save
 location tokens instead of absolute paths and resolve them when the app starts. Move the folder
 with its `data` directory to retain settings. The archive does not install or update agentchattr.
+Tokens are supported at the beginning of command, working-directory and `pathPrepend` entries;
+tokens inside other strings or environment values are not expanded.
 
 To build the portable archive, use Windows x64 Python 3.13 with PyInstaller 6.16.0,
 `regex==2026.11.15` and the pinned runtime dependencies installed. Download the official

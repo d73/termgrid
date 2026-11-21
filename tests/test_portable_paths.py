@@ -1,6 +1,7 @@
 """Portable defaults are resolved at runtime without persisting machine paths."""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +13,7 @@ from termgrid.default_panes import ensure_default_panes, resolve_portable_panes
 
 class PortablePathsTests(unittest.TestCase):
     def test_defaults_move_and_use_bundled_python(self):
-        with tempfile.TemporaryDirectory(dir=r"C:\Users\DL\Documents\Github\Temp") as tmp:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TERMGRID_TEST_TEMP")) as tmp:
             path = Path(tmp) / "panes.json"
             old_root = Path(tmp) / "old" / "termgrid"
             new_root = Path(tmp) / "new" / "termgrid"
