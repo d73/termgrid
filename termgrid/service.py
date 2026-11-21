@@ -18,6 +18,7 @@ from termgrid.bridge import PaneBridge
 from termgrid.core import Presence, local_headers, token_matches
 from termgrid.default_panes import ensure_default_panes
 from termgrid.panes import Pane
+from termgrid.support_services import start_support_services
 from termgrid.tickets import Tickets
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,6 +32,7 @@ PANES = {}
 SHUTDOWN = None
 CONTROL_TOKEN = None
 SETTINGS_NOTICE = None
+SUPPORT_TASKS = set()
 DEFAULT_SETTINGS = {
     "version": 1,
     "theme": "system",
@@ -119,6 +121,8 @@ def load_panes():
             type(pane["injectDelay"]) not in (int, float) or not 0.5 <= pane["injectDelay"] <= 10
         ):
             raise ValueError("injectDelay must be a number between 0.5 and 10 seconds")
+        if "startSupportServices" in pane and type(pane["startSupportServices"]) is not bool:
+            raise ValueError("startSupportServices must be a boolean")
         prepend = pane.get("pathPrepend", [])
         if not isinstance(prepend, list) or any(
             not isinstance(item, str) or not item or "\x00" in item or os.pathsep in item for item in prepend
@@ -156,6 +160,15 @@ async def cleanup_completed_start(pane, process, bridge):
                 await pane.bridge.close()
                 pane.bridge = None
                 pane.bridge_env = {}
+
+
+def support_task_done(task):
+    SUPPORT_TASKS.discard(task)
+    if not task.cancelled():
+        try:
+            task.result()
+        except Exception:
+            logging.getLogger(__name__).exception("Launcher support services could not be started")
 
 
 async def start_pane(pane):
@@ -225,6 +238,15 @@ async def start_pane(pane):
     worker.add_done_callback(lambda task: None if task.cancelled() else task.exception())
     try:
         await asyncio.shield(worker)
+        if (
+            started
+            and pane.definition.get("id") == "launcher"
+            and pane.definition.get("role") == "launcher"
+            and pane.definition.get("startSupportServices", True) is True
+        ):
+            task = asyncio.create_task(asyncio.to_thread(start_support_services))
+            SUPPORT_TASKS.add(task)
+            task.add_done_callback(support_task_done)
     except asyncio.CancelledError:
         cancelled.set()
         if worker.done() and started:
