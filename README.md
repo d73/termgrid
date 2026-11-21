@@ -24,6 +24,8 @@ scripts stop only a server that proves ownership using its per-instance control 
 
 The data directory defaults to `data/` and may be changed with `TERMGRID_DATA_DIR`.
 Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
+If a terminal write remains blocked even after its process is stopped, its input gate
+stays held and that pane cannot be restarted until the write returns.
 When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and
 Codex 2 with `autoStart: true`, starting them in that order. Set `autoStart` to
 `false` to leave a pane stopped; existing definitions are never replaced.

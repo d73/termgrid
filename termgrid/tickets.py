@@ -1,4 +1,5 @@
 """Short-lived, single-use WebSocket capabilities, scoped to a pane or presence."""
+
 import secrets
 import threading
 import time

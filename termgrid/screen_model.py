@@ -1,10 +1,12 @@
 """Bounded terminal screen reconstruction for agent activity."""
+
 import codecs
 import threading
 
 
 def _switching_screen_type(pyte):
     """Route pyte's parsed events to the active primary or alternate buffer."""
+
     class SwitchingScreen(pyte.Screen):
         def __init__(self, cols, rows):
             # Each buffer is a normal pyte Screen; this subclass is the event listener.
@@ -15,7 +17,7 @@ def _switching_screen_type(pyte):
             self.uncertain = False
 
         def set_mode(self, *modes, **kwargs):
-            if not kwargs.get('private'):
+            if not kwargs.get("private"):
                 self.current.set_mode(*modes, **kwargs)
                 return
             for mode in modes:
@@ -32,7 +34,7 @@ def _switching_screen_type(pyte):
                 self.current = self.alternate
 
         def reset_mode(self, *modes, **kwargs):
-            if not kwargs.get('private'):
+            if not kwargs.get("private"):
                 self.current.reset_mode(*modes, **kwargs)
                 return
             for mode in modes:
@@ -65,9 +67,10 @@ def _switching_screen_type(pyte):
     def forward(name):
         def dispatch(self, *args, **kwargs):
             return getattr(self.current, name)(*args, **kwargs)
+
         return dispatch
 
-    for name in pyte.Stream.events - {'set_mode', 'reset_mode', 'reset'}:
+    for name in pyte.Stream.events - {"set_mode", "reset_mode", "reset"}:
         setattr(SwitchingScreen, name, forward(name))
     return SwitchingScreen
 
@@ -78,7 +81,7 @@ class ScreenModel:
     def __init__(self, cols=100, rows=30):
         self.lock = threading.Lock()
         self.cols, self.rows = cols, rows
-        self.decoder = codecs.getincrementaldecoder('utf-8')('replace')
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.valid = False
         self.failed = False
         try:
@@ -122,6 +125,9 @@ class ScreenModel:
     def snapshot(self):
         with self.lock:
             if not self.valid or self.screen is None:
-                return {'type': 'screen', 'valid': False, 'rows': []}
-            return {'type': 'screen', 'valid': True,
-                    'rows': [row[:self.cols] for row in self.screen.current.display[:self.rows]]}
+                return {"type": "screen", "valid": False, "rows": []}
+            return {
+                "type": "screen",
+                "valid": True,
+                "rows": [row[: self.cols] for row in self.screen.current.display[: self.rows]],
+            }

@@ -1,30 +1,31 @@
 """Ownership stays locked while a timed-out write thread is unwinding."""
+
 import asyncio
 import threading
 import unittest
 from unittest.mock import AsyncMock
 
-from termgrid.panes import Pane
 from termgrid import service
+from termgrid.panes import Pane
 from termgrid.service import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
     async def test_late_cleanup_does_not_touch_replacement_start(self):
-        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd'}, asyncio.get_running_loop())
+        pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
         old_process, old_bridge = object(), AsyncMock()
         new_process, new_bridge = object(), AsyncMock()
         pane.process, pane.bridge = old_process, old_bridge
         await pane.input_gate.acquire()
         cleanup = asyncio.create_task(service.cleanup_completed_start(pane, old_process, old_bridge))
         try:
-            await asyncio.sleep(.02)
+            await asyncio.sleep(0.02)
             self.assertFalse(cleanup.done())
             pane.process, pane.bridge = new_process, new_bridge
-            pane.status = 'running'
+            pane.status = "running"
             pane.input_gate.release()
             await cleanup
-            self.assertEqual(pane.status, 'running')
+            self.assertEqual(pane.status, "running")
             self.assertIs(pane.bridge, new_bridge)
             new_bridge.close.assert_not_awaited()
             old_bridge.close.assert_not_awaited()
@@ -34,69 +35,70 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(cleanup, return_exceptions=True)
 
     async def test_cancel_while_waiting_does_not_touch_existing_bridge(self):
-        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test'], 'ptyBridge': True},
-                    asyncio.get_running_loop())
+        pane = Pane(
+            {"id": "x", "title": "X", "role": "cmd", "command": ["test"], "ptyBridge": True}, asyncio.get_running_loop()
+        )
         bridge = pane.bridge = AsyncMock()
-        pane.bridge_env = {'TOKEN': 'existing'}
+        pane.bridge_env = {"TOKEN": "existing"}
         await pane.input_gate.acquire()
         task = asyncio.create_task(service.start_pane(pane))
-        await asyncio.sleep(.02)
+        await asyncio.sleep(0.02)
         task.cancel()
         pane.input_gate.release()
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertIs(pane.bridge, bridge)
-        self.assertEqual(pane.bridge_env, {'TOKEN': 'existing'})
+        self.assertEqual(pane.bridge_env, {"TOKEN": "existing"})
         bridge.close.assert_not_awaited()
         self.assertFalse(pane.input_gate.locked())
 
     async def test_cancelled_start_keeps_gate_until_worker_stops_pane(self):
         entered, finish = threading.Event(), threading.Event()
-        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())
+        pane = Pane({"id": "x", "title": "X", "role": "cmd", "command": ["test"]}, asyncio.get_running_loop())
 
         def start(*, input_gate_held=False):
             self.assertTrue(input_gate_held)
             entered.set()
             finish.wait(3)
-            pane.status = 'running'
+            pane.status = "running"
 
         pane.start = start
-        pane.stop = lambda: setattr(pane, 'status', 'stopped')
+        pane.stop = lambda: setattr(pane, "status", "stopped")
         task = asyncio.create_task(service.start_pane(pane))
         try:
             self.assertTrue(await asyncio.to_thread(entered.wait, 1))
             task.cancel()
-            await asyncio.sleep(.02)
+            await asyncio.sleep(0.02)
             self.assertTrue(pane.input_gate.locked())
-            with self.assertRaisesRegex(RuntimeError, 'input is still in progress'):
+            with self.assertRaisesRegex(RuntimeError, "input is still in progress"):
                 await service.start_pane(pane)
             self.assertTrue(pane.input_gate.locked())
             finish.set()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-            self.assertEqual(pane.status, 'stopped')
+            self.assertEqual(pane.status, "stopped")
             self.assertFalse(pane.input_gate.locked())
         finally:
             finish.set()
             await asyncio.gather(task, return_exceptions=True)
 
     async def test_start_waits_for_a_short_write(self):
-        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())
-        pane.start = lambda **kwargs: setattr(pane, 'status', 'running')
-        service.PANES['x'] = pane
+        pane = Pane({"id": "x", "title": "X", "role": "cmd", "command": ["test"]}, asyncio.get_running_loop())
+        pane.start = lambda **kwargs: setattr(pane, "status", "running")
+        service.PANES["x"] = pane
         await pane.input_gate.acquire()
-        task = asyncio.create_task(service.pane_action('x', 'start'))
+        task = asyncio.create_task(service.pane_action("x", "start"))
         try:
-            await asyncio.sleep(.02)
+            await asyncio.sleep(0.02)
             self.assertFalse(task.done())
             pane.input_gate.release()
             result = await asyncio.wait_for(task, 1)
-            self.assertEqual(result['pane']['status'], 'running')
+            self.assertEqual(result["pane"]["status"], "running")
         finally:
             if pane.input_gate.locked():
                 pane.input_gate.release()
             await asyncio.gather(task, return_exceptions=True)
-            service.PANES.pop('x', None)
+            service.PANES.pop("x", None)
 
     async def test_timeout_closes_job_and_waits_for_writer(self):
         started, closed, finish = threading.Event(), threading.Event(), threading.Event()
@@ -106,33 +108,33 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
                 started.set()
                 closed.wait(2)
                 finish.wait(2)
-                raise OSError('pipe closed')
+                raise OSError("pipe closed")
 
         class Job:
             def close(self):
                 closed.set()
 
-        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd'}, asyncio.get_running_loop())
-        pane.status, pane.process, pane.job = 'running', Process(), Job()
+        pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
+        pane.status, pane.process, pane.job = "running", Process(), Job()
         owner = pane.owner = object()
-        task = asyncio.create_task(guarded_terminal_write(pane, owner, 'x', timeout=.05))
+        task = asyncio.create_task(guarded_terminal_write(pane, owner, "x", timeout=0.05))
         try:
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
             self.assertTrue(await asyncio.to_thread(closed.wait, 1))
-            self.assertEqual(pane.status, 'stopped')
+            self.assertEqual(pane.status, "stopped")
             self.assertTrue(pane.input_gate.locked())
-            with self.assertRaisesRegex(RuntimeError, 'input is still in progress'):
+            with self.assertRaisesRegex(RuntimeError, "input is still in progress"):
                 pane.start()
             waiter = asyncio.create_task(pane.input_gate.acquire())
-            await asyncio.sleep(.02)
+            await asyncio.sleep(0.02)
             self.assertFalse(waiter.done())
             finish.set()
-            with self.assertRaisesRegex(RuntimeError, 'timed out'):
+            with self.assertRaisesRegex(RuntimeError, "timed out"):
                 await task
             await asyncio.wait_for(waiter, 1)
             pane.input_gate.release()
-            with self.assertRaisesRegex(RuntimeError, 'not running'):
-                pane.write('later')
+            with self.assertRaisesRegex(RuntimeError, "not running"):
+                pane.write("later")
         finally:
             finish.set()
             await asyncio.gather(task, return_exceptions=True)
