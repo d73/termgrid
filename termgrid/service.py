@@ -1,6 +1,7 @@
 """Termgrid's guarded loopback API and PTY WebSocket transport."""
 import asyncio
 import json
+import logging
 import os
 import re
 import secrets
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from termgrid.core import Presence, local_headers, token_matches
 from termgrid.bridge import PaneBridge
+from termgrid.default_panes import ensure_default_panes
 from termgrid.panes import Pane
 from termgrid.tickets import Tickets
 
@@ -97,9 +99,17 @@ def load_panes():
         if not isinstance(pane.get('command'), list) or not pane['command'] or not all(isinstance(x, str) and x for x in pane['command']):
             raise ValueError('pane command must be a nonempty argument list')
         if not isinstance(pane.get('cwd'), str) or not Path(pane['cwd']).is_dir():
-            raise ValueError('pane cwd must be an existing directory')
+            raise ValueError(f"pane {pane['id']} working directory is missing: {pane.get('cwd')}")
         if 'ptyBridge' in pane and type(pane['ptyBridge']) is not bool:
             raise ValueError('ptyBridge must be a boolean')
+        if 'autoStart' in pane and type(pane['autoStart']) is not bool:
+            raise ValueError('autoStart must be a boolean')
+        prepend = pane.get('pathPrepend', [])
+        if not isinstance(prepend, list) or any(not isinstance(item, str) or not item or '\x00' in item or os.pathsep in item for item in prepend):
+            raise ValueError('pathPrepend must be a list of valid paths')
+        env = pane.get('env', {})
+        if not isinstance(env, dict) or any(not isinstance(k, str) or not k or '=' in k or '\x00' in k or not isinstance(v, str) or '\x00' in v or k.upper() in ('TERMGRID_BRIDGE_PORT', 'TERMGRID_BRIDGE_TOKEN') for k, v in env.items()):
+            raise ValueError('invalid pane environment')
     return value
 
 
@@ -109,6 +119,44 @@ async def presence_watch():
         if PRESENCE.expired() and SHUTDOWN:
             SHUTDOWN()
             return
+
+
+async def start_pane(pane):
+    """Start one pane and its optional authenticated bridge; clean up on failure."""
+    if pane.process and pane.process.isalive():
+        raise RuntimeError('pane is still running or stopping')
+    command = pane.definition['command']
+    if pane.definition.get('ptyBridge') and len(command) > 1 and Path(command[1]).name.lower() == 'wrapper.py':
+        wrapper = Path(command[1])
+        for required in (Path(command[0]), wrapper, wrapper.with_name('wrapper_pty.py'),
+                         wrapper.with_name('pty_bridge.py'), wrapper.with_name('pty_activity.py')):
+            if not required.is_file():
+                raise RuntimeError(f'Agentchattr bridge prerequisite is missing: {required}. Update agentchattr and restart its server.')
+    if pane.definition.get('ptyBridge') is True:
+        if pane.bridge:
+            await pane.bridge.close()
+        pane.bridge = PaneBridge(pane)
+        pane.bridge_env = await pane.bridge.start()
+    try:
+        await asyncio.to_thread(pane.start)
+    except Exception:
+        if pane.bridge:
+            await pane.bridge.close()
+            pane.bridge = None
+            pane.bridge_env = {}
+        raise
+
+
+async def start_automatic(panes):
+    """Start only explicitly enabled panes, in order; keep the app usable on failure."""
+    for pane in panes:
+        if pane.definition.get('autoStart') is not True:
+            continue
+        try:
+            await start_pane(pane)
+        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+            logging.getLogger(__name__).error('Auto-start failed for pane %s: %s', pane.definition['id'], exc)
+        await asyncio.sleep(.5)
 
 
 @asynccontextmanager
@@ -121,13 +169,17 @@ async def lifespan(_app):
         settings_load(repair=True)
     except HTTPException:
         pass  # Preserve newer or unrepairable files; later API calls report the error.
+    ensure_default_panes(DATA / 'panes.json', ROOT)
     for definition in load_panes():
         PANES[definition['id']] = Pane(definition, loop)
-    task = asyncio.create_task(presence_watch())
+    task = None
     try:
+        await start_automatic(PANES.values())
+        task = asyncio.create_task(presence_watch())
         yield
     finally:
-        task.cancel()
+        if task:
+            task.cancel()
         for pane in PANES.values():
             pane.stop()
             if pane.bridge:
@@ -246,19 +298,7 @@ async def pane_action(pane_id: str, action: str):
                     break
                 await asyncio.sleep(.1)
         if action in ('start', 'restart'):
-            if pane.definition.get('ptyBridge') is True:
-                if pane.bridge:
-                    await pane.bridge.close()
-                pane.bridge = PaneBridge(pane)
-                pane.bridge_env = await pane.bridge.start()
-            try:
-                pane.start()
-            except Exception:
-                if pane.bridge:
-                    await pane.bridge.close()
-                    pane.bridge = None
-                    pane.bridge_env = {}
-                raise
+            await start_pane(pane)
     except (OSError, RuntimeError, ValueError, ImportError) as exc:
         raise HTTPException(409, f'Pane action failed: {exc}') from exc
     return {'pane': pane.snapshot()}

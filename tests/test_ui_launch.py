@@ -56,6 +56,8 @@ class UiLaunchProbe(unittest.TestCase):
         user.IsIconic.restype = wintypes.BOOL
         user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         with tempfile.TemporaryDirectory(prefix='termgrid-ui-test-', dir=TEMP) as tmp:
+            # This launch test must never start the user's actual agent sessions.
+            (Path(tmp) / 'panes.json').write_text('[]', encoding='utf-8')
             with socket.socket() as probe:
                 probe.bind(('127.0.0.1', 0))
                 port = probe.getsockname()[1]

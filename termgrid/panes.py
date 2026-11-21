@@ -54,9 +54,18 @@ class Pane:
             python = Path(sys.executable)
             if python.name.lower() == 'pythonw.exe':
                 python = python.with_name('python.exe')
+            environment = os.environ.copy()
+            environment.pop('TERMGRID_BRIDGE_PORT', None)
+            environment.pop('TERMGRID_BRIDGE_TOKEN', None)
+            environment.update(self.definition.get('env', {}))
+            environment['TERM'] = 'xterm-256color'
+            prepend = self.definition.get('pathPrepend', [])
+            if prepend:
+                environment['PATH'] = os.pathsep.join([*prepend, environment.get('PATH', '')])
+            environment.update(self.bridge_env)
             process = spawn([str(python), bootstrap, name, *self.definition['command']],
                             cwd=self.definition['cwd'], dimensions=(30, 100),
-                            env=os.environ | {'TERM': 'xterm-256color'} | self.bridge_env)
+                            env=environment)
             job.assign(process.pid)
             gate.release()
         except Exception:

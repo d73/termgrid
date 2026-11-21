@@ -11,6 +11,12 @@ from termgrid import service
 
 class ServiceSecurityTests(unittest.TestCase):
     def setUp(self):
+        temporary = tempfile.TemporaryDirectory(dir=r'C:\Users\DL\Documents\Github\Temp')
+        self.addCleanup(temporary.cleanup)
+        old_data = service.DATA
+        service.DATA = Path(temporary.name)
+        self.addCleanup(setattr, service, 'DATA', old_data)
+        (service.DATA / 'panes.json').write_text('[]', encoding='utf-8')
         self.client = TestClient(service.app, base_url='http://127.0.0.1:8791', client=('127.0.0.1', 12345))
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
