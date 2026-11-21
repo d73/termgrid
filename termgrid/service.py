@@ -121,6 +121,17 @@ async def presence_watch():
             return
 
 
+async def cleanup_completed_start(pane, process, bridge):
+    """Stop only the canceled start, never a replacement using the same pane."""
+    async with pane.input_gate:
+        if pane.process is process and pane.bridge is bridge:
+            pane.stop()
+            if pane.bridge:
+                await pane.bridge.close()
+                pane.bridge = None
+                pane.bridge_env = {}
+
+
 async def start_pane(pane):
     """Start one pane and its optional authenticated bridge; clean up on failure."""
     if pane.process and pane.process.isalive():
@@ -134,9 +145,11 @@ async def start_pane(pane):
                 raise RuntimeError(f'Agentchattr bridge prerequisite is missing: {required}. Update agentchattr and restart its server.')
     cancelled = asyncio.Event()
     started = False
+    started_process = None
+    started_bridge = None
 
     async def finish_start():
-        nonlocal started
+        nonlocal started, started_process, started_bridge
         try:
             await asyncio.wait_for(pane.input_gate.acquire(), 1)
         except TimeoutError as exc:
@@ -156,6 +169,8 @@ async def start_pane(pane):
                     return
                 await asyncio.to_thread(pane.start, input_gate_held=True)
                 started = True
+                started_process = pane.process
+                started_bridge = pane.bridge
             except BaseException:
                 if pane.bridge:
                     await pane.bridge.close()
@@ -179,11 +194,9 @@ async def start_pane(pane):
     except asyncio.CancelledError:
         cancelled.set()
         if worker.done() and started:
-            pane.stop()
-            if pane.bridge:
-                await pane.bridge.close()
-                pane.bridge = None
-                pane.bridge_env = {}
+            cleanup = asyncio.create_task(cleanup_completed_start(pane, started_process, started_bridge))
+            cleanup.add_done_callback(lambda task: None if task.cancelled() else task.exception())
+            await asyncio.shield(cleanup)
         try:
             await asyncio.shield(worker)
         except Exception:
