@@ -72,7 +72,6 @@ class IsolatedSupportTests(unittest.TestCase):
             )
             (dashboard / "launch.js").write_text(probe, encoding="utf-8")
             (gateway / "gateway-tray.ahk").write_text(probe, encoding="utf-8")
-            (gateway / "gateway-port-check.ps1").touch()
             executable = getattr(sys, "_base_executable", sys.executable)
             env = {"TERMGRID_NODE_EXE": executable, "TERMGRID_AHK_EXE": executable}
             real_popen = subprocess.Popen

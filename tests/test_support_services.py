@@ -78,7 +78,6 @@ class SupportServiceTests(unittest.TestCase):
             gateway.mkdir()
             helper = gateway / "gateway-tray.ahk"
             helper.touch()
-            (gateway / "gateway-port-check.ps1").touch()
             ahk = Path(tmp) / "AutoHotkey64.exe"
             ahk.touch()
             with patch.object(support_services.subprocess, "Popen") as spawn:

@@ -42,9 +42,8 @@ def listening(port):
 def start_gateway_tray(root, env):
     """Start the single-instance helper only; never launch or sign in to Gateway."""
     helper = Path(env.get("TERMGRID_GATEWAY_HELPER") or root.parent / "ibkr-launcher" / "gateway-tray.ahk")
-    port_check = helper.with_name("gateway-port-check.ps1")
     ahk = Path(env.get("TERMGRID_AHK_EXE") or r"C:\Apps\AutoHotkey\v2\AutoHotkey64.exe")
-    missing = [str(path) for path in (ahk, helper, port_check) if not path.is_file()]
+    missing = [str(path) for path in (ahk, helper) if not path.is_file()]
     if missing:
         LOG.warning("Gateway tray helper was not started; check the missing paths: %s", ", ".join(missing))
         return

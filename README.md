@@ -21,7 +21,9 @@ and IB Gateway tray helper if available. It does not open a browser, start Gatew
 or sign in. These independent services stay running after termgrid closes. The
 dashboard keeps its own network configuration. Set `startSupportServices` to
 `false` on the Launcher in `data/panes.json` to disable these startup tasks; an
-existing Launcher without that field defaults to enabled. Missing components or
+existing Launcher without that field defaults to enabled. Set `TERMGRID_AHK_EXE`
+to the AutoHotkey v2 executable if it is not installed at
+`C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`. Missing components or
 an unrecognized dashboard port are reported in `data/termgrid.log`; dashboard
 startup output goes to `data/launcher-support.log`.
 `stop.bat` refuses to stop running panes; `stop.bat --force` stops them. The control
