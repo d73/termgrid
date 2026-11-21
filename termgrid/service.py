@@ -142,10 +142,39 @@ async def start_pane(pane):
             await asyncio.wait_for(pane.input_gate.acquire(), 1)
         except TimeoutError as exc:
             raise RuntimeError('pane input is still in progress') from exc
+        cancelled = asyncio.Event()
+
+        async def finish_start():
+            try:
+                await asyncio.to_thread(pane.start, input_gate_held=True)
+            finally:
+                try:
+                    if cancelled.is_set():
+                        pane.stop()
+                        if pane.bridge:
+                            await pane.bridge.close()
+                            pane.bridge = None
+                            pane.bridge_env = {}
+                finally:
+                    pane.input_gate.release()
+
+        worker = asyncio.create_task(finish_start())
+        worker.add_done_callback(lambda task: None if task.cancelled() else task.exception())
         try:
-            await asyncio.to_thread(pane.start, input_gate_held=True)
-        finally:
-            pane.input_gate.release()
+            await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            cancelled.set()
+            if worker.done():
+                pane.stop()
+                if pane.bridge:
+                    await pane.bridge.close()
+                    pane.bridge = None
+                    pane.bridge_env = {}
+            try:
+                await asyncio.shield(worker)
+            except Exception:
+                pass  # The cancelled caller receives cancellation after cleanup.
+            raise
     except Exception:
         if pane.bridge:
             await pane.bridge.close()

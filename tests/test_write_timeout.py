@@ -9,6 +9,36 @@ from termgrid.service import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancelled_start_keeps_gate_until_worker_stops_pane(self):
+        entered, finish = threading.Event(), threading.Event()
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())
+
+        def start(*, input_gate_held=False):
+            self.assertTrue(input_gate_held)
+            entered.set()
+            finish.wait(3)
+            pane.status = 'running'
+
+        pane.start = start
+        pane.stop = lambda: setattr(pane, 'status', 'stopped')
+        task = asyncio.create_task(service.start_pane(pane))
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+            task.cancel()
+            await asyncio.sleep(.02)
+            self.assertTrue(pane.input_gate.locked())
+            with self.assertRaisesRegex(RuntimeError, 'input is still in progress'):
+                await service.start_pane(pane)
+            self.assertTrue(pane.input_gate.locked())
+            finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(pane.status, 'stopped')
+            self.assertFalse(pane.input_gate.locked())
+        finally:
+            finish.set()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_start_waits_for_a_short_write(self):
         pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())
         pane.start = lambda **kwargs: setattr(pane, 'status', 'running')
