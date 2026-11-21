@@ -35,7 +35,9 @@ class Pane:
     def snapshot(self):
         return {key: self.definition[key] for key in ('id', 'title', 'role')} | {'status': self.status}
 
-    def start(self):
+    def start(self, *, input_gate_held=False):
+        if self.input_gate.locked() and not input_gate_held:
+            raise RuntimeError('pane input is still in progress')
         if self.process and self.process.isalive():
             raise RuntimeError('pane is still running or stopping')
         if self.spawn is None:

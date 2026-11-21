@@ -13,6 +13,25 @@ from termgrid.panes import Pane
 
 @unittest.skipUnless(os.environ.get('TERMGRID_TEST_CONPTY') == '1', 'opt-in Windows ConPTY test')
 class ConPTYTest(unittest.IsolatedAsyncioTestCase):
+    async def test_job_close_unblocks_a_blocked_conpty_write(self):
+        from termgrid.service import guarded_terminal_write
+
+        pane = Pane({'id': 'blocked', 'title': 'Blocked', 'role': 'cmd',
+                     'command': [sys.executable, '-c', 'import time; time.sleep(60)'],
+                     'cwd': os.environ['TEMP']}, asyncio.get_running_loop())
+        pane.start()
+        pane.owner = object()
+        try:
+            # The child never reads stdin; a payload exceeding pipe buffers should block.
+            with self.assertRaisesRegex(RuntimeError, 'timed out'):
+                await asyncio.wait_for(guarded_terminal_write(pane, pane.owner, 'x' * (16 * 1024 * 1024), .5), 10)
+            self.assertEqual(pane.status, 'stopped')
+            self.assertFalse(pane.input_gate.locked())
+        finally:
+            pane.job.close()
+            if pane.reader:
+                await asyncio.to_thread(pane.reader.join, 5)
+
     async def test_short_lived_command_output_is_drained_before_exit(self):
         pane = Pane({'id': 'short', 'title': 'Short', 'role': 'cmd',
                      'command': [r'C:\Windows\System32\cmd.exe', '/Q', '/C', 'echo', 'TERMGRID_SHORT_OUTPUT'],
