@@ -138,7 +138,14 @@ async def start_pane(pane):
         pane.bridge = PaneBridge(pane)
         pane.bridge_env = await pane.bridge.start()
     try:
-        await asyncio.to_thread(pane.start)
+        try:
+            await asyncio.wait_for(pane.input_gate.acquire(), 1)
+        except TimeoutError as exc:
+            raise RuntimeError('pane input is still in progress') from exc
+        try:
+            await asyncio.to_thread(pane.start, input_gate_held=True)
+        finally:
+            pane.input_gate.release()
     except Exception:
         if pane.bridge:
             await pane.bridge.close()
@@ -341,7 +348,8 @@ async def guarded_terminal_write(pane, owner, data, timeout=10):
                 pane.job.close()
             try:
                 await worker
-            except (OSError, EOFError, RuntimeError):
+            except Exception:
+                # pywinpty raises WinptyError when closing the job aborts I/O.
                 pass
             raise RuntimeError('pane write timed out; pane stopped')
 

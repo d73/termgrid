@@ -4,10 +4,29 @@ import threading
 import unittest
 
 from termgrid.panes import Pane
+from termgrid import service
 from termgrid.service import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_start_waits_for_a_short_write(self):
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['test']}, asyncio.get_running_loop())
+        pane.start = lambda **kwargs: setattr(pane, 'status', 'running')
+        service.PANES['x'] = pane
+        await pane.input_gate.acquire()
+        task = asyncio.create_task(service.pane_action('x', 'start'))
+        try:
+            await asyncio.sleep(.02)
+            self.assertFalse(task.done())
+            pane.input_gate.release()
+            result = await asyncio.wait_for(task, 1)
+            self.assertEqual(result['pane']['status'], 'running')
+        finally:
+            if pane.input_gate.locked():
+                pane.input_gate.release()
+            await asyncio.gather(task, return_exceptions=True)
+            service.PANES.pop('x', None)
+
     async def test_timeout_closes_job_and_waits_for_writer(self):
         started, closed, finish = threading.Event(), threading.Event(), threading.Event()
 
