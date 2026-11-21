@@ -6,3 +6,5 @@
   The upstream licenses accompany the vendored assets in `static/vendor/LICENSE-*.txt`.
 - [pyte 0.8.2](https://github.com/selectel/pyte) is optional and unmodified, licensed under LGPL-3.0. The portable onedir build must keep pyte as a separate, replaceable importable package, include its license and notices, and be checked before release; that packaging has not yet been verified.
 - [wcwidth](https://github.com/jquast/wcwidth), a pyte dependency, is MIT licensed. Include its license and notices in the portable distribution.
+- The portable bundle includes CPython 3.13.13 and its license in `_bootstrap/LICENSE.txt`.
+- The portable wrapper runtime includes `regex` 2026.11.15 and its license in `_bootstrap/regex-LICENSE.txt`.

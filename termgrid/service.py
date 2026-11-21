@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import secrets
+import sys
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from termgrid.bridge import PaneBridge
 from termgrid.core import Presence, local_headers, token_matches
-from termgrid.default_panes import ensure_default_panes
+from termgrid.default_panes import ensure_default_panes, resolve_portable_panes
 from termgrid.panes import Pane
 from termgrid.paths import app_root
 from termgrid.support_services import start_support_services
@@ -97,6 +98,8 @@ def load_panes():
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, list) or len(value) > 32:
         raise ValueError("panes.json must be a list of at most 32 panes")
+    if getattr(sys, "frozen", False):
+        value = resolve_portable_panes(value, ROOT)
     ids = set()
     for pane in value:
         if not isinstance(pane, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", pane.get("id", "")):
@@ -283,7 +286,7 @@ async def lifespan(_app):
         settings_load(repair=True)
     except HTTPException:
         pass  # Preserve newer or unrepairable files; later API calls report the error.
-    ensure_default_panes(DATA / "panes.json", ROOT)
+    ensure_default_panes(DATA / "panes.json", ROOT, portable=getattr(sys, "frozen", False))
     for definition in load_panes():
         PANES[definition["id"]] = Pane(definition, loop)
     task = None

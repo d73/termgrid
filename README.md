@@ -31,6 +31,11 @@ scripts stop only a server that proves ownership using its per-instance control 
 
 The data directory defaults to `data/` and may be changed with `TERMGRID_DATA_DIR`.
 Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
+The portable archive contains Python and the server runtime. Agent panes additionally need
+agentchattr and the agent CLIs installed and configured; by default it finds the agentchattr
+folder next to the termgrid folder, or uses `TERMGRID_AGENTCHATTR_DIR`. Portable defaults save
+location tokens instead of absolute paths and resolve them when the app starts. Move the folder
+with its `data` directory to retain settings. The archive does not install or update agentchattr.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
 When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and

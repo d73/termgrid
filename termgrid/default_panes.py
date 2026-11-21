@@ -54,7 +54,84 @@ def make_default_panes(project_root, env=None):
     return panes
 
 
-def ensure_default_panes(path, project_root, env=None):
+def portable_default_panes():
+    """Keep machine-specific integrations as runtime tokens, never saved absolute paths."""
+    panes = [
+        {
+            "id": "launcher",
+            "title": "Launcher",
+            "role": "launcher",
+            "command": ["${SYSTEMROOT}/System32/cmd.exe", "/d", "/q", "/k"],
+            "cwd": "${WORKSPACE}",
+            "autoStart": True,
+            "startSupportServices": True,
+        }
+    ]
+    for pane_id, title, role in [
+        ("claude", "Claude", "claude"),
+        ("agy", "Agy", "antigravity"),
+        ("codex-1", "Codex 1", "codex"),
+        ("codex-2", "Codex 2", "codex"),
+    ]:
+        command = [
+            "${APP}/_bootstrap/python.exe",
+            "${APP}/_bootstrap/wrapper_runner.py",
+            "${AGENTCHATTR}/wrapper.py",
+            role,
+            "--label",
+            title,
+        ]
+        if role == "codex":
+            command += ["--", "--no-daemon", "--approve-for-me"]
+        panes.append(
+            {
+                "id": pane_id,
+                "title": title,
+                "role": role,
+                "command": command,
+                "cwd": "${WORKSPACE}",
+                "ptyBridge": True,
+                "autoStart": True,
+                "pathPrepend": ["${USERPROFILE}/.local/bin", "${LOCALAPPDATA}/agy/bin"],
+                "env": {"AGY_CLI_DISABLE_AUTO_UPDATE": "true"},
+            }
+        )
+    return panes
+
+
+def resolve_portable_panes(panes, project_root, env=None):
+    """Resolve known location tokens in memory; never rewrite the saved file."""
+    env = os.environ if env is None else env
+    root = Path(project_root).resolve()
+    values = {
+        "${APP}": str(root),
+        "${WORKSPACE}": str(root.parent),
+        "${AGENTCHATTR}": str(Path(env.get("TERMGRID_AGENTCHATTR_DIR") or root.parent / "agentchattr").resolve()),
+        "${SYSTEMROOT}": env.get("SystemRoot", r"C:\Windows"),
+        "${USERPROFILE}": env.get("USERPROFILE") or str(Path.home()),
+        "${LOCALAPPDATA}": env.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local"),
+    }
+
+    def resolve(value):
+        if isinstance(value, str):
+            for token, replacement in values.items():
+                if value.startswith(token):
+                    return value.replace(token, replacement, 1)
+        return value
+
+    for pane in panes:
+        if not isinstance(pane, dict):
+            continue
+        if isinstance(pane.get("command"), list):
+            pane["command"] = [resolve(item) for item in pane["command"]]
+        if "cwd" in pane:
+            pane["cwd"] = resolve(pane["cwd"])
+        if isinstance(pane.get("pathPrepend"), list):
+            pane["pathPrepend"] = [resolve(item) for item in pane["pathPrepend"]]
+    return panes
+
+
+def ensure_default_panes(path, project_root, env=None, portable=False):
     """Create defaults once; a pre-existing file is never modified or replaced."""
     path = Path(path)
     if path.exists():
@@ -64,7 +141,7 @@ def ensure_default_panes(path, project_root, env=None):
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as file:
             temp_name = file.name
-            json.dump(make_default_panes(project_root, env), file, indent=2)
+            json.dump(portable_default_panes() if portable else make_default_panes(project_root, env), file, indent=2)
             file.write("\n")
         try:
             # On Windows rename fails if the destination exists, including when

@@ -108,6 +108,8 @@ Still open: mockup approval (Approved / Not Approved).
 
 ## Exceptions to the template
 
+- The portable application includes its own Python runtime, but the agent panes integrate with a separately running agentchattr checkout and installed agent CLIs. Those services, their own configuration and credentials are outside the bundle; the bundle does not install them. Portable pane defaults store location tokens and resolve them at runtime.
+
 - Idle shutdown is replaced by stop-on-close with a 10 s reconnect grace (Derek's decision), instead of a configurable idle timer.
 - No LAN mode at all (stricter than the template).
 - A one-time WebSocket ticket in place of a token header (browser limitation).

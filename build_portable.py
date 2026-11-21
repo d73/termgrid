@@ -2,6 +2,8 @@
 
 import argparse
 import hashlib
+import importlib.metadata
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -24,6 +26,8 @@ def main():
     digest = hashlib.sha256(args.python_embed.read_bytes()).hexdigest()
     if digest != "8766a8775746235e23cf5aee5027ab1060bb981d93110577adcf3508aa0cbd55":
         raise ValueError("Embedded Python archive does not match the expected SHA-256")
+    if importlib.metadata.version("regex") != "2026.11.15":
+        raise ValueError("The build environment must contain regex==2026.11.15")
     with tempfile.TemporaryDirectory(prefix="termgrid-build-", dir=args.output) as temporary:
         build = Path(temporary)
         subprocess.run(
@@ -47,11 +51,30 @@ def main():
         with ZipFile(args.python_embed) as source:
             source.extractall(bootstrap)
         shutil.copy2(ROOT / "termgrid" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
+        shutil.copy2(ROOT / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
+        for action in ("start", "stop"):
+            (bundle / f"{action}.bat").write_bytes(
+                f'@echo off\r\n"%~dp0termgrid-service.exe" --control {action} %*\r\nexit /b %errorlevel%\r\n'.encode()
+            )
+        (bundle / "restart.bat").write_bytes(
+            b'@echo off\r\ncall "%~dp0stop.bat" %*\r\nif errorlevel 1 exit /b %errorlevel%\r\n'
+            b'call "%~dp0start.bat"\r\nexit /b %errorlevel%\r\n'
+        )
+        regex_path = Path(importlib.util.find_spec("regex").origin).parent
+        shutil.copytree(regex_path, bootstrap / "regex", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        regex_dist = importlib.metadata.distribution("regex")
+        for item in regex_dist.files or []:
+            if "license" in str(item).lower() and str(item).startswith("regex-"):
+                license_path = Path(regex_dist.locate_file(item))
+                if license_path.is_file():
+                    shutil.copy2(license_path, bootstrap / "regex-LICENSE.txt")
+                    break
         for required in (
             "termgrid.exe",
             "termgrid-service.exe",
             "_bootstrap/python.exe",
             "_bootstrap/LICENSE.txt",
+            "_bootstrap/regex-LICENSE.txt",
             "_internal/pyte/__init__.py",
             "_internal/pyte-0.8.2.dist-info/LICENSE",
         ):
