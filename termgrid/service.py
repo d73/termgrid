@@ -115,6 +115,10 @@ def load_panes():
             raise ValueError("ptyBridge must be a boolean")
         if "autoStart" in pane and type(pane["autoStart"]) is not bool:
             raise ValueError("autoStart must be a boolean")
+        if "injectDelay" in pane and (
+            type(pane["injectDelay"]) not in (int, float) or not 0.5 <= pane["injectDelay"] <= 10
+        ):
+            raise ValueError("injectDelay must be a number between 0.5 and 10 seconds")
         prepend = pane.get("pathPrepend", [])
         if not isinstance(prepend, list) or any(
             not isinstance(item, str) or not item or "\x00" in item or os.pathsep in item for item in prepend
