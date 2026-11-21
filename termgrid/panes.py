@@ -155,6 +155,9 @@ class Pane:
                 self.process.setwinsize(rows, cols)
 
     def inject(self, text):
+        # Untrusted chat text must not contain terminal control characters or
+        # terminate bracketed paste early. Flatten line breaks to preserve words.
+        text = ''.join(' ' if ord(c) < 32 or 127 <= ord(c) <= 159 else c for c in text)
         # Hold the same lock as interactive typing so it cannot split a paste.
         with self.lock:
             process = self.process

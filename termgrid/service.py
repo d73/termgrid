@@ -324,7 +324,7 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
                     await ws.close(code=1009)
                     break
                 try:
-                    pane.write(data.decode('utf-8', errors='replace'))
+                    await asyncio.to_thread(pane.write, data.decode('utf-8', errors='replace'))
                 except RuntimeError:
                     await ws.close(code=1011)
                     break
@@ -340,7 +340,7 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
                     elif 'resize' in event and pane.owner is queue:
                         cols, rows = event['resize']
                         if type(cols) is int and type(rows) is int and 2 <= cols <= 500 and 1 <= rows <= 300:
-                            pane.resize(cols, rows)
+                            await asyncio.to_thread(pane.resize, cols, rows)
                 except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                     await ws.close(code=1003)
                     break
