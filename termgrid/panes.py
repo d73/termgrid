@@ -7,6 +7,7 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
+from termgrid.screen_model import ScreenModel
 
 
 class Pane:
@@ -29,6 +30,7 @@ class Pane:
         self.monitor = None
         self.bridge = None
         self.bridge_env = {}
+        self.screen = ScreenModel()
 
     def snapshot(self):
         return {key: self.definition[key] for key in ('id', 'title', 'role')} | {'status': self.status}
@@ -67,10 +69,11 @@ class Pane:
             raise
         self.process, self.job = process, job
         self.status = 'running'
+        self.screen = ScreenModel()
         self.exit_code = None
         self.buffer.clear()
         self.buffer_size = 0
-        self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate), daemon=True)
+        self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate, self.screen), daemon=True)
         self.reader.start()
         self.monitor = threading.Thread(target=self._monitor, args=(self.process, job), daemon=True)
         self.monitor.start()
@@ -82,13 +85,15 @@ class Pane:
             # A pane may leave descendants alive after its main command exits.
             job.close()
 
-    def _reader(self, process, job, gate):
+    def _reader(self, process, job, gate, screen):
         try:
             while True:
                 text = process.read(4096)
                 if not text:
                     continue
                 data = text.encode('utf-8', errors='replace')
+                # pyte parses on the pane reader thread, not the asyncio loop.
+                screen.feed(data)
                 self.loop.call_soon_threadsafe(self._publish, data)
         except (EOFError, OSError, RuntimeError):
             pass
@@ -167,6 +172,7 @@ class Pane:
         if self.status == 'running':
             with self.lock:
                 self.process.setwinsize(rows, cols)
+                self.screen.resize(cols, rows)
 
     def inject(self, text):
         # Untrusted chat text must not contain terminal control characters or

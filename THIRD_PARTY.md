@@ -1,0 +1,8 @@
+# Third-party components
+
+- xterm.js 5.5.0 (`@xterm/xterm`), MIT; copyright the xterm.js authors, SourceLair, and Christopher Jeffrey.
+- xterm.js fit addon 0.10.0 (`@xterm/addon-fit`), MIT; copyright the xterm.js authors.
+- xterm.js WebGL addon 0.18.0 (`@xterm/addon-webgl`), MIT; copyright the xterm.js authors.
+  The upstream licenses accompany the vendored assets in `static/vendor/LICENSE-*.txt`.
+- [pyte 0.8.2](https://github.com/selectel/pyte) is optional and unmodified, licensed under LGPL-3.0. The portable onedir build must keep pyte as a separate, replaceable importable package, include its license and notices, and be checked before release; that packaging has not yet been verified.
+- [wcwidth](https://github.com/jquast/wcwidth), a pyte dependency, is MIT licensed. Include its license and notices in the portable distribution.

@@ -20,7 +20,7 @@ async def read_frame(reader):
 
 
 async def write_frame(writer, value):
-    data = json.dumps(value, separators=(',', ':')).encode('utf-8')
+    data = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     if len(data) > MAX_FRAME:
         raise ValueError('oversized frame')
     writer.write(struct.pack('!I', len(data)) + data)
@@ -54,6 +54,10 @@ class PaneBridge:
             await write_frame(writer, {'type': 'ready'})
             while True:
                 message = await read_frame(reader)
+                if message.get('type') == 'screen':
+                    snapshot = await asyncio.to_thread(self.pane.screen.snapshot)
+                    await write_frame(writer, snapshot)
+                    continue
                 request_id, text = message.get('id'), message.get('text')
                 if message.get('type') != 'inject' or not isinstance(request_id, str) or len(request_id) != 32 or not isinstance(text, str) or len(text.encode('utf-8')) > MAX_FRAME // 2:
                     return
