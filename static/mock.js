@@ -26,9 +26,25 @@ export class MockTransport {
   async action() { return true; }
   async heartbeat() { return true; }
   connectPresence() { return { close() {} }; }
-  connect(id, onData) {
+  connect(id, onData, onOpen) {
     const encoder = new TextEncoder();
-    const timer = setTimeout(() => onData(encoder.encode(`\x1b[36m${id}\x1b[0m · mock terminal\r\n> `)), 50);
-    return { send() {}, close() { clearTimeout(timer); } };
+    const testFlood = new URLSearchParams(location.search).get('testFlood') === '1';
+    let listener;
+    if (testFlood) {
+      window.__termgridMockConnections ||= {};
+      window.__termgridMockConnections[id] = (window.__termgridMockConnections[id] || 0) + 1;
+      listener = event => {
+        if (event.detail?.id === id) onData(new Uint8Array(event.detail.size));
+      };
+      window.addEventListener('termgrid-mock-output', listener);
+    }
+    const timer = setTimeout(() => {
+      onOpen();
+      onData(encoder.encode(`\x1b[36m${id}\x1b[0m · mock terminal\r\n> `));
+    }, 50);
+    return { send() {}, close() {
+      clearTimeout(timer);
+      if (listener) window.removeEventListener('termgrid-mock-output', listener);
+    } };
   }
 }

@@ -1,6 +1,7 @@
 // Workspace UI; the transport is deliberately mocked until the server contract is settled.
 import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
+import { DragBuffer } from './drag-buffer.js';
 import { place, preset } from './grid.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
@@ -142,8 +143,7 @@ function setupTerminal(pane, element) {
     webgl.onContextLoss(() => webgl.dispose());
     term.loadAddon(webgl);
   } catch { /* xterm DOM renderer remains available */ }
-  const pending = [];
-  const entry = { term, fit, socket: null, pending, owner: mockMode };
+  const entry = { term, fit, socket: null, pending: new DragBuffer(), owner: mockMode, generation: 0 };
   const reflectOwnership = owner => {
     entry.owner = owner;
     term.options.disableStdin = !owner;
@@ -152,35 +152,50 @@ function setupTerminal(pane, element) {
     if (owner) requestAnimationFrame(fitAll);
   };
   reflectOwnership(mockMode);
-  const socket = pane.status === 'running' ? transport.connect(pane.id, data => {
-    if (dragging === pane.id) pending.push(data);
-    else term.write(data);
-  }, () => {
-    term.reset();
-    reflectOwnership(mockMode);
-    if (document.activeElement === term.textarea) socket.send(JSON.stringify({ focus: true }));
-    requestAnimationFrame(fitAll);
-  }, code => {
-    pane.status = 'exited';
-    const status = tiles.get(pane.id)?.querySelector('.tile-status');
-    if (status) {
-      status.dataset.status = 'exited';
-      status.setAttribute('aria-label', 'exited');
-      status.title = 'exited';
-    }
-    term.write(`\r\n\x1b[33mProcess exited (code ${Number(code)}). Use Restart in the header.\x1b[0m\r\n`);
-  }, reflectOwnership) : { send() {}, close() {} };
-  entry.socket = socket;
+  entry.stop = () => {
+    entry.generation += 1;
+    entry.socket?.close();
+    reflectOwnership(false);
+  };
+  entry.reconnect = () => {
+    const generation = ++entry.generation;
+    entry.socket = transport.connect(pane.id, data => {
+      if (generation !== entry.generation) return;
+      if (dragging === pane.id) {
+        if (!entry.pending.push(data)) entry.stop();
+      } else term.write(data);
+    }, () => {
+      if (generation !== entry.generation) return;
+      term.reset();
+      reflectOwnership(mockMode);
+      if (document.activeElement === term.textarea) entry.socket.send(JSON.stringify({ focus: true }));
+      requestAnimationFrame(fitAll);
+    }, code => {
+      if (generation !== entry.generation) return;
+      pane.status = 'exited';
+      const status = tiles.get(pane.id)?.querySelector('.tile-status');
+      if (status) {
+        status.dataset.status = 'exited';
+        status.setAttribute('aria-label', 'exited');
+        status.title = 'exited';
+      }
+      term.write(`\r\n\x1b[33mProcess exited (code ${Number(code)}). Use Restart in the header.\x1b[0m\r\n`);
+    }, owner => { if (generation === entry.generation) reflectOwnership(owner); });
+  };
+  if (pane.status === 'running') entry.reconnect();
+  else entry.socket = { send() {}, close() {} };
   if (pane.status !== 'running') term.write('Pane is not running. Use Start in the header.');
-  term.textarea.addEventListener('focus', () => socket.send(JSON.stringify({ focus: true })));
-  term.onData(data => { if (entry.owner) socket.send(new TextEncoder().encode(data)); });
+  term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
+  term.onData(data => { if (entry.owner) entry.socket.send(new TextEncoder().encode(data)); });
   terminals.set(pane.id, entry);
 }
 
 function flush(id) {
   const entry = terminals.get(id);
   if (!entry) return;
-  while (entry.pending.length) entry.term.write(entry.pending.shift());
+  const pending = entry.pending.take();
+  if (pending.overflow) entry.reconnect();
+  else for (const frame of pending.frames) entry.term.write(frame);
 }
 
 function confirmAction(title, message, action) {
@@ -279,7 +294,7 @@ async function paneAction(pane, action) {
   const result = await transport.action(pane.id, action);
   if (result?.pane) Object.assign(pane, result.pane);
   const entry = terminals.get(pane.id);
-  if (entry) { entry.socket.close(); entry.term.dispose(); terminals.delete(pane.id); }
+  if (entry) { entry.stop(); entry.term.dispose(); terminals.delete(pane.id); }
   tiles.get(pane.id)?.remove();
   tiles.delete(pane.id);
   if (action === 'stop') delete workspace().layout[pane.id];

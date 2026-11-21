@@ -71,8 +71,23 @@ try:
         assert page.locator('.tile').count() == 3
         page.get_by_role('button', name='Team B').click()
         assert page.locator('.tile').count() == 5
+        page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
+        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&testFlood=1',
+                  wait_until='networkidle')
+        handle = page.locator('.tile').first.locator('.resize-se')
+        handle.scroll_into_view_if_needed()
+        box = handle.bounding_box()
+        page.mouse.move(box['x'] + 6, box['y'] + 6)
+        page.mouse.down()
+        page.evaluate('''() => {
+            for (let i = 0; i < 9; i++) window.dispatchEvent(new CustomEvent('termgrid-mock-output', {
+                detail: { id: 'claude', size: 262144 }
+            }));
+        }''')
+        page.mouse.up()
+        page.wait_for_function("() => window.__termgridMockConnections.claude === 2")
         assert not errors, errors
-        print('PASS: tabs, keyboard movement, maximize, reload persistence, no page errors')
+        print('PASS: tabs, resize, replay after drag overflow, movement, maximize, reload; no page errors')
         browser.close()
 finally:
     server.shutdown()
