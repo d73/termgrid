@@ -49,6 +49,9 @@ matching `.sha256` file. To verify a downloaded archive in PowerShell, run
 `Get-FileHash -Algorithm SHA256 <path-to-portable-zip>` and compare its hash with the
 accompanying `.sha256` file. Building and running from a clean PC without Python,
 read-only media, and FAT/exFAT media remain unverified.
+The portable build's authenticated CLI readiness, prompt responses and focus behavior on
+the normal desktop have not been verified. An isolated full launch confirmed that all five
+panes stayed running and four wrappers registered with a separate test chat.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
 When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and
