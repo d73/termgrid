@@ -10,11 +10,15 @@ are command-line entry points and can show a console when double-clicked. The
 production launch's focus behavior on the normal desktop remains unverified.
 The server listens only on `127.0.0.1:8791` (`TERMGRID_PORT` overrides the port).
 On first launch, the script uses the sibling `agentchattr` Python environment to
-create its own `.venv` and install dependencies. Setup notifications do not request
+create its own `.venv` and download pinned dependencies from PyPI over the network.
+The bootstrap Python must be version 3.12 or newer. Setup notifications do not request
 window focus. If setup fails, inspect `data/setup.log`; a missing bootstrap Python
 is recorded in `data/launcher.log`. An existing incomplete environment is never
 replaced automatically. Agent panes require the updated sibling agentchattr bridge
 files and its running server.
+The default Launcher is currently a command prompt: unlike ConsoleZ's Launcher,
+it does not yet start the dashboard or Gateway tray helper. Those tasks need a
+follow-up that starts them hidden without activating a window.
 `stop.bat` refuses to stop running panes; `stop.bat --force` stops them. The control
 scripts stop only a server that proves ownership using its per-instance control file.
 

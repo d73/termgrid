@@ -44,6 +44,17 @@ class DefaultPaneTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     service.load_panes()
 
+    def test_concurrent_creation_preserves_the_winner(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            destination = Path(tmp) / 'panes.json'
+            def competing_rename(source, target):
+                destination.write_text('existing', encoding='utf-8')
+                raise FileExistsError(target)
+            with patch('termgrid.default_panes.os.rename', side_effect=competing_rename):
+                self.assertFalse(ensure_default_panes(destination, tmp))
+            self.assertEqual(destination.read_text(encoding='utf-8'), 'existing')
+            self.assertEqual(list(Path(tmp).iterdir()), [destination])
+
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_true_starts_in_order(self):

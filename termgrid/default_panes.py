@@ -43,9 +43,10 @@ def ensure_default_panes(path, project_root, env=None):
             json.dump(make_default_panes(project_root, env), file, indent=2)
             file.write('\n')
         try:
-            # A hard link publishes complete contents atomically without replacing a
-            # user-created file if two first launches race.
-            os.link(temp_name, path)
+            # On Windows rename fails if the destination exists, including when
+            # two first launches race. Source and destination are on one volume.
+            os.rename(temp_name, path)
+            temp_name = None
         except FileExistsError:
             return False
         return True

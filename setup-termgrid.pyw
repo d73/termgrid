@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
 import traceback
 
 ROOT = Path(__file__).resolve().parent
@@ -36,6 +35,8 @@ def main():
     try:
         with (DATA / 'setup.log').open('a', encoding='utf-8', buffering=1) as log:
             try:
+                if sys.version_info < (3, 12):
+                    raise RuntimeError('Setup requires Python 3.12 or newer in the agentchattr environment.')
                 if VENV.exists() and not MARKER.is_file():
                     raise RuntimeError(f'Existing environment is incomplete; inspect {VENV} before retrying.')
                 if not VENV.exists():
@@ -47,12 +48,9 @@ def main():
                 clean_env.pop('PYTHONHOME', None)
                 subprocess.run([str(python), '-m', 'venv', str(VENV)], check=True,
                                env=clean_env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=FLAGS)
-                with (ROOT / 'pyproject.toml').open('rb') as config:
-                    project = tomllib.load(config)['project']
-                dependencies = project['dependencies'] + project.get('optional-dependencies', {}).get('activity', [])
                 target = VENV / 'Scripts' / 'python.exe'
                 subprocess.run([str(target), '-m', 'pip', 'install', '--disable-pip-version-check',
-                                '--no-input', *dependencies], check=True, env=clean_env, stdin=subprocess.DEVNULL,
+                                '--no-input', '-r', str(ROOT / 'requirements.lock')], check=True, env=clean_env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=log, creationflags=FLAGS)
                 MARKER.unlink()
                 subprocess.Popen([str(target.with_name('pythonw.exe')), '-m', 'termgrid.launcher'],

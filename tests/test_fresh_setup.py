@@ -24,7 +24,7 @@ class FreshSetupTests(unittest.TestCase):
             app = base / 'termgrid'
             app.mkdir()
             shutil.copytree(ROOT / 'termgrid', app / 'termgrid', ignore=shutil.ignore_patterns('__pycache__'))
-            for filename in ('setup-termgrid.pyw', 'setup-notice.ps1', 'pyproject.toml'):
+            for filename in ('start-termgrid.vbs', 'setup-termgrid.pyw', 'setup-notice.ps1', 'pyproject.toml', 'requirements.lock'):
                 shutil.copy2(ROOT / filename, app / filename)
             # Do not open an Edge window for the installer part of this test.
             (app / 'termgrid' / 'launcher.py').write_text("from pathlib import Path\nPath('setup-launched').write_text('ok')\n", encoding='utf-8')
@@ -37,18 +37,19 @@ class FreshSetupTests(unittest.TestCase):
             env.pop('PYTHONPATH', None)
             env['TERMGRID_AGENTCHATTR_DIR'] = str(agent)
             env['TERMGRID_AGENT_PYTHON'] = str(app / '.venv' / 'Scripts' / 'python.exe')
-            python = str(Path(sys.executable).with_name('python.exe'))
-            result = subprocess.run([python, str(app / 'setup-termgrid.pyw')], cwd=app, env=env,
-                                    timeout=95, creationflags=subprocess.CREATE_NO_WINDOW)
-            log = (app / 'data' / 'setup.log').read_text(encoding='utf-8', errors='replace')
-            self.assertEqual(result.returncode, 0, log)
+            env['TERMGRID_SETUP_PYTHONW'] = str(Path(sys.executable).with_name('pythonw.exe'))
+            result = subprocess.run(['cscript.exe', '//B', '//Nologo', str(app / 'start-termgrid.vbs')],
+                                    cwd=app, env=env, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(result.returncode, 0)
+            deadline = time.monotonic() + 95
+            while not (app / 'setup-launched').exists() and time.monotonic() < deadline:
+                time.sleep(.2)
+            log_path = app / 'data' / 'setup.log'
+            log = log_path.read_text(encoding='utf-8', errors='replace') if log_path.exists() else 'No setup log'
+            self.assertTrue((app / 'setup-launched').exists(), log)
             target = app / '.venv' / 'Scripts' / 'python.exe'
             subprocess.run([str(target), '-c', 'import fastapi,uvicorn,websockets,winpty,pyte'],
                            cwd=app, env=env, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-            deadline = time.monotonic() + 5
-            while not (app / 'setup-launched').exists() and time.monotonic() < deadline:
-                time.sleep(.1)
-            self.assertTrue((app / 'setup-launched').exists())
             with socket.socket() as sock:
                 sock.bind(('127.0.0.1', 0))
                 env['TERMGRID_PORT'] = str(sock.getsockname()[1])
