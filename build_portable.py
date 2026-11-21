@@ -85,6 +85,8 @@ def main():
             for path in sorted(bundle.rglob("*")):
                 if path.is_file():
                     output.write(path, Path("termgrid") / path.relative_to(bundle))
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    archive.with_name(archive.name + ".sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
     print(archive.resolve())
 
 

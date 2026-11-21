@@ -31,11 +31,22 @@ scripts stop only a server that proves ownership using its per-instance control 
 
 The data directory defaults to `data/` and may be changed with `TERMGRID_DATA_DIR`.
 Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
-The portable archive contains Python and the server runtime. Agent panes additionally need
+The portable archive targets Windows x64 and contains Python and the server runtime. Agent panes additionally need
 agentchattr and the agent CLIs installed and configured; by default it finds the agentchattr
-folder next to the termgrid folder, or uses `TERMGRID_AGENTCHATTR_DIR`. Portable defaults save
+folder next to the termgrid folder, or uses `TERMGRID_AGENTCHATTR_DIR` as the full path to the
+agentchattr checkout. Portable defaults save
 location tokens instead of absolute paths and resolve them when the app starts. Move the folder
 with its `data` directory to retain settings. The archive does not install or update agentchattr.
+
+To build the portable archive, use Windows x64 Python 3.13 with PyInstaller 6.16.0,
+`regex==2026.11.15` and the pinned runtime dependencies installed. Download the official
+`python-3.13.13-embed-amd64.zip`, then run
+`python build_portable.py --python-embed <path-to-zip> --output <output-directory>`.
+The builder checks the embedded archive's SHA-256 and writes the portable zip and a
+matching `.sha256` file. To verify a downloaded archive in PowerShell, run
+`Get-FileHash -Algorithm SHA256 <path-to-portable-zip>` and compare its hash with the
+accompanying `.sha256` file. Building and running from a clean PC without Python,
+read-only media, and FAT/exFAT media remain unverified.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
 When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and

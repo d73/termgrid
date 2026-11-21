@@ -89,7 +89,7 @@ def portable_default_panes():
                 "title": title,
                 "role": role,
                 "command": command,
-                "cwd": "${WORKSPACE}",
+                "cwd": "${AGENTCHATTR}",
                 "ptyBridge": True,
                 "autoStart": True,
                 "pathPrepend": ["${USERPROFILE}/.local/bin", "${LOCALAPPDATA}/agy/bin"],

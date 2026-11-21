@@ -52,7 +52,9 @@ def start(port: int) -> None:
         raise RuntimeError(f"Port {port} is in use by an unrecognized service; nothing was stopped.")
     pythonw = Path(sys.executable).with_name("termgrid-service.exe" if getattr(sys, "frozen", False) else "pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
-        raise RuntimeError("A Windows project environment with pythonw.exe is required.")
+        raise RuntimeError(
+            f"Required executable not found: {pythonw}. Restore the application files and retry. (E_RUNTIME_MISSING)"
+        )
     log_path = data_root() / f"{APP_NAME}.log"
     mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
     with log_path.open(mode) as log:
