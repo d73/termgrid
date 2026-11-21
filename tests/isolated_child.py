@@ -1,3 +1,4 @@
+import contextlib
 import ctypes
 import os
 import sys
@@ -32,10 +33,14 @@ with open(os.environ["TERMGRID_TEST_REPORT"], "w", encoding="utf-8") as report:
         sys.exit(2)
     report.write("Verified test process is on the isolated, never-switched desktop.\n")
     report.flush()
-    suite = unittest.defaultTestLoader.discover("tests")
+    only = os.environ.get("TERMGRID_TEST_ONLY")
+    if only:
+        sys.path.insert(0, os.path.join(os.getcwd(), "tests"))
+    suite = unittest.defaultTestLoader.loadTestsFromName(only) if only else unittest.defaultTestLoader.discover("tests")
     if agent_root:
         suite.addTests(
             unittest.defaultTestLoader.discover(os.path.join(agent_root, "tests"), pattern="test_pty_bridge.py")
         )
-    result = unittest.TextTestRunner(stream=report, verbosity=2).run(suite)
+    with contextlib.redirect_stdout(report), contextlib.redirect_stderr(report):
+        result = unittest.TextTestRunner(stream=report, verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() else 1)

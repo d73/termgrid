@@ -157,6 +157,18 @@ class ServerIntegrationTest(unittest.TestCase):
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
             data = Path(tmp)
+            frozen = os.environ.get("TERMGRID_TEST_FROZEN_EXE")
+            launcher_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/K"]
+            if frozen:
+                from termgrid.default_panes import portable_default_panes, resolve_portable_panes
+
+                launcher_command = resolve_portable_panes(portable_default_panes(), Path(frozen).parent)[0]["command"]
+            short_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"]
+            if frozen:
+                bootstrap = Path(frozen).parent / "_bootstrap"
+                wrapper = data / "fake_wrapper.py"
+                wrapper.write_text("import regex\nprint('TERMGRID_SHORT_REPLAY', flush=True)\n", encoding="utf-8")
+                short_command = [str(bootstrap / "python.exe"), str(bootstrap / "wrapper_runner.py"), str(wrapper)]
             (data / "panes.json").write_text(
                 json.dumps(
                     [
@@ -164,14 +176,14 @@ class ServerIntegrationTest(unittest.TestCase):
                             "id": "test",
                             "title": "Test",
                             "role": "cmd",
-                            "command": [r"C:\Windows\System32\cmd.exe", "/Q", "/K"],
+                            "command": launcher_command,
                             "cwd": tmp,
                         },
                         {
                             "id": "short",
                             "title": "Short",
                             "role": "cmd",
-                            "command": [r"C:\Windows\System32\cmd.exe", "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"],
+                            "command": short_command,
                             "cwd": tmp,
                         },
                     ]
@@ -180,7 +192,7 @@ class ServerIntegrationTest(unittest.TestCase):
             )
             env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
             process = subprocess.Popen(
-                [SERVER_PYTHON, "-m", "termgrid.service"],
+                [frozen] if frozen else [SERVER_PYTHON, "-m", "termgrid.service"],
                 cwd=ROOT,
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -232,6 +244,8 @@ class ServerIntegrationTest(unittest.TestCase):
                             message = await asyncio.wait_for(ws.recv(), 10)
                             if isinstance(message, bytes):
                                 output += message
+                            elif "exit" in json.loads(message):
+                                raise AssertionError(f"Pane exited before output: {message}; output={output!r}")
 
                 asyncio.run(exchange())
                 request("/api/panes/short/start", {}, auth)

@@ -109,13 +109,15 @@ class UiLaunchProbe(unittest.TestCase):
                 "TERMGRID_PYTHONW": str(Path(sys.executable).with_name("pythonw.exe")),
                 "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
             }
+            frozen_launcher = os.environ.get("TERMGRID_TEST_FROZEN_LAUNCHER")
+            if frozen_launcher:
+                env.pop("TERMGRID_STATIC_DIR")
             job, pi = Job(), PROCESS_INFORMATION()
             try:
                 with patch.dict(os.environ, env):
-                    exe = str(Path(os.environ["SYSTEMROOT"]) / "System32" / "wscript.exe")
-                    command = ctypes.create_unicode_buffer(
-                        subprocess.list2cmdline([exe, "//B", "//NoLogo", str(ROOT / "start-termgrid.vbs")])
-                    )
+                    exe = frozen_launcher or str(Path(os.environ["SYSTEMROOT"]) / "System32" / "wscript.exe")
+                    arguments = [exe] if frozen_launcher else [exe, "//B", "//NoLogo", str(ROOT / "start-termgrid.vbs")]
+                    command = ctypes.create_unicode_buffer(subprocess.list2cmdline(arguments))
                     startup = STARTUPINFO()
                     startup.cb = ctypes.sizeof(startup)
                     startup.dwFlags, startup.wShowWindow = 1, 0
