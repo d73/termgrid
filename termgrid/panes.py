@@ -13,6 +13,11 @@ from pathlib import Path
 from termgrid.screen_model import ScreenModel
 
 
+def injection_delay(base, characters):
+    """Allow more paste-processing time for longer prompts, with a bounded wait."""
+    return base + min(8, characters / 1000)
+
+
 class Pane:
     LIMIT = 2 * 1024 * 1024
 
@@ -203,7 +208,7 @@ class Pane:
             if self.status != "running" or process is None:
                 raise RuntimeError("pane is not running")
             process.write("\x1b[200~" + text + "\x1b[201~")
-            time.sleep(self.definition.get("injectDelay", 2))
+            time.sleep(injection_delay(self.definition.get("injectDelay", 2), len(text)))
             if self.process is not process or self.status != "running":
                 raise RuntimeError("pane stopped during injection")
             process.write("\r")

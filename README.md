@@ -36,11 +36,11 @@ stays held and that pane cannot be restarted until the write returns.
 When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and
 Codex 2 with `autoStart: true`, starting them in that order. Set `autoStart` to
 `false` to leave a pane stopped; existing definitions are never replaced.
-Agent prompt injection waits 2 seconds between bracketed paste and Enter by default.
-Set a pane's `injectDelay` to a number from 0.5 to 10 seconds to adjust this;
-typing in that pane waits during the delay.
-Codex submission of long prompts remains unverified: two isolated tests with a
-2,676-character prompt did not show the requested response at the default delay.
+Agent prompt injection waits between bracketed paste and Enter: the default base
+is 2 seconds plus 1 second per 1,000 characters, capped at an extra 8 seconds.
+Set a pane's `injectDelay` from 0.5 to 10 seconds to adjust the base. Typing in
+that pane waits for the whole delay, up to 18 seconds. Behavior for very long
+prompts beyond the 2,676-character isolated test remains unverified.
 For an isolated integration test, create a file with content like:
 
 ```json
