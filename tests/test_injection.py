@@ -1,12 +1,24 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from termgrid.panes import Pane
+from termgrid.panes import Pane, injection_delay
 
 
 class InjectionTests(unittest.TestCase):
+    def test_delay_scales_and_caps_with_valid_base_extremes(self):
+        for base, length, expected in (
+            (2, 0, 2),
+            (2, 5, 2.005),
+            (2, 2676, 4.676),
+            (2, 8000, 10),
+            (0.5, 9000, 8.5),
+            (10, 9000, 18),
+        ):
+            with self.subTest(base=base, length=length):
+                self.assertAlmostEqual(injection_delay(base, length), expected)
+
     def test_default_and_configured_delays_precede_enter(self):
-        for definition, delay in (({}, 2), ({"injectDelay": 1.25}, 1.25)):
+        for definition, delay in (({}, 2.005), ({"injectDelay": 1.25}, 1.255)):
             pane = Pane({"id": "x", "title": "X", "role": "cmd"} | definition, None)
             pane.process = Mock()
             pane.status = "running"
