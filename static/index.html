@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>termgrid</title>
+  <script src="/static/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/vendor/xterm.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/vendor/xterm.js"></script>
+  <script defer src="/static/vendor/addon-fit.js"></script>
+  <script defer src="/static/vendor/addon-webgl.js"></script>
+  <script defer type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <strong class="brand">termgrid</strong>
+    <nav class="tabs" aria-label="Workspaces"></nav>
+    <button class="icon-button" type="button" data-action="add-workspace" aria-label="Add workspace" data-tooltip="Add workspace">＋</button>
+    <span class="spacer"></span>
+    <span class="health" role="status">Connecting</span>
+    <button class="icon-button" type="button" data-action="presets" aria-label="Layout presets" data-tooltip="Layout presets">▦</button>
+    <button class="icon-button" type="button" data-action="add-pane" aria-label="Add pane" data-tooltip="Add pane">＋</button>
+    <button class="icon-button" type="button" data-action="theme" aria-label="Change theme" data-tooltip="Change theme">◐</button>
+    <button class="icon-button" type="button" data-action="settings" aria-label="Settings" data-tooltip="Settings">⚙</button>
+  </header>
+  <div class="launcher-strip" aria-label="Launcher"></div>
+  <main class="grid" aria-label="Terminal workspace"></main>
+  <div class="notice" role="status" hidden></div>
+  <dialog class="dialog"><form method="dialog"><h2 class="dialog-title"></h2><div class="dialog-body"></div><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button value="confirm">Confirm</button></div></form></dialog>
+</body>
+</html>
