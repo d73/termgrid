@@ -1,4 +1,5 @@
 """Security and presence primitives for the loopback terminal service."""
+
 import hmac
 import time
 from urllib.parse import urlsplit
@@ -6,13 +7,19 @@ from urllib.parse import urlsplit
 
 def local_headers(host, origin, port):
     """Require an exact loopback host/port and, when present, same origin."""
-    allowed = {f'127.0.0.1:{port}', f'localhost:{port}'}
+    allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
     if host.lower() not in allowed:
         return False
     if origin is None:
         return True
     parsed = urlsplit(origin)
-    return parsed.scheme == 'http' and parsed.netloc.lower() == host.lower() and not parsed.path and not parsed.query and not parsed.fragment
+    return (
+        parsed.scheme == "http"
+        and parsed.netloc.lower() == host.lower()
+        and not parsed.path
+        and not parsed.query
+        and not parsed.fragment
+    )
 
 
 def token_matches(given, expected):

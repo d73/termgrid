@@ -2,6 +2,7 @@ import asyncio
 import threading
 import time
 import unittest
+
 from termgrid.bridge import PaneBridge, read_frame, write_frame
 
 
@@ -11,7 +12,7 @@ class FakePane:
         self.screen = self
 
     def snapshot(self):
-        return {'type': 'screen', 'valid': True, 'rows': ['visible']}
+        return {"type": "screen", "valid": True, "rows": ["visible"]}
 
     def inject(self, text):
         self.received.append(text)
@@ -22,32 +23,32 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.pane = FakePane()
         self.bridge = PaneBridge(self.pane)
         info = await self.bridge.start()
-        self.port = int(info['TERMGRID_BRIDGE_PORT'])
+        self.port = int(info["TERMGRID_BRIDGE_PORT"])
 
     async def asyncTearDown(self):
         await self.bridge.close()
 
     async def test_authentication_and_deduplicated_retry(self):
-        reader, writer = await asyncio.open_connection('127.0.0.1', self.port)
-        await write_frame(writer, {'type': 'hello', 'token': 'wrong'})
-        self.assertEqual(await reader.read(), b'')
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        await write_frame(writer, {"type": "hello", "token": "wrong"})
+        self.assertEqual(await reader.read(), b"")
         writer.close()
         await writer.wait_closed()
-        reader, writer = await asyncio.open_connection('127.0.0.1', self.port)
-        await write_frame(writer, {'type': 'hello', 'token': self.bridge.token})
-        self.assertEqual(await read_frame(reader), {'type': 'ready'})
-        await write_frame(writer, {'type': 'screen'})
-        self.assertEqual(await read_frame(reader), {'type': 'screen', 'valid': True, 'rows': ['visible']})
-        message = {'type': 'inject', 'id': 'a' * 32, 'text': 'test prompt'}
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        await write_frame(writer, {"type": "hello", "token": self.bridge.token})
+        self.assertEqual(await read_frame(reader), {"type": "ready"})
+        await write_frame(writer, {"type": "screen"})
+        self.assertEqual(await read_frame(reader), {"type": "screen", "valid": True, "rows": ["visible"]})
+        message = {"type": "inject", "id": "a" * 32, "text": "test prompt"}
         for _ in range(2):
             await write_frame(writer, message)
-            self.assertEqual(await read_frame(reader), {'type': 'accepted', 'id': 'a' * 32})
-        self.assertEqual(self.pane.received, ['test prompt'])
-        other_reader, other_writer = await asyncio.open_connection('127.0.0.1', self.port)
-        await write_frame(other_writer, {'type': 'hello', 'token': self.bridge.token})
-        self.assertEqual(await read_frame(other_reader), {'type': 'ready'})
-        await write_frame(other_writer, {'type': 'screen'})
-        self.assertEqual(await read_frame(other_reader), {'type': 'screen', 'valid': True, 'rows': ['visible']})
+            self.assertEqual(await read_frame(reader), {"type": "accepted", "id": "a" * 32})
+        self.assertEqual(self.pane.received, ["test prompt"])
+        other_reader, other_writer = await asyncio.open_connection("127.0.0.1", self.port)
+        await write_frame(other_writer, {"type": "hello", "token": self.bridge.token})
+        self.assertEqual(await read_frame(other_reader), {"type": "ready"})
+        await write_frame(other_writer, {"type": "screen"})
+        self.assertEqual(await read_frame(other_reader), {"type": "screen", "valid": True, "rows": ["visible"]})
         other_writer.close()
         await other_writer.wait_closed()
         writer.close()
@@ -55,22 +56,24 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_slow_snapshot_does_not_block_event_loop(self):
         entered, release = threading.Event(), threading.Event()
+
         def slow_snapshot():
             entered.set()
             release.wait(timeout=3)
-            return {'type': 'screen', 'valid': False, 'rows': []}
+            return {"type": "screen", "valid": False, "rows": []}
+
         self.pane.screen.snapshot = slow_snapshot
-        reader, writer = await asyncio.open_connection('127.0.0.1', self.port)
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
         try:
-            await write_frame(writer, {'type': 'hello', 'token': self.bridge.token})
-            self.assertEqual(await read_frame(reader), {'type': 'ready'})
+            await write_frame(writer, {"type": "hello", "token": self.bridge.token})
+            self.assertEqual(await read_frame(reader), {"type": "ready"})
             started = time.monotonic()
-            await write_frame(writer, {'type': 'screen'})
+            await write_frame(writer, {"type": "screen"})
             self.assertTrue(await asyncio.to_thread(entered.wait, 1))
             self.assertLess(time.monotonic() - started, 1)
-            await asyncio.wait_for(asyncio.sleep(.02), timeout=.5)
+            await asyncio.wait_for(asyncio.sleep(0.02), timeout=0.5)
             release.set()
-            self.assertFalse((await read_frame(reader))['valid'])
+            self.assertFalse((await read_frame(reader))["valid"])
         finally:
             release.set()
             writer.close()

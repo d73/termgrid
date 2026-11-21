@@ -53,8 +53,8 @@ def start(port: int) -> None:
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
         raise RuntimeError("A Windows project environment with pythonw.exe is required.")
-    log_path = data_root() / f'{APP_NAME}.log'
-    mode = 'wb' if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else 'ab'
+    log_path = data_root() / f"{APP_NAME}.log"
+    mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
     with log_path.open(mode) as log:
         child = subprocess.Popen(
             [str(pythonw), "-m", "termgrid.service"],
@@ -98,10 +98,14 @@ def stop(port: int, force: bool = False) -> None:
 
 def main() -> int:
     try:
-        if len(sys.argv) not in (2, 3) or sys.argv[1] not in {"start", "stop"} or (len(sys.argv) == 3 and (sys.argv[1] != 'stop' or sys.argv[2] != '--force')):
+        if (
+            len(sys.argv) not in (2, 3)
+            or sys.argv[1] not in {"start", "stop"}
+            or (len(sys.argv) == 3 and (sys.argv[1] != "stop" or sys.argv[2] != "--force"))
+        ):
             raise ValueError("Use start or stop [--force]")
         port = int(os.environ.get(f"{ENV_PREFIX}_PORT", DEFAULT_PORT))
-        if sys.argv[1] == 'start':
+        if sys.argv[1] == "start":
             start(port)
         else:
             stop(port, force=len(sys.argv) == 3)

@@ -1,4 +1,5 @@
 """Termgrid's guarded loopback API and PTY WebSocket transport."""
+
 import asyncio
 import json
 import logging
@@ -9,20 +10,20 @@ import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from termgrid.core import Presence, local_headers, token_matches
 from termgrid.bridge import PaneBridge
+from termgrid.core import Presence, local_headers, token_matches
 from termgrid.default_panes import ensure_default_panes
 from termgrid.panes import Pane
 from termgrid.tickets import Tickets
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(os.environ.get('TERMGRID_DATA_DIR', ROOT / 'data')).resolve()
-WEB = Path(os.environ.get('TERMGRID_STATIC_DIR', ROOT / 'static'))
-PORT = int(os.environ.get('TERMGRID_PORT', '8791'))
+DATA = Path(os.environ.get("TERMGRID_DATA_DIR", ROOT / "data")).resolve()
+WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", ROOT / "static"))
+PORT = int(os.environ.get("TERMGRID_PORT", "8791"))
 TOKEN = secrets.token_urlsafe(32)
 TICKETS = Tickets()
 PRESENCE = Presence()
@@ -30,86 +31,107 @@ PANES = {}
 SHUTDOWN = None
 CONTROL_TOKEN = None
 SETTINGS_NOTICE = None
-DEFAULT_SETTINGS = {'version': 1, 'theme': 'system', 'fontSize': 14, 'scrollback': 5000,
-                    'workspaces': [], 'activeWorkspaceId': None}
+DEFAULT_SETTINGS = {
+    "version": 1,
+    "theme": "system",
+    "fontSize": 14,
+    "scrollback": 5000,
+    "workspaces": [],
+    "activeWorkspaceId": None,
+}
 
 
 def settings_load(repair=False):
     global SETTINGS_NOTICE
-    path = DATA / 'settings.json'
+    path = DATA / "settings.json"
     if not path.exists():
         return dict(DEFAULT_SETTINGS)
     try:
-        value = json.loads(path.read_text(encoding='utf-8'))
+        value = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(value, dict):
-            raise ValueError('settings must be an object')
+            raise ValueError("settings must be an object")
     except (ValueError, UnicodeError) as exc:
-        backup = path.with_name(path.name + '.bad')
-        SETTINGS_NOTICE = f'Invalid settings in {path}; defaults are in use.'
+        backup = path.with_name(path.name + ".bad")
+        SETTINGS_NOTICE = f"Invalid settings in {path}; defaults are in use."
         if repair:
             if backup.exists():
-                raise HTTPException(409, f'Invalid settings at {path}; backup already exists at {backup}') from exc
+                raise HTTPException(409, f"Invalid settings at {path}; backup already exists at {backup}") from exc
             try:
                 os.rename(path, backup)
-                SETTINGS_NOTICE = f'Invalid settings were backed up to {backup}; defaults are in use.'
+                SETTINGS_NOTICE = f"Invalid settings were backed up to {backup}; defaults are in use."
             except OSError as move_error:
-                raise HTTPException(409, f'Could not back up invalid settings: {move_error}') from move_error
+                raise HTTPException(409, f"Could not back up invalid settings: {move_error}") from move_error
         return dict(DEFAULT_SETTINGS)
     except OSError as exc:
-        raise HTTPException(409, f'Settings could not be read: {path} ({exc})') from exc
-    if value.get('version', 1) != 1:
-        raise HTTPException(409, f'Unsupported settings version in {path}')
+        raise HTTPException(409, f"Settings could not be read: {path} ({exc})") from exc
+    if value.get("version", 1) != 1:
+        raise HTTPException(409, f"Unsupported settings version in {path}")
     return DEFAULT_SETTINGS | value
 
 
 def settings_save(value):
-    if not isinstance(value, dict) or value.get('version', 1) != 1:
-        raise HTTPException(400, 'Invalid settings version')
+    if not isinstance(value, dict) or value.get("version", 1) != 1:
+        raise HTTPException(400, "Invalid settings version")
     if len(json.dumps(value)) > 1024 * 1024:
-        raise HTTPException(413, 'Settings exceed 1 MiB')
+        raise HTTPException(413, "Settings exceed 1 MiB")
     settings_load(repair=True)
     DATA.mkdir(parents=True, exist_ok=True)
     name = None
     try:
-        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=DATA, delete=False) as file:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
             name = file.name
             json.dump(value, file)
-        os.replace(name, DATA / 'settings.json')
+        os.replace(name, DATA / "settings.json")
     finally:
         if name and os.path.exists(name):
             os.unlink(name)
 
 
 def load_panes():
-    path = DATA / 'panes.json'
+    path = DATA / "panes.json"
     if not path.is_file():
         return []
-    value = json.loads(path.read_text(encoding='utf-8'))
+    value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, list) or len(value) > 32:
-        raise ValueError('panes.json must be a list of at most 32 panes')
+        raise ValueError("panes.json must be a list of at most 32 panes")
     ids = set()
     for pane in value:
-        if not isinstance(pane, dict) or not re.fullmatch(r'[A-Za-z0-9_-]{1,48}', pane.get('id', '')):
-            raise ValueError('invalid pane id')
-        if pane['id'] in ids:
-            raise ValueError('duplicate pane id')
-        ids.add(pane['id'])
-        if not isinstance(pane.get('title'), str) or not isinstance(pane.get('role'), str):
-            raise ValueError('pane title and role must be strings')
-        if not isinstance(pane.get('command'), list) or not pane['command'] or not all(isinstance(x, str) and x for x in pane['command']):
-            raise ValueError('pane command must be a nonempty argument list')
-        if not isinstance(pane.get('cwd'), str) or not Path(pane['cwd']).is_dir():
+        if not isinstance(pane, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", pane.get("id", "")):
+            raise ValueError("invalid pane id")
+        if pane["id"] in ids:
+            raise ValueError("duplicate pane id")
+        ids.add(pane["id"])
+        if not isinstance(pane.get("title"), str) or not isinstance(pane.get("role"), str):
+            raise ValueError("pane title and role must be strings")
+        if (
+            not isinstance(pane.get("command"), list)
+            or not pane["command"]
+            or not all(isinstance(x, str) and x for x in pane["command"])
+        ):
+            raise ValueError("pane command must be a nonempty argument list")
+        if not isinstance(pane.get("cwd"), str) or not Path(pane["cwd"]).is_dir():
             raise ValueError(f"pane {pane['id']} working directory is missing: {pane.get('cwd')}")
-        if 'ptyBridge' in pane and type(pane['ptyBridge']) is not bool:
-            raise ValueError('ptyBridge must be a boolean')
-        if 'autoStart' in pane and type(pane['autoStart']) is not bool:
-            raise ValueError('autoStart must be a boolean')
-        prepend = pane.get('pathPrepend', [])
-        if not isinstance(prepend, list) or any(not isinstance(item, str) or not item or '\x00' in item or os.pathsep in item for item in prepend):
-            raise ValueError('pathPrepend must be a list of valid paths')
-        env = pane.get('env', {})
-        if not isinstance(env, dict) or any(not isinstance(k, str) or not k or '=' in k or '\x00' in k or not isinstance(v, str) or '\x00' in v or k.upper() in ('TERMGRID_BRIDGE_PORT', 'TERMGRID_BRIDGE_TOKEN') for k, v in env.items()):
-            raise ValueError('invalid pane environment')
+        if "ptyBridge" in pane and type(pane["ptyBridge"]) is not bool:
+            raise ValueError("ptyBridge must be a boolean")
+        if "autoStart" in pane and type(pane["autoStart"]) is not bool:
+            raise ValueError("autoStart must be a boolean")
+        prepend = pane.get("pathPrepend", [])
+        if not isinstance(prepend, list) or any(
+            not isinstance(item, str) or not item or "\x00" in item or os.pathsep in item for item in prepend
+        ):
+            raise ValueError("pathPrepend must be a list of valid paths")
+        env = pane.get("env", {})
+        if not isinstance(env, dict) or any(
+            not isinstance(k, str)
+            or not k
+            or "=" in k
+            or "\x00" in k
+            or not isinstance(v, str)
+            or "\x00" in v
+            or k.upper() in ("TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN")
+            for k, v in env.items()
+        ):
+            raise ValueError("invalid pane environment")
     return value
 
 
@@ -135,14 +157,22 @@ async def cleanup_completed_start(pane, process, bridge):
 async def start_pane(pane):
     """Start one pane and its optional authenticated bridge; clean up on failure."""
     if pane.process and pane.process.isalive():
-        raise RuntimeError('pane is still running or stopping')
-    command = pane.definition['command']
-    if pane.definition.get('ptyBridge') and len(command) > 1 and Path(command[1]).name.lower() == 'wrapper.py':
+        raise RuntimeError("pane is still running or stopping")
+    command = pane.definition["command"]
+    if pane.definition.get("ptyBridge") and len(command) > 1 and Path(command[1]).name.lower() == "wrapper.py":
         wrapper = Path(command[1])
-        for required in (Path(command[0]), wrapper, wrapper.with_name('wrapper_pty.py'),
-                         wrapper.with_name('pty_bridge.py'), wrapper.with_name('pty_activity.py')):
+        for required in (
+            Path(command[0]),
+            wrapper,
+            wrapper.with_name("wrapper_pty.py"),
+            wrapper.with_name("pty_bridge.py"),
+            wrapper.with_name("pty_activity.py"),
+        ):
             if not required.is_file():
-                raise RuntimeError(f'Agentchattr bridge prerequisite is missing: {required}. Update agentchattr and restart its server.')
+                raise RuntimeError(
+                    f"Agentchattr bridge prerequisite is missing: {required}. "
+                    "Update agentchattr and restart its server."
+                )
     cancelled = asyncio.Event()
     started = False
     started_process = None
@@ -153,14 +183,14 @@ async def start_pane(pane):
         try:
             await asyncio.wait_for(pane.input_gate.acquire(), 1)
         except TimeoutError as exc:
-            raise RuntimeError('pane input is still in progress') from exc
+            raise RuntimeError("pane input is still in progress") from exc
         try:
             if cancelled.is_set():
                 return
             if pane.process and pane.process.isalive():
-                raise RuntimeError('pane is still running or stopping')
+                raise RuntimeError("pane is still running or stopping")
             try:
-                if pane.definition.get('ptyBridge') is True:
+                if pane.definition.get("ptyBridge") is True:
                     if pane.bridge:
                         await pane.bridge.close()
                     pane.bridge = PaneBridge(pane)
@@ -197,7 +227,7 @@ async def start_pane(pane):
             cleanup = asyncio.create_task(cleanup_completed_start(pane, started_process, started_bridge))
             cleanup.add_done_callback(lambda task: None if task.cancelled() else task.exception())
             await asyncio.shield(cleanup)
-        try:
+        try:  # noqa: SIM105 -- cancellation must be propagated after worker cleanup
             await asyncio.shield(worker)
         except Exception:
             pass  # The cancelled caller receives cancellation after cleanup.
@@ -207,13 +237,13 @@ async def start_pane(pane):
 async def start_automatic(panes):
     """Start only explicitly enabled panes, in order; keep the app usable on failure."""
     for pane in panes:
-        if pane.definition.get('autoStart') is not True:
+        if pane.definition.get("autoStart") is not True:
             continue
         try:
             await start_pane(pane)
         except (OSError, RuntimeError, ValueError, ImportError) as exc:
-            logging.getLogger(__name__).error('Auto-start failed for pane %s: %s', pane.definition['id'], exc)
-        await asyncio.sleep(.5)
+            logging.getLogger(__name__).error("Auto-start failed for pane %s: %s", pane.definition["id"], exc)
+        await asyncio.sleep(0.5)
 
 
 @asynccontextmanager
@@ -222,13 +252,13 @@ async def lifespan(_app):
     PRESENCE = Presence()
     PANES.clear()
     loop = asyncio.get_running_loop()
-    try:
+    try:  # noqa: SIM105 -- preserve the explanation of recovery behavior
         settings_load(repair=True)
     except HTTPException:
         pass  # Preserve newer or unrepairable files; later API calls report the error.
-    ensure_default_panes(DATA / 'panes.json', ROOT)
+    ensure_default_panes(DATA / "panes.json", ROOT)
     for definition in load_panes():
-        PANES[definition['id']] = Pane(definition, loop)
+        PANES[definition["id"]] = Pane(definition, loop)
     task = None
     try:
         await start_automatic(PANES.values())
@@ -244,7 +274,7 @@ async def lifespan(_app):
         for _ in range(60):
             if not any(p.process and p.process.isalive() for p in PANES.values()):
                 break
-            await asyncio.sleep(.1)
+            await asyncio.sleep(0.1)
         for pane in PANES.values():
             if pane.reader:
                 await asyncio.to_thread(pane.reader.join, 2)
@@ -252,118 +282,136 @@ async def lifespan(_app):
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 if WEB.is_dir():
-    app.mount('/static', StaticFiles(directory=WEB), name='static')
+    app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
-@app.middleware('http')
+@app.middleware("http")
 async def guard(request, call_next):
-    host, origin = request.headers.get('host', ''), request.headers.get('origin')
-    if request.client.host not in ('127.0.0.1', '::1') or not local_headers(host, origin, PORT):
-        response = JSONResponse({'error': 'invalid host or origin'}, status_code=403)
-    elif request.url.path.startswith('/api/control/') and not token_matches(request.headers.get('x-control-token'), CONTROL_TOKEN):
-        response = JSONResponse({'error': 'control token required'}, status_code=403)
-    elif not request.url.path.startswith('/api/control/') and request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and (origin is None or not token_matches(request.headers.get('x-termgrid-token'), TOKEN)):
-        response = JSONResponse({'error': 'origin or session token required'}, status_code=403)
+    host, origin = request.headers.get("host", ""), request.headers.get("origin")
+    if request.client.host not in ("127.0.0.1", "::1") or not local_headers(host, origin, PORT):
+        response = JSONResponse({"error": "invalid host or origin"}, status_code=403)
+    elif request.url.path.startswith("/api/control/") and not token_matches(
+        request.headers.get("x-control-token"), CONTROL_TOKEN
+    ):
+        response = JSONResponse({"error": "control token required"}, status_code=403)
+    elif (
+        not request.url.path.startswith("/api/control/")
+        and request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and (origin is None or not token_matches(request.headers.get("x-termgrid-token"), TOKEN))
+    ):
+        response = JSONResponse({"error": "origin or session token required"}, status_code=403)
     else:
         response = await call_next(request)
-    response.headers['Content-Security-Policy'] = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
-    response.headers['X-Content-Type-Options'] = 'nosniff'
-    response.headers['Cache-Control'] = 'no-store'
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
-@app.get('/api/control/status')
+@app.get("/api/control/status")
 async def control_status():
-    return {'service': 'termgrid', 'managed': SHUTDOWN is not None}
+    return {"service": "termgrid", "managed": SHUTDOWN is not None}
 
 
-@app.post('/api/control/stop')
+@app.post("/api/control/stop")
 async def control_stop(force: bool = False):
     if SHUTDOWN is None:
-        raise HTTPException(409, 'Not a managed instance')
-    if not force and any(p.status == 'running' for p in PANES.values()):
-        raise HTTPException(409, 'Running panes require --force')
+        raise HTTPException(409, "Not a managed instance")
+    if not force and any(p.status == "running" for p in PANES.values()):
+        raise HTTPException(409, "Running panes require --force")
     SHUTDOWN()
-    return {'ok': True}
+    return {"ok": True}
 
 
-@app.get('/')
+@app.get("/")
 async def index():
-    if not (WEB / 'index.html').is_file():
-        raise HTTPException(503, 'Frontend not installed')
-    return FileResponse(WEB / 'index.html')
+    if not (WEB / "index.html").is_file():
+        raise HTTPException(503, "Frontend not installed")
+    return FileResponse(WEB / "index.html")
 
 
-@app.get('/api/bootstrap')
+@app.get("/api/bootstrap")
 async def bootstrap():
     settings = settings_load()
-    return {'settings': settings, 'panes': [p.snapshot() for p in PANES.values()],
-            'sessionToken': TOKEN, 'notice': SETTINGS_NOTICE}
+    return {
+        "settings": settings,
+        "panes": [p.snapshot() for p in PANES.values()],
+        "sessionToken": TOKEN,
+        "notice": SETTINGS_NOTICE,
+    }
 
 
-@app.get('/api/health')
+@app.get("/api/health")
 async def health():
-    return {'ok': True, 'app': 'termgrid'}
+    return {"ok": True, "app": "termgrid"}
 
 
-@app.put('/api/settings')
+@app.put("/api/settings")
 async def put_settings(body: dict):
-    value = body.get('settings')
+    value = body.get("settings")
     settings_save(value)
-    return {'settings': value}
+    return {"settings": value}
 
 
-@app.post('/api/heartbeat')
+@app.post("/api/heartbeat")
 async def heartbeat(body: dict):
-    client = body.get('clientId')
-    if not isinstance(client, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', client):
-        raise HTTPException(400, 'Invalid clientId')
+    client = body.get("clientId")
+    if not isinstance(client, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", client):
+        raise HTTPException(400, "Invalid clientId")
     PRESENCE.heartbeat(client)
-    return {'ok': True}
+    return {"ok": True}
 
 
-@app.post('/api/ws-ticket')
+@app.post("/api/ws-ticket")
 async def ticket(body: dict):
-    if body.get('purpose') == 'presence':
-        scope = 'presence'
+    if body.get("purpose") == "presence":
+        scope = "presence"
     else:
-        pane_id = body.get('paneId')
+        pane_id = body.get("paneId")
         if pane_id not in PANES:
-            raise HTTPException(404, 'Unknown pane')
-        scope = 'pane:' + pane_id
-    return {'ticket': TICKETS.issue(scope)}
+            raise HTTPException(404, "Unknown pane")
+        scope = "pane:" + pane_id
+    return {"ticket": TICKETS.issue(scope)}
 
 
-@app.post('/api/panes/{pane_id}/{action}')
+@app.post("/api/panes/{pane_id}/{action}")
 async def pane_action(pane_id: str, action: str):
     pane = PANES.get(pane_id)
-    if not pane or action not in ('start', 'stop', 'restart'):
-        raise HTTPException(404, 'Unknown pane or action')
+    if not pane or action not in ("start", "stop", "restart"):
+        raise HTTPException(404, "Unknown pane or action")
     try:
-        if action == 'start' and pane.process and pane.process.isalive():
-            raise RuntimeError('pane is still running or stopping')
-        if action in ('stop', 'restart'):
+        if action == "start" and pane.process and pane.process.isalive():
+            raise RuntimeError("pane is still running or stopping")
+        if action in ("stop", "restart"):
             pane.stop()
             if pane.bridge:
                 await pane.bridge.close()
                 pane.bridge = None
                 pane.bridge_env = {}
-        if action == 'restart':
+        if action == "restart":
             # Wait for graceful shutdown, then avoid overlapping children.
             for _ in range(60):
                 if not pane.process or not pane.process.isalive():
                     break
-                await asyncio.sleep(.1)
-        if action in ('start', 'restart'):
+                await asyncio.sleep(0.1)
+        if action in ("start", "restart"):
             await start_pane(pane)
     except (OSError, RuntimeError, ValueError, ImportError) as exc:
-        raise HTTPException(409, f'Pane action failed: {exc}') from exc
-    return {'pane': pane.snapshot()}
+        raise HTTPException(409, f"Pane action failed: {exc}") from exc
+    return {"pane": pane.snapshot()}
 
 
 async def authorize_socket(ws, scope):
-    host, origin = ws.headers.get('host', ''), ws.headers.get('origin')
-    if not ws.client or ws.client.host not in ('127.0.0.1', '::1') or not origin or not local_headers(host, origin, PORT) or not TICKETS.consume(ws.query_params.get('ticket', ''), scope):
+    host, origin = ws.headers.get("host", ""), ws.headers.get("origin")
+    if (
+        not ws.client
+        or ws.client.host not in ("127.0.0.1", "::1")
+        or not origin
+        or not local_headers(host, origin, PORT)
+        or not TICKETS.consume(ws.query_params.get("ticket", ""), scope)
+    ):
         await ws.close(code=1008)
         return False
     await ws.accept()
@@ -371,9 +419,9 @@ async def authorize_socket(ws, scope):
     return True
 
 
-@app.websocket('/ws/presence')
+@app.websocket("/ws/presence")
 async def presence_socket(ws: WebSocket):
-    if not await authorize_socket(ws, 'presence'):
+    if not await authorize_socket(ws, "presence"):
         return
     try:
         while True:
@@ -393,80 +441,83 @@ async def guarded_terminal_write(pane, owner, data, timeout=10):
         try:
             await asyncio.wait_for(asyncio.shield(worker), timeout)
         except TimeoutError:
-            pane.status = 'stopped'
+            pane.status = "stopped"
             if pane.job:
                 pane.job.close()
-            try:
+            try:  # noqa: SIM105 -- retain the pywinpty diagnostic context
                 await worker
             except Exception:
                 # pywinpty raises WinptyError when closing the job aborts I/O.
                 pass
-            raise RuntimeError('pane write timed out; pane stopped')
+            raise RuntimeError("pane write timed out; pane stopped") from None
 
 
-@app.websocket('/ws/term/{pane_id}')
+@app.websocket("/ws/term/{pane_id}")
 async def terminal_socket(ws: WebSocket, pane_id: str):
     pane = PANES.get(pane_id)
-    if not pane or not await authorize_socket(ws, 'pane:' + pane_id):
+    if not pane or not await authorize_socket(ws, "pane:" + pane_id):
         if not pane:
             await ws.close(code=1008)
         return
     queue = asyncio.Queue(maxsize=512)
     history = tuple(pane.buffer)
-    exited_at_connect = pane.status == 'exited'
+    exited_at_connect = pane.status == "exited"
     exit_code_at_connect = pane.exit_code if exited_at_connect else None
     pane.clients.add(queue)
+
     async def sender():
-        await ws.send_json({'inputOwner': False})
+        await ws.send_json({"inputOwner": False})
         for item in history:
             await ws.send_bytes(item)
         if exited_at_connect:
-            await ws.send_json({'exit': exit_code_at_connect})
+            await ws.send_json({"exit": exit_code_at_connect})
             await ws.close()
             return
         while True:
             kind, value = await queue.get()
-            if kind == 'bytes':
+            if kind == "bytes":
                 await ws.send_bytes(value)
-            elif kind == 'exit':
-                await ws.send_json({'exit': value})
-            elif kind == 'owner':
-                await ws.send_json({'inputOwner': value})
+            elif kind == "exit":
+                await ws.send_json({"exit": value})
+            elif kind == "owner":
+                await ws.send_json({"inputOwner": value})
             else:
                 await ws.close(code=1013)
                 return
+
     task = asyncio.create_task(sender())
     try:
         while True:
             message = await ws.receive()
-            if message['type'] == 'websocket.disconnect':
+            if message["type"] == "websocket.disconnect":
                 break
-            if message.get('bytes') is not None:
-                data = message['bytes']
+            if message.get("bytes") is not None:
+                data = message["bytes"]
                 if len(data) > 65536:
                     await ws.close(code=1009)
                     break
                 try:
-                    write = asyncio.create_task(guarded_terminal_write(
-                        pane, queue, data.decode('utf-8', errors='replace')))
+                    write = asyncio.create_task(
+                        guarded_terminal_write(pane, queue, data.decode("utf-8", errors="replace"))
+                    )
                     # A disconnected/cancelled socket must not cancel the gate owner.
                     write.add_done_callback(lambda task: None if task.cancelled() else task.exception())
                     await asyncio.shield(write)
                 except (RuntimeError, OSError, EOFError):
                     await ws.close(code=1011)
                     break
-            elif message.get('text'):
+            elif message.get("text"):
                 try:
-                    event = json.loads(message['text'])
+                    event = json.loads(message["text"])
                     if not isinstance(event, dict):
-                        raise ValueError('terminal control frame must be an object')
-                    if event.get('focus') is True:
+                        raise ValueError("terminal control frame must be an object")
+                    if event.get("focus") is True:
                         async with pane.input_gate:
                             pane.owner = queue
                             for peer in tuple(pane.clients):
-                                peer.put_nowait(('owner', peer is queue))
-                    elif 'resize' in event:
-                        cols, rows = event['resize']
+                                peer.put_nowait(("owner", peer is queue))
+                    elif "resize" in event:
+                        cols, rows = event["resize"]
                         if type(cols) is int and type(rows) is int and 2 <= cols <= 500 and 1 <= rows <= 300:
                             async with pane.input_gate:
                                 if pane.owner is queue:
@@ -486,33 +537,39 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
 
 
 def main():
-    import uvicorn
-    import sys
     import socket
+    import sys
+
+    import uvicorn
+
     from termgrid.instance_lock import InstanceLock
+
     global SHUTDOWN, CONTROL_TOKEN
     DATA.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
-        stream = (DATA / 'termgrid.log').open('a', encoding='utf-8', buffering=1)
+        stream = (DATA / "termgrid.log").open("a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = stream
-    server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=PORT, proxy_headers=False, access_log=False))
-    SHUTDOWN = lambda: setattr(server, 'should_exit', True)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False))
+
+    def SHUTDOWN():
+        return setattr(server, "should_exit", True)
+
     CONTROL_TOKEN = secrets.token_urlsafe(32)
-    control_path = DATA / f'.termgrid-control-{PORT}.json'
+    control_path = DATA / f".termgrid-control-{PORT}.json"
     owns_control_file = False
     temporary = None
-    lock = InstanceLock(DATA / f'.termgrid-instance-{PORT}.lock')
+    lock = InstanceLock(DATA / f".termgrid-instance-{PORT}.lock")
     try:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-                if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                     probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                probe.bind(('127.0.0.1', PORT))
+                probe.bind(("127.0.0.1", PORT))
         except OSError as exc:
-            raise RuntimeError(f'Port {PORT} is already in use; no process was stopped') from exc
-        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=DATA, delete=False) as file:
+            raise RuntimeError(f"Port {PORT} is already in use; no process was stopped") from exc
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
             temporary = file.name
-            json.dump({'token': CONTROL_TOKEN}, file)
+            json.dump({"token": CONTROL_TOKEN}, file)
         os.replace(temporary, control_path)
         owns_control_file = True
         server.run()
@@ -520,7 +577,7 @@ def main():
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
         try:
-            if owns_control_file and json.loads(control_path.read_text(encoding='utf-8')).get('token') == CONTROL_TOKEN:
+            if owns_control_file and json.loads(control_path.read_text(encoding="utf-8")).get("token") == CONTROL_TOKEN:
                 control_path.unlink()
         except (OSError, ValueError):
             pass
@@ -528,5 +585,5 @@ def main():
         CONTROL_TOKEN = None
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
