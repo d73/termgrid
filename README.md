@@ -1,20 +1,32 @@
 # termgrid
 
-Local-only terminal grid, under development. The cmd-pane server core is ready for
-integration testing; real agent injection and screen-based activity remain unfinished.
-Do not use it as a replacement for ConsoleZ yet. The frontend lives in a separate draft PR.
+Local-only terminal grid, under development. Real agent injection and screen-based
+activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Install a Windows Python environment with `uv sync --group dev --extra activity`.
-Double-click `start-termgrid.vbs` to start the server and the dedicated Edge app
+Close the ConsoleZ team first to avoid starting duplicate sessions. Double-click
+`start-termgrid.vbs` to start the server and the dedicated Edge app
 window minimized; open it from the taskbar. `start-termgrid.bat` and `start.bat`
 are command-line entry points and can show a console when double-clicked. The
 production launch's focus behavior on the normal desktop remains unverified.
 The server listens only on `127.0.0.1:8791` (`TERMGRID_PORT` overrides the port).
+On first launch, the script uses the sibling `agentchattr` Python environment to
+create its own `.venv` and download pinned dependencies from PyPI over the network.
+The bootstrap Python must be version 3.12 or newer. Setup notifications do not request
+window focus. If setup fails, inspect `data/setup.log`; a missing bootstrap Python
+is recorded in `data/launcher.log`. An existing incomplete environment is never
+replaced automatically. Agent panes require the updated sibling agentchattr bridge
+files and its running server.
+The default Launcher is currently a command prompt: unlike ConsoleZ's Launcher,
+it does not yet start the dashboard or Gateway tray helper. Those tasks need a
+follow-up that starts them hidden without activating a window.
 `stop.bat` refuses to stop running panes; `stop.bat --force` stops them. The control
 scripts stop only a server that proves ownership using its per-instance control file.
 
 The data directory defaults to `data/` and may be changed with `TERMGRID_DATA_DIR`.
 Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
+When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and
+Codex 2 with `autoStart: true`, starting them in that order. Set `autoStart` to
+`false` to leave a pane stopped; existing definitions are never replaced.
 For an isolated integration test, create a file with content like:
 
 ```json
@@ -34,7 +46,7 @@ packaging remain unverified. On the isolated desktop, Claude completed a queued
 prompt and returned a distinct response; 20 of 20 sampled activity screens were
 valid. Codex and Agy screen snapshots were valid in the probes, but neither
 returned the distinct response, so their end-to-end submission and activity
-behavior remain unverified. PTY bridge mode is opt-in per pane; the existing
+behavior remain unverified. PTY bridge mode is enabled for the default agent panes; the existing
 agentchattr Windows console path remains the default.
 
 The optional screen dependency is unmodified pyte (LGPL-3.0); packaging and other

@@ -1,0 +1,67 @@
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from termgrid.default_panes import ensure_default_panes, make_default_panes
+from termgrid import service
+
+TEMP = Path(r'C:\Users\DL\Documents\Github\Temp')
+
+
+class DefaultPaneTests(unittest.TestCase):
+    def test_default_definitions_use_wrappers_and_are_created_once(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            root = Path(tmp) / 'termgrid'
+            root.mkdir()
+            agent = Path(tmp) / 'agentchattr'
+            env = {'TERMGRID_AGENTCHATTR_DIR': str(agent), 'USERPROFILE': tmp,
+                   'LOCALAPPDATA': str(Path(tmp) / 'AppData'), 'COMSPEC': r'C:\Windows\System32\cmd.exe'}
+            panes = make_default_panes(root, env)
+            self.assertEqual([p['id'] for p in panes], ['launcher', 'claude', 'agy', 'codex-1', 'codex-2'])
+            self.assertTrue(all(p['autoStart'] for p in panes))
+            self.assertTrue(all(p['ptyBridge'] for p in panes[1:]))
+            self.assertEqual(panes[1]['command'][1], str((agent / 'wrapper.py').resolve()))
+            self.assertEqual(panes[3]['command'][-3:], ['--', '--no-daemon', '--approve-for-me'])
+            destination = root / 'data' / 'panes.json'
+            self.assertTrue(ensure_default_panes(destination, root, env))
+            self.assertEqual(json.loads(destination.read_text(encoding='utf-8')), panes)
+            destination.write_text('[{"custom": true}]', encoding='utf-8')
+            self.assertFalse(ensure_default_panes(destination, root, env))
+            self.assertEqual(destination.read_text(encoding='utf-8'), '[{"custom": true}]')
+
+    def test_invalid_autostart_and_reserved_environment_rejected(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            old = service.DATA
+            service.DATA = Path(tmp)
+            self.addCleanup(setattr, service, 'DATA', old)
+            base = {'id': 'x', 'title': 'X', 'role': 'cmd', 'command': ['cmd'], 'cwd': tmp}
+            for extra in ({'autoStart': 'yes'}, {'env': {'TERMGRID_BRIDGE_TOKEN': 'override'}}):
+                (service.DATA / 'panes.json').write_text(json.dumps([base | extra]), encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    service.load_panes()
+
+    def test_concurrent_creation_preserves_the_winner(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            destination = Path(tmp) / 'panes.json'
+            def competing_rename(source, target):
+                destination.write_text('existing', encoding='utf-8')
+                raise FileExistsError(target)
+            with patch('termgrid.default_panes.os.rename', side_effect=competing_rename):
+                self.assertFalse(ensure_default_panes(destination, tmp))
+            self.assertEqual(destination.read_text(encoding='utf-8'), 'existing')
+            self.assertEqual(list(Path(tmp).iterdir()), [destination])
+
+
+class AutoStartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_true_starts_in_order(self):
+        panes = [SimpleNamespace(definition={'id': 'first', 'autoStart': True}),
+                 SimpleNamespace(definition={'id': 'disabled', 'autoStart': False}),
+                 SimpleNamespace(definition={'id': 'last', 'autoStart': True})]
+        with patch.object(service, 'start_pane', new_callable=AsyncMock) as start, \
+             patch('termgrid.service.asyncio.sleep', new_callable=AsyncMock):
+            await service.start_automatic(panes)
+        self.assertEqual([call.args[0].definition['id'] for call in start.await_args_list], ['first', 'last'])
