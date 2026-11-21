@@ -1,0 +1,24 @@
+import unittest
+from unittest.mock import Mock, patch
+from termgrid.panes import Pane
+
+
+class InjectionTests(unittest.TestCase):
+    def test_untrusted_control_characters_cannot_escape_paste(self):
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd'}, None)
+        pane.process = Mock()
+        pane.status = 'running'
+        with patch('termgrid.panes.time.sleep'):
+            pane.inject('hello\x1b[201~\r\x03\x04\x9b\n\tworld')
+        first = pane.process.write.call_args_list[0].args[0]
+        self.assertEqual(first, '\x1b[200~hello [201~      world\x1b[201~')
+        self.assertEqual(pane.process.write.call_args_list[1].args[0], '\r')
+
+    def test_stopping_during_paste_never_sends_enter(self):
+        pane = Pane({'id': 'x', 'title': 'X', 'role': 'cmd'}, None)
+        pane.process = Mock()
+        pane.status = 'running'
+        with patch('termgrid.panes.time.sleep', side_effect=lambda _: setattr(pane, 'status', 'stopped')):
+            with self.assertRaises(RuntimeError):
+                pane.inject('hello')
+        self.assertEqual(pane.process.write.call_count, 1)

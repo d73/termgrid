@@ -1,0 +1,106 @@
+import unittest
+import asyncio
+import tempfile
+import threading
+import time
+from collections import deque
+from pathlib import Path
+from fastapi.testclient import TestClient
+from termgrid import service
+
+
+class ServiceSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(service.app, base_url='http://127.0.0.1:8791', client=('127.0.0.1', 12345))
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+        self.origin = {'Origin': 'http://127.0.0.1:8791'}
+        self.token = self.client.get('/api/bootstrap').json()['sessionToken']
+        self.auth = self.origin | {'X-Termgrid-Token': self.token}
+
+    def test_writes_need_origin_and_token(self):
+        self.assertEqual(self.client.post('/api/ws-ticket', json={'purpose': 'presence'}).status_code, 403)
+        self.assertEqual(self.client.post('/api/ws-ticket', headers=self.origin, json={'purpose': 'presence'}).status_code, 403)
+        self.assertEqual(self.client.post('/api/ws-ticket', headers=self.auth, json={'purpose': 'presence'}).status_code, 200)
+        self.assertEqual(self.client.get('/api/bootstrap', headers={'Host': 'evil:8791'}).status_code, 403)
+
+    def test_presence_ticket_is_single_use(self):
+        ticket = self.client.post('/api/ws-ticket', headers=self.auth, json={'purpose': 'presence'}).json()['ticket']
+        with self.client.websocket_connect('ws://127.0.0.1:8791/ws/presence?ticket=' + ticket, headers=self.origin):
+            self.assertTrue(service.PRESENCE.sockets)
+        from starlette.websockets import WebSocketDisconnect
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect('ws://127.0.0.1:8791/ws/presence?ticket=' + ticket, headers=self.origin):
+                pass
+
+    def test_focus_transfer_waits_for_prior_input(self):
+        entered, release, transferred = threading.Event(), threading.Event(), threading.Event()
+        class Pane:
+            clients = set()
+            owner = None
+            buffer = deque()
+            input_gate = asyncio.Lock()
+            status = 'running'
+            exit_code = None
+            def write(self, data):
+                entered.set()
+                release.wait(3)
+        pane = Pane()
+        service.PANES['test'] = pane
+        self.addCleanup(service.PANES.pop, 'test', None)
+        tickets = [self.client.post('/api/ws-ticket', headers=self.auth, json={'paneId': 'test'}).json()['ticket'] for _ in range(2)]
+        address = 'ws://127.0.0.1:8791/ws/term/test?ticket='
+        with self.client.websocket_connect(address + tickets[0], headers=self.origin) as first, \
+             self.client.websocket_connect(address + tickets[1], headers=self.origin) as second:
+            first.receive_json()
+            second.receive_json()
+            first.send_json({'focus': True})
+            self.assertTrue(first.receive_json()['inputOwner'])
+            self.assertFalse(second.receive_json()['inputOwner'])
+            first.send_bytes(b'x')
+            self.assertTrue(entered.wait(2))
+            second.send_json({'focus': True})
+            def receive_transfer():
+                if second.receive_json().get('inputOwner'):
+                    transferred.set()
+            reader = threading.Thread(target=receive_transfer, daemon=True)
+            reader.start()
+            try:
+                time.sleep(.1)
+                self.assertFalse(transferred.is_set())
+            finally:
+                release.set()
+                reader.join(3)
+            self.assertTrue(transferred.is_set())
+
+    def test_reconnect_replays_output_then_reports_prior_exit(self):
+        class ExitedPane:
+            clients = set()
+            owner = None
+            buffer = deque([b'last output'])
+            input_gate = asyncio.Lock()
+            status = 'exited'
+            exit_code = 17
+        service.PANES['test'] = ExitedPane()
+        self.addCleanup(service.PANES.pop, 'test', None)
+        ticket = self.client.post('/api/ws-ticket', headers=self.auth, json={'paneId': 'test'}).json()['ticket']
+        with self.client.websocket_connect('ws://127.0.0.1:8791/ws/term/test?ticket=' + ticket, headers=self.origin) as ws:
+            self.assertEqual(ws.receive_json(), {'inputOwner': False})
+            self.assertEqual(ws.receive_bytes(), b'last output')
+            self.assertEqual(ws.receive_json(), {'exit': 17})
+
+
+class SettingsRecoveryTests(unittest.TestCase):
+    def test_read_does_not_move_corrupt_file(self):
+        with tempfile.TemporaryDirectory(dir=r'C:\Users\DL\Documents\Github\Temp') as tmp:
+            old = service.DATA
+            service.DATA = Path(tmp)
+            self.addCleanup(setattr, service, 'DATA', old)
+            path = service.DATA / 'settings.json'
+            path.write_text('{broken', encoding='utf-8')
+            self.assertEqual(service.settings_load()['version'], 1)
+            self.assertTrue(path.exists())
+            self.assertFalse((service.DATA / 'settings.json.bad').exists())
+            service.settings_save({'version': 1, 'workspaces': []})
+            self.assertEqual((service.DATA / 'settings.json.bad').read_text(encoding='utf-8'), '{broken')
+            self.assertTrue(path.exists())

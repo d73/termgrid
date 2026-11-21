@@ -1,0 +1,184 @@
+"""ConPTY pane lifecycle. Output stays in memory and is bounded per pane."""
+import asyncio
+import os
+import secrets
+import sys
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+
+class Pane:
+    LIMIT = 2 * 1024 * 1024
+
+    def __init__(self, definition, loop, spawn=None):
+        self.definition, self.loop = definition, loop
+        self.spawn = spawn
+        self.process = None
+        self.status = 'stopped'
+        self.exit_code = None
+        self.clients = set()
+        self.owner = None
+        self.buffer = deque()
+        self.buffer_size = 0
+        self.lock = threading.Lock()
+        self.input_gate = asyncio.Lock()
+        self.job = None
+        self.reader = None
+        self.monitor = None
+        self.bridge = None
+        self.bridge_env = {}
+
+    def snapshot(self):
+        return {key: self.definition[key] for key in ('id', 'title', 'role')} | {'status': self.status}
+
+    def start(self):
+        if self.process and self.process.isalive():
+            raise RuntimeError('pane is still running or stopping')
+        if self.spawn is None:
+            from winpty import PtyProcess
+            spawn = PtyProcess.spawn
+        else:
+            spawn = self.spawn
+        # Gate the bootstrap until it is in its kill-on-close job: otherwise a
+        # fast wrapper can create descendants before assignment.
+        from termgrid.winjob import Gate, Job
+        name = 'Local\\termgrid-' + secrets.token_hex(16)
+        job, gate, process = None, None, None
+        try:
+            job, gate = Job(), Gate(name)
+            bootstrap = str(Path(__file__).with_name('pane_bootstrap.py'))
+            python = Path(sys.executable)
+            if python.name.lower() == 'pythonw.exe':
+                python = python.with_name('python.exe')
+            process = spawn([str(python), bootstrap, name, *self.definition['command']],
+                            cwd=self.definition['cwd'], dimensions=(30, 100),
+                            env=os.environ | {'TERM': 'xterm-256color'} | self.bridge_env)
+            job.assign(process.pid)
+            gate.release()
+        except Exception:
+            if job:
+                job.close()
+            if process:
+                process.close(force=True)
+            if gate:
+                gate.close()
+            raise
+        self.process, self.job = process, job
+        self.status = 'running'
+        self.exit_code = None
+        self.buffer.clear()
+        self.buffer_size = 0
+        self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate), daemon=True)
+        self.reader.start()
+        self.monitor = threading.Thread(target=self._monitor, args=(self.process, job), daemon=True)
+        self.monitor.start()
+
+    def _monitor(self, process, job):
+        try:
+            process.wait()
+        finally:
+            # A pane may leave descendants alive after its main command exits.
+            job.close()
+
+    def _reader(self, process, job, gate):
+        try:
+            while True:
+                text = process.read(4096)
+                if not text:
+                    continue
+                data = text.encode('utf-8', errors='replace')
+                self.loop.call_soon_threadsafe(self._publish, data)
+        except (EOFError, OSError, RuntimeError):
+            pass
+        finally:
+            job.close()
+            gate.close()
+            try:
+                process.close(force=True)
+            except (OSError, EOFError, RuntimeError):
+                pass
+            finally:
+                # pywinpty 3.1 marks itself closed in isalive() without closing
+                # its reader sockets, so close those even after process exit.
+                for name in ('fileobj', '_server'):
+                    stream = getattr(process, name, None)
+                    if stream:
+                        stream.close()
+            try:
+                self.loop.call_soon_threadsafe(self._exited, process)
+            except RuntimeError:
+                pass  # event loop is already closed during shutdown
+
+    def _publish(self, data):
+        if len(data) > self.LIMIT:
+            data = data[-self.LIMIT:]
+        self.buffer.append(data)
+        self.buffer_size += len(data)
+        while self.buffer_size > self.LIMIT:
+            self.buffer_size -= len(self.buffer.popleft())
+        for queue in tuple(self.clients):
+            try:
+                queue.put_nowait(('bytes', data))
+            except asyncio.QueueFull:
+                # Close slow clients rather than silently lose terminal bytes.
+                self.clients.discard(queue)
+                asyncio.create_task(queue.put(('close', None)))
+
+    def _exited(self, process):
+        if self.process is not process:
+            return
+        self.status = 'exited' if self.status == 'running' else 'stopped'
+        code = process.exitstatus
+        self.exit_code = code
+        for queue in tuple(self.clients):
+            try:
+                queue.put_nowait(('exit', code))
+            except asyncio.QueueFull:
+                self.clients.discard(queue)
+
+    def stop(self):
+        process = self.process
+        job = self.job
+        if process and self.status == 'running':
+            try:
+                process.sendintr()
+            except (OSError, EOFError):
+                pass
+            def terminate_later():
+                try:
+                    if job:
+                        job.close()
+                except (OSError, EOFError):
+                    pass
+            timer = threading.Timer(5, terminate_later)
+            timer.daemon = True
+            timer.start()
+        self.status = 'stopped'
+
+    def write(self, data):
+        if self.status != 'running':
+            raise RuntimeError('pane is not running')
+        with self.lock:
+            self.process.write(data)
+
+    def resize(self, cols, rows):
+        if self.status == 'running':
+            with self.lock:
+                self.process.setwinsize(rows, cols)
+
+    def inject(self, text):
+        # Untrusted chat text must not contain terminal control characters or
+        # terminate bracketed paste early. Flatten line breaks to preserve words.
+        text = ''.join(' ' if ord(c) < 32 or 127 <= ord(c) <= 159 else c for c in text)
+        # Hold the same lock as interactive typing so it cannot split a paste.
+        with self.lock:
+            process = self.process
+            if self.status != 'running' or process is None:
+                raise RuntimeError('pane is not running')
+            process.write('\x1b[200~' + text + '\x1b[201~')
+            time.sleep(.5)
+            if self.process is not process or self.status != 'running':
+                raise RuntimeError('pane stopped during injection')
+            process.write('\r')
