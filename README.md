@@ -17,6 +17,11 @@ For an isolated integration test, create a file with content like:
 [{"id":"test","title":"Test","role":"cmd","command":["C:\\Windows\\System32\\cmd.exe","/Q","/K"],"cwd":"C:\\Windows"}]
 ```
 
+Agent panes can opt into the experimental authenticated PTY injection bridge with
+`"ptyBridge": true` and a command that runs the matching agentchattr wrapper branch.
+Bridge secrets are passed to the wrapper in its environment and removed before the
+agent CLI starts. Screen-based agent activity is not implemented yet.
+
 Run unit tests with `python -m unittest discover -s tests`. On Windows,
 `TERMGRID_TEST_CONPTY=1` opts into hidden tests using a disposable command shell,
 temporary data under `C:\Users\DL\Documents\Github\Temp`, and a spare loopback port.

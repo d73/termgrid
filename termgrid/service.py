@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from termgrid.core import Presence, local_headers, token_matches
+from termgrid.bridge import PaneBridge
 from termgrid.panes import Pane
 from termgrid.tickets import Tickets
 
@@ -97,6 +98,8 @@ def load_panes():
             raise ValueError('pane command must be a nonempty argument list')
         if not isinstance(pane.get('cwd'), str) or not Path(pane['cwd']).is_dir():
             raise ValueError('pane cwd must be an existing directory')
+        if 'ptyBridge' in pane and type(pane['ptyBridge']) is not bool:
+            raise ValueError('ptyBridge must be a boolean')
     return value
 
 
@@ -127,6 +130,8 @@ async def lifespan(_app):
         task.cancel()
         for pane in PANES.values():
             pane.stop()
+            if pane.bridge:
+                await pane.bridge.close()
         for _ in range(60):
             if not any(p.process and p.process.isalive() for p in PANES.values()):
                 break
@@ -226,8 +231,14 @@ async def pane_action(pane_id: str, action: str):
     if not pane or action not in ('start', 'stop', 'restart'):
         raise HTTPException(404, 'Unknown pane or action')
     try:
+        if action == 'start' and pane.process and pane.process.isalive():
+            raise RuntimeError('pane is still running or stopping')
         if action in ('stop', 'restart'):
             pane.stop()
+            if pane.bridge:
+                await pane.bridge.close()
+                pane.bridge = None
+                pane.bridge_env = {}
         if action == 'restart':
             # Wait for graceful shutdown, then avoid overlapping children.
             for _ in range(60):
@@ -235,7 +246,19 @@ async def pane_action(pane_id: str, action: str):
                     break
                 await asyncio.sleep(.1)
         if action in ('start', 'restart'):
-            pane.start()
+            if pane.definition.get('ptyBridge') is True:
+                if pane.bridge:
+                    await pane.bridge.close()
+                pane.bridge = PaneBridge(pane)
+                pane.bridge_env = await pane.bridge.start()
+            try:
+                pane.start()
+            except Exception:
+                if pane.bridge:
+                    await pane.bridge.close()
+                    pane.bridge = None
+                    pane.bridge_env = {}
+                raise
     except (OSError, RuntimeError, ValueError, ImportError) as exc:
         raise HTTPException(409, f'Pane action failed: {exc}') from exc
     return {'pane': pane.snapshot()}

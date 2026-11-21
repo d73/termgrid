@@ -1,8 +1,10 @@
 """ConPTY pane lifecycle. Output stays in memory and is bounded per pane."""
 import asyncio
+import os
 import secrets
 import sys
 import threading
+import time
 from collections import deque
 from pathlib import Path
 
@@ -22,6 +24,8 @@ class Pane:
         self.lock = threading.Lock()
         self.job = None
         self.reader = None
+        self.bridge = None
+        self.bridge_env = {}
 
     def snapshot(self):
         return {key: self.definition[key] for key in ('id', 'title', 'role')} | {'status': self.status}
@@ -46,7 +50,8 @@ class Pane:
             if python.name.lower() == 'pythonw.exe':
                 python = python.with_name('python.exe')
             process = spawn([str(python), bootstrap, name, *self.definition['command']],
-                            cwd=self.definition['cwd'], dimensions=(30, 100))
+                            cwd=self.definition['cwd'], dimensions=(30, 100),
+                            env=os.environ | self.bridge_env)
             job.assign(process.pid)
             gate.release()
         except Exception:
@@ -148,3 +153,15 @@ class Pane:
         if self.status == 'running':
             with self.lock:
                 self.process.setwinsize(rows, cols)
+
+    def inject(self, text):
+        # Hold the same lock as interactive typing so it cannot split a paste.
+        with self.lock:
+            process = self.process
+            if self.status != 'running' or process is None:
+                raise RuntimeError('pane is not running')
+            process.write('\x1b[200~' + text + '\x1b[201~')
+            time.sleep(.5)
+            if self.process is not process or self.status != 'running':
+                raise RuntimeError('pane stopped during injection')
+            process.write('\r')
