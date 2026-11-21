@@ -158,6 +158,11 @@ class ServerIntegrationTest(unittest.TestCase):
                 port = listener.getsockname()[1]
             data = Path(tmp)
             frozen = os.environ.get("TERMGRID_TEST_FROZEN_EXE")
+            launcher_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/K"]
+            if frozen:
+                from termgrid.default_panes import portable_default_panes, resolve_portable_panes
+
+                launcher_command = resolve_portable_panes(portable_default_panes(), Path(frozen).parent)[0]["command"]
             short_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"]
             if frozen:
                 bootstrap = Path(frozen).parent / "_bootstrap"
@@ -171,7 +176,7 @@ class ServerIntegrationTest(unittest.TestCase):
                             "id": "test",
                             "title": "Test",
                             "role": "cmd",
-                            "command": [r"C:\Windows\System32\cmd.exe", "/Q", "/K"],
+                            "command": launcher_command,
                             "cwd": tmp,
                         },
                         {

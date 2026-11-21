@@ -116,7 +116,7 @@ def resolve_portable_panes(panes, project_root, env=None):
         if isinstance(value, str):
             for token, replacement in values.items():
                 if value.startswith(token):
-                    return value.replace(token, replacement, 1)
+                    return os.path.normpath(value.replace(token, replacement, 1))
         return value
 
     for pane in panes:
