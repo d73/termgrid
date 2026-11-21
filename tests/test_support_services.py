@@ -96,6 +96,24 @@ class SupportServiceTests(unittest.TestCase):
             support_services.start_support_services()
             dashboard.assert_called_once()
 
+    def test_fresh_setup_missing_paths_prevent_both_launches(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            base = Path(tmp)
+            env = {
+                "TERMGRID_DASHBOARD_DIR": str(base / "missing-dashboard"),
+                "TERMGRID_GATEWAY_HELPER": str(base / "missing-gateway" / "gateway-tray.ahk"),
+                "TERMGRID_AHK_EXE": str(base / "missing-autohotkey.exe"),
+            }
+            with (
+                patch.dict("os.environ", env),
+                patch.object(support_services, "app_root", return_value=base / "termgrid"),
+                patch.object(support_services, "dashboard_ready", return_value=False),
+                patch.object(support_services, "listening", return_value=False),
+                patch.object(support_services.subprocess, "Popen") as spawn,
+            ):
+                support_services.start_support_services()
+                spawn.assert_not_called()
+
     def test_bridge_credentials_are_not_passed_to_helpers(self):
         with (
             patch.dict("os.environ", {"TERMGRID_BRIDGE_TOKEN": "secret", "TERMGRID_BRIDGE_PORT": "1234"}),

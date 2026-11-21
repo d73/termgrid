@@ -51,6 +51,11 @@ class FreshSetupTests(unittest.TestCase):
             env["TERMGRID_AGENTCHATTR_DIR"] = str(agent)
             env["TERMGRID_AGENT_PYTHON"] = str(app / ".venv" / "Scripts" / "python.exe")
             env["TERMGRID_SETUP_PYTHONW"] = str(Path(sys.executable).with_name("pythonw.exe"))
+            # Fresh defaults enable support services. Keep this integration test
+            # from touching the host's real dashboard or Gateway tray helper.
+            env["TERMGRID_DASHBOARD_DIR"] = str(base / "missing-dashboard")
+            env["TERMGRID_GATEWAY_HELPER"] = str(base / "missing-gateway" / "gateway-tray.ahk")
+            env["TERMGRID_AHK_EXE"] = str(base / "missing-autohotkey.exe")
             result = subprocess.run(
                 ["cscript.exe", "//B", "//Nologo", str(app / "start-termgrid.vbs")],
                 cwd=app,
