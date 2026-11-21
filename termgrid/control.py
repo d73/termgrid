@@ -50,14 +50,14 @@ def start(port: int) -> None:
             print(f"{APP_NAME} is already running.")
             return
         raise RuntimeError(f"Port {port} is in use by an unrecognized service; nothing was stopped.")
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    pythonw = Path(sys.executable) if getattr(sys, 'frozen', False) else Path(sys.executable).with_name("pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
         raise RuntimeError("A Windows project environment with pythonw.exe is required.")
     log_path = data_root() / f"{APP_NAME}.log"
     mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
     with log_path.open(mode) as log:
         child = subprocess.Popen(
-            [str(pythonw), "-m", "termgrid.service"],
+            [str(pythonw), '--service'] if getattr(sys, 'frozen', False) else [str(pythonw), "-m", "termgrid.service"],
             cwd=app_root(),
             env={**os.environ, f"{ENV_PREFIX}_PORT": str(port), f"{ENV_PREFIX}_BACKGROUND": "1"},
             stdin=subprocess.DEVNULL,

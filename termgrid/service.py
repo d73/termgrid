@@ -18,12 +18,13 @@ from termgrid.bridge import PaneBridge
 from termgrid.core import Presence, local_headers, token_matches
 from termgrid.default_panes import ensure_default_panes
 from termgrid.panes import Pane
+from termgrid.paths import app_root
 from termgrid.support_services import start_support_services
 from termgrid.tickets import Tickets
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = app_root()
 DATA = Path(os.environ.get("TERMGRID_DATA_DIR", ROOT / "data")).resolve()
-WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", ROOT / "static"))
+WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
 PORT = int(os.environ.get("TERMGRID_PORT", "8791"))
 TOKEN = secrets.token_urlsafe(32)
 TICKETS = Tickets()

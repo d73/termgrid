@@ -62,10 +62,13 @@ class Pane:
         job, gate, process = None, None, None
         try:
             job, gate = Job(), Gate(name)
-            bootstrap = str(Path(__file__).with_name("pane_bootstrap.py"))
-            python = Path(sys.executable)
-            if python.name.lower() == "pythonw.exe":
-                python = python.with_name("python.exe")
+            if getattr(sys, "frozen", False):
+                bootstrap_command = [str(Path(sys.executable).with_name("termgrid-bootstrap.exe"))]
+            else:
+                python = Path(sys.executable)
+                if python.name.lower() == "pythonw.exe":
+                    python = python.with_name("python.exe")
+                bootstrap_command = [str(python), str(Path(__file__).with_name("pane_bootstrap.py"))]
             environment = os.environ.copy()
             environment.pop("TERMGRID_BRIDGE_PORT", None)
             environment.pop("TERMGRID_BRIDGE_TOKEN", None)
@@ -76,7 +79,7 @@ class Pane:
                 environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
             environment.update(self.bridge_env)
             process = spawn(
-                [str(python), bootstrap, name, *self.definition["command"]],
+                [*bootstrap_command, name, *self.definition["command"]],
                 cwd=self.definition["cwd"],
                 dimensions=(30, 100),
                 env=environment,
