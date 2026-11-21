@@ -32,6 +32,8 @@ Codex 2 with `autoStart: true`, starting them in that order. Set `autoStart` to
 Agent prompt injection waits 2 seconds between bracketed paste and Enter by default.
 Set a pane's `injectDelay` to a number from 0.5 to 10 seconds to adjust this;
 typing in that pane waits during the delay.
+Codex submission of long prompts remains unverified: two isolated tests with a
+2,676-character prompt did not show the requested response at the default delay.
 For an isolated integration test, create a file with content like:
 
 ```json
