@@ -791,7 +791,7 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
     const elevated = document.createElement('input'); elevated.type = 'checkbox'; elevated.checked = editedPane?.shellConfig?.elevated === true;
     adminLabel.append(elevated, document.createTextNode(' Run as administrator '), svgIcon('shield')); body.append(adminLabel); adminLabel.hidden = other;
     const adminWarning = document.createElement('small'); adminWarning.className = 'admin-warning';
-    adminWarning.textContent = 'Only approve UAC if you trust this TermGrid folder and the apps controlling TermGrid. Other apps running as you may be able to change files in this folder.';
+    adminWarning.textContent = 'Windows may elevate without asking, depending on UAC settings. Only use this if you trust this TermGrid folder and its controllers.';
     adminWarning.hidden = other || !elevated.checked; elevated.addEventListener('change', () => { adminWarning.hidden = !elevated.checked; }); body.append(adminWarning);
     const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = editedPane ? 'Save' : 'Create & start'; confirm.disabled = !shell.options.length;
     if (!shell.options.length) { const error = document.createElement('p'); error.textContent = 'No supported shell was found. Install Command Prompt or PowerShell and restart.'; body.append(error); }

@@ -50,6 +50,7 @@ try:
         page.get_by_label('Pane name').fill('New cmd')
         page.get_by_label('Run as administrator').check()
         assert page.locator('.admin-warning').is_visible()
+        assert 'Windows may elevate without asking' in page.locator('.admin-warning').inner_text()
         page.get_by_label('Working directory').press('Enter')
         page.get_by_text('New cmd', exact=True).wait_for()
         page.locator('.tile', has=page.locator('.tile-title', has_text='New cmd')).get_by_label('Configure pane').click()
