@@ -97,6 +97,7 @@ function button(label, glyph, action, destructive = false) {
 }
 
 function workspace() { return state.settings.workspaces[selected]; }
+function paneName(pane) { return pane.agentName || pane.title; }
 function selectWorkspace(index) {
   launcherSelected = false;
   selected = index;
@@ -448,7 +449,7 @@ function pointerDrag(event, pane, tile, head) {
     if (!active) {
       active = true; dragging = pane.id; tile.classList.add('origin-placeholder');
       pill = document.createElement('div'); pill.className = 'drag-pill';
-      pill.append(head.querySelector('.role-icon').cloneNode(true), document.createTextNode(pane.title));
+      pill.append(head.querySelector('.role-icon').cloneNode(true), document.createTextNode(paneName(pane)));
       document.body.append(pill);
     }
     pill.style.left = `${e.clientX + 12}px`; pill.style.top = `${e.clientY + 12}px`;
@@ -520,11 +521,11 @@ function tileFor(pane) {
   const head = document.createElement('header');
   head.className = 'tile-head';
   head.tabIndex = 0;
-  head.setAttribute('aria-label', `${pane.title}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
+  head.setAttribute('aria-label', `${paneName(pane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
   const icon = document.createElement('span'); icon.className = 'role-icon';
   icon.dataset.role = ({ claude: 'claude', antigravity: 'agy', codex: 'codex' })[pane.role] || (/^claude/i.test(pane.id) ? 'claude' : /^agy/i.test(pane.id) ? 'agy' : /^codex/i.test(pane.id) ? 'codex' : 'custom');
   icon.append(svgIcon(icon.dataset.role)); icon.setAttribute('aria-hidden', 'true');
-  const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = pane.title;
+  const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = paneName(pane);
   const readOnly = document.createElement('span'); readOnly.className = 'read-only'; readOnly.textContent = 'Read only';
   readOnly.hidden = mockMode;
   const status = document.createElement('span'); status.className = 'tile-status'; status.textContent = '●'; status.dataset.tooltip = pane.status || 'unknown'; status.tabIndex = 0;
@@ -533,7 +534,7 @@ function tileFor(pane) {
   head.append(icon, title, readOnly, status);
   head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
   if (pane.status === 'running') {
-    head.append(button('Restart pane', 'restart', () => confirmAction('Restart pane?', `Restart ${pane.title}?`, () => paneAction(pane, 'restart'))));
+    head.append(button('Restart pane', 'restart', () => confirmAction('Restart pane?', `Restart ${paneName(pane)}?`, () => paneAction(pane, 'restart'))));
   } else {
     head.append(button('Start pane', 'start', async () => {
       try { await paneAction(pane, 'start'); }
@@ -550,7 +551,7 @@ function tileFor(pane) {
       item.copyTimer = setTimeout(() => { item.replaceChildren(svgIcon('copy')); item.classList.remove('copied'); }, 1500);
     } catch { showNotice('Could not copy output. Check clipboard access. (E_CLIPBOARD)'); }
   }));
-  head.append(button('Close pane', 'close', () => confirmAction('Close pane?', `Stop ${pane.title}?`, async () => {
+  head.append(button('Close pane', 'close', () => confirmAction('Close pane?', `Stop ${paneName(pane)}?`, async () => {
     await paneAction(pane, 'stop');
   }), true));
   head.addEventListener('dblclick', () => toggleMaximize(pane.id));
@@ -754,7 +755,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
       const reopen = document.createElement('div'); reopen.className = 'agent-reopen';
       const label = document.createElement('span'); label.textContent = 'Or reopen stopped'; reopen.append(label);
       for (const pane of available) {
-        const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = pane.title;
+        const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = paneName(pane);
         chip.addEventListener('click', () => dialog.close(`reopen:${pane.id}`)); reopen.append(chip);
       }
       body.append(reopen);
