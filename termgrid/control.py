@@ -2,7 +2,6 @@
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -11,18 +10,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from termgrid.instance_lock import InstanceLock
+from termgrid.loopback import listening
 from termgrid.paths import APP_NAME, ENV_PREFIX, app_root, data_root
 from termgrid.service import PORT as DEFAULT_PORT
 
 OPENER = build_opener(ProxyHandler({}))
-
-
-def listening(port: int) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-            return True
-    except OSError:
-        return False
 
 
 def control_request(port: int, action: str, force: bool = False) -> bool:

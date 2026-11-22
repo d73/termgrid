@@ -10,7 +10,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMP = ROOT.parent if ROOT.parent.name.lower() == "temp" else ROOT.parent / "Temp"
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 
 class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
@@ -28,7 +32,6 @@ class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
 @unittest.skipUnless(os.name == "nt", "Windows launch scripts")
 class StartEntryTests(unittest.TestCase):
     def run_entry(self, mode, ai=False, inherited_generic=False):
-        TEMP.mkdir(parents=True, exist_ok=True)
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
             for name in ("start.bat", "ai-config.json", "ai-env.bat", "generic-env.bat", "start-termgrid.bat", "start-termgrid.vbs"):

@@ -9,7 +9,11 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from termgrid import service
 
-TEMP = Path(__file__).resolve().parents[2]
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 
 class ShellPaneTests(unittest.TestCase):

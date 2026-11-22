@@ -8,7 +8,11 @@ from unittest.mock import AsyncMock, patch
 from termgrid import service
 from termgrid.default_panes import ensure_default_panes, make_default_panes, portable_default_panes
 
-TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 
 class DefaultPaneTests(unittest.TestCase):

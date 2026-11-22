@@ -12,6 +12,11 @@ from pathlib import Path
 
 from termgrid.panes import Pane
 
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_CONPTY") == "1", "opt-in Windows ConPTY test")
 class ConPTYTest(unittest.IsolatedAsyncioTestCase):
@@ -114,7 +119,7 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(pane.process and pane.process.isalive())
 
     async def test_job_close_terminates_descendant(self):
-        root = Path(r"C:\Users\DL\Documents\Github\Temp")
+        root = TEMP
         with tempfile.TemporaryDirectory(prefix="termgrid-job-test-", dir=root) as tmp:
             script = Path(tmp) / "child.py"
             script.write_text(

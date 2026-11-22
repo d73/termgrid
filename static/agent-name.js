@@ -1,6 +1,7 @@
 // Derive a role's naming stem from configured panes; never reuse an existing identity.
 export function suggestAgentName(panes, role, workspaceName) {
   const occupied = new Set(panes.map(p => p.agentName).filter(Boolean));
+  for (const pane of panes) if (pane.id?.startsWith('agent-')) occupied.add(pane.id.slice(6));
   const stems = new Map();
   for (const pane of panes) {
     if (pane.role !== role || !pane.agentName) continue;
@@ -10,7 +11,7 @@ export function suggestAgentName(panes, role, workspaceName) {
   const fallback = (workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 22) || 'team')
     + '-' + ({ claude: 'claude', antigravity: 'agy', codex: 'codex' }[role] || role);
   const stem = [...stems].sort((a, b) => b[1] - a[1])[0]?.[0] || fallback;
-  const taken = name => occupied.has(name) || panes.some(p => p.id === `agent-${name}`);
+  const taken = name => occupied.has(name);
   const numbered = panes.some(p => p.role === role && p.agentName && /^\d+$/.test(p.agentName.slice(stem.length)) && p.agentName.startsWith(stem));
   if (!numbered && !taken(stem)) return stem;
   let number = numbered ? 1 : 2;

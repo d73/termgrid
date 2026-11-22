@@ -31,9 +31,9 @@ and IB Gateway tray helper if available. It does not open a browser, start Gatew
 or sign in. These independent services stay running after termgrid closes. The
 dashboard keeps its own network configuration. Set `startSupportServices` to
 `false` on the Launcher in `data/panes.json` to disable these startup tasks; an
-existing Launcher without that field defaults to enabled. Set `TERMGRID_AHK_EXE`
-to the AutoHotkey v2 executable if it is not installed at
-`C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`. Missing components or
+existing Launcher without that field defaults to enabled. The helper looks for
+`AutoHotkey64.exe` on PATH, then falls back to `C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`.
+Set `TERMGRID_AHK_EXE` to choose another executable. Missing components or
 an unrecognized dashboard port are reported in `data/termgrid.log`; dashboard
 startup output goes to `data/launcher-support.log`.
 `stop.bat` and `stop-ai.bat` control their respective instances and refuse to stop running panes; add `--force` to stop them. The control
@@ -109,7 +109,9 @@ Run non-ConPTY unit tests with `python -m unittest discover -s tests`. For the
 opt-in Windows ConPTY and launcher suite, run
 `.venv\Scripts\python.exe tests\run_isolated.py` from an existing terminal or hidden process. It creates a
 never-switched Windows desktop and verifies that the test child is on that desktop
-before launching any test panes. The suite uses disposable data under
-`C:\Users\DL\Documents\Github\Temp` and a spare loopback port.
+before launching any test panes. The suite uses disposable data in the workspace's
+`Temp` directory and a spare loopback port. Set `TERMGRID_TEST_TEMP` to use a different
+test directory. Browser tests use Playwright's Chromium by default; set
+`TERMGRID_TEST_BROWSER` to an installed Chromium-compatible browser executable.
 The frontend must be present in `static/`; `TERMGRID_STATIC_DIR` can point to a
 separate frontend worktree during integration.

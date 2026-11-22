@@ -16,7 +16,11 @@ from ctypes import wintypes
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 SERVER_PYTHON = (
     str(Path(sys.executable).with_name("pythonw.exe"))
     if os.environ.get("TERMGRID_TEST_PYTHONW") == "1"

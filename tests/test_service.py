@@ -10,10 +10,15 @@ from fastapi.testclient import TestClient
 
 from termgrid import service
 
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 class ServiceSecurityTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(dir=r"C:\Users\DL\Documents\Github\Temp")
+        temporary = tempfile.TemporaryDirectory(dir=TEMP)
         self.addCleanup(temporary.cleanup)
         old_data = service.DATA
         service.DATA = Path(temporary.name)
@@ -121,7 +126,7 @@ class ServiceSecurityTests(unittest.TestCase):
 
 class SettingsRecoveryTests(unittest.TestCase):
     def test_read_does_not_move_corrupt_file(self):
-        with tempfile.TemporaryDirectory(dir=r"C:\Users\DL\Documents\Github\Temp") as tmp:
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             old = service.DATA
             service.DATA = Path(tmp)
             self.addCleanup(setattr, service, "DATA", old)
