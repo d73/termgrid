@@ -71,10 +71,43 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .dialog button,.dialog select,.dialog input { padding:7px 12px; background:var(--control); border:1px solid var(--border); border-radius:7px; }
 .empty-state { grid-column:1 / -1; grid-row:1 / 13; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--muted); }
 .empty-state button { padding:7px 12px; border:1px solid var(--border); border-radius:7px; background:var(--control); }
+.settings-dialog { width:min(440px, 90vw); max-height:90vh; overflow:auto; box-sizing:border-box; }
+.settings-dialog .dialog-title { display:flex; align-items:center; gap:8px; padding-right:36px; }
+.settings-dialog .dialog-title svg { width:18px; height:18px; fill:none; stroke:var(--accent); stroke-width:1.7; }
+.settings-dialog .settings-close { position:absolute; top:17px; right:17px; padding:6px; }
 .settings-fields { display:grid; gap:12px; }
-.settings-fields label:not(.remove-confirm):not(.exit-confirm-setting) { display:grid; gap:4px; }
-.settings-fields .remove-confirm, .settings-fields .exit-confirm-setting { display:flex; align-items:center; gap:6px; }
-.settings-fields .remove-confirm[hidden] { display:none; }
+.settings-section { display:grid; gap:12px; padding:14px; border:1px solid var(--border); border-radius:9px; background:var(--bg); }
+.settings-section[hidden], .settings-remove-confirm[hidden] { display:none; }
+.settings-section-head, .settings-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.settings-section-head strong { text-transform:uppercase; color:var(--muted); font-size:11px; letter-spacing:.05em; }
+.settings-section-head small { border-radius:12px; padding:2px 7px; background:var(--control); }
+.settings-section small { display:block; color:var(--muted); font-size:11px; }
+.settings-row strong { font-size:13px; }
+.settings-themes, .settings-presets, .settings-stepper, .settings-scroll-controls { display:flex; align-items:center; gap:5px; }
+.settings-dialog .settings-themes button, .settings-dialog .settings-presets button, .settings-dialog .settings-stepper button { padding:4px 8px; min-width:30px; }
+.settings-themes button[aria-pressed=true], .settings-presets button[aria-pressed=true] { background:var(--accent); color:#fff; border-color:var(--accent); }
+.settings-stepper span { white-space:nowrap; font-size:12px; }
+.settings-dialog #settings-font { width:46px; padding:5px 2px 5px 5px; }
+.settings-dialog #settings-scrollback { width:80px; padding:5px; }
+.settings-preview { padding:8px; border:1px solid var(--border); border-radius:7px; background:var(--surface); font-family:Consolas, monospace; overflow-wrap:anywhere; }
+.settings-switch { position:relative; display:inline-flex; flex:none; }
+.settings-switch input { position:absolute; opacity:0; width:1px; height:1px; }
+.settings-switch span { display:block; width:40px; height:22px; border-radius:20px; background:var(--muted); }
+.settings-switch span::after { content:''; display:block; width:18px; height:18px; margin:2px; border-radius:50%; background:#fff; transition:transform .15s; }
+.settings-switch input:checked + span { background:var(--accent); }
+.settings-switch input:checked + span::after { transform:translateX(18px); }
+.settings-switch input:focus-visible + span { outline:2px solid var(--accent); outline-offset:3px; }
+.settings-dialog #settings-name { width:48%; min-width:0; }
+.settings-danger { border-top:1px solid var(--border); padding-top:10px; }
+.settings-danger strong { color:var(--danger); }
+.settings-dialog .settings-remove { color:var(--danger); border-color:var(--danger); padding:6px; }
+.settings-remove svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; }
+.settings-remove:disabled { opacity:.45; }
+.settings-remove-confirm { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:8px; font-size:12px; }
+.settings-dialog .settings-remove-confirm-button { color:var(--danger); border-color:var(--danger); }
+.settings-dialog .settings-save { background:var(--accent); border-color:var(--accent); color:#fff; }
+[data-theme=night] .settings-themes button[aria-pressed=true], [data-theme=night] .settings-presets button[aria-pressed=true], [data-theme=night] .settings-dialog .settings-save { color:#111827; }
+@media (max-width:480px) { .settings-scroll-row { align-items:flex-start; flex-direction:column; } .settings-scroll-controls { flex-wrap:wrap; } }
 .agent-fields { display:grid; gap:12px; min-width:340px; }
 .agent-fields label { display:grid; gap:5px; }
 .agent-workspace { justify-self:start; border:1px solid var(--border); border-radius:20px; padding:3px 10px; color:var(--muted); }

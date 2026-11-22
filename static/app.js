@@ -32,6 +32,8 @@ const icons = {
   start: 'M7 4l12 8-12 8z',
   copy: 'M8 8h12v12H8z M4 16V4h12',
   close: 'M5 5l14 14 M19 5L5 19',
+  trash: 'M4 7h16 M9 7V4h6v3 M7 7l1 13h8l1-13 M10 10v7 M14 10v7',
+  settings: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   check: 'M4 12l5 5L20 6',
 };
 function svgIcon(name) {
@@ -786,44 +788,85 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
 });
 document.querySelector('[data-action="settings"]').addEventListener('click', () => {
   dialog.querySelector('.dialog-title').textContent = 'Settings';
+  dialog.querySelector('.dialog-title').prepend(svgIcon('settings'));
   const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.classList.add('settings-fields');
-  const field = (labelText, type, value, min, max) => {
-    const label = document.createElement('label'); label.textContent = labelText;
-    const input = document.createElement('input'); input.type = type; input.value = value;
-    input.setAttribute('aria-label', labelText);
-    if (type === 'number') { input.min = min; input.max = max; input.step = '1'; input.required = true; }
-    else { input.maxLength = 40; input.required = !launcherSelected; input.disabled = launcherSelected; }
-    label.append(input); body.append(label); return input;
-  };
-  const font = field('Terminal font size', 'number', state.settings.fontSize || 14, 10, 32);
-  const scrollback = field('Terminal scrollback', 'number', state.settings.scrollback || 5000, 100, 100000);
-  const name = field('Workspace name', 'text', workspace().name);
-  const exitLabel = document.createElement('label'); exitLabel.className = 'exit-confirm-setting';
-  const exitConfirm = document.createElement('input'); exitConfirm.type = 'checkbox';
-  exitConfirm.checked = state.settings.confirmExit !== false;
-  exitLabel.append(exitConfirm, document.createTextNode(' Ask before closing when panes are open'));
-  body.append(exitLabel);
-  const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove workspace';
-  remove.disabled = launcherSelected || state.settings.workspaces.length === 1;
-  const confirmation = document.createElement('label'); confirmation.className = 'remove-confirm'; confirmation.hidden = true;
-  const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
-  confirmation.append(checkbox, document.createTextNode(' Remove this workspace and its pane layout when saving'));
-  remove.addEventListener('click', () => { confirmation.hidden = false; checkbox.checked = true; checkbox.focus(); });
-  body.append(remove, confirmation);
-  dialog.returnValue = '';
+  dialog.classList.add('settings-dialog');
+  const target = launcherSelected ? null : workspace();
+  let selectedTheme = state.settings.theme || 'system';
+  const close = button('Close settings', 'close', () => dialog.close('cancel'));
+  close.classList.add('settings-close'); dialog.querySelector('.dialog-title').after(close);
   const form = dialog.querySelector('form');
+  const save = form.querySelector('[value="confirm"]'); save.textContent = 'Save'; save.classList.add('settings-save');
+  body.innerHTML = `
+    <section class="settings-section" aria-label="Terminal and app settings">
+      <div class="settings-section-head"><strong>Terminal &amp; App</strong><small>Applies globally</small></div>
+      <div class="settings-row"><div><strong>Theme</strong><small>System, Day, or Night mode</small></div><div class="settings-themes" role="group" aria-label="Theme"></div></div>
+      <div class="settings-row"><div><label for="settings-font"><strong>Font size</strong></label><small>10–32 px across all panes</small></div>
+        <div class="settings-stepper"><button type="button" data-adjust="-1" aria-label="Decrease font size" data-tooltip="Decrease font size">−</button><span><input id="settings-font" aria-label="Terminal font size" type="number" min="10" max="32" step="1" required> px</span><button type="button" data-adjust="1" aria-label="Increase font size" data-tooltip="Increase font size">+</button></div></div>
+      <div class="settings-preview" aria-live="polite"></div>
+      <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
+      <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
+    </section>
+    <section class="settings-section settings-workspace" aria-label="Current workspace">
+      <div class="settings-section-head"><strong>Current Workspace</strong><small class="settings-active"></small></div>
+      <div class="settings-row"><label for="settings-name"><strong>Workspace name</strong></label><input id="settings-name" aria-label="Workspace name" type="text" maxlength="40" required></div>
+      <div class="settings-danger"><div class="settings-row"><div><strong>Remove workspace</strong><small>Deletes tab &amp; layout (panes stay reopenable)</small></div><button type="button" class="settings-remove" aria-label="Remove workspace" data-tooltip="Remove workspace"></button></div>
+        <div class="settings-remove-confirm" hidden><span></span><button type="button" class="settings-remove-cancel">Cancel</button><button type="button" class="settings-remove-confirm-button">Confirm Remove</button></div></div>
+    </section>`;
+  const font = body.querySelector('#settings-font'); font.value = state.settings.fontSize || 14;
+  const scrollback = body.querySelector('#settings-scrollback'); scrollback.value = state.settings.scrollback || 5000;
+  const name = body.querySelector('#settings-name'); name.value = target?.name || ''; name.disabled = !target;
+  const workspaceSection = body.querySelector('.settings-workspace'); workspaceSection.hidden = !target;
+  body.querySelector('.settings-active').textContent = target ? `Active tab: ${target.name}` : '';
+  const exitConfirm = body.querySelector('#settings-exit'); exitConfirm.checked = state.settings.confirmExit !== false;
+  const preview = body.querySelector('.settings-preview');
+  const examplePane = state.panes.find(pane => target?.layout?.[pane.id]);
+  function updatePreview() { preview.textContent = `› ${examplePane ? paneName(examplePane) : 'Terminal'} — ready (${font.value || '–'}px preview)`; preview.style.fontSize = `${Math.max(10, Math.min(32, Number(font.value) || 14))}px`; }
+  font.addEventListener('input', updatePreview); updatePreview();
+  for (const step of body.querySelectorAll('[data-adjust]')) step.addEventListener('click', () => {
+    const next = Math.max(10, Math.min(32, (Number(font.value) || 14) + Number(step.dataset.adjust)));
+    font.value = next; updatePreview();
+  });
+  const themes = body.querySelector('.settings-themes');
+  for (const [mode, icon, label] of [['system', '◐', 'System'], ['light', '☀', 'Day'], ['dark', '☾', 'Night']]) {
+    const control = document.createElement('button'); control.type = 'button'; control.textContent = icon;
+    control.setAttribute('aria-label', `${label} theme`); control.dataset.tooltip = `${label} theme`;
+    control.addEventListener('click', () => { selectedTheme = mode; updateThemes(); }); themes.append(control);
+  }
+  function updateThemes() { [...themes.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['system', 'light', 'dark'][i] === selectedTheme))); }
+  updateThemes();
+  const presets = body.querySelector('.settings-presets');
+  for (const value of [2000, 5000, 10000, 25000]) {
+    const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = `${value / 1000}k`;
+    chip.setAttribute('aria-label', `${value} lines of scrollback`); chip.dataset.tooltip = `${value} lines of scrollback`;
+    chip.addEventListener('click', () => { scrollback.value = value; updatePresets(); }); presets.append(chip);
+  }
+  function updatePresets() { [...presets.children].forEach((chip, i) => chip.setAttribute('aria-pressed', String(Number(scrollback.value) === [2000, 5000, 10000, 25000][i]))); }
+  scrollback.addEventListener('input', updatePresets); updatePresets();
+  const remove = body.querySelector('.settings-remove'); remove.append(svgIcon('trash')); remove.disabled = !target || state.settings.workspaces.length === 1;
+  const confirmation = body.querySelector('.settings-remove-confirm');
+  remove.addEventListener('click', () => { confirmation.querySelector('span').textContent = `Remove “${target.name}”?`; confirmation.hidden = false; confirmation.querySelector('.settings-remove-cancel').focus(); });
+  confirmation.querySelector('.settings-remove-cancel').addEventListener('click', () => { confirmation.hidden = true; remove.focus(); });
+  confirmation.querySelector('.settings-remove-confirm-button').addEventListener('click', () => {
+    const index = state.settings.workspaces.indexOf(target);
+    if (index < 0 || state.settings.workspaces.length <= 1) return;
+    state.settings.workspaces.splice(index, 1); dialog.close('cancel'); selectWorkspace(0);
+  });
+  dialog.returnValue = '';
   const validate = event => {
-    if (event.submitter?.value === 'confirm' && (!font.reportValidity() || !scrollback.reportValidity() || (!launcherSelected && (!name.reportValidity() || !name.value.trim())))) event.preventDefault();
+    name.setCustomValidity(target && !name.value.trim() ? 'Enter a workspace name.' : '');
+    if (event.submitter?.value === 'confirm' && (!font.reportValidity() || !scrollback.reportValidity() || (target && !name.reportValidity()))) event.preventDefault();
   };
+  name.addEventListener('input', () => name.setCustomValidity(''));
   form.addEventListener('submit', validate);
   dialog.addEventListener('close', () => {
-    form.removeEventListener('submit', validate); body.classList.remove('settings-fields');
+    form.removeEventListener('submit', validate); body.classList.remove('settings-fields'); dialog.classList.remove('settings-dialog'); close.remove(); save.textContent = 'Confirm'; save.classList.remove('settings-save');
     if (dialog.returnValue !== 'confirm') return;
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
     state.settings.confirmExit = exitConfirm.checked;
     for (const entry of terminals.values()) { entry.term.options.fontSize = state.settings.fontSize; entry.term.options.scrollback = state.settings.scrollback; }
-    if (!launcherSelected && checkbox.checked) { state.settings.workspaces.splice(selected, 1); selectWorkspace(0); }
-    else { if (!launcherSelected) workspace().name = name.value.trim(); scheduleSave(); updateTabs(); requestAnimationFrame(fitAll); }
+    if (target) target.name = name.value.trim();
+    applyTheme(selectedTheme); updateTabs(); requestAnimationFrame(fitAll);
   }, { once: true });
   dialog.showModal();
 });
