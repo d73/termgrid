@@ -57,7 +57,13 @@ def new_listener():
 
 def accept_helper(listener, expected_pid, alive, timeout=15):
     """Accept only the exact process created by ShellExecute; never trust pipe names."""
-    handle = listener._handle_queue.pop(0)
+    # CPython's PipeListener exposes no cancellable accept API. Check its
+    # private handle layout explicitly so an incompatible Python fails closed.
+    handles = getattr(listener, '_handle_queue', None)
+    if not isinstance(handles, list) or len(handles) != 1:
+        listener.close()
+        raise RuntimeError('Unsupported Python named-pipe listener implementation')
+    handle = handles.pop(0)
     operation = None
     deadline = time.monotonic() + timeout
     try:

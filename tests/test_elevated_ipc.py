@@ -72,6 +72,15 @@ class ElevatedIpcTests(unittest.TestCase):
         _, listener = new_listener()
         with self.assertRaises(TimeoutError):
             accept_helper(listener, os.getpid(), lambda: True, timeout=0.2)
+    def test_incompatible_listener_fails_closed(self):
+        class IncompatibleListener:
+            closed = False
+            def close(self):
+                self.closed = True
+        listener = IncompatibleListener()
+        with self.assertRaisesRegex(RuntimeError, 'Unsupported Python'):
+            accept_helper(listener, os.getpid(), lambda: True)
+        self.assertTrue(listener.closed)
     def test_elevation_failure_does_not_run_regular_shell(self):
         pane = Pane({'id': 'test', 'title': 'test', 'role': 'shell', 'shellType': 'cmd',
                      'elevated': True, 'command': ['cmd.exe'], 'cwd': os.getcwd()}, None)
