@@ -9,7 +9,7 @@ Each sets up TermGrid if needed, starts its own server and opens a standalone Ch
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
 `start.bat` can show a console when launched. The service
-dashboard should use `start.bat --config ai-config.json`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `start-termgrid.bat` is a compatibility alias; `start-termgrid.vbs` is the
+dashboard should use `start.bat --config ai-config.json`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `start-termgrid.vbs` is the
 windowless helper used by `start.bat`. Setup runs in the background and may take a few
 minutes; the dashboard's normal start timeout may expire before first-time setup completes.
 The app

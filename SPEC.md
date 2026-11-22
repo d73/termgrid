@@ -78,7 +78,7 @@ A terminal over HTTP is remote code execution if reachable, so this section is s
 - Idle shutdown is replaced by close-stops (above). As a backstop, a server with no client for the 10 s grace period exits regardless of settings.
 - Portable: data in `<app>/data/`, `TERMGRID_DATA_DIR` override, PyInstaller `--onedir` bundle, relative paths only.
 - Errors carry code + action + full path per template section 10, for example: "Pane Claude could not start. Check the command in C:\...\data\panes.json, then press Restart. (E_PTY_START)".
-- `start.bat` is the launch entry point: it starts setup when needed, then starts the server and opens its loopback URL in a standalone Chrome window with a separate profile. `start-termgrid.bat` is a compatibility alias. Presence detects when the last Termgrid page disconnects. ConsoleZ stays available during the transition.
+- `start.bat` is the launch entry point: it starts setup when needed, then starts the server and opens its loopback URL in a standalone Chrome window with a separate profile. Presence detects when the last Termgrid page disconnects. ConsoleZ stays available during the transition.
 - **Close = stop:** when the last client disconnects and none returns within 10 s, the server ends the panes gracefully (Ctrl+C, then terminate after 5 s) and exits. The stop-on-close behavior is the normal idle path, so it also removes the control file.
 
 ## 8. Testing
@@ -93,7 +93,7 @@ Reported as unverified until tried: real agent CLIs, real wrapper injection, GPU
 0. **Spike (about 1 day, blocks everything):** run `wrapper.py claude` inside a pywinpty ConPTY, attach xterm.js, and confirm (a) the TUI renders (Claude, Codex, Agy), (b) the wrapper's injected chat messages reach the agent, (c) activity detection (`screen_state`) still reports working/idle. Exit criterion: all three on a real Claude pane. If (b) or (c) fails, phase 2 (PTY-native path, PR to `d73/agentchattr`) becomes part of v1.
 1. Server: pane registry, ConPTY host, WebSocket bridge, ring buffer, guards, tests.
 2. Frontend: grid, drag/resize, xterm tiles, keyboard alternative, presets, persistence.
-3. Wire-in: `start-termgrid.bat`, status dots from agentchattr, dashboard registration.
+3. Wire-in: `start.bat`, status dots from agentchattr, dashboard registration.
 4. Docs and cutover: README, error catalog; ConsoleZ kept as a fallback for two weeks.
 
 Branches: `codex/termgrid-*` (Codex builds), `claude/termgrid-*` (second builder and review), Agy leads UX and merges.

@@ -34,7 +34,7 @@ class StartEntryTests(unittest.TestCase):
     def run_entry(self, mode, ai=False, inherited_generic=False):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
-            for name in ("start.bat", "ai-config.json", "ai-env.bat", "generic-env.bat", "start-termgrid.bat", "start-termgrid.vbs"):
+            for name in ("start.bat", "ai-config.json", "ai-env.bat", "generic-env.bat", "start-termgrid.vbs"):
                 shutil.copy2(ROOT / name, app / name)
             package = app / "termgrid"
             package.mkdir()
