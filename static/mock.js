@@ -14,6 +14,12 @@ export const mockBootstrap = {
 export class MockTransport {
   async bootstrap() {
     const data = structuredClone(mockBootstrap);
+    if (new URLSearchParams(location.search).get('profile') === 'generic') {
+      data.profile = 'generic';
+      data.panes = data.panes.filter(pane => pane.id === 'launcher');
+      data.shells = [{ id: 'cmd', label: 'Command Prompt' }, { id: 'powershell', label: 'PowerShell' }];
+      data.defaultCwd = 'C:\\Projects';
+    }
     try {
       const saved = localStorage.getItem('termgrid-mock-settings');
       if (saved) data.settings = JSON.parse(saved);
@@ -28,6 +34,10 @@ export class MockTransport {
   async createPane(role, name) {
     return { pane: { id: `agent-${name}`, title: name, agentName: name, role, status: 'stopped' } };
   }
+  async createShell(options) {
+    return { pane: { id: `shell-${crypto.randomUUID()}`, title: options.name, role: 'shell', status: 'stopped', shellConfig: options } };
+  }
+  async updateShell(id, options) { return { pane: { id, title: options.name, shellConfig: options } }; }
   async heartbeat() { return true; }
   connectPresence() { return { close() {} }; }
   connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {

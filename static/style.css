@@ -107,6 +107,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 @media (max-width:480px) { .settings-scroll-row { align-items:flex-start; flex-direction:column; } .settings-scroll-controls { flex-wrap:wrap; } }
 .agent-fields { display:grid; gap:12px; min-width:340px; }
 .agent-fields label { display:grid; gap:5px; }
+.agent-fields .shell-autostart { display:flex; align-items:center; gap:6px; }
 .agent-workspace { justify-self:start; border:1px solid var(--border); border-radius:20px; padding:3px 10px; color:var(--muted); }
 .agent-picker { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
 .agent-card { display:grid; place-items:center; gap:5px; padding:12px; background:var(--control); border:1px solid var(--border); border-radius:8px; }

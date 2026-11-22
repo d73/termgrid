@@ -512,6 +512,59 @@ function pointerDrag(event, pane, tile, head) {
   window.addEventListener('blur', cancel);
 }
 
+function shellDialog(targetWorkspace, available = [], addExisting = null, editedPane = null) {
+    dialog.querySelector('.dialog-title').textContent = editedPane ? 'Configure terminal pane' : 'Add terminal pane';
+    const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
+    const field = (labelText, node) => {
+      const label = document.createElement('label'); label.textContent = labelText;
+      node.setAttribute('aria-label', labelText); label.append(node); body.append(label); return node;
+    };
+    const name = field('Pane name', document.createElement('input')); name.required = true; name.maxLength = 80; name.value = editedPane?.title || '';
+    const shell = field('Shell', document.createElement('select')); shell.required = true;
+    for (const option of state.shells || []) { const item = document.createElement('option'); item.value = option.id; item.textContent = option.label; shell.append(item); }
+    if (editedPane?.shellConfig) shell.value = editedPane.shellConfig.shell;
+    const cwd = field('Working directory', document.createElement('input')); cwd.required = true; cwd.value = editedPane?.shellConfig?.cwd || state.defaultCwd || '';
+    const command = field('Startup command (optional)', document.createElement('input')); command.maxLength = 8192; command.value = editedPane?.shellConfig?.command || '';
+    const autoLabel = document.createElement('label'); autoLabel.className = 'shell-autostart';
+    const autoStart = document.createElement('input'); autoStart.type = 'checkbox'; autoStart.checked = editedPane?.shellConfig?.autoStart === true;
+    autoLabel.append(autoStart, document.createTextNode(' Start automatically when TermGrid starts')); body.append(autoLabel);
+    const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = editedPane ? 'Save' : 'Create & start'; confirm.disabled = !shell.options.length;
+    if (!shell.options.length) { const error = document.createElement('p'); error.textContent = 'No supported shell was found. Install Command Prompt or PowerShell and restart.'; body.append(error); }
+    if (editedPane) { const hint = document.createElement('small'); hint.textContent = 'Changes apply when this pane is next started.'; body.append(hint); }
+    if (available.length && !editedPane) {
+      const reopen = document.createElement('div'); reopen.className = 'agent-reopen';
+      const title = document.createElement('span'); title.textContent = 'Or reopen'; reopen.append(title);
+      for (const pane of available) { const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = paneName(pane); chip.addEventListener('click', () => dialog.close(`reopen:${pane.id}`)); reopen.append(chip); }
+      body.append(reopen);
+    }
+    const form = dialog.querySelector('form');
+    const validate = event => { if (event.submitter?.value === 'confirm' && (!name.value.trim() || !name.reportValidity() || !cwd.reportValidity())) event.preventDefault(); };
+    form.addEventListener('submit', validate); dialog.returnValue = '';
+    dialog.addEventListener('close', async () => {
+      form.removeEventListener('submit', validate); const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
+      try {
+        if (result.startsWith('reopen:')) { await addExisting(result.slice(7)); return; }
+        if (result !== 'confirm') return;
+        const options = { name: name.value.trim(), shell: shell.value, cwd: cwd.value, command: command.value, autoStart: autoStart.checked };
+        if (editedPane) {
+          const updated = await transport.updateShell(editedPane.id, options); Object.assign(editedPane, updated.pane);
+          const tile = tiles.get(editedPane.id);
+          if (tile) {
+            tile.querySelector('.tile-title').textContent = paneName(editedPane);
+            tile.querySelector('.tile-head').setAttribute('aria-label', `${paneName(editedPane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
+          }
+          render(); showNotice('Saved. Changes take effect the next time this pane starts.'); return;
+        }
+        const created = await transport.createShell(options);
+        const pane = created.pane; state.panes.push(pane);
+        const started = await transport.action(pane.id, 'start');
+        if (started?.pane) Object.assign(pane, started.pane); else pane.status = 'running';
+        addPaneToWorkspace(targetWorkspace, pane.id); scheduleSave(); render();
+      } catch (error) { showNotice(error.message || 'Could not add terminal. Try again. (E_PANE_CREATE)'); }
+    }, { once: true });
+    dialog.showModal();
+}
+
 function tileFor(pane) {
   const tile = document.createElement('section');
   tile.className = 'tile';
@@ -531,6 +584,7 @@ function tileFor(pane) {
   status.setAttribute('role', 'img'); status.setAttribute('aria-label', pane.status || 'unknown');
   head.append(icon, title, readOnly, status);
   head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
+  if (pane.role === 'shell' && pane.shellConfig) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), [], null, pane)));
   if (pane.status === 'running') {
     head.append(button('Restart pane', 'restart', () => confirmAction('Restart pane?', `Restart ${paneName(pane)}?`, () => paneAction(pane, 'restart'))));
   } else {
@@ -613,7 +667,9 @@ async function start() {
   state = await transport.bootstrap();
   if (!state.settings.workspaces.length) {
     const ids = state.panes.filter(p => p.id !== 'launcher').map(p => p.id);
-    state.settings.workspaces = [
+    state.settings.workspaces = state.profile === 'generic' ? [
+      { id: crypto.randomUUID(), name: 'Workspace', layout: {} },
+    ] : [
       { id: crypto.randomUUID(), name: 'Team A', layout: preset(ids.slice(0, 4), 'team') },
       { id: crypto.randomUUID(), name: 'Team B', layout: preset(ids.slice(4, 8), 'team') },
     ];
@@ -775,7 +831,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     }, { once: true });
     dialog.showModal();
   };
-  createAgent();
+  if (state.profile === 'generic') shellDialog(targetWorkspace, available, addExisting); else createAgent();
 });
 document.querySelector('[data-action="settings"]').addEventListener('click', () => {
   dialog.querySelector('.dialog-title').textContent = 'Settings';

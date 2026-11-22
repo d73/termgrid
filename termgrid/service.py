@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import sys
 import tempfile
 from contextlib import asynccontextmanager
@@ -178,6 +179,12 @@ def support_task_done(task):
 
 async def start_pane(pane):
     """Start one pane and its optional authenticated bridge; clean up on failure."""
+    shell_type = pane.definition.get("shellType")
+    if pane.definition.get("role") == "shell" and shell_type:
+        shell = next((item for item in available_shells() if item["id"] == shell_type), None)
+        if not shell:
+            raise RuntimeError("Selected shell is not installed; install it and retry")
+        pane.definition["command"][0] = shell["executable"]
     if pane.process and pane.process.isalive():
         raise RuntimeError("pane is still running or stopping")
     command = pane.definition["command"]
@@ -363,11 +370,26 @@ async def index():
     return FileResponse(WEB / "index.html")
 
 
+def available_shells():
+    """Resolve installed shells at runtime; keep executable paths on the server."""
+    shells = []
+    cmd = os.environ.get("COMSPEC") or shutil.which("cmd.exe")
+    if cmd and Path(cmd).is_file():
+        shells.append({"id": "cmd", "label": "Command Prompt", "executable": cmd})
+    powershell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
+    if powershell and Path(powershell).is_file():
+        shells.append({"id": "powershell", "label": "PowerShell", "executable": powershell})
+    return shells
+
+
 @app.get("/api/bootstrap")
 async def bootstrap():
     settings = settings_load()
     return {
         "settings": settings,
+        "profile": os.environ.get("TERMGRID_PROFILE", "ai"),
+        "shells": [{"id": x["id"], "label": x["label"]} for x in available_shells()],
+        "defaultCwd": str(ROOT.parent),
         "panes": [p.snapshot() for p in PANES.values()],
         "replayBoundary": True,
         "sessionToken": TOKEN,
@@ -408,8 +430,76 @@ async def ticket(body: dict):
     return {"ticket": TICKETS.issue(scope)}
 
 
+async def create_shell_pane(body, pane_id=None):
+    name, shell_id, cwd, command = (body.get("name"), body.get("shell"), body.get("cwd"), body.get("command", ""))
+    auto_start = body.get("autoStart", False)
+    if not isinstance(name, str) or not name.strip() or len(name) > 80 or any(ord(c) < 32 for c in name):
+        raise HTTPException(400, "Enter a pane name of at most 80 characters")
+    if not isinstance(cwd, str) or len(cwd) > 4096 or "\x00" in cwd or not Path(cwd).is_dir():
+        raise HTTPException(400, "Choose an existing working directory")
+    if not isinstance(command, str) or len(command) > 8192 or "\x00" in command:
+        raise HTTPException(400, "Invalid startup command")
+    if type(auto_start) is not bool:
+        raise HTTPException(400, "Invalid auto-start setting")
+    shell = next((item for item in available_shells() if item["id"] == shell_id), None)
+    if not shell:
+        raise HTTPException(400, "Selected shell is not installed")
+    args = [shell["executable"]]
+    if shell_id == "cmd":
+        # The bootstrap passes the raw command after /s /k so cmd, rather than
+        # Python's argv quoting, interprets embedded quotes and shell syntax.
+        args += ["/d", "/s", "/q", "/k"]
+    else:
+        args += ["-NoExit"] + (["-Command", command] if command else [])
+    path = DATA / "panes.json"
+    try:
+        definitions = json.loads(path.read_text(encoding="utf-8"))
+        load_panes()
+        if pane_id is None and len(definitions) >= 32:
+            raise HTTPException(409, "The 32-pane limit has been reached")
+        if pane_id is None:
+            pane_id = "shell-" + secrets.token_hex(8)
+            definition = {"id": pane_id, "role": "shell"}
+            definitions.append(definition)
+            pane = None
+        else:
+            pane = PANES.get(pane_id)
+            definition = next((item for item in definitions if item.get("id") == pane_id), None)
+            if not pane or not definition or definition.get("role") != "shell":
+                raise HTTPException(404, "Unknown shell pane")
+            if pane.input_gate.locked():
+                raise HTTPException(409, "Pane is busy; retry after the current operation")
+        definition.update({"title": name.strip(), "command": args, "shellType": shell_id,
+                           "startupCommand": command, "cwd": str(Path(cwd).resolve()), "autoStart": auto_start})
+        environment = dict(definition.get("env", {}))
+        environment.pop("TERMGRID_CMD_RAW", None)
+        if shell_id == "cmd" and command:
+            environment["TERMGRID_CMD_RAW"] = command
+        definition["env"] = environment
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
+                temporary = file.name
+                json.dump(definitions, file, indent=2)
+                file.write("\n")
+            os.replace(temporary, path)
+        finally:
+            if temporary and os.path.exists(temporary):
+                os.unlink(temporary)
+        if pane is None:
+            pane = Pane(definition, asyncio.get_running_loop())
+            PANES[pane_id] = pane
+        else:
+            pane.definition = definition
+        return {"pane": pane.snapshot()}
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
+
+
 @app.post("/api/panes")
 async def create_agent_pane(body: dict):
+    if body.get("kind") == "shell":
+        return await create_shell_pane(body)
     role, name = body.get("role"), body.get("name")
     if role not in ("claude", "antigravity", "codex"):
         raise HTTPException(400, "Choose Claude, Agy or Codex")
@@ -454,6 +544,11 @@ async def create_agent_pane(body: dict):
         return {"pane": pane.snapshot()}
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
+
+
+@app.put("/api/panes/{pane_id}")
+async def update_shell_pane(pane_id: str, body: dict):
+    return await create_shell_pane(body, pane_id)
 
 
 @app.post("/api/panes/{pane_id}/{action}")

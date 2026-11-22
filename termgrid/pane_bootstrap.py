@@ -1,6 +1,7 @@
 """Wait for the parent to place this process in a Job Object before starting a pane."""
 
 import ctypes
+import os
 import subprocess
 import sys
 from ctypes import wintypes
@@ -20,4 +21,9 @@ try:
         sys.exit(1)
 finally:
     k.CloseHandle(event)
+raw_cmd = os.environ.pop("TERMGRID_CMD_RAW", None)
+if raw_cmd is not None:
+    # cmd /s removes the outer pair; its own parser handles the raw inner syntax.
+    command_line = subprocess.list2cmdline(sys.argv[2:]) + ' "' + raw_cmd + '"'
+    sys.exit(subprocess.call(command_line, executable=sys.argv[2]))
 sys.exit(subprocess.call(sys.argv[2:]))

@@ -39,7 +39,7 @@ startup output goes to `data/launcher-support.log`.
 scripts stop only a server that proves ownership using its per-instance control file.
 
 The data directories and ports are separate per launcher as described above. The underlying server also accepts `TERMGRID_DATA_DIR` and `TERMGRID_PORT` when run directly.
-Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
+Pane definitions remain local to the instance's data directory. In the generic instance, open a workspace and choose Add pane to create a named Command Prompt or installed PowerShell pane, choose its working directory and optional startup command, and opt into auto-start. The pane's Configure control edits those choices; edits take effect on the next start and do not interrupt a running process. Shell executables are discovered again when a pane starts. Saved working directories are local paths; moving a portable installation may require editing them. Commands supplied here are intentionally executed by the chosen shell only on Create & start or a later opted-in automatic start. AI panes continue using their existing integration.
 Settings separates global theme, terminal font, scrollback and exit confirmation from
 the current workspace name and removal. Save applies the edited settings; confirming
 workspace removal removes that tab immediately, while its panes remain available to reopen.

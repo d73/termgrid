@@ -43,6 +43,14 @@ export class ServerTransport {
     return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ role, name }) });
   }
 
+  async createShell(options) {
+    return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ kind: 'shell', ...options }) });
+  }
+
+  async updateShell(id, options) {
+    return this.request(`/api/panes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(options) });
+  }
+
   async heartbeat(clientId) {
     return this.request('/api/heartbeat', { method: 'POST', body: JSON.stringify({ clientId }) });
   }
