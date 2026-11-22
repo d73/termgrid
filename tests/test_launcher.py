@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
-from termgrid import launcher
+from backend import launcher
 
 
 class LauncherTests(unittest.TestCase):

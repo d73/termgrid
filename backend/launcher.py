@@ -6,10 +6,10 @@ import sys
 import winreg
 from pathlib import Path
 
-from termgrid.control import start
-from termgrid.instance_lock import InstanceLock
-from termgrid.paths import data_root
-from termgrid.service import PORT
+from backend.control import start
+from backend.instance_lock import InstanceLock
+from backend.paths import data_root
+from backend.service import PORT
 
 
 def chrome_path():

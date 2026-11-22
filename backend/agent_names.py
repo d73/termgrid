@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from termgrid.worker_setup import _write
+from backend.worker_setup import _write
 
 
 def remove_launch_prefixes(path):

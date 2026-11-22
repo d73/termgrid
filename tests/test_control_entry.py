@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from termgrid import control_entry
+from backend import control_entry
 
 
 class ControlEntryTests(unittest.TestCase):
@@ -21,9 +21,9 @@ class ControlEntryTests(unittest.TestCase):
                 observed.update(port=os.environ["TERMGRID_PORT"], data=os.environ["TERMGRID_DATA_DIR"], args=sys.argv[1:])
                 return 0
 
-            fake = types.ModuleType("termgrid.control")
+            fake = types.ModuleType("backend.control")
             fake.main = control
-            with patch.dict(os.environ, {"TERMGRID_PROFILE": "generic", "TERMGRID_PORT": "9999", "TERMGRID_DATA_DIR": "wrong"}, clear=True), patch.dict(sys.modules, {"termgrid.control": fake}), patch.object(sys, "argv", ["control_entry", str(path), "stop", "--force"]):
+            with patch.dict(os.environ, {"TERMGRID_PROFILE": "generic", "TERMGRID_PORT": "9999", "TERMGRID_DATA_DIR": "wrong"}, clear=True), patch.dict(sys.modules, {"backend.control": fake}), patch.object(sys, "argv", ["control_entry", str(path), "stop", "--force"]):
                 self.assertEqual(control_entry.main(), 0)
             self.assertEqual(observed, {"port": "18888", "data": str(Path(directory) / "custom"), "args": ["stop", "--force"]})
 

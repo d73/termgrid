@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from termgrid import control
-from termgrid.default_panes import ensure_default_panes, resolve_portable_panes
+from backend import control
+from backend.default_panes import ensure_default_panes, resolve_portable_panes
 
 if __package__:
     from ._test_paths import TEMP

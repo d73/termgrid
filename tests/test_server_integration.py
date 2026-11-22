@@ -38,7 +38,7 @@ class ServerIntegrationTest(unittest.TestCase):
             (Path(tmp) / "panes.json").write_text("{invalid", encoding="utf-8")
             env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
             result = subprocess.run(
-                [sys.executable, "-m", "termgrid.control", "start"],
+                [sys.executable, "-m", "backend.control", "start"],
                 cwd=ROOT,
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -85,7 +85,7 @@ class ServerIntegrationTest(unittest.TestCase):
 
             def start():
                 child = subprocess.Popen(
-                    [SERVER_PYTHON, "-m", "termgrid.service"],
+                    [SERVER_PYTHON, "-m", "backend.service"],
                     cwd=ROOT,
                     env=env,
                     stdin=subprocess.DEVNULL,
@@ -164,7 +164,7 @@ class ServerIntegrationTest(unittest.TestCase):
             frozen = os.environ.get("TERMGRID_TEST_FROZEN_EXE")
             launcher_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/K"]
             if frozen:
-                from termgrid.default_panes import portable_default_panes, resolve_portable_panes
+                from backend.default_panes import portable_default_panes, resolve_portable_panes
 
                 launcher_command = resolve_portable_panes(portable_default_panes(), Path(frozen).parent)[0]["command"]
             short_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"]
@@ -196,7 +196,7 @@ class ServerIntegrationTest(unittest.TestCase):
             )
             env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
             process = subprocess.Popen(
-                [frozen] if frozen else [SERVER_PYTHON, "-m", "termgrid.service"],
+                [frozen] if frozen else [SERVER_PYTHON, "-m", "backend.service"],
                 cwd=ROOT,
                 env=env,
                 stdin=subprocess.DEVNULL,

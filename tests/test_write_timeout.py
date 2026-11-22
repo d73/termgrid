@@ -5,9 +5,9 @@ import threading
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from termgrid import service
-from termgrid.panes import Pane
-from termgrid.service import guarded_terminal_write
+from backend import service
+from backend.panes import Pane
+from backend.service import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):

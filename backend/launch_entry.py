@@ -36,7 +36,7 @@ def main():
         config = os.environ.pop("TERMGRID_LAUNCH_CONFIG", None)
         if config:
             apply_config(config, os.environ)
-        from termgrid.launcher import main as launch
+        from backend.launcher import main as launch
         return launch()
     except (OSError, ValueError) as exc:
         root = Path(__file__).resolve().parent.parent

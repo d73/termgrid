@@ -1,5 +1,5 @@
 import unittest
-from termgrid.panes import Pane
+from backend.panes import Pane
 
 
 class ShellTypeSnapshotTests(unittest.TestCase):

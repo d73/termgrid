@@ -28,7 +28,7 @@ class FreshSetupTests(unittest.TestCase):
             base = Path(directory)
             app = base / "termgrid"
             app.mkdir()
-            shutil.copytree(ROOT / "termgrid", app / "termgrid", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(ROOT / "backend", app / "backend", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copytree(ROOT / "scripts", app / "scripts")
             for filename in (
                 "start.bat",
@@ -37,7 +37,7 @@ class FreshSetupTests(unittest.TestCase):
             ):
                 shutil.copy2(ROOT / filename, app / filename)
             # Do not open an Edge window for the installer part of this test.
-            (app / "termgrid" / "launcher.py").write_text(
+            (app / "backend" / "launcher.py").write_text(
                 "from pathlib import Path\nPath('setup-launched').write_text('ok')\n", encoding="utf-8"
             )
             agent = base / "fake-agentchattr"
@@ -85,7 +85,7 @@ class FreshSetupTests(unittest.TestCase):
                 sock.bind(("127.0.0.1", 0))
                 env["TERMGRID_PORT"] = str(sock.getsockname()[1])
             server = subprocess.Popen(
-                [str(target), "-m", "termgrid.service"],
+                [str(target), "-m", "backend.service"],
                 cwd=app,
                 env=env,
                 stdout=subprocess.DEVNULL,

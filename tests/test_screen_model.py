@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from termgrid.screen_model import ScreenModel
+from backend.screen_model import ScreenModel
 
 
 class MissingDependencyTests(unittest.TestCase):

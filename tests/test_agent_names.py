@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from termgrid.agent_names import remove_launch_prefixes
+from backend.agent_names import remove_launch_prefixes
 
 
 class AgentLaunchNamesTests(unittest.TestCase):

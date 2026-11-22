@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from termgrid import service
-from termgrid.default_panes import ensure_default_panes, make_default_panes, portable_default_panes
+from backend import service
+from backend.default_panes import ensure_default_panes, make_default_panes, portable_default_panes
 
 if __package__:
     from ._test_paths import TEMP
@@ -115,7 +115,7 @@ class DefaultPaneTests(unittest.TestCase):
                 destination.write_text("existing", encoding="utf-8")
                 raise FileExistsError(target)
 
-            with patch("termgrid.default_panes.os.rename", side_effect=competing_rename):
+            with patch("backend.default_panes.os.rename", side_effect=competing_rename):
                 self.assertFalse(ensure_default_panes(destination, tmp))
             self.assertEqual(destination.read_text(encoding="utf-8"), "existing")
             self.assertEqual(list(Path(tmp).iterdir()), [destination])
@@ -141,7 +141,7 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
         ]
         with (
             patch.object(service, "start_pane", new_callable=AsyncMock) as start,
-            patch("termgrid.service.asyncio.sleep", new_callable=AsyncMock),
+            patch("backend.service.asyncio.sleep", new_callable=AsyncMock),
         ):
             await service.start_automatic(panes)
         self.assertEqual([call.args[0].definition["id"] for call in start.await_args_list], ["first", "last"])

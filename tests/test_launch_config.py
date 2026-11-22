@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from termgrid.launch_entry import apply_config
+from backend.launch_entry import apply_config
 
 
 class LaunchConfigTests(unittest.TestCase):

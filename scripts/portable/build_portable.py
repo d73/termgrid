@@ -73,7 +73,7 @@ def main():
         bootstrap.mkdir()
         with ZipFile(args.python_embed) as source:
             source.extractall(bootstrap)
-        shutil.copy2(ROOT / "termgrid" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
+        shutil.copy2(ROOT / "backend" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
         shutil.copy2(PORTABLE / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
         write_portable_helpers(bundle)
         regex_path = Path(importlib.util.find_spec("regex").origin).parent
