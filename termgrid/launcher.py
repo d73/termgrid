@@ -1,9 +1,7 @@
-"""Windowless entry point for the local server and its dedicated Edge app window."""
+"""Start the local server and open its interface in the Windows default browser."""
 
-import os
-import subprocess
+import ctypes
 import sys
-from pathlib import Path
 
 from termgrid.control import start
 from termgrid.instance_lock import InstanceLock
@@ -11,28 +9,11 @@ from termgrid.paths import data_root
 from termgrid.service import PORT
 
 
-def edge_path():
-    candidates = [os.environ.get("TERMGRID_EDGE_PATH", "")]
-    for key in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
-        base = os.environ.get(key)
-        if base:
-            candidates.append(str(Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"))
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return candidate
-    raise RuntimeError("Microsoft Edge was not found. Set TERMGRID_EDGE_PATH to msedge.exe.")
-
-
-def edge_arguments(executable, port, profile):
-    return [
-        executable,
-        f"--app=http://127.0.0.1:{port}/",
-        f"--user-data-dir={profile}",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-background-mode",
-        "--start-minimized",
-    ]
+def open_default_browser(url):
+    # Ask Windows to avoid activation; an already-running browser may ignore the show hint.
+    result = ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)  # SW_SHOWMINNOACTIVE
+    if result <= 32:
+        raise OSError(f"Windows could not open the default browser (ShellExecute error {result}).")
 
 
 def main():
@@ -45,20 +26,9 @@ def main():
     lock = None
     try:
         lock = InstanceLock(data / f".termgrid-window-{PORT}.lock")
-        edge = edge_path()
         start(PORT)
-        startup = subprocess.STARTUPINFO()
-        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startup.wShowWindow = 7  # SW_SHOWMINNOACTIVE
-        process = subprocess.Popen(
-            edge_arguments(edge, PORT, data / "edge"),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            startupinfo=startup,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        return process.wait()
+        open_default_browser(f"http://127.0.0.1:{PORT}/")
+        return 0
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"termgrid launch failed: {exc}", file=sys.stderr, flush=True)
         return 1

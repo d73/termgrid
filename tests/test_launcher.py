@@ -1,14 +1,19 @@
 import unittest
-from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-from termgrid.launcher import edge_arguments
+from termgrid import launcher
 
 
 class LauncherTests(unittest.TestCase):
-    def test_edge_uses_dedicated_profile_without_shell_quoting(self):
-        result = edge_arguments(r"C:\Program Files\Edge\msedge.exe", 8791, Path(r"C:\test profile\edge"))
-        self.assertEqual(result[0], r"C:\Program Files\Edge\msedge.exe")
-        self.assertIn("--app=http://127.0.0.1:8791/", result)
-        self.assertIn(r"--user-data-dir=C:\test profile\edge", result)
-        self.assertIn("--disable-background-mode", result)
-        self.assertIn("--start-minimized", result)
+    def test_default_browser_opens_local_url_without_activation_hint(self):
+        shell = MagicMock(return_value=33)
+        with patch.object(launcher.ctypes, "windll", create=True) as windll:
+            windll.shell32.ShellExecuteW = shell
+            launcher.open_default_browser("http://127.0.0.1:8791/")
+        shell.assert_called_once_with(None, "open", "http://127.0.0.1:8791/", None, None, 7)
+
+    def test_default_browser_failure_is_reported(self):
+        with patch.object(launcher.ctypes, "windll", create=True) as windll:
+            windll.shell32.ShellExecuteW.return_value = 31
+            with self.assertRaisesRegex(OSError, "ShellExecute error 31"):
+                launcher.open_default_browser("http://127.0.0.1:8791/")
