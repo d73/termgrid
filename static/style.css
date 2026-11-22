@@ -68,6 +68,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .resize-sw { left:0; bottom:0; cursor:nesw-resize; }
 .resize-se { right:0; bottom:0; cursor:nwse-resize; background:linear-gradient(135deg,transparent 50%,var(--muted) 50%,var(--muted) 58%,transparent 58%,transparent 72%,var(--muted) 72%); }
 .notice { position:fixed; z-index:30; bottom:15px; left:50%; transform:translateX(-50%); background:var(--surface); border:1px solid var(--accent); padding:8px 12px; border-radius:7px; }
+.notice-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.notice { max-width:90vw; max-height:50vh; overflow:auto; }
 .notice-close { margin-left:12px; border:0; background:transparent; position:relative; }
 .notice-undo { margin-left:12px; background:transparent; border:0; color:var(--accent); text-decoration:underline; }
 .dialog { min-width:320px; max-width:90vw; color:var(--text); background:var(--surface); border:1px solid var(--accent); border-radius:12px; padding:20px; }

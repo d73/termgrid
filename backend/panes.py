@@ -40,6 +40,7 @@ class Pane:
         self.process = None
         self.status = "stopped"
         self.exit_code = None
+        self.start_error = None
         self.clients = set()
         self.owner = None
         self.buffer = deque()
@@ -55,6 +56,8 @@ class Pane:
 
     def snapshot(self):
         result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
+        if self.start_error:
+            result["startError"] = self.start_error
         command = self.definition.get("command", [])
         if self.definition.get("role") in ("launcher", "cmd", "shell", "custom") and command:
             executable = PureWindowsPath(command[0]).stem.lower()
