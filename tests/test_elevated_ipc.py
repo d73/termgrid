@@ -119,8 +119,12 @@ class ElevatedIpcTests(unittest.TestCase):
                 return False
         with patch.object(sys, 'argv', ['manual_elevated.py', 'approve', '--shell', 'cmd']), patch.object(module, 'ElevatedProcess', return_value=FakeProcess()):
             module.main()
-        with patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']), patch.object(module, 'ElevatedProcess', side_effect=RuntimeError('Administrator permission was declined')):
+        with patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']), patch.object(module, 'refusal_test_unavailable', return_value=None), patch.object(module, 'ElevatedProcess', side_effect=RuntimeError('Administrator permission was declined')):
             module.main()
+        with patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']), patch.object(module, 'refusal_test_unavailable', return_value='No UAC prompt is configured.'), patch.object(module, 'ElevatedProcess') as launch:
+            with self.assertRaisesRegex(SystemExit, 'SKIPPED'):
+                module.main()
+            launch.assert_not_called()
 
     @unittest.skipUnless(importlib.util.find_spec('winpty'), 'pywinpty is required for the ConPTY round-trip')
     def test_helper_pty_roundtrip_without_uac(self):
