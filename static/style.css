@@ -53,6 +53,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .tile-title { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600; }
 .read-only { color:var(--muted); font-size:12px; white-space:nowrap; }
 .tile-status { color:var(--ok); }
+.tile-status[data-status=starting] { color:#d97706; }
+.tile-status[data-status=failed] { color:#dc2626; }
 .tile-status[data-status=exited], .tile-status[data-status=stopped], .tile-status[data-status=unknown] { color:var(--muted); }
 .terminal { flex:1; min-height:0; padding:8px 10px; background:#111622; overflow:hidden; }
 .resize-handle { position:absolute; z-index:2; touch-action:none; }

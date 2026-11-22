@@ -1,3 +1,4 @@
+import asyncio
 import json
 import tempfile
 import unittest
@@ -133,6 +134,34 @@ class DefaultPaneTests(unittest.TestCase):
 
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lifespan_yields_before_autostart_and_cancels_it_on_shutdown(self):
+        entered = asyncio.Event()
+        cancelled = asyncio.Event()
+        async def slow_start(panes):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+        with (patch.object(service, 'settings_load'), patch.object(service, 'ensure_default_panes'),
+              patch.object(service, 'load_panes', return_value=[]),
+              patch.object(service, 'start_automatic', side_effect=slow_start),
+              patch.dict('os.environ', {'TERMGRID_PROFILE': 'generic'})):
+            async with service.lifespan(service.app):
+                await asyncio.wait_for(entered.wait(), 1)
+                self.assertFalse(cancelled.is_set())
+            self.assertTrue(cancelled.is_set())
+
+    async def test_failed_pane_does_not_prevent_later_panes_from_starting(self):
+        panes = [SimpleNamespace(definition={'id': name, 'autoStart': True}, status='starting') for name in ('first', 'second')]
+        async def start(pane):
+            if pane.definition['id'] == 'first':
+                raise RuntimeError('failed')
+            pane.status = 'running'
+        with patch.object(service, 'start_pane', side_effect=start), patch('backend.service.asyncio.sleep', new_callable=AsyncMock):
+            await service.start_automatic(panes)
+        self.assertEqual([pane.status for pane in panes], ['failed', 'running'])
+
     async def test_only_true_starts_in_order(self):
         panes = [
             SimpleNamespace(definition={"id": "first", "autoStart": True}),
