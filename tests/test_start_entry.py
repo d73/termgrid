@@ -31,6 +31,17 @@ class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
 
 @unittest.skipUnless(os.name == "nt", "Windows launch scripts")
 class StartEntryTests(unittest.TestCase):
+    def test_missing_config_reports_resolved_path_without_waiting_when_hidden(self):
+        with RetryTemporaryDirectory(dir=TEMP) as directory:
+            missing = Path(directory) / "missing config.json"
+            result = subprocess.run(
+                [os.environ["ComSpec"], "/d", "/c", str(ROOT / "start.bat"), "--config", missing.name],
+                cwd=directory, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(str(missing), result.stderr.decode(errors="replace"))
+            self.assertNotIn("Press Enter", result.stderr.decode(errors="replace"))
+
     def run_entry(self, mode, ai=False, inherited_generic=False):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
