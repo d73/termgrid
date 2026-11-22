@@ -40,6 +40,7 @@ DEFAULT_SETTINGS = {
     "theme": "system",
     "fontSize": 14,
     "scrollback": 5000,
+    "confirmExit": True,
     "workspaces": [],
     "activeWorkspaceId": None,
 }
