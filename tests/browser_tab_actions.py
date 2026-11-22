@@ -42,7 +42,7 @@ try:
         page.keyboard.press('Escape')
         tab.locator('.tab-label').click()
         page.get_by_label('Close tab', exact=True).click()
-        assert 'panes remain available' in page.locator('.dialog-body').inner_text().lower()
+        assert 'its panes will no longer appear in a tab' in page.locator('.dialog-body').inner_text().lower()
         assert page.locator('.dialog-actions [value="cancel"]').evaluate('(el) => document.activeElement === el')
         assert page.locator('.dialog-actions [value="confirm"]').inner_text() == 'Close tab'
         assert 'destructive-action' in page.locator('.dialog-actions [value="confirm"]').get_attribute('class')
