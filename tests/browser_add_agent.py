@@ -1,14 +1,18 @@
+"""Headless mock test. Set TERMGRID_TEST_BROWSER to use an installed Chromium browser."""
+
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+import os
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parent.parent
 s=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(root)))
 Thread(target=s.serve_forever,daemon=True).start()
 try:
  with sync_playwright() as p:
-  b=p.chromium.launch(headless=True,executable_path=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',args=['--disable-gpu'])
+  browser_path = os.environ.get('TERMGRID_TEST_BROWSER')
+  b=p.chromium.launch(headless=True,executable_path=browser_path or None,args=['--disable-gpu'])
   page=b.new_page()
   page.goto(f'http://127.0.0.1:{s.server_port}/static/index.html?mock=1',wait_until='networkidle')
   page.get_by_role('button',name='Team B').click()
