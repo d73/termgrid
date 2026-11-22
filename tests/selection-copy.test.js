@@ -25,3 +25,26 @@ test('selection copy respects the setting and preserves Ctrl+C interrupt without
   const emptyRight = event(2); handlers.mousedown(emptyRight); handlers.contextmenu(emptyRight); assert.equal(emptyRight.prevented, undefined);
   assert.deepEqual(notices, []);
 });
+
+test('copy failures provide actionable diagnostics without repeating automatic failures', async () => {
+  const handlers = {}, doc = {}, notices = [];
+  globalThis.document = { addEventListener: (name, fn) => doc[name] = fn, removeEventListener: name => delete doc[name] };
+  let keyHandler;
+  const term = { getSelection: () => 'text', hasSelection: () => true, attachCustomKeyEventHandler: fn => keyHandler = fn };
+  const element = { addEventListener: (name, fn) => handlers[name] = fn };
+  installSelectionCopy(term, element, () => true, text => notices.push(text));
+  const select = async () => { handlers.mousedown({ button:0 }); doc.mouseup({ button:0 }); await new Promise(resolve => setTimeout(resolve, 5)); };
+  const explicit = async () => { keyHandler({ type:'keydown', key:'c', ctrlKey:true, preventDefault() {} }); await Promise.resolve(); };
+  Object.defineProperty(globalThis, 'navigator', { configurable:true, value:{} });
+  await select(); await select();
+  assert.equal(notices.length, 1); assert.match(notices[0], /HTTPS.*localhost.*E_CLIPBOARD_UNAVAILABLE/);
+  await explicit(); assert.equal(notices.length, 2);
+  navigator.clipboard = { writeText: () => Promise.reject(Object.assign(new Error(), { name:'NotAllowedError' })) };
+  await explicit(); assert.match(notices.at(-1), /denied.*browser.*E_CLIPBOARD_DENIED/);
+  navigator.clipboard.writeText = () => { throw new Error('failure'); };
+  await explicit(); assert.match(notices.at(-1), /Try again.*E_CLIPBOARD/);
+  navigator.clipboard.writeText = () => Promise.resolve();
+  await explicit();
+  navigator.clipboard.writeText = () => Promise.reject(Object.assign(new Error(), { name:'NotAllowedError' }));
+  await select(); assert.equal(notices.length, 5); assert.match(notices.at(-1), /E_CLIPBOARD_DENIED/);
+});

@@ -1,13 +1,28 @@
+let autoCopyFailureShown = false;
+
 export function installSelectionCopy(term, element, autoCopyEnabled, notify) {
   let selecting = false;
   let suppressContextMenu = false;
-  const copy = () => {
+  const copy = (automatic = false) => {
     const text = term.getSelection();
     if (!text) return false;
+    const fail = error => {
+      let message;
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        message = 'Clipboard unavailable. Open TermGrid over HTTPS or on the host via localhost. (E_CLIPBOARD_UNAVAILABLE)';
+      } else if (error?.name === 'NotAllowedError') {
+        message = 'Clipboard access denied. Allow clipboard access in your browser and try again. (E_CLIPBOARD_DENIED)';
+      } else {
+        message = 'Could not copy selection. Try again and check browser clipboard access. (E_CLIPBOARD)';
+      }
+      if (!automatic || !autoCopyFailureShown) notify(message);
+      if (automatic) autoCopyFailureShown = true;
+    };
     try {
-      Promise.resolve(navigator.clipboard.writeText(text)).catch(() => notify('Could not copy selection. Check clipboard access. (E_CLIPBOARD)'));
-    } catch {
-      notify('Could not copy selection. Check clipboard access. (E_CLIPBOARD)');
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') fail();
+      else Promise.resolve(navigator.clipboard.writeText(text)).then(() => { autoCopyFailureShown = false; }, fail);
+    } catch (error) {
+      fail(error);
     }
     return true;
   };
@@ -38,6 +53,6 @@ export function installSelectionCopy(term, element, autoCopyEnabled, notify) {
     if (event.button !== 0 || !selecting) return;
     selecting = false;
     document.removeEventListener('mouseup', mouseup);
-    if (autoCopyEnabled()) setTimeout(copy, 0);
+    if (autoCopyEnabled()) setTimeout(() => copy(true), 0);
   };
 }
