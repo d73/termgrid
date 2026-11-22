@@ -33,10 +33,10 @@ def chrome_path():
 def open_app(url, profile):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    startup.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+    startup.wShowWindow = 3  # SW_SHOWMAXIMIZED: Derek wants the window visible, focused and maximized
     return subprocess.Popen(
         [chrome_path(), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
-         "--no-default-browser-check", "--disable-background-mode", "--start-minimized"],
+         "--no-default-browser-check", "--disable-background-mode", "--start-maximized"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True,
     )

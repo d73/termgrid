@@ -5,7 +5,7 @@ from termgrid import launcher
 
 
 class LauncherTests(unittest.TestCase):
-    def test_opens_app_with_separate_profile_and_nonactivating_hint(self):
+    def test_opens_app_with_separate_profile_and_maximized_window(self):
         startup = MagicMock()
         with (
             patch.object(launcher, 'chrome_path', return_value='browser.exe'),
@@ -15,8 +15,8 @@ class LauncherTests(unittest.TestCase):
             launcher.open_app('http://127.0.0.1:1234/', 'isolated profile')
         args, options = popen.call_args
         self.assertEqual(args[0][:3], ['browser.exe', '--app=http://127.0.0.1:1234/', '--user-data-dir=isolated profile'])
-        self.assertIn('--start-minimized', args[0])
-        self.assertEqual(startup.wShowWindow, 7)
+        self.assertIn('--start-maximized', args[0])
+        self.assertEqual(startup.wShowWindow, 3)
         self.assertEqual(options['creationflags'], launcher.subprocess.CREATE_NO_WINDOW)
 
     def test_invalid_override_is_reported_without_falling_back(self):
