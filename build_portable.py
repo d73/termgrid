@@ -15,6 +15,20 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 
 
+def write_portable_helpers(bundle):
+    for helper in ("generic-env.bat", "ai-env.bat", "restart.bat"):
+        shutil.copy2(ROOT / helper, bundle / helper)
+    # The bundled start.bat has no --config option; use its AI-specific wrapper.
+    (bundle / "restart-ai.bat").write_text(
+        '@echo off\ncall "%~dp0stop-ai.bat" %*\nif errorlevel 1 exit /b %errorlevel%\n'
+        'call "%~dp0start-ai.bat"\nexit /b %errorlevel%\n', encoding="ascii")
+    for suffix, helper in (("", "generic-env.bat"), ("-ai", "ai-env.bat")):
+        (bundle / f"start{suffix}.bat").write_text(
+            f'@echo off\nsetlocal\ncall "%~dp0{helper}"\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
+        (bundle / f"stop{suffix}.bat").write_text(
+            f'@echo off\nsetlocal\ncall "%~dp0{helper}"\n"%~dp0termgrid-service.exe" --control stop %*\nexit /b %errorlevel%\n', encoding="ascii")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
@@ -52,13 +66,7 @@ def main():
             source.extractall(bootstrap)
         shutil.copy2(ROOT / "termgrid" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
         shutil.copy2(ROOT / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
-        for helper in ("generic-env.bat", "ai-env.bat", "restart.bat", "restart-ai.bat"):
-            shutil.copy2(ROOT / helper, bundle / helper)
-        for suffix, helper in (("", "generic-env.bat"), ("-ai", "ai-env.bat")):
-            (bundle / f"start{suffix}.bat").write_text(
-                f'@echo off\nsetlocal\ncall "%~dp0{helper}"\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
-            (bundle / f"stop{suffix}.bat").write_text(
-                f'@echo off\nsetlocal\ncall "%~dp0{helper}"\n"%~dp0termgrid-service.exe" --control stop %*\nexit /b %errorlevel%\n', encoding="ascii")
+        write_portable_helpers(bundle)
         regex_path = Path(importlib.util.find_spec("regex").origin).parent
         shutil.copytree(regex_path, bootstrap / "regex", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         regex_dist = importlib.metadata.distribution("regex")
