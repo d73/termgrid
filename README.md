@@ -3,12 +3,12 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat`
-to set up Termgrid if needed, start the server and open a standalone Chrome app
+Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic shell instance, or `start-ai.bat` for the existing AI team.
+Each sets up TermGrid if needed, starts its own server and opens a standalone Chrome app
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
-`start.bat` can show a console when double-clicked and is also used by the service
-dashboard. `start-termgrid.bat` is a compatibility alias; `start-termgrid.vbs` is the
+`start.bat` and `start-ai.bat` can show a console when double-clicked. The service
+dashboard should use `start-ai.bat`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `start-termgrid.bat` is a compatibility alias; `start-termgrid.vbs` is the
 windowless helper used by `start.bat`. Setup runs in the background and may take a few
 minutes; the dashboard's normal start timeout may expire before first-time setup completes.
 The app
@@ -17,8 +17,8 @@ site installable, but the launcher does not register it as an installed Windows 
 Closing the last Termgrid window ends the server and its
 panes after the presence grace period. If the browser discards the last Termgrid
 tab and closes its connection, the server and panes can stop the same way.
-The server listens only on `127.0.0.1:8791` (`TERMGRID_PORT` overrides the port).
-On first launch, the helper uses the sibling `agentchattr` Python environment to
+Both servers listen only on loopback. The existing AI instance defaults to port 8791 and `data/`; the generic instance defaults to port 8792 and `data/generic/`. Set `TERMGRID_AI_PORT` or `TERMGRID_GENERIC_PORT` and the corresponding `TERMGRID_AI_DATA_DIR` or `TERMGRID_GENERIC_DATA_DIR` to override each profile. A port occupied by another service is never stopped.
+On first launch, the helper searches PATH for Python, falling back to the sibling `agentchattr` Python environment, to
 create its own `.venv` and download pinned dependencies from PyPI over the network.
 The bootstrap Python must be version 3.12 or newer. Setup notifications do not request
 window focus. If setup fails, inspect `data/setup.log`; a missing bootstrap Python
@@ -35,10 +35,10 @@ to the AutoHotkey v2 executable if it is not installed at
 `C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`. Missing components or
 an unrecognized dashboard port are reported in `data/termgrid.log`; dashboard
 startup output goes to `data/launcher-support.log`.
-`stop.bat` refuses to stop running panes; `stop.bat --force` stops them. The control
+`stop.bat` and `stop-ai.bat` control their respective instances and refuse to stop running panes; add `--force` to stop them. The control
 scripts stop only a server that proves ownership using its per-instance control file.
 
-The data directory defaults to `data/` and may be changed with `TERMGRID_DATA_DIR`.
+The data directories and ports are separate per launcher as described above. The underlying server also accepts `TERMGRID_DATA_DIR` and `TERMGRID_PORT` when run directly.
 Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
 Settings separates global theme, terminal font, scrollback and exit confirmation from
 the current workspace name and removal. Save applies the edited settings; confirming
@@ -70,8 +70,8 @@ the normal desktop have not been verified. An isolated full launch confirmed tha
 panes stayed running and four wrappers registered with a separate test chat.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
-When the file is absent, first launch creates cmd, Claude, Agy, Codex 1 and
-Codex 2 with `autoStart: true`, starting them in that order. Set `autoStart` to
+For the AI instance, when the file is absent, first launch creates cmd, Claude, Agy, Codex 1 and
+Codex 2 with `autoStart: true`, starting them in that order. The generic instance instead creates only a cmd pane, with support services disabled. Set `autoStart` to
 `false` to leave a pane stopped; existing definitions are never replaced.
 Agent prompt injection waits between bracketed paste and Enter: the default base
 is 2 seconds plus 1 second per 1,000 characters, capped at an extra 8 seconds.

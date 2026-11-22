@@ -133,6 +133,19 @@ def resolve_portable_panes(panes, project_root, env=None):
     return panes
 
 
+def generic_default_panes(project_root, env=None, portable=False):
+    """A plain shell with no agent integrations or support-service side effects."""
+    env = os.environ if env is None else env
+    if portable:
+        command = ["${SYSTEMROOT}/System32/cmd.exe", "/d", "/q", "/k"]
+        cwd = "${WORKSPACE}"
+    else:
+        command = [env.get("COMSPEC") or str(Path(env.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"), "/d", "/q", "/k"]
+        cwd = str(Path(project_root).resolve().parent)
+    return [{"id": "launcher", "title": "cmd", "role": "launcher", "command": command,
+             "cwd": cwd, "autoStart": True, "startSupportServices": False}]
+
+
 def ensure_default_panes(path, project_root, env=None, portable=False):
     """Create defaults once; a pre-existing file is never modified or replaced."""
     path = Path(path)
@@ -143,7 +156,12 @@ def ensure_default_panes(path, project_root, env=None, portable=False):
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as file:
             temp_name = file.name
-            json.dump(portable_default_panes() if portable else make_default_panes(project_root, env), file, indent=2)
+            current_env = os.environ if env is None else env
+            if current_env.get("TERMGRID_PROFILE") == "generic":
+                defaults = generic_default_panes(project_root, current_env, portable)
+            else:
+                defaults = portable_default_panes() if portable else make_default_panes(project_root, current_env)
+            json.dump(defaults, file, indent=2)
             file.write("\n")
         try:
             # On Windows rename fails if the destination exists, including when

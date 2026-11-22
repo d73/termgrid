@@ -68,6 +68,26 @@ class DefaultPaneTests(unittest.TestCase):
             self.assertFalse(ensure_default_panes(destination, root, env))
             self.assertEqual(destination.read_text(encoding="utf-8"), '[{"custom": true}]')
 
+    def test_generic_profile_initializes_only_a_plain_shell_and_preserves_existing(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            root = Path(tmp) / "termgrid"
+            root.mkdir()
+            path = root / "panes.json"
+            env = {"TERMGRID_PROFILE": "generic", "COMSPEC": "cmd.exe"}
+            self.assertTrue(ensure_default_panes(path, root, env))
+            panes = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual([p["id"] for p in panes], ["launcher"])
+            self.assertFalse(panes[0]["startSupportServices"])
+            self.assertEqual(panes[0]["command"][0], "cmd.exe")
+            portable_path = root / "portable.json"
+            self.assertTrue(ensure_default_panes(portable_path, root, env, portable=True))
+            portable = json.loads(portable_path.read_text(encoding="utf-8"))
+            self.assertEqual([p["id"] for p in portable], ["launcher"])
+            self.assertFalse(portable[0]["startSupportServices"])
+            path.write_text('[{"custom": true}]', encoding="utf-8")
+            self.assertFalse(ensure_default_panes(path, root, env))
+            self.assertEqual(path.read_text(encoding="utf-8"), '[{"custom": true}]')
+
     def test_invalid_autostart_and_reserved_environment_rejected(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             old = service.DATA

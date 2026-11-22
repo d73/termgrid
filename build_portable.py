@@ -52,14 +52,13 @@ def main():
             source.extractall(bootstrap)
         shutil.copy2(ROOT / "termgrid" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
         shutil.copy2(ROOT / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
-        (bundle / "start.bat").write_bytes(b'@echo off\r\nstart "" "%~dp0termgrid.exe"\r\n')
-        (bundle / "stop.bat").write_bytes(
-            b'@echo off\r\n"%~dp0termgrid-service.exe" --control stop %*\r\nexit /b %errorlevel%\r\n'
-        )
-        (bundle / "restart.bat").write_bytes(
-            b'@echo off\r\ncall "%~dp0stop.bat" %*\r\nif errorlevel 1 exit /b %errorlevel%\r\n'
-            b'call "%~dp0start.bat"\r\nexit /b %errorlevel%\r\n'
-        )
+        for helper in ("generic-env.bat", "ai-env.bat", "restart.bat", "restart-ai.bat"):
+            shutil.copy2(ROOT / helper, bundle / helper)
+        for suffix, helper in (("", "generic-env.bat"), ("-ai", "ai-env.bat")):
+            (bundle / f"start{suffix}.bat").write_text(
+                f'@echo off\nsetlocal\ncall "%~dp0{helper}"\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
+            (bundle / f"stop{suffix}.bat").write_text(
+                f'@echo off\nsetlocal\ncall "%~dp0{helper}"\n"%~dp0termgrid-service.exe" --control stop %*\nexit /b %errorlevel%\n', encoding="ascii")
         regex_path = Path(importlib.util.find_spec("regex").origin).parent
         shutil.copytree(regex_path, bootstrap / "regex", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         regex_dist = importlib.metadata.distribution("regex")
