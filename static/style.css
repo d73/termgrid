@@ -24,7 +24,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .icon-button svg, .launcher-tab svg, .role-icon svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .icon-button.copied { color:var(--ok); }
 .icon-button[data-danger]:hover { color:var(--danger); }
-[data-tooltip]:hover::after, [data-tooltip]:focus-visible::after { content:attr(data-tooltip); position:absolute; z-index:50; top:calc(100% + 5px); right:0; padding:5px 8px; border:1px solid var(--border); border-radius:7px; background:var(--surface); color:var(--text); font-size:13px; white-space:nowrap; pointer-events:none; }
+.floating-tooltip { position:fixed; z-index:100; max-width:calc(100vw - 8px); padding:5px 8px; border:1px solid var(--border); border-radius:7px; background:var(--surface); color:var(--text); font-size:13px; pointer-events:none; }
+.floating-tooltip[hidden] { display:none; }
 .health { position:relative; display:block; width:9px; height:9px; border-radius:50%; background:var(--ok); flex:none; }
 .health[data-status=disconnected] { background:var(--danger); }
 .launcher-panel { flex:1; min-height:0; margin:10px 12px 12px; border:1px solid var(--border); border-radius:7px; background:var(--surface); overflow:hidden; padding:8px; font-family:Consolas,monospace; }
@@ -57,4 +58,10 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .dialog::backdrop { background:var(--scrim); backdrop-filter:blur(4px); }
 .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
 .dialog button,.dialog select,.dialog input { padding:7px 12px; background:var(--control); border:1px solid var(--border); border-radius:7px; }
+.empty-state { grid-column:1 / -1; grid-row:1 / 13; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--muted); }
+.empty-state button { padding:7px 12px; border:1px solid var(--border); border-radius:7px; background:var(--control); }
+.settings-fields { display:grid; gap:12px; }
+.settings-fields label:not(.remove-confirm) { display:grid; gap:4px; }
+.settings-fields .remove-confirm { display:flex; align-items:center; gap:6px; }
+.settings-fields .remove-confirm[hidden] { display:none; }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto !important; } }

@@ -92,6 +92,11 @@ function applyTheme(mode) {
   const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = light ? 'day' : 'night';
   try { localStorage.setItem('termgrid-theme', mode); } catch { /* storage is optional */ }
+  const names = { system: 'System', light: 'Day', dark: 'Night' };
+  const next = { system: 'light', light: 'dark', dark: 'system' };
+  const control = document.querySelector('[data-action="theme"]');
+  control.dataset.tooltip = `Theme: ${names[mode]}; switch to ${names[next[mode]]}`;
+  control.setAttribute('aria-label', control.dataset.tooltip);
   scheduleSave();
 }
 
@@ -230,7 +235,7 @@ function setupTerminal(pane, element) {
       if (status) {
         status.dataset.status = 'exited';
         status.setAttribute('aria-label', 'exited');
-        status.title = 'exited';
+        status.dataset.tooltip = 'exited';
       }
       term.write(`\r\n\x1b[33mProcess exited (code ${Number(code)}). Use Restart in the header.\x1b[0m\r\n`);
     }, owner => { if (generation === entry.generation) reflectOwnership(owner); });
@@ -399,7 +404,7 @@ function tileFor(pane) {
   const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = pane.title;
   const readOnly = document.createElement('span'); readOnly.className = 'read-only'; readOnly.textContent = 'Read only';
   readOnly.hidden = mockMode;
-  const status = document.createElement('span'); status.className = 'tile-status'; status.textContent = '●'; status.title = pane.status || 'unknown';
+  const status = document.createElement('span'); status.className = 'tile-status'; status.textContent = '●'; status.dataset.tooltip = pane.status || 'unknown'; status.tabIndex = 0;
   status.dataset.status = pane.status || 'unknown';
   status.setAttribute('role', 'img'); status.setAttribute('aria-label', pane.status || 'unknown');
   head.append(icon, title, readOnly, status);
@@ -471,6 +476,13 @@ function render() {
   for (const tile of grid.querySelectorAll('.tile')) {
     tile.classList.toggle('maximized', tile.dataset.pane === workspace().maximized);
   }
+  if (!grid.querySelector('.tile')) {
+    const empty = document.createElement('div'); empty.className = 'empty-state';
+    const message = document.createElement('p'); message.textContent = 'This workspace has no panes.';
+    const add = document.createElement('button'); add.type = 'button'; add.textContent = '+ Add pane';
+    add.addEventListener('click', () => document.querySelector('[data-action="add-pane"]').click());
+    empty.append(message, add); grid.append(empty);
+  }
   renderPositions();
   requestAnimationFrame(fitAll);
 }
@@ -488,8 +500,7 @@ async function start() {
   const savedIndex = state.settings.workspaces.findIndex(space => space.id === state.settings.activeWorkspaceId);
   selected = Math.max(0, savedIndex);
   const mode = state.settings.theme || 'system';
-  const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
-  document.documentElement.dataset.theme = light ? 'day' : 'night';
+  applyTheme(mode);
   setHealth(mockMode ? 'Mock connection' : 'Connected — local server');
   const launcher = state.panes.find(pane => pane.id === 'launcher');
   const strip = document.querySelector('.launcher-panel');
@@ -541,7 +552,7 @@ document.querySelector('[data-action="presets"]').addEventListener('click', () =
   });
 });
 document.querySelector('[data-action="theme"]').addEventListener('click', () => {
-  choose('Theme', [['system', 'System'], ['light', 'Day'], ['dark', 'Night']], applyTheme);
+  applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[state.settings.theme] || 'system');
 });
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => {
   const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
@@ -559,27 +570,41 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
   });
 });
 document.querySelector('[data-action="settings"]').addEventListener('click', () => {
-  choose('Settings', [...(launcherSelected ? [] : [['rename', 'Rename workspace'], ['remove', 'Remove workspace']]),
-    ['font', 'Terminal font size'], ['scrollback', 'Terminal scrollback']], value => {
-    if (value === 'rename') promptName('Rename workspace', workspace().name, name => {
-      workspace().name = name; scheduleSave(); updateTabs();
-    });
-    else if (value === 'font' || value === 'scrollback') {
-      const font = value === 'font';
-      promptNumber(font ? 'Terminal font size' : 'Terminal scrollback',
-        state.settings[font ? 'fontSize' : 'scrollback'], font ? 10 : 100, font ? 32 : 100000, number => {
-          const key = font ? 'fontSize' : 'scrollback';
-          state.settings[key] = number;
-          for (const entry of terminals.values()) entry.term.options[key] = number;
-          scheduleSave();
-          requestAnimationFrame(fitAll);
-        });
-    }
-    else if (state.settings.workspaces.length === 1) showNotice('At least one workspace is required.');
-    else confirmAction('Remove workspace?', 'Panes on this workspace will be removed from the layout.', () => {
-      state.settings.workspaces.splice(selected, 1); selectWorkspace(0);
-    });
-  });
+  dialog.querySelector('.dialog-title').textContent = 'Settings';
+  const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.classList.add('settings-fields');
+  const field = (labelText, type, value, min, max) => {
+    const label = document.createElement('label'); label.textContent = labelText;
+    const input = document.createElement('input'); input.type = type; input.value = value;
+    input.setAttribute('aria-label', labelText);
+    if (type === 'number') { input.min = min; input.max = max; input.step = '1'; input.required = true; }
+    else { input.maxLength = 40; input.required = !launcherSelected; input.disabled = launcherSelected; }
+    label.append(input); body.append(label); return input;
+  };
+  const font = field('Terminal font size', 'number', state.settings.fontSize || 14, 10, 32);
+  const scrollback = field('Terminal scrollback', 'number', state.settings.scrollback || 5000, 100, 100000);
+  const name = field('Workspace name', 'text', workspace().name);
+  const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove workspace';
+  remove.disabled = launcherSelected || state.settings.workspaces.length === 1;
+  const confirmation = document.createElement('label'); confirmation.className = 'remove-confirm'; confirmation.hidden = true;
+  const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
+  confirmation.append(checkbox, document.createTextNode(' Remove this workspace and its pane layout when saving'));
+  remove.addEventListener('click', () => { confirmation.hidden = false; checkbox.checked = true; checkbox.focus(); });
+  body.append(remove, confirmation);
+  dialog.returnValue = '';
+  const form = dialog.querySelector('form');
+  const validate = event => {
+    if (event.submitter?.value === 'confirm' && (!font.reportValidity() || !scrollback.reportValidity() || (!launcherSelected && (!name.reportValidity() || !name.value.trim())))) event.preventDefault();
+  };
+  form.addEventListener('submit', validate);
+  dialog.addEventListener('close', () => {
+    form.removeEventListener('submit', validate); body.classList.remove('settings-fields');
+    if (dialog.returnValue !== 'confirm') return;
+    state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
+    for (const entry of terminals.values()) { entry.term.options.fontSize = state.settings.fontSize; entry.term.options.scrollback = state.settings.scrollback; }
+    if (!launcherSelected && checkbox.checked) { state.settings.workspaces.splice(selected, 1); selectWorkspace(0); }
+    else { if (!launcherSelected) workspace().name = name.value.trim(); scheduleSave(); updateTabs(); requestAnimationFrame(fitAll); }
+  }, { once: true });
+  dialog.showModal();
 });
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
@@ -594,3 +619,19 @@ window.addEventListener('beforeunload', event => {
   }
 });
 start().catch(() => showNotice('Workspace could not load. Reload the page. (E_BOOTSTRAP)'));
+
+const tooltip = document.createElement('div'); tooltip.className = 'floating-tooltip'; tooltip.hidden = true; tooltip.setAttribute('role', 'tooltip');
+document.body.append(tooltip);
+let tooltipTarget = null;
+function showTooltip(target) {
+  tooltipTarget = target; tooltip.textContent = target.dataset.tooltip; tooltip.hidden = false;
+  const anchor = target.getBoundingClientRect(); const box = tooltip.getBoundingClientRect();
+  tooltip.style.left = `${Math.max(4, Math.min(innerWidth - box.width - 4, anchor.left + (anchor.width - box.width) / 2))}px`;
+  tooltip.style.top = `${anchor.bottom + box.height + 5 <= innerHeight ? anchor.bottom + 5 : Math.max(4, anchor.top - box.height - 5)}px`;
+}
+function hideTooltip() { tooltip.hidden = true; tooltipTarget = null; }
+document.addEventListener('pointerover', event => { const target = event.target.closest('[data-tooltip]'); if (target) showTooltip(target); });
+document.addEventListener('pointerout', event => { if (tooltipTarget && !tooltipTarget.contains(event.relatedTarget)) hideTooltip(); });
+document.addEventListener('focusin', event => { const target = event.target.closest('[data-tooltip]'); if (target) showTooltip(target); });
+document.addEventListener('focusout', hideTooltip);
+window.addEventListener('scroll', hideTooltip, true); window.addEventListener('resize', hideTooltip);
