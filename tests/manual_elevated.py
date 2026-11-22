@@ -51,6 +51,12 @@ def main():
     parser.add_argument('--shell', choices=('cmd', 'powershell'), required=True)
     parser.add_argument('--portable', type=Path)
     args = parser.parse_args()
+    try:
+        require_elevation()
+        caller_elevated = True
+    except PermissionError:
+        caller_elevated = False
+    print(f'Test runner administrator token: {caller_elevated}', flush=True)
     if args.decision == 'decline':
         reason = refusal_test_unavailable()
         if reason:
