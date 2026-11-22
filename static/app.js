@@ -2,7 +2,7 @@
 import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
-import { place, preset } from './grid.js';
+import { place, preset, swap, snapEdge, clampViewport } from './grid.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -114,6 +114,7 @@ function updateTabs() {
     tab.className = 'tab';
     tab.type = 'button';
     tab.draggable = true;
+    tab.dataset.workspaceIndex = String(index);
     const paneIds = Object.keys(space.layout);
     const paneStates = paneIds.map(id => state.panes.find(p => p.id === id)?.status);
     const dot = document.createElement('span');
@@ -389,6 +390,88 @@ function pointerResize(event, id, direction) {
   window.addEventListener('pointerup', done, { once: true });
 }
 
+function pointerDrag(event, pane, tile, head) {
+  if (event.button !== 0 || event.target.closest('button')) return;
+  event.preventDefault();
+  head.focus({ preventScroll: true });
+  const startX = event.clientX, startY = event.clientY;
+  const rect = tile.getBoundingClientRect();
+  const offsetX = startX - rect.left, offsetY = startY - rect.top;
+  let active = false, target = null, preview, pill;
+  const clearTarget = () => {
+    document.querySelectorAll('.drop-target, .swap-target').forEach(el => el.classList.remove('drop-target', 'swap-target'));
+    preview?.remove(); preview = null;
+  };
+  const move = e => {
+    if (!active && Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
+    if (!active) {
+      active = true; dragging = pane.id; tile.classList.add('origin-placeholder');
+      pill = document.createElement('div'); pill.className = 'drag-pill';
+      pill.append(head.querySelector('.role-icon').cloneNode(true), document.createTextNode(pane.title));
+      document.body.append(pill);
+    }
+    pill.style.left = `${e.clientX + 12}px`; pill.style.top = `${e.clientY + 12}px`;
+    clearTarget(); target = null;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const tab = under?.closest('.tab[data-workspace-index]');
+    if (tab && Number(tab.dataset.workspaceIndex) !== selected) {
+      tab.classList.add('drop-target'); target = { type: 'tab', index: Number(tab.dataset.workspaceIndex) }; return;
+    }
+    const bounds = grid.getBoundingClientRect();
+    if (e.clientX < bounds.left || e.clientX > bounds.right || e.clientY < bounds.top || e.clientY > bounds.bottom) return;
+    const distances = [['left', e.clientX - bounds.left], ['right', bounds.right - e.clientX],
+      ['top', e.clientY - bounds.top], ['bottom', bounds.bottom - e.clientY]].sort((a, b) => a[1] - b[1]);
+    if (distances[0][1] <= 36) {
+      const edge = distances[0][0];
+      target = { type: 'edge', edge };
+      preview = document.createElement('div'); preview.className = `edge-preview edge-${edge}`;
+      preview.setAttribute('aria-hidden', 'true'); preview.textContent = '⊞'; grid.append(preview); return;
+    }
+    const other = under?.closest('.tile');
+    if (other && other !== tile && workspace().layout[other.dataset.pane]) {
+      other.classList.add('swap-target'); target = { type: 'swap', id: other.dataset.pane }; return;
+    }
+    const style = getComputedStyle(grid), col = (grid.clientWidth - 20 + 8) / 12;
+    const row = parseFloat(style.gridAutoRows) + parseFloat(style.rowGap);
+    const proposed = clampViewport({ ...workspace().layout[pane.id],
+      x: Math.round((e.clientX - offsetX - bounds.left - 10) / col),
+      y: Math.round((e.clientY - offsetY - bounds.top - 8 + grid.scrollTop) / row) });
+    target = { type: 'open', rect: proposed };
+    preview = document.createElement('div'); preview.className = 'grid-preview';
+    preview.style.gridColumn = `${proposed.x + 1} / span ${proposed.w}`;
+    preview.style.gridRow = `${proposed.y + 1} / span ${proposed.h}`;
+    preview.setAttribute('aria-hidden', 'true'); grid.append(preview);
+  };
+  const finish = e => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('blur', cancel);
+    if (!active) return;
+    clearTarget(); pill.remove(); tile.classList.remove('origin-placeholder');
+    if (e.type !== 'pointercancel' && e.type !== 'blur' && target) {
+      if (target.type === 'tab') {
+        const space = state.settings.workspaces[target.index];
+        delete workspace().layout[pane.id];
+        space.layout = place(space.layout, pane.id, { x: 0, y: 0, w: 6, h: 8 });
+        scheduleSave(); render();
+      } else {
+        let result;
+        if (target.type === 'swap') result = swap(workspace().layout, pane.id, target.id);
+        else if (target.type === 'edge') result = snapEdge(workspace().layout, pane.id, target.edge);
+        else result = place(workspace().layout, pane.id, target.rect);
+        if (result && Object.values(result).every(r => r.x >= 0 && r.y >= 0 && r.x + r.w <= 12 && r.y + r.h <= 12)) {
+          workspace().layout = result; renderPositions(); scheduleSave();
+        } else showNotice('The tiles cannot fit in the workspace at that position.');
+      }
+    }
+    dragging = null; flush(pane.id); fitAll();
+  };
+  const cancel = e => finish(e);
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('blur', cancel);
+}
+
 function tileFor(pane) {
   const tile = document.createElement('section');
   tile.className = 'tile';
@@ -396,7 +479,6 @@ function tileFor(pane) {
   const head = document.createElement('header');
   head.className = 'tile-head';
   head.tabIndex = 0;
-  head.draggable = true;
   head.setAttribute('aria-label', `${pane.title}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
   const icon = document.createElement('span'); icon.className = 'role-icon';
   icon.dataset.role = /^claude/i.test(pane.id) ? 'claude' : /^agy/i.test(pane.id) ? 'agy' : /^codex/i.test(pane.id) ? 'codex' : 'custom';
@@ -431,8 +513,7 @@ function tileFor(pane) {
     await paneAction(pane, 'stop');
   }), true));
   head.addEventListener('dblclick', () => toggleMaximize(pane.id));
-  head.addEventListener('dragstart', event => { dragging = pane.id; event.dataTransfer.setData('text/plain', pane.id); tile.classList.add('dragging'); });
-  head.addEventListener('dragend', () => { dragging = null; tile.classList.remove('dragging'); flush(pane.id); fitAll(); });
+  head.addEventListener('pointerdown', event => pointerDrag(event, pane, tile, head));
   head.addEventListener('keydown', event => {
     if (event.key.toLowerCase() === 'f' && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
@@ -523,18 +604,6 @@ async function start() {
 }
 
 new ResizeObserver(() => fitAll()).observe(grid);
-grid.addEventListener('dragover', event => event.preventDefault());
-grid.addEventListener('drop', event => {
-  event.preventDefault();
-  const id = event.dataTransfer.getData('text/plain');
-  if (!workspace().layout[id]) return;
-  const bounds = grid.getBoundingClientRect();
-  const columnWidth = (grid.clientWidth - 20 + 8) / 12;
-  const current = workspace().layout[id];
-  changeRect(id, { ...current, x: Math.round((event.clientX - bounds.left - 10) / columnWidth),
-    y: Math.round((event.clientY - bounds.top - 8 + grid.scrollTop) /
-      (parseFloat(getComputedStyle(grid).gridAutoRows) + parseFloat(getComputedStyle(grid).rowGap))) });
-});
 
 document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
   promptName('Name workspace', '', name => {
