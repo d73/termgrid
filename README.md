@@ -3,19 +3,22 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Close the ConsoleZ team first to avoid starting duplicate sessions. Double-click
-`start-termgrid.vbs` to start the server and open Termgrid in a standalone Chrome app
+Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat`
+to set up Termgrid if needed, start the server and open a standalone Chrome app
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
-`start-termgrid.bat` and `start.bat` also launch it and can show a console when
-double-clicked. The same start script can be used by the service dashboard. The app
+`start.bat` can show a console when double-clicked and is also used by the service
+dashboard. `start-termgrid.bat` is a compatibility alias; `start-termgrid.vbs` is the
+windowless helper used by `start.bat`. Setup runs in the background and may take a few
+minutes; the dashboard's normal start timeout may expire before first-time setup completes.
+The app
 launcher requests a visible, focused, maximized window; Windows and Chrome decide activation, and focus has not been verified in a real launch. The web manifest also makes the
 site installable, but the launcher does not register it as an installed Windows app.
 Closing the last Termgrid window ends the server and its
 panes after the presence grace period. If the browser discards the last Termgrid
 tab and closes its connection, the server and panes can stop the same way.
 The server listens only on `127.0.0.1:8791` (`TERMGRID_PORT` overrides the port).
-On first launch, the script uses the sibling `agentchattr` Python environment to
+On first launch, the helper uses the sibling `agentchattr` Python environment to
 create its own `.venv` and download pinned dependencies from PyPI over the network.
 The bootstrap Python must be version 3.12 or newer. Setup notifications do not request
 window focus. If setup fails, inspect `data/setup.log`; a missing bootstrap Python

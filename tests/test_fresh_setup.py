@@ -26,6 +26,7 @@ class FreshSetupTests(unittest.TestCase):
             app.mkdir()
             shutil.copytree(ROOT / "termgrid", app / "termgrid", ignore=shutil.ignore_patterns("__pycache__"))
             for filename in (
+                "start.bat",
                 "start-termgrid.vbs",
                 "setup-termgrid.pyw",
                 "setup-notice.ps1",
@@ -57,7 +58,7 @@ class FreshSetupTests(unittest.TestCase):
             env["TERMGRID_GATEWAY_HELPER"] = str(base / "missing-gateway" / "gateway-tray.ahk")
             env["TERMGRID_AHK_EXE"] = str(base / "missing-autohotkey.exe")
             result = subprocess.run(
-                ["cscript.exe", "//B", "//Nologo", str(app / "start-termgrid.vbs")],
+                [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat")],
                 cwd=app,
                 env=env,
                 timeout=10,
