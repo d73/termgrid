@@ -363,11 +363,11 @@ function setupTerminal(pane, element) {
       } else entry.endReplay(entry.replayEpoch);
     });
   };
-  if (pane.status === 'running') entry.reconnect();
+  if (pane.status === 'running' || pane.status === 'exited') entry.reconnect();
   else entry.socket = { send() {}, close() {} };
   if (pane.status === 'starting') term.write('Starting...');
   else if (pane.status === 'failed') term.write(`Startup failed: ${pane.startError || 'Unknown error.'}\r\nUse Start in the header to retry.`);
-  else if (pane.status !== 'running') term.write('Pane is not running. Use Start in the header.');
+  else if (pane.status !== 'running' && pane.status !== 'exited') term.write('Pane is not running. Use Start in the header.');
   term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
   term.onData(data => { if (entry.owner) entry.socket.send(new TextEncoder().encode(data)); });
   terminals.set(pane.id, entry);

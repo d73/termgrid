@@ -40,7 +40,27 @@ try:
         restart.click()
         dialog.get_by_label('Restart pane').click()
         page.wait_for_function('window.restarts === 2')
+        page.evaluate("""async () => {
+          const {MockTransport} = await import('/static/mock.js');
+          window.replayWrites = [];
+          const originalWrite = Terminal.prototype.write;
+          Terminal.prototype.write = function(data, callback) {
+            window.replayWrites.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+            return originalWrite.call(this, data, callback);
+          };
+          MockTransport.prototype.action = async id => ({pane: {id, status: 'exited'}});
+          MockTransport.prototype.connect = (id, data, open, exit, ownership, replayEnd) => {
+            const timer = setTimeout(() => {
+              open(); ownership(false); data(new TextEncoder().encode('early failure\\r\\n'));
+              replayEnd(); exit(1);
+            }, 10);
+            return {send() {}, close() { clearTimeout(timer); }};
+          };
+        }""")
+        restart.click()
+        dialog.get_by_label('Restart pane').click()
+        page.wait_for_function("window.replayWrites.some(s => s.includes('early failure')) && window.replayWrites.some(s => s.includes('Process exited (code 1)'))")
         browser.close()
-        print('PASS: restart dialog layout, labels, Escape, Enter and buttons')
+        print('PASS: restart dialog and exited pane output replay')
 finally:
     server.shutdown(); server.server_close(); thread.join()
