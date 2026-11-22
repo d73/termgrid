@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
+TEMP = ROOT.parent if ROOT.parent.name.lower() == "temp" else ROOT.parent / "Temp"
 
 
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_BROWSER_PRESENCE") == "1", "opt-in headless browser test")
