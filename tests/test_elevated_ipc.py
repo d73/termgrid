@@ -7,6 +7,7 @@ import importlib.util
 import queue
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from backend.elevated_ipc import accept_helper, new_listener, receive, send
@@ -94,11 +95,34 @@ class ElevatedIpcTests(unittest.TestCase):
         from backend import elevated_process
         with (patch.object(elevated_process.shell, 'ShellExecuteExW', return_value=0),
               patch.object(elevated_process.ctypes, 'get_last_error', return_value=1223),
+              patch.object(elevated_process.importlib.util, 'find_spec', return_value=SimpleNamespace(origin=str(Path(__file__).resolve()))),
               patch.object(elevated_process.ole, 'CoInitializeEx', return_value=0),
               patch.object(elevated_process.ole, 'CoUninitialize')):
             with self.assertRaisesRegex(RuntimeError, 'declined'):
                 elevated_process.launch_helper('unused')
 
+    def test_manual_test_reports_acceptance_and_refusal(self):
+        spec = importlib.util.spec_from_file_location('manual_elevated', Path(__file__).with_name('manual_elevated.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        class FakeProcess:
+            def __init__(self):
+                self.lines = iter(['TERMGRID_ADMIN_TRUE\r\n'])
+            def read(self, _size):
+                try:
+                    return next(self.lines)
+                except StopIteration:
+                    raise EOFError
+            def close(self, force=False):
+                pass
+            def isalive(self):
+                return False
+        with patch.object(sys, 'argv', ['manual_elevated.py', 'approve', '--shell', 'cmd']), patch.object(module, 'ElevatedProcess', return_value=FakeProcess()):
+            module.main()
+        with patch.object(sys, 'argv', ['manual_elevated.py', 'decline', '--shell', 'cmd']), patch.object(module, 'ElevatedProcess', side_effect=RuntimeError('Administrator permission was declined')):
+            module.main()
+
+    @unittest.skipUnless(importlib.util.find_spec('winpty'), 'pywinpty is required for the ConPTY round-trip')
     def test_helper_pty_roundtrip_without_uac(self):
         from backend.elevated_process import ElevatedProcess
         children = []
