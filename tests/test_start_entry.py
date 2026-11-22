@@ -16,6 +16,7 @@ TEMP = ROOT.parent if ROOT.parent.name.lower() == "temp" else ROOT.parent / "Tem
 @unittest.skipUnless(os.name == "nt", "Windows launch scripts")
 class StartEntryTests(unittest.TestCase):
     def run_entry(self, mode):
+        TEMP.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
             for name in ("start.bat", "start-termgrid.bat", "start-termgrid.vbs"):
