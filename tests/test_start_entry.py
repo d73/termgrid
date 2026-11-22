@@ -34,14 +34,15 @@ class StartEntryTests(unittest.TestCase):
     def run_entry(self, mode, ai=False, inherited_generic=False):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
-            for name in ("start.bat", "ai-config.json", "ai-env.bat", "generic-env.bat", "start-termgrid.vbs"):
+            for name in ("start.bat", "ai-config.json"):
                 shutil.copy2(ROOT / name, app / name)
+            shutil.copytree(ROOT / "scripts", app / "scripts")
             package = app / "termgrid"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
             shutil.copy2(ROOT / "termgrid" / "launch_entry.py", package / "launch_entry.py")
             (package / "launcher.py").write_text("from pathlib import Path\nimport os, json\ndef main():\n root=Path.cwd()\n os.chdir(root.parent)\n tmp=root/'normal.tmp'\n tmp.write_text(json.dumps({k: os.environ.get(k) for k in ('TERMGRID_PROFILE', 'TERMGRID_PORT', 'TERMGRID_DATA_DIR')}))\n tmp.replace(root/'normal')\n return 0\n", encoding="utf-8")
-            (app / "setup-termgrid.pyw").write_text("from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n", encoding="utf-8")
+            (app / "scripts" / "setup" / "setup-termgrid.pyw").write_text("from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n", encoding="utf-8")
             pythonw = str(Path(sys.executable).with_name("pythonw.exe"))
             env = os.environ.copy()
             env.pop("PYTHONPATH", None)

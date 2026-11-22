@@ -2,7 +2,7 @@ Option Explicit
 Dim fs, shell, root, pythonw, command, dataDir, logFile, bootstrap, marker, entry, candidate
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
-root = fs.GetParentFolderName(WScript.ScriptFullName)
+root = fs.GetParentFolderName(fs.GetParentFolderName(fs.GetParentFolderName(WScript.ScriptFullName)))
 pythonw = fs.BuildPath(root, ".venv\Scripts\pythonw.exe")
 If shell.Environment("PROCESS")("TERMGRID_PYTHONW") <> "" Then
     pythonw = shell.Environment("PROCESS")("TERMGRID_PYTHONW")
@@ -29,11 +29,11 @@ If Not fs.FileExists(pythonw) Or fs.FileExists(marker) Then
         logFile.WriteLine "Setup needs Python 3.12 or newer; checked: " & bootstrap
         logFile.Close
         shell.Environment("PROCESS")("TERMGRID_NOTICE") = "Setup needs Python 3.12 or newer. See " & fs.BuildPath(dataDir, "launcher.log")
-        shell.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " & Chr(34) & fs.BuildPath(root, "setup-notice.ps1") & Chr(34), 0, False
+        shell.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " & Chr(34) & fs.BuildPath(root, "scripts\setup\setup-notice.ps1") & Chr(34), 0, False
         WScript.Quit 1
     End If
     shell.CurrentDirectory = root
-    shell.Run Chr(34) & bootstrap & Chr(34) & " " & Chr(34) & fs.BuildPath(root, "setup-termgrid.pyw") & Chr(34), 0, False
+    shell.Run Chr(34) & bootstrap & Chr(34) & " " & Chr(34) & fs.BuildPath(root, "scripts\setup\setup-termgrid.pyw") & Chr(34), 0, False
     WScript.Quit 0
 End If
 shell.CurrentDirectory = root

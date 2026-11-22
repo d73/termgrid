@@ -10,7 +10,7 @@ Each sets up TermGrid if needed, starts its own server and opens a standalone Ch
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
 `start.bat` can show a console when launched. The service
-dashboard should use `start.bat --config ai-config.json`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `start-termgrid.vbs` is the
+dashboard should use `start.bat --config ai-config.json`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `scripts/setup/start-termgrid.vbs` is the
 windowless helper used by `start.bat`. Setup runs in the background and may take a few
 minutes; the dashboard's normal start timeout may expire before first-time setup completes.
 The app
@@ -61,7 +61,7 @@ tokens inside other strings or environment values are not expanded.
 To build the portable archive, use Windows x64 Python 3.13 with PyInstaller 6.16.0,
 `regex==2026.11.15` and the pinned runtime dependencies installed. Download the official
 `python-3.13.13-embed-amd64.zip`, then run
-`python build_portable.py --python-embed <path-to-zip> --output <output-directory>`.
+`python scripts/portable/build_portable.py --python-embed <path-to-zip> --output <output-directory>`.
 The builder checks the embedded archive's SHA-256 and writes the portable zip and a
 matching `.sha256` file. To verify a downloaded archive in PowerShell, run
 `Get-FileHash -Algorithm SHA256 <path-to-portable-zip>` and compare its hash with the
@@ -103,8 +103,8 @@ behavior remain unverified. PTY bridge mode is enabled for the default agent pan
 agentchattr Windows console path remains the default.
 
 The optional screen dependency is unmodified pyte (LGPL-3.0); packaging and other
-licenses are described in `THIRD_PARTY.md`. Current client error codes and the
-remaining server-catalog gap are in `ERRORS.md`.
+licenses are described in `docs/THIRD_PARTY.md`. Current client error codes and the
+remaining server-catalog gap are in `docs/ERRORS.md`.
 
 Run non-ConPTY unit tests with `python -m unittest discover -s tests`. For the
 opt-in Windows ConPTY and launcher suite, run

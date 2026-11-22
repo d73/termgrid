@@ -1,6 +1,7 @@
 @echo off
 setlocal
-call "%~dp0generic-env.bat"
+set "TERMGRID_LAUNCH_ROOT=%~dp0"
+call "%~dp0scripts\launch\generic-env.bat"
 pushd "%~dp0" || exit /b 1
 if not exist ".venv\Scripts\python.exe" (
   echo Project environment not found.

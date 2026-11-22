@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build_portable import write_portable_helpers
+from scripts.portable.build_portable import write_portable_helpers
 
 
 class PortableHelpersTest(unittest.TestCase):

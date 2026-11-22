@@ -29,11 +29,9 @@ class FreshSetupTests(unittest.TestCase):
             app = base / "termgrid"
             app.mkdir()
             shutil.copytree(ROOT / "termgrid", app / "termgrid", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(ROOT / "scripts", app / "scripts")
             for filename in (
                 "start.bat",
-                "start-termgrid.vbs",
-                "setup-termgrid.pyw",
-                "setup-notice.ps1",
                 "pyproject.toml",
                 "requirements.lock",
             ):
