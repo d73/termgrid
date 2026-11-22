@@ -708,13 +708,16 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
     if (!shell.options.length) { const error = document.createElement('p'); error.textContent = 'No supported shell was found. Install Command Prompt or PowerShell and restart.'; body.append(error); }
     if (editedPane) { const hint = document.createElement('small'); hint.textContent = 'Changes apply when this pane is next started.'; body.append(hint); }
     const form = dialog.querySelector('form');
-    name.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && !confirm.disabled) { event.preventDefault(); form.requestSubmit(confirm); }
-    });
+    const submitOnEnter = event => {
+      if (event.key !== 'Enter' || event.isComposing || event.target.tagName === 'BUTTON') return;
+      event.preventDefault();
+      if (!confirm.disabled) form.requestSubmit(confirm);
+    };
+    form.addEventListener('keydown', submitOnEnter);
     const validate = event => { if (event.submitter?.value === 'confirm' && (!name.value.trim() || !name.reportValidity() || !cwd.reportValidity() || (other && !command.value.trim()) || !command.reportValidity())) event.preventDefault(); };
     form.addEventListener('submit', validate); dialog.returnValue = '';
     dialog.addEventListener('close', async () => {
-      form.removeEventListener('submit', validate); const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
+      form.removeEventListener('submit', validate); form.removeEventListener('keydown', submitOnEnter); const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
       try {
         if (result !== 'confirm') return;
         const options = { name: name.value.trim(), shell: shell.value, cwd: cwd.value, command: command.value, autoStart: autoStart.checked, other };
@@ -734,7 +737,7 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
         addPaneToWorkspace(targetWorkspace, pane.id); activateNewWorkspace(targetWorkspace); scheduleSave(); render();
       } catch (error) { showNotice(error.message || 'Could not add terminal. Try again. (E_PANE_CREATE)'); }
     }, { once: true });
-    dialog.showModal();
+    dialog.showModal(); name.focus(); name.select();
 }
 
 function tileFor(pane) {

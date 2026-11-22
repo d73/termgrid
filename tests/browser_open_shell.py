@@ -20,7 +20,7 @@ try:
         page.get_by_role('button', name='Add pane', exact=True).click()
         assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
         assert page.get_by_role('button', name='Create Other pane').count() == 1
-        assert page.locator('.shell-picker button').all_text_contents()[:2] == ['Command Prompt', 'Other']
+        assert page.locator('.shell-picker button').all_text_contents() == ['Command Prompt']
         assert page.get_by_role('button', name='Create PowerShell pane').count() == 0
         assert page.get_by_role('radio', name='Codex').count() == 1
         page.get_by_role('button', name='Create Other pane').click()
@@ -40,8 +40,13 @@ try:
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         page.get_by_role('button', name='Create Command Prompt pane').click()
         assert page.get_by_label('Shell').input_value() == 'cmd'
+        assert page.get_by_label('Pane name').evaluate('el => document.activeElement === el')
+        page.keyboard.press('Escape')
+        assert not page.locator('.dialog').evaluate('(el) => el.open')
+        page.get_by_role('button', name='Add pane', exact=True).click()
+        page.get_by_role('button', name='Create Command Prompt pane').click()
         page.get_by_label('Pane name').fill('New cmd')
-        page.get_by_role('button', name='Create & start').click()
+        page.get_by_label('Working directory').press('Enter')
         page.get_by_text('New cmd', exact=True).wait_for()
         assert page.get_by_role('button', name='cmd', exact=True).count() == 0
         page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'shell', shell: 'cmd'}}))")
