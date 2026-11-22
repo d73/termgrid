@@ -1138,7 +1138,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
       <div class="settings-row"><div><label for="settings-font"><strong>Font size</strong></label><small>10–32 px across all panes</small></div>
         <div class="settings-stepper"><button type="button" data-adjust="-1" aria-label="Decrease font size" data-tooltip="Decrease font size">−</button><span><input id="settings-font" aria-label="Terminal font size" type="number" min="10" max="32" step="1" required> px</span><button type="button" data-adjust="1" aria-label="Increase font size" data-tooltip="Increase font size">+</button></div></div>
       <div class="settings-preview" aria-live="polite"></div>
-      <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
+      <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><button type="button" class="settings-custom" aria-controls="settings-scrollback" data-tooltip="Enter a custom scrollback value">Custom…</button><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
       <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
     </section>
@@ -1165,13 +1165,16 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   updateThemes();
   const presets = body.querySelector('.settings-presets');
   const scrollbackPresets = [2000, 5000, 10000, 25000];
+  const custom = body.querySelector('.settings-custom');
+  function showCustom(show) { scrollback.hidden = !show; custom.setAttribute('aria-expanded', String(show)); }
+  custom.addEventListener('click', () => { showCustom(true); scrollback.focus(); scrollback.select(); });
   for (const value of scrollbackPresets) {
     const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = `${value / 1000}k`;
     chip.setAttribute('aria-label', `${value} lines of scrollback`); chip.dataset.tooltip = `${value} lines of scrollback`;
-    chip.addEventListener('click', () => { scrollback.value = value; updatePresets(); }); presets.append(chip);
+    chip.addEventListener('click', () => { scrollback.value = value; showCustom(false); updatePresets(); }); presets.append(chip);
   }
   function updatePresets() { [...presets.children].forEach((chip, i) => chip.setAttribute('aria-pressed', String(Number(scrollback.value) === scrollbackPresets[i]))); }
-  scrollback.addEventListener('input', updatePresets); updatePresets();
+  scrollback.addEventListener('input', updatePresets); showCustom(!scrollbackPresets.includes(Number(scrollback.value))); updatePresets();
   dialog.returnValue = '';
   const validate = event => {
     if (event.submitter?.value === 'confirm' && (!font.reportValidity() || !scrollback.reportValidity())) event.preventDefault();

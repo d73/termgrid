@@ -28,8 +28,13 @@ try:
         page.get_by_role('button', name='Increase font size').click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         assert '15px preview' in page.locator('.settings-preview').inner_text()
+        assert page.get_by_label('Terminal scrollback').is_hidden()
+        assert page.get_by_role('button', name='5000 lines of scrollback', exact=True).get_attribute('aria-pressed') == 'true'
         page.get_by_role('button', name='10000 lines of scrollback').click()
         assert page.get_by_label('Terminal scrollback').input_value() == '10000'
+        assert page.get_by_label('Terminal scrollback').is_hidden()
+        page.get_by_role('button', name='Custom…').click()
+        assert page.get_by_label('Terminal scrollback').evaluate('(el) => el === document.activeElement')
         page.get_by_label('Terminal scrollback').fill('12345')
         assert all(v == 'false' for v in page.locator('.settings-presets button').evaluate_all("els => els.map(e => e.getAttribute('aria-pressed'))"))
         page.get_by_role('button', name='Night theme').focus()
@@ -42,6 +47,7 @@ try:
         settings.click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         assert page.get_by_label('Terminal scrollback').input_value() == '12345'
+        assert page.get_by_label('Terminal scrollback').is_visible()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
             page.locator('.dialog').screenshot(path=str(root / 'settings-night.png'))
