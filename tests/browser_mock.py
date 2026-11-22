@@ -85,6 +85,8 @@ try:
         page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Add workspace").click()
         page.get_by_label("Name workspace").fill("Empty")
+        assert page.locator('.workspace-name-row button[value=confirm]').get_attribute('title') == 'Add workspace'
+        assert page.locator('.workspace-name-row button[value=cancel]').get_attribute('title') == 'Cancel'
         page.get_by_label("Name workspace").press("Enter")
         page.locator(".empty-state").wait_for(state="visible")
         page.locator(".empty-state button").click()

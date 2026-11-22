@@ -68,7 +68,11 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .dialog { min-width:320px; max-width:90vw; color:var(--text); background:var(--surface); border:1px solid var(--accent); border-radius:12px; padding:20px; }
 .dialog::backdrop { background:var(--scrim); backdrop-filter:blur(4px); }
 .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
+.dialog-actions[hidden] { display:none; }
 .dialog button,.dialog select,.dialog input { padding:7px 12px; background:var(--control); border:1px solid var(--border); border-radius:7px; }
+.workspace-name-row { display:flex; align-items:center; gap:8px; }
+.workspace-name-row input { min-width:0; flex:1; }
+.dialog .workspace-name-row .icon-button { padding:0; flex:none; }
 .empty-state { grid-column:1 / -1; grid-row:1 / 13; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--muted); }
 .empty-state button { padding:7px 12px; border:1px solid var(--border); border-radius:7px; background:var(--control); }
 .settings-dialog { width:min(440px, 90vw); max-height:90vh; overflow:auto; box-sizing:border-box; }
