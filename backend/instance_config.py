@@ -9,6 +9,73 @@ from pathlib import Path
 from backend.worker_setup import _write
 
 
+def expand_config(config):
+    """Expand human-friendly templates and grids into the original full form."""
+    templates = config.get('templates', {})
+    if not isinstance(templates, dict):
+        raise ValueError('templates must be an object')
+
+    def template(name, stack=()):
+        if not isinstance(name, str) or name in stack or name not in templates or not isinstance(templates[name], dict):
+            raise ValueError(f'Invalid or circular template: {name}')
+        value = copy.deepcopy(templates[name])
+        parent = value.pop('extends', None)
+        return {**(template(parent, stack + (name,)) if parent is not None else {}), **value}
+
+    panes = []
+    for item in config['panes']:
+        if not isinstance(item, dict):
+            raise ValueError('Invalid configured pane')
+        item = copy.deepcopy(item)
+        name = item.pop('template', None)
+        base = template(name) if name is not None else {}
+        ids = item.pop('ids', None)
+        if ids is not None and (not isinstance(ids, list) or not ids or 'id' in item or not all(isinstance(i, str) and i for i in ids)):
+            raise ValueError('Invalid pane ids')
+        for pane_id in ids if ids is not None else [item.get('id')]:
+            pane = {**base, **item}
+            if ids is not None:
+                pane['id'] = pane_id
+                pane.setdefault('title', pane_id)
+            kind = pane.pop('type', None)
+            if kind is not None:
+                pane.setdefault('role', kind)
+            args = pane.pop('args', [])
+            if not isinstance(args, list) or not all(isinstance(arg, str) and arg for arg in args):
+                raise ValueError('Invalid template args')
+            if name is not None:
+                substitutions = {'${id}': pane.get('id'), '${title}': pane.get('title'), '${type}': kind}
+                command = pane.get('command')
+                if not isinstance(command, list) or not all(isinstance(arg, str) for arg in command):
+                    raise ValueError('Invalid template command')
+                pane['command'] = [substitutions.get(arg, arg) for arg in command] + args
+            elif args:
+                raise ValueError('args requires a template')
+            panes.append(pane)
+            if len(panes) > 32:
+                raise ValueError('Too many configured panes')
+
+    spaces = copy.deepcopy(config['workspaces'])
+    for space in spaces:
+        if not isinstance(space, dict) or 'grid' not in space:
+            continue
+        if 'layout' in space:
+            raise ValueError('Workspace cannot have both grid and layout')
+        grid = space.pop('grid')
+        if not isinstance(grid, list) or not grid or len(grid) > 12 or not all(isinstance(row, list) and row and len(row) <= 12 for row in grid):
+            raise ValueError('Invalid workspace grid')
+        layout = {}
+        for y, row in enumerate(grid):
+            for x, key in enumerate(row):
+                if not isinstance(key, str) or not key or key in layout:
+                    raise ValueError('Invalid or duplicate grid pane')
+                left, right = 12 * x // len(row), 12 * (x + 1) // len(row)
+                top, bottom = 12 * y // len(grid), 12 * (y + 1) // len(grid)
+                layout[key] = {'x': left, 'y': top, 'w': right - left, 'h': bottom - top}
+        space['layout'] = layout
+    return panes, spaces
+
+
 def _agent_name(pane):
     command = pane.get('command', [])
     if '--name' not in command or command.index('--name') + 1 >= len(command):
@@ -19,10 +86,9 @@ def _agent_name(pane):
 
 def apply_instance_config(path, data, root, portable=False):
     config = json.loads(Path(path).read_text(encoding='utf-8'))
-    declared = config['panes']
-    workspaces = config['workspaces']
-    if not isinstance(declared, list) or not isinstance(workspaces, list) or len(declared) > 32:
+    if not isinstance(config.get('panes'), list) or not isinstance(config.get('workspaces'), list):
         raise ValueError('Invalid configured panes or workspaces')
+    declared, workspaces = expand_config(config)
     agent_root = Path(os.environ.get('TERMGRID_AGENTCHATTR_DIR') or root.parent / 'agentchattr').resolve()
     agent_python = Path(os.environ.get('TERMGRID_AGENT_PYTHON') or agent_root / '.venv' / 'Scripts' / 'python.exe')
     launcher = [str(agent_python), str(agent_root / 'wrapper.py')]

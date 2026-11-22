@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from backend.default_panes import make_default_panes
-from backend.instance_config import apply_instance_config
+from backend.instance_config import apply_instance_config, expand_config
 from backend.launch_entry import apply_config
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -16,6 +16,32 @@ class InstanceConfigTests(unittest.TestCase):
         environment = patch.dict('os.environ', {'TERMGRID_AGENTCHATTR_DIR': str(ROOT)})
         environment.start()
         self.addCleanup(environment.stop)
+
+    def test_simplified_config_matches_legacy(self):
+        compact = json.loads((ROOT / 'ai-config.json').read_text())
+        legacy = json.loads((ROOT / 'tests/fixtures/ai-config-legacy.json').read_text())
+        self.assertEqual(expand_config(compact), expand_config(legacy))
+
+    def test_templates_and_grid_reject_invalid_input(self):
+        config = json.loads((ROOT / 'ai-config.json').read_text())
+        config['templates']['agent']['extends'] = 'codex'
+        with self.assertRaises(ValueError):
+            expand_config(config)
+
+    def test_template_overrides_and_grid_placement(self):
+        config = json.loads((ROOT / 'ai-config.json').read_text())
+        config['panes'].append({'template': 'codex', 'id': 'extra', 'title': 'Custom', 'autoStart': False})
+        config['workspaces'].append({'name': 'Extra', 'grid': [['extra']]})
+        panes, spaces = expand_config(config)
+        pane = panes[-1]
+        self.assertEqual(pane['command'][-3:], ['--', '--no-daemon', '--approve-for-me'])
+        self.assertEqual(pane['command'][3:6], ['Custom', '--name', 'extra'])
+        self.assertFalse(pane['autoStart'])
+        self.assertEqual(spaces[-1]['layout']['extra'], {'x': 0, 'y': 0, 'w': 12, 'h': 12})
+        config = json.loads((ROOT / 'ai-config.json').read_text())
+        config['workspaces'][1]['grid'] = [['c1', 'c1']]
+        with self.assertRaises(ValueError):
+            expand_config(config)
 
     def test_config_controls_every_start_and_preserves_unrelated_state(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -48,7 +74,7 @@ class InstanceConfigTests(unittest.TestCase):
             (data / 'panes.json').write_text(json.dumps(make_default_panes(ROOT)))
             (data / 'settings.json').write_text(json.dumps({'workspaces': []}))
             config = json.loads((ROOT / 'ai-config.json').read_text())
-            config['workspaces'][0]['layout']['claude']['w'] = 99
+            config['workspaces'][0]['grid'] = [['claude', 'claude']]
             config_path = data / 'bad.json'
             config_path.write_text(json.dumps(config))
             before = (data / 'panes.json').read_bytes(), (data / 'settings.json').read_bytes()
