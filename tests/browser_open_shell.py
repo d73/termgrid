@@ -41,6 +41,7 @@ try:
         page.get_by_role('button', name='Create Command Prompt pane').click()
         assert page.get_by_label('Shell').input_value() == 'cmd'
         assert not page.get_by_label('Run as administrator').is_checked()
+        assert page.locator('.admin-warning').is_hidden()
         assert page.get_by_label('Pane name').evaluate('el => document.activeElement === el')
         page.keyboard.press('Escape')
         assert not page.locator('.dialog').evaluate('(el) => el.open')
@@ -48,6 +49,7 @@ try:
         page.get_by_role('button', name='Create Command Prompt pane').click()
         page.get_by_label('Pane name').fill('New cmd')
         page.get_by_label('Run as administrator').check()
+        assert page.locator('.admin-warning').is_visible()
         page.get_by_label('Working directory').press('Enter')
         page.get_by_text('New cmd', exact=True).wait_for()
         page.locator('.tile', has=page.locator('.tile-title', has_text='New cmd')).get_by_label('Configure pane').click()
