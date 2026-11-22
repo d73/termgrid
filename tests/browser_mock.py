@@ -56,11 +56,49 @@ try:
         assert page.locator(".launcher-panel .xterm").count() == 1
         assert page.get_by_role("button", name="Settings").is_enabled()
         page.get_by_role("button", name="Settings").click()
-        assert page.locator(".dialog select option").all_text_contents() == ["Terminal font size", "Terminal scrollback"]
+        assert page.get_by_label("Workspace name").is_disabled()
+        assert page.get_by_role("button", name="Remove workspace").is_disabled()
+        page.get_by_label("Terminal font size").fill("16")
+        page.locator(".dialog button[value=confirm]").click()
+        page.get_by_role("button", name="Settings").click()
+        assert page.get_by_label("Terminal font size").input_value() == "16"
         page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Team A").click()
         assert page.locator(".launcher-panel").is_hidden()
         assert page.locator(".tile").count() == 4
+        theme = page.locator('[data-action="theme"]')
+        assert "System" in theme.get_attribute("data-tooltip")
+        theme.click()
+        assert "Day" in theme.get_attribute("data-tooltip")
+        theme.click()
+        assert "Night" in theme.get_attribute("data-tooltip")
+        theme.click()
+        assert "System" in theme.get_attribute("data-tooltip")
+        page.get_by_role("button", name="Settings").click()
+        page.get_by_label("Terminal font size").fill("9")
+        page.locator(".dialog button[value=confirm]").click()
+        assert page.locator(".dialog").is_visible()
+        page.locator(".dialog button[value=cancel]").click()
+        page.get_by_role("button", name="Add workspace").click()
+        page.get_by_label("Name workspace").fill("Empty")
+        page.locator(".dialog button[value=confirm]").click()
+        page.locator(".empty-state").wait_for(state="visible")
+        page.locator(".empty-state button").click()
+        assert page.locator(".notice").is_visible()
+        page.get_by_role("button", name="Settings").click()
+        page.get_by_label("Workspace name").fill("Renamed")
+        page.locator(".dialog button[value=confirm]").click()
+        page.get_by_role("button", name="Renamed").wait_for(state="visible")
+        page.get_by_role("button", name="Settings").click()
+        page.get_by_role("button", name="Remove workspace").click()
+        page.locator(".dialog button[value=confirm]").click()
+        page.get_by_role("button", name="Renamed").wait_for(state="detached")
+        page.locator('.tile-status').first.hover()
+        assert page.locator('.floating-tooltip').is_visible()
+        assert page.locator('.floating-tooltip').text_content() == 'running'
+        assert page.locator('.tile-status').first.get_attribute('title') is None
+        page.locator('[data-action="add-workspace"]').hover()
+        assert page.locator('.floating-tooltip').evaluate("e => { const r=e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }")
         assert page.evaluate("""() => {
             const el = document.createElement('div');
             document.body.append(el);
