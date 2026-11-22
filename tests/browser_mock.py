@@ -50,7 +50,7 @@ try:
                     return rect.top >= grid.top && rect.bottom <= grid.bottom;
                 });
             }"""), f"default tiles should fit within the workspace at {size}"
-        page.get_by_role("button", name="Launcher", exact=True).click()
+        page.get_by_role("button", name="cmd", exact=True).click()
         assert page.locator(".grid").is_hidden()
         assert page.locator(".launcher-panel").is_visible()
         assert page.locator(".launcher-panel .xterm").count() == 1
@@ -136,7 +136,7 @@ try:
         assert tile.evaluate("(element) => element.style.gridColumn") != before_resize
         assert tile.evaluate("(element) => element.style.gridRow") != before_row
         page.get_by_role("button", name="Team A").drag_to(page.get_by_role("button", name="Team B"))
-        assert page.locator(".tab").all_text_contents() == ["Launcher", "Team B", "Team A"]
+        assert page.locator(".tab").all_text_contents() == ["cmd", "Team B", "Team A"]
         page.locator(".tile-head").first.focus()
         page.keyboard.press("f")
         assert page.locator(".tile.maximized").count() == 1
