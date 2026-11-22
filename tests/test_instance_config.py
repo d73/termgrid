@@ -75,6 +75,17 @@ class InstanceConfigTests(unittest.TestCase):
         self.assertEqual(env['TERMGRID_PORT'], '8791')
         self.assertEqual(Path(env['TERMGRID_DATA_DIR']), ROOT / 'data')
 
+    def test_portable_config_uses_bundled_wrapper_runner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            (data / 'panes.json').write_text(json.dumps(make_default_panes(ROOT)))
+            (data / 'settings.json').write_text(json.dumps({'workspaces': []}))
+            apply_instance_config(ROOT / 'ai-config.json', data, ROOT, portable=True)
+            panes = json.loads((data / 'panes.json').read_text())
+            codex = next(p for p in panes if p['role'] == 'codex')
+            self.assertEqual(codex['command'][0], str(ROOT / '_bootstrap' / 'python.exe'))
+            self.assertEqual(codex['command'][1], str(ROOT / '_bootstrap' / 'wrapper_runner.py'))
+
 
 class InstanceStartupTests(unittest.IsolatedAsyncioTestCase):
     async def test_ai_server_loads_configured_panes(self):
