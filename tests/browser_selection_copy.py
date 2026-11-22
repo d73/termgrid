@@ -17,6 +17,7 @@ try:
         page.add_init_script("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => { window.copied = text; }}, configurable: true})")
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
         page.get_by_role('button', name='Settings', exact=True).click()
+        page.get_by_role('tab', name='Terminal').click()
         switch=page.get_by_role('switch', name='Copy on selection')
         assert not switch.is_checked()
         switch.check()
@@ -24,6 +25,7 @@ try:
         page.wait_for_timeout(500)
         page.reload(wait_until='networkidle')
         page.get_by_role('button', name='Settings', exact=True).click()
+        page.get_by_role('tab', name='Terminal').click()
         assert page.get_by_role('switch', name='Copy on selection').is_checked()
         page.get_by_role('button', name='Close settings').click()
         page.evaluate('''async () => {
