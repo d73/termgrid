@@ -22,7 +22,9 @@ try:
         tab.locator('.tab-label').hover()
         assert page.get_by_label('Close tab', exact=True).count() == 0
         tab.locator('.tab-label').click()
-        page.get_by_label('Rename tab (double-click or F2)').click()
+        assert page.get_by_label('Close tab', exact=True).count() == 0
+        tab.locator('.tab-label').click()
+        page.get_by_label('Rename tab (F2)').click()
         assert page.locator('.tab-rename + button').get_attribute('aria-label') == 'Cancel rename'
         assert page.locator('.tab-rename + button + button').get_attribute('aria-label') == 'Save tab name'
         if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
@@ -34,9 +36,9 @@ try:
         page.get_by_label('Tab name', exact=True).fill('discarded')
         page.keyboard.press('Escape')
         assert page.locator('.tab-label').first.inner_text() == 'Renamed'
-        tab.locator('.tab-label').click()
-        tab.locator('.tab-label').click()
-        assert page.get_by_label('Tab name', exact=True).is_visible()
+        tab.locator('.tab-label').dblclick()
+        assert page.get_by_label('Close tab', exact=True).is_visible()
+        assert page.get_by_label('Tab name', exact=True).count() == 0
         page.keyboard.press('Escape')
         tab.locator('.tab-label').click()
         page.get_by_label('Close tab', exact=True).click()
@@ -47,12 +49,13 @@ try:
         page.keyboard.press('Escape')
         assert not page.locator('.dialog').is_visible()
         assert page.locator('.tab-label').first.inner_text() == 'Renamed'
-        page.wait_for_timeout(550)  # Avoid treating the next click as a tab rename double-click.
         tab.locator('.tab-label').click()
         page.get_by_label('Close tab', exact=True).click()
         page.keyboard.press('Enter')
         page.get_by_text('Renamed', exact=True).wait_for(state='detached')
         page.reload(wait_until='networkidle')  # Restore the mock workspaces for the remaining checks.
+        page.locator('.tab-label').nth(1).click()
+        assert page.get_by_label('Close tab', exact=True).count() == 0
         page.locator('.tab-label').nth(1).click()
         page.get_by_label('Close tab', exact=True).click()
         # Team B has panes too; cancel, then create an empty workspace.
