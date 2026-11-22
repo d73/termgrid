@@ -8,7 +8,7 @@ from pathlib import Path
 def apply_config(path, env):
     config_path = Path(path).resolve()
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    if not isinstance(config, dict) or not {"profile", "port", "data_dir"} <= set(config) or set(config) - {"profile", "port", "data_dir", "codex_workers", "panes", "workspaces"}:
+    if not isinstance(config, dict) or not {"profile", "port", "data_dir"} <= set(config) or set(config) - {"profile", "port", "data_dir", "codex_workers", "panes", "workspaces", "templates"}:
         raise ValueError("Invalid configuration fields")
     profile, port, data_dir = config["profile"], config["port"], config["data_dir"]
     if profile not in ("ai", "generic") or type(port) is not int or not 1 <= port <= 65535:
