@@ -31,8 +31,11 @@ try:
         assert page.locator(".tile").count() == 4
         assert page.locator(".health").count() == 0
         assert page.locator(".tab-status[data-status=running]").count() == 2
-        assert page.locator(".role-icon[data-role=claude]").count() == 1
-        assert page.locator(".role-icon[data-role=codex]").count() == 2
+        assert page.locator(".tile-agent-badge[data-role=claude][data-tooltip=Claude]").count() == 1
+        assert page.locator(".tile-agent-badge[data-role=antigravity][data-tooltip=Agy]").count() == 1
+        assert page.locator(".tile-agent-badge[data-role=codex][data-tooltip=Codex]").count() == 2
+        page.locator(".tile-agent-badge[data-role=claude]").hover()
+        assert page.locator(".floating-tooltip").inner_text() == "Claude"
         assert page.locator(".terminal").first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(17, 22, 34)"
         page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {}}})")
         copy = page.get_by_role("button", name="Copy output").first

@@ -139,6 +139,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .agent-badge[data-role=shell] { background:var(--accent); }
 .agent-badge[data-role=shell] svg { fill:none; stroke:currentColor; stroke-width:1.7; }
 .agent-badge svg { width:19px; height:19px; }
+.tile-agent-badge { width:22px; height:22px; flex:none; }
+.tile-agent-badge svg { width:14px; height:14px; }
 .agent-preview { color:var(--muted); }
 .agent-error { color:var(--danger); }
 .agent-reopen { display:flex; flex-wrap:wrap; align-items:center; gap:6px; border-top:1px solid var(--border); padding-top:10px; }
