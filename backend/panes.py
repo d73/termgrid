@@ -59,7 +59,7 @@ class Pane:
         if self.start_error:
             result["startError"] = self.start_error
         command = self.definition.get("command", [])
-        if self.definition.get("role") in ("launcher", "cmd", "shell", "custom") and command:
+        if self.definition.get("role") in ("cmd", "shell", "custom") and command:
             executable = PureWindowsPath(command[0]).stem.lower()
             shell_type = {"cmd": "cmd", "powershell": "powershell", "pwsh": "powershell"}.get(executable)
             if shell_type:

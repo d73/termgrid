@@ -29,7 +29,7 @@ Browser (PC/laptop)                         termgrid server (Python, 127.0.0.1:8
 
 - **PTY host:** ConPTY through `pywinpty` (portable wheel, no admin). Each pane is a child process started from an argument list, never a shell string. It lives in the **server process**, so a page reload keeps it.
 - **Frontend:** `xterm.js` + `fit` addon + `webgl` addon (fallback to canvas), all self-hosted under `/static/vendor/` (CSP `default-src 'self'`). Plain JS modules, no build step.
-- **Pane definitions** are data in `data/panes.json`: id, title, command (argument list), cwd, env, role icon. Defaults reproduce today's AI Team: cmd, Claude, Agy, Codex 1, Codex 2; counts as in `start-ai-team.bat --codex-count N`.
+- **Pane definitions** are data in `data/panes.json`: id, title, command (argument list), cwd, env, role icon. Profile configuration declares the initial panes and workspaces.
 - **Wrapper compatibility (phase 1, no agentchattr change):** each pane runs the existing `wrapper.py` as a normal console app inside the ConPTY. The wrapper's `WriteConsoleInput` and screen-buffer reads go to the pseudo console, which is its own console, so they should keep working. **This is the main risk and the first thing to verify** (spike, section 9).
 - **Phase 2 (optional, needs an agentchattr PR):** a PTY-native injection and activity path: the host writes the injected text straight to the PTY input and feeds PTY output to `screen_state`, removing the Win32 console scraping. Not required for v1.
 - **Reattach (reloads):** on WebSocket connect the server replays the ring buffer, then streams live. Several browser tabs may view one pane; only one at a time may type (the most recent focus wins, others show a read-only badge).
@@ -37,7 +37,7 @@ Browser (PC/laptop)                         termgrid server (Python, 127.0.0.1:8
 
 ## 3. Grid behavior (same feel as stocks-dashboard)
 
-- **Workspace tabs** (inside the app; the browser itself shows none): each tab is its own grid. Default: Tab 1 "Team A" = Claude, Agy, Codex 1, Codex 2 (2x2); Tab 2 "Team B" = 4 more agents (2x2). The Launcher pane lives in a narrow strip under the tab bar on every tab. Tabs can be renamed, added, reordered by drag, and removed (a tab with running panes asks first). Moving a tile between tabs: drag it onto a tab header. Each tab has its own saved layout. Terminals in hidden tabs keep running and keep buffering output.
+- **Workspace tabs** (inside the app; the browser itself shows none): each tab is its own grid. The generic profile starts with an empty workspace; the AI profile declares Consoles, Orchestrators and worker workspaces in `ai.json`. Tabs can be renamed, added, reordered by drag, and removed (a tab with running panes asks first). Moving a tile between tabs: drag it onto a tab header. Each tab has its own saved layout. Terminals in hidden tabs keep running and keep buffering output.
 - Default 2x2 layout matches ConsoleZ's approved order (Claude and Agy on top, Codex below).
 - **Drag:** the whole header is the handle. The drop target highlights; tiles swap or insert (snap to a 12-column grid, row height 40 px). Dragging past the window edge does **not** close a pane (unlike chart removal: closing a live agent is destructive); closing is an explicit ✕ with a confirm.
 - **Resize:** edge and corner handles, minimum tile 20 cols x 6 rows; the grid reflows without overlapping.
