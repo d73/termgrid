@@ -100,6 +100,13 @@ function workspace() { return state.settings.workspaces[selected]; }
 function addPaneToWorkspace(space, id) { space.layout = addRetiled(space.layout, id); space.maximized = null; }
 function removePaneFromWorkspace(space, id) { space.layout = removeRetiled(space.layout, id); space.maximized = null; }
 function paneName(pane) { return pane.agentName || pane.title; }
+async function attachExistingPane(space, pane) {
+  if (pane.status !== 'running') {
+    const result = await transport.action(pane.id, 'start');
+    if (result?.pane) Object.assign(pane, result.pane);
+  }
+  addPaneToWorkspace(space, pane.id); scheduleSave(); render();
+}
 function selectWorkspace(index) {
   revealedWorkspaceId = null; editingWorkspaceId = null;
   launcherSelected = false;
@@ -790,10 +797,37 @@ function render() {
   }
   if (!grid.querySelector('.tile')) {
     const empty = document.createElement('div'); empty.className = 'empty-state';
-    const message = document.createElement('p'); message.textContent = 'This workspace has no panes.';
-    const add = document.createElement('button'); add.type = 'button'; add.textContent = '+ Add pane';
-    add.addEventListener('click', () => document.querySelector('[data-action="add-pane"]').click());
-    empty.append(message, add); grid.append(empty);
+    const target = workspace();
+    const heading = document.createElement('h2'); heading.textContent = `Add a pane to "${target.name}"`;
+    const hint = document.createElement('p'); hint.textContent = 'Pick a pane to start, or drag an existing pane onto this tab';
+    const choices = document.createElement('div'); choices.className = 'empty-choices';
+    for (const choice of paneChoices(state)) {
+      const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card';
+      card.dataset.tooltip = `Add ${choice.label}`;
+      card.append(choice.kind === 'agent' ? agentBadge(choice.id) : svgIcon('custom'), document.createTextNode(choice.label));
+      card.addEventListener('click', () => document.dispatchEvent(new CustomEvent('termgrid:add-pane', { detail: choice.kind === 'agent' ? { kind: 'agent', role: choice.id } : { kind: 'shell', shell: choice.id } })));
+      choices.append(card);
+    }
+    empty.append(heading, hint, choices);
+    const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
+    const available = state.panes.filter(pane => pane.id !== 'launcher' && !assigned.has(pane.id));
+    if (available.length) {
+      const reopen = document.createElement('div'); reopen.className = 'empty-reopen';
+      const label = document.createElement('span'); label.textContent = 'Reopen unassigned:'; reopen.append(label);
+      for (const pane of available) {
+        const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = paneName(pane);
+        chip.dataset.tooltip = `Reopen ${paneName(pane)}`;
+        chip.addEventListener('click', async () => {
+          chip.disabled = true;
+          try {
+            await attachExistingPane(target, pane);
+          } catch (error) { chip.disabled = false; showNotice(error.message || 'Could not reopen pane. Try again. (E_PANE_CREATE)'); }
+        });
+        reopen.append(chip);
+      }
+      empty.append(reopen);
+    }
+    grid.append(empty);
   }
   renderPositions();
   requestAnimationFrame(fitAll);
@@ -902,16 +936,7 @@ async function openAddPane(preselected = null) {
   }
   const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
   const available = state.panes.filter(pane => pane.id !== 'launcher' && !assigned.has(pane.id));
-  const addExisting = async id => {
-    const pane = available.find(item => item.id === id);
-    if (pane.status !== 'running') {
-      const result = await transport.action(id, 'start');
-      if (result?.pane) Object.assign(pane, result.pane);
-    }
-    addPaneToWorkspace(targetWorkspace, id);
-    scheduleSave();
-    render();
-  };
+  const addExisting = id => attachExistingPane(targetWorkspace, available.find(item => item.id === id));
   const choices = paneChoices(state);
   if (preselected?.kind === 'shell') {
     const match = choices.find(choice => choice.kind === 'shell' && choice.id === preselected.shell);

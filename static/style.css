@@ -77,7 +77,13 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .workspace-name-row input { min-width:0; flex:1; }
 .dialog .workspace-name-row .icon-button { padding:0; flex:none; }
 .empty-state { grid-column:1 / -1; grid-row:1 / 13; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--muted); }
-.empty-state button { padding:7px 12px; border:1px solid var(--border); border-radius:7px; background:var(--control); }
+.empty-state h2 { color:var(--text); margin:0; }
+.empty-state p { margin:8px 0 20px; text-align:center; }
+.empty-choices { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+.empty-choices .agent-card { min-width:112px; cursor:pointer; }
+.empty-choices svg { width:32px; height:32px; }
+.empty-choices .agent-card > svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.empty-reopen { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; margin-top:22px; padding-top:16px; border-top:1px solid var(--border); }
 .settings-dialog { width:min(440px, 90vw); max-height:90vh; overflow:auto; box-sizing:border-box; }
 .settings-dialog .dialog-title { display:flex; align-items:center; gap:8px; padding-right:36px; }
 .settings-dialog .dialog-title svg { width:18px; height:18px; fill:none; stroke:var(--accent); stroke-width:1.7; }
