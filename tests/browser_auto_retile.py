@@ -54,13 +54,14 @@ try:
         page.locator('.dialog-actions button[value="confirm"]').click()
         page.locator('[data-pane="agent-test-agent"]').wait_for(state='detached')
         assert slots()['claude'] == ['1 / span 12', '1 / span 12'], slots()
-        # Reopening an unassigned pane also retiles; the native drop path retiles both tabs.
+        # A newly created pane can still be moved by the native drop path.
         page.get_by_role('button', name='Add pane', exact=True).first.click()
-        page.locator('.agent-chip', has_text='test-agent').click()
-        page.locator('[data-pane="agent-test-agent"]').wait_for()
+        page.get_by_label('Agent name').fill('test-agent-2')
+        page.get_by_role('button', name='Create & start').click()
+        page.locator('[data-pane="agent-test-agent-2"]').wait_for()
         assert slots()['claude'] == ['1 / span 6', '1 / span 12'], slots()
         page.get_by_role('button', name='Team A').evaluate("""tab => {
-          const data = new DataTransfer(); data.setData('text/plain', 'agent-test-agent');
+          const data = new DataTransfer(); data.setData('text/plain', 'agent-test-agent-2');
           tab.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: data}));
         }""")
         assert slots()['claude'] == ['1 / span 12', '1 / span 12'], slots()

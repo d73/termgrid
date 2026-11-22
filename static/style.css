@@ -83,7 +83,6 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .empty-choices .agent-card { min-width:112px; cursor:pointer; }
 .empty-choices svg { width:32px; height:32px; }
 .empty-choices .agent-card > svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
-.empty-reopen { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; margin-top:22px; padding-top:16px; border-top:1px solid var(--border); }
 .settings-dialog { width:min(440px, 90vw); max-height:90vh; overflow:auto; box-sizing:border-box; }
 .settings-dialog .dialog-title { display:flex; align-items:center; gap:8px; padding-right:36px; }
 .settings-dialog .dialog-title svg { width:18px; height:18px; fill:none; stroke:var(--accent); stroke-width:1.7; }
@@ -141,7 +140,4 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .agent-badge svg { width:19px; height:19px; }
 .agent-preview { color:var(--muted); }
 .agent-error { color:var(--danger); }
-.agent-reopen { display:flex; flex-wrap:wrap; align-items:center; gap:6px; border-top:1px solid var(--border); padding-top:10px; }
-.agent-reopen span { width:100%; color:var(--muted); }
-.agent-chip { background:var(--control); border:1px solid var(--border); border-radius:16px; padding:4px 10px; }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto !important; } }
