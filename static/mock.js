@@ -24,6 +24,9 @@ export class MockTransport {
     return true;
   }
   async action() { return true; }
+  async createPane(role, name) {
+    return { pane: { id: `agent-${name}`, title: name, agentName: name, role, status: 'stopped' } };
+  }
   async heartbeat() { return true; }
   connectPresence() { return { close() {} }; }
   connect(id, onData, onOpen) {

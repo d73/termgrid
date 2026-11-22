@@ -482,7 +482,7 @@ function tileFor(pane) {
   head.tabIndex = 0;
   head.setAttribute('aria-label', `${pane.title}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
   const icon = document.createElement('span'); icon.className = 'role-icon';
-  icon.dataset.role = /^claude/i.test(pane.id) ? 'claude' : /^agy/i.test(pane.id) ? 'agy' : /^codex/i.test(pane.id) ? 'codex' : 'custom';
+  icon.dataset.role = ({ claude: 'claude', antigravity: 'agy', codex: 'codex' })[pane.role] || (/^claude/i.test(pane.id) ? 'claude' : /^agy/i.test(pane.id) ? 'agy' : /^codex/i.test(pane.id) ? 'codex' : 'custom');
   icon.append(svgIcon(icon.dataset.role)); icon.setAttribute('aria-hidden', 'true');
   const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = pane.title;
   const readOnly = document.createElement('span'); readOnly.className = 'read-only'; readOnly.textContent = 'Read only';
@@ -654,8 +654,7 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => {
   const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
   const available = state.panes.filter(pane => pane.id !== 'launcher' && !assigned.has(pane.id));
-  if (!available.length) { showNotice('All available panes are already on a workspace.'); return; }
-  choose('Add pane', available.map(pane => [pane.id, pane.title]), async id => {
+  const addExisting = async id => {
     const pane = available.find(item => item.id === id);
     if (pane.status !== 'running') {
       const result = await transport.action(id, 'start');
@@ -664,7 +663,82 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     workspace().layout = place(workspace().layout, id, { x: 0, y: 0, w: 6, h: 8 });
     scheduleSave();
     render();
-  });
+  };
+  const createAgent = () => {
+    dialog.querySelector('.dialog-title').textContent = 'Add agent pane';
+    const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
+    const workspaceLabel = document.createElement('span'); workspaceLabel.className = 'agent-workspace'; workspaceLabel.textContent = workspace().name;
+    const picker = document.createElement('div'); picker.className = 'agent-picker'; picker.setAttribute('role', 'radiogroup'); picker.setAttribute('aria-label', 'Agent type');
+    const options = [['claude', 'Claude', 'claude'], ['antigravity', 'Agy', 'agy'], ['codex', 'Codex', 'codex']];
+    let selectedRole = options[0], edited = false;
+    const nameLabel = document.createElement('label'); nameLabel.textContent = 'Name';
+    const name = document.createElement('input'); name.setAttribute('aria-label', 'Agent name'); name.required = true; name.maxLength = 40;
+    const preview = document.createElement('small'); preview.className = 'agent-preview';
+    const error = document.createElement('small'); error.className = 'agent-error'; error.setAttribute('role', 'status');
+    const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = 'Create & start';
+    const existingNames = new Set(state.panes.map(p => p.agentName).filter(Boolean));
+    function validate() {
+      const value = name.value;
+      preview.textContent = value ? `Chat identity: @${value}` : 'Chat identity: —';
+      let message = '';
+      if (!value) message = 'Enter a name.';
+      else if (!/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(value)) message = 'Use lowercase letters, digits and internal hyphens.';
+      else if (['system', 'user'].includes(value) || existingNames.has(value) || state.panes.some(p => p.id === `agent-${value}`)) message = 'That name is unavailable.';
+      error.textContent = message; confirm.disabled = Boolean(message);
+    }
+    function suggest() {
+      const stem = (workspace().name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 22) || 'team') + '-' + selectedRole[2];
+      let candidate = stem, n = 2;
+      while (existingNames.has(candidate) || state.panes.some(p => p.id === `agent-${candidate}`)) candidate = `${stem}-${n++}`;
+      name.value = candidate; validate();
+    }
+    function select(index, focus = false) {
+      selectedRole = options[index];
+      [...picker.children].forEach((card, i) => { card.setAttribute('aria-checked', String(i === index)); card.tabIndex = i === index ? 0 : -1; });
+      if (!edited) suggest();
+      if (focus) picker.children[index].focus();
+    }
+    options.forEach(([value, label, icon], index) => {
+      const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card'; card.setAttribute('role', 'radio');
+      card.setAttribute('aria-label', label); card.dataset.tooltip = `Create a new ${label} agent pane`;
+      const glyph = document.createElement('span'); glyph.className = 'role-icon'; glyph.dataset.role = icon; glyph.append(svgIcon(icon));
+      card.append(glyph, document.createTextNode(label)); card.addEventListener('click', () => select(index));
+      card.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); select((index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + options.length) % options.length, true); } });
+      picker.append(card);
+    });
+    name.addEventListener('input', () => { edited = true; validate(); });
+    name.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !confirm.disabled) {
+        event.preventDefault(); dialog.querySelector('form').requestSubmit(confirm);
+      }
+    });
+    nameLabel.append(name); body.append(workspaceLabel, picker, nameLabel, preview, error);
+    if (available.length) {
+      const reopen = document.createElement('div'); reopen.className = 'agent-reopen';
+      const label = document.createElement('span'); label.textContent = 'Or reopen stopped'; reopen.append(label);
+      for (const pane of available) {
+        const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = pane.title;
+        chip.addEventListener('click', () => dialog.close(`reopen:${pane.id}`)); reopen.append(chip);
+      }
+      body.append(reopen);
+    }
+    select(0); dialog.returnValue = '';
+    dialog.addEventListener('close', async () => {
+      const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
+      try {
+        if (result.startsWith('reopen:')) { await addExisting(result.slice(7)); return; }
+        if (result !== 'confirm') return;
+        const created = await transport.createPane(selectedRole[0], name.value);
+        const pane = created.pane; state.panes.push(pane);
+        const started = await transport.action(pane.id, 'start');
+        if (started?.pane) Object.assign(pane, started.pane); else pane.status = 'running';
+        workspace().layout = place(workspace().layout, pane.id, { x: 0, y: 0, w: 6, h: 8 });
+        scheduleSave(); render();
+      } catch (error) { showNotice(error.message || 'Could not add pane. Try again. (E_PANE_CREATE)'); }
+    }, { once: true });
+    dialog.showModal();
+  };
+  createAgent();
 });
 document.querySelector('[data-action="settings"]').addEventListener('click', () => {
   dialog.querySelector('.dialog-title').textContent = 'Settings';

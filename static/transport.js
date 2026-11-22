@@ -39,6 +39,10 @@ export class ServerTransport {
     });
   }
 
+  async createPane(role, name) {
+    return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ role, name }) });
+  }
+
   async heartbeat(clientId) {
     return this.request('/api/heartbeat', { method: 'POST', body: JSON.stringify({ clientId }) });
   }

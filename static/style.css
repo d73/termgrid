@@ -75,4 +75,16 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-fields label:not(.remove-confirm) { display:grid; gap:4px; }
 .settings-fields .remove-confirm { display:flex; align-items:center; gap:6px; }
 .settings-fields .remove-confirm[hidden] { display:none; }
+.agent-fields { display:grid; gap:12px; min-width:340px; }
+.agent-fields label { display:grid; gap:5px; }
+.agent-workspace { justify-self:start; border:1px solid var(--border); border-radius:20px; padding:3px 10px; color:var(--muted); }
+.agent-picker { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+.agent-card { display:grid; place-items:center; gap:5px; padding:12px; background:var(--control); border:1px solid var(--border); border-radius:8px; }
+.agent-card[aria-checked=true] { border-color:var(--accent); outline:1px solid var(--accent); }
+.agent-card svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; }
+.agent-preview { color:var(--muted); }
+.agent-error { color:var(--danger); }
+.agent-reopen { display:flex; flex-wrap:wrap; align-items:center; gap:6px; border-top:1px solid var(--border); padding-top:10px; }
+.agent-reopen span { width:100%; color:var(--muted); }
+.agent-chip { background:var(--control); border:1px solid var(--border); border-radius:16px; padding:4px 10px; }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto !important; } }

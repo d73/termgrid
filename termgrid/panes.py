@@ -41,7 +41,11 @@ class Pane:
         self.screen = ScreenModel()
 
     def snapshot(self):
-        return {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
+        result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
+        command = self.definition.get("command", [])
+        if "--name" in command and command.index("--name") + 1 < len(command):
+            result["agentName"] = command[command.index("--name") + 1]
+        return result
 
     def start(self, *, input_gate_held=False):
         if self.input_gate.locked() and not input_gate_held:

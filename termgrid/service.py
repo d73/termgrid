@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from termgrid.bridge import PaneBridge
 from termgrid.core import Presence, local_headers, token_matches
-from termgrid.default_panes import ensure_default_panes, resolve_portable_panes
+from termgrid.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
 from termgrid.panes import Pane
 from termgrid.paths import app_root
 from termgrid.support_services import start_support_services
@@ -404,6 +404,54 @@ async def ticket(body: dict):
             raise HTTPException(404, "Unknown pane")
         scope = "pane:" + pane_id
     return {"ticket": TICKETS.issue(scope)}
+
+
+@app.post("/api/panes")
+async def create_agent_pane(body: dict):
+    role, name = body.get("role"), body.get("name")
+    if role not in ("claude", "antigravity", "codex"):
+        raise HTTPException(400, "Choose Claude, Agy or Codex")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?", name) or name in ("system", "user"):
+        raise HTTPException(400, "Name must be 1–40 lowercase letters or digits with internal hyphens")
+    family = name.rsplit("-", 1)[0] if name.rsplit("-", 1)[-1].isdigit() and "-" in name else name
+    own_family = {"claude": "claude", "antigravity": "agy", "codex": "codex"}[role]
+    if family in ("claude", "agy", "codex", "gemini", "qwen", "kilo") and family != own_family:
+        raise HTTPException(400, "That name belongs to another agent family")
+    path = DATA / "panes.json"
+    try:
+        definitions = json.loads(path.read_text(encoding="utf-8"))
+        load_panes()  # Refuse to overwrite an invalid existing configuration.
+        if len(definitions) >= 32:
+            raise HTTPException(409, "The 32-pane limit has been reached")
+        pane_id = "agent-" + name
+        for item in definitions:
+            command = item.get("command", [])
+            if item.get("id") == pane_id or ("--name" in command and command.index("--name") + 1 < len(command) and command[command.index("--name") + 1] == name):
+                raise HTTPException(409, "That pane name is already in use")
+        templates = portable_default_panes() if getattr(sys, "frozen", False) else make_default_panes(ROOT)
+        definition = next(dict(item) for item in templates if item.get("role") == role)
+        definition["id"] = pane_id
+        definition["title"] = name
+        command = definition["command"] = list(definition["command"])
+        command[command.index("--name") + 1] = name
+        command[command.index("--label") + 1] = name
+        definitions.append(definition)
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
+                temp_name = file.name
+                json.dump(definitions, file, indent=2)
+                file.write("\n")
+            os.replace(temp_name, path)
+        finally:
+            if temp_name and os.path.exists(temp_name):
+                os.unlink(temp_name)
+        resolved = resolve_portable_panes([definition], ROOT)[0] if getattr(sys, "frozen", False) else definition
+        pane = Pane(resolved, asyncio.get_running_loop())
+        PANES[pane_id] = pane
+        return {"pane": pane.snapshot()}
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
 
 
 @app.post("/api/panes/{pane_id}/{action}")

@@ -67,7 +67,7 @@ A terminal over HTTP is remote code execution if reachable, so this section is s
 - The WebSocket upgrade checks `Host`, requires an `Origin` equal to the host (a page on another site can open a WebSocket to localhost, so this check is mandatory), and requires the per-instance session token. Browsers cannot send custom headers on a WebSocket, so the token is a one-time ticket from `POST /api/ws-ticket` (Origin + token checked), valid 30 s, single use.
 - Every write (`/api/*` POST/PUT, resize, input, restart, close) needs the token. Reading terminal output is also gated by the ticket, because output can contain secrets.
 - CSP `default-src 'self'`, nosniff, no inline scripts; terminal output is data, never `innerHTML`.
-- Pane commands come only from `data/panes.json`, not from the browser. The browser can start, stop and restart panes **defined there**; it cannot run arbitrary commands. "Add pane" picks from a defined list.
+- Pane commands come from `data/panes.json` or server-owned Claude, Agy and Codex templates; the browser cannot supply arbitrary commands. "Add pane" offers unassigned panes and creation of a named agent from those templates. New definitions persist in `data/panes.json`.
 - Secrets: agent API keys stay in the wrapper's environment, not in settings. The ring buffer is memory only, never written to disk or logs; the log has pane ids and exit codes only.
 - Clipboard: copy and paste use the browser clipboard API on an explicit user action; multi-line paste uses bracketed-paste handling.
 
