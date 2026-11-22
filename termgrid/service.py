@@ -494,9 +494,15 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
     exited_at_connect = pane.status == "exited"
     exit_code_at_connect = pane.exit_code if exited_at_connect else None
     pane.clients.add(queue)
+    async with pane.input_gate:
+        initial_owner = pane.owner is None and not exited_at_connect
+        if initial_owner:
+            pane.owner = queue
+        queue.put_nowait(("owner", initial_owner))
 
     async def sender():
-        await ws.send_json({"inputOwner": False})
+        _, owner = await queue.get()
+        await ws.send_json({"inputOwner": owner})
         for item in history:
             await ws.send_bytes(item)
         if exited_at_connect:
