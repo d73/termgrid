@@ -38,7 +38,7 @@ try:
   assert page.get_by_text('Chat identity: @t-c3').is_visible()
   page.get_by_label('Agent name').press('Enter')
   page.locator('[data-pane="agent-t-c3"]').wait_for()
-  assert page.locator('[data-pane="agent-t-c3"] .role-icon').get_attribute('data-role')=='codex'
+  assert page.locator('[data-pane="agent-t-c3"] .tile-agent-badge').get_attribute('data-role')=='codex'
   assert page.locator('[data-pane="agent-t-c3"] .tile-title').inner_text()=='t-c3'
   print('PASS: choose role and name, create pane, render role icon')
   b.close()

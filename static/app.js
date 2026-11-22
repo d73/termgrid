@@ -574,7 +574,7 @@ function pointerDrag(event, pane, tile, head) {
     if (!active) {
       active = true; dragging = pane.id; tile.classList.add('origin-placeholder');
       pill = document.createElement('div'); pill.className = 'drag-pill';
-      pill.append(head.querySelector('.role-icon').cloneNode(true), document.createTextNode(paneName(pane)));
+      pill.append(head.firstElementChild.cloneNode(true), document.createTextNode(paneName(pane)));
       document.body.append(pill);
     }
     pill.style.left = `${e.clientX + 12}px`; pill.style.top = `${e.clientY + 12}px`;

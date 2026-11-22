@@ -36,6 +36,14 @@ try:
         assert page.locator(".tile-agent-badge[data-role=codex][data-tooltip=Codex]").count() == 2
         page.locator(".tile-agent-badge[data-role=claude]").hover()
         assert page.locator(".floating-tooltip").inner_text() == "Claude"
+        head = page.locator(".tile-head").first
+        box = head.bounding_box()
+        page.mouse.move(box['x'] + 70, box['y'] + 15)
+        page.mouse.down()
+        page.mouse.move(box['x'] + 85, box['y'] + 15)
+        assert page.locator(".drag-pill .tile-agent-badge[data-role=claude]").count() == 1
+        page.mouse.move(0, 0)
+        page.mouse.up()
         assert page.locator(".terminal").first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(17, 22, 34)"
         page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {}}})")
         copy = page.get_by_role("button", name="Copy output").first
