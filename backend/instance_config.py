@@ -3,10 +3,42 @@ import copy
 import json
 import os
 import re
+import shlex
 import uuid
 from pathlib import Path
 
 from backend.worker_setup import _write
+
+
+def command_arguments(command):
+    """Parse a command line without passing it through a shell."""
+    if not isinstance(command, str):
+        return command
+    if not command.strip() or '\x00' in command:
+        raise ValueError('Invalid command string')
+    if os.name != 'nt':
+        try:
+            return shlex.split(command)
+        except ValueError as exc:
+            raise ValueError('Invalid command string') from exc
+    import ctypes
+    from ctypes import wintypes
+    split = ctypes.windll.shell32.CommandLineToArgvW
+    split.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+    split.restype = ctypes.POINTER(wintypes.LPWSTR)
+    free = ctypes.windll.kernel32.LocalFree
+    free.argtypes = [wintypes.HLOCAL]
+    free.restype = wintypes.HLOCAL
+    count = ctypes.c_int()
+    # The leading dummy executable gives all user arguments normal Windows
+    # argument parsing, including a quoted executable path.
+    result = split('dummy ' + command.strip(), ctypes.byref(count))
+    if not result:
+        raise ValueError('Invalid command string')
+    try:
+        return [result[i] for i in range(1, count.value)]
+    finally:
+        free(result)
 
 
 def auto_tile(ids):
@@ -31,6 +63,35 @@ def auto_tile(ids):
 
 def expand_config(config):
     """Expand human-friendly templates and grids into the original full form."""
+    if 'agents' in config:
+        agents = config['agents']
+        if not isinstance(agents, list) or not isinstance(config.get('launcher', {}), dict):
+            raise ValueError('Invalid agents or launcher')
+        launcher = {'id': 'launcher', 'title': 'cmd', 'role': 'launcher',
+                    'command': ['${COMSPEC}', '/d', '/q', '/k'], 'cwd': '${WORKSPACE}',
+                    'autoStart': True, 'startSupportServices': True}
+        launcher.update(config.get('launcher', {}))
+        default_template = {'command': ['${AGENT_LAUNCHER}', '${type}', '--label', '${title}', '--name', '${id}'],
+                            'cwd': '${AGENTCHATTR}', 'ptyBridge': True, 'autoStart': True,
+                            'pathPrepend': ['${USERPROFILE}/.local/bin', '${LOCALAPPDATA}/agy/bin'],
+                            'env': {'AGY_CLI_DISABLE_AUTO_UPDATE': 'true'}}
+        items = []
+        for agent in agents:
+            if not isinstance(agent, dict) or agent.get('type') not in ('claude', 'antigravity', 'codex'):
+                raise ValueError('Invalid agent type')
+            agent = copy.deepcopy(agent)
+            ids = agent.pop('ids', None)
+            if ids is None and 'id' in agent:
+                ids = [agent.pop('id')]
+            if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+                raise ValueError('Invalid agent ids')
+            for pane_id in ids:
+                item = {'template': 'default', **agent, 'id': pane_id}
+                item.setdefault('title', {'claude': 'Claude', 'agy': 'Agy'}.get(pane_id, pane_id))
+                if item['type'] == 'codex' and 'command' not in item:
+                    item.setdefault('args', ['--', '--no-daemon', '--approve-for-me'])
+                items.append(item)
+        config = {**config, 'templates': {'default': default_template}, 'panes': [launcher, *items]}
     templates = config.get('templates', {})
     if not isinstance(templates, dict):
         raise ValueError('templates must be an object')
@@ -63,6 +124,8 @@ def expand_config(config):
             args = pane.pop('args', [])
             if not isinstance(args, list) or not all(isinstance(arg, str) and arg for arg in args):
                 raise ValueError('Invalid template args')
+            if 'command' in pane:
+                pane['command'] = command_arguments(pane['command'])
             if name is not None:
                 substitutions = {'${id}': pane.get('id'), '${title}': pane.get('title'), '${type}': kind}
                 command = pane.get('command')
@@ -113,7 +176,7 @@ def _agent_name(pane):
 
 def apply_instance_config(path, data, root, portable=False):
     config = json.loads(Path(path).read_text(encoding='utf-8'))
-    if not isinstance(config.get('panes'), list) or not isinstance(config.get('workspaces'), list):
+    if (not isinstance(config.get('panes'), list) and not isinstance(config.get('agents'), list)) or not isinstance(config.get('workspaces'), list):
         raise ValueError('Invalid configured panes or workspaces')
     declared, workspaces = expand_config(config)
     agent_root = Path(os.environ.get('TERMGRID_AGENTCHATTR_DIR') or root.parent / 'agentchattr').resolve()

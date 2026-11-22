@@ -1,67 +1,19 @@
 {
-  "profile": "ai",
-  "port": 8791,
-  "data_dir": "data",
-  "templates": {
-    "agent": {
-      "command": [
-        "${AGENT_LAUNCHER}",
-        "${type}",
-        "--label",
-        "${title}",
-        "--name",
-        "${id}"
-      ],
-      "cwd": "${AGENTCHATTR}",
-      "ptyBridge": true,
-      "autoStart": true,
-      "pathPrepend": [
-        "${USERPROFILE}/.local/bin",
-        "${LOCALAPPDATA}/agy/bin"
-      ],
-      "env": {
-        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
-      }
-    },
-    "codex": {
-      "extends": "agent",
-      "type": "codex",
-      "args": [
-        "--",
-        "--no-daemon",
-        "--approve-for-me"
-      ]
-    }
-  },
-  "panes": [
+  "agents": [
     {
-      "id": "launcher",
-      "title": "cmd",
-      "role": "launcher",
-      "command": [
-        "${COMSPEC}",
-        "/d",
-        "/q",
-        "/k"
-      ],
-      "cwd": "${WORKSPACE}",
-      "autoStart": true,
-      "startSupportServices": true
-    },
-    {
-      "id": "claude",
-      "title": "Claude",
       "type": "claude",
-      "template": "agent"
+      "ids": [
+        "claude"
+      ]
     },
     {
-      "id": "agy",
-      "title": "Agy",
       "type": "antigravity",
-      "template": "agent"
+      "ids": [
+        "agy"
+      ]
     },
     {
-      "template": "codex",
+      "type": "codex",
       "ids": [
         "c1",
         "c2",

@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from backend.default_panes import make_default_panes
-from backend.instance_config import apply_instance_config, auto_tile, expand_config
+from backend.instance_config import apply_instance_config, auto_tile, command_arguments, expand_config
 from backend.launch_entry import apply_config
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +23,15 @@ class InstanceConfigTests(unittest.TestCase):
         legacy = json.loads((ROOT / 'tests/fixtures/ai-config-legacy.json').read_text())
         self.assertEqual(expand_config(compact), expand_config(legacy))
 
+    def test_compact_defaults_can_be_overridden(self):
+        config = json.loads((ROOT / 'ai-config.json').read_text())
+        config['agents'][0].update({'command': '"my tool" --flag "two words"', 'autoStart': False})
+        config['launcher'] = {'startSupportServices': False}
+        panes, _ = expand_config(config)
+        self.assertFalse(panes[0]['startSupportServices'])
+        self.assertEqual(panes[1]['command'], ['my tool', '--flag', 'two words'])
+        self.assertFalse(panes[1]['autoStart'])
+
     def test_automatic_tiling_matches_browser_for_all_supported_counts(self):
         script = '''import { autoRetile } from './static/grid.js';
 const result = [];
@@ -34,14 +43,22 @@ console.log(JSON.stringify(result));'''
         browser = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=ROOT, text=True))
         self.assertEqual(browser, [auto_tile([f'p{i}' for i in range(n)]) for n in range(33)])
 
+    def test_command_string_preserves_quoted_arguments_without_shell(self):
+        self.assertEqual(command_arguments('"tool path" --label "two words" & other'),
+                         ['tool path', '--label', 'two words', '&', 'other'])
+        config = json.loads((ROOT / 'tests/fixtures/ai-config-templates.json').read_text())
+        config['templates']['agent']['command'] = '${AGENT_LAUNCHER} ${type} --label ${title} --name ${id}'
+        panes, _ = expand_config(config)
+        self.assertEqual(panes[1]['command'][1:], ['claude', '--label', 'Claude', '--name', 'claude'])
+
     def test_templates_and_grid_reject_invalid_input(self):
-        config = json.loads((ROOT / 'ai-config.json').read_text())
+        config = json.loads((ROOT / 'tests/fixtures/ai-config-templates.json').read_text())
         config['templates']['agent']['extends'] = 'codex'
         with self.assertRaises(ValueError):
             expand_config(config)
 
     def test_template_overrides_and_grid_placement(self):
-        config = json.loads((ROOT / 'ai-config.json').read_text())
+        config = json.loads((ROOT / 'tests/fixtures/ai-config-templates.json').read_text())
         config['panes'].append({'template': 'codex', 'id': 'extra', 'title': 'Custom', 'autoStart': False})
         config['workspaces'].append({'name': 'Extra', 'grid': [['extra']]})
         panes, spaces = expand_config(config)
