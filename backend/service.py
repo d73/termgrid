@@ -98,6 +98,8 @@ def load_panes():
     if not path.is_file():
         return []
     value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, list) or len(value) > 32:
+        raise ValueError("panes.json must be a list of at most 32 panes")
     if getattr(sys, "frozen", False):
         value = resolve_portable_panes(value, ROOT)
     return validate_panes(value)

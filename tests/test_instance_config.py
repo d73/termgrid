@@ -56,6 +56,18 @@ class InstanceConfigTests(unittest.TestCase):
                 apply_instance_config(config_path, data, ROOT)
             self.assertEqual(before, ((data / 'panes.json').read_bytes(), (data / 'settings.json').read_bytes()))
 
+    def test_unrelated_pane_in_configured_tab_gets_preserved_tab(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            panes = make_default_panes(ROOT)
+            panes.append({'id': 'extra', 'title': 'Extra', 'role': 'shell', 'command': ['cmd'], 'cwd': directory})
+            (data / 'panes.json').write_text(json.dumps(panes))
+            (data / 'settings.json').write_text(json.dumps({'workspaces': [{'name': 'Codex Workers', 'id': 'old', 'layout': {'codex-1': {}, 'extra': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}}]}))
+            apply_instance_config(ROOT / 'ai-config.json', data, ROOT)
+            spaces = json.loads((data / 'settings.json').read_text())['workspaces']
+            preserved = next(s for s in spaces if s['name'] == 'Codex Workers 1 (preserved)')
+            self.assertEqual(list(preserved['layout']), ['extra'])
+
     def test_config_path_passes_to_server(self):
         env = {'TERMGRID_AI_PORT': '1111', 'TERMGRID_AI_DATA_DIR': 'wrong'}
         apply_config(ROOT / 'ai-config.json', env)
