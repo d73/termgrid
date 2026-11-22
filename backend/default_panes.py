@@ -134,16 +134,8 @@ def resolve_portable_panes(panes, project_root, env=None):
 
 
 def generic_default_panes(project_root, env=None, portable=False):
-    """A plain shell with no agent integrations or support-service side effects."""
-    env = os.environ if env is None else env
-    if portable:
-        command = ["${SYSTEMROOT}/System32/cmd.exe", "/d", "/q", "/k"]
-        cwd = "${WORKSPACE}"
-    else:
-        command = [env.get("COMSPEC") or str(Path(env.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"), "/d", "/q", "/k"]
-        cwd = str(Path(project_root).resolve().parent)
-    return [{"id": "launcher", "title": "cmd", "role": "launcher", "command": command,
-             "cwd": cwd, "autoStart": True, "startSupportServices": False}]
+    """Start a new generic profile without creating any panes."""
+    return []
 
 
 def ensure_default_panes(path, project_root, env=None, portable=False):

@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import shlex
 import uuid
 from pathlib import Path
@@ -91,7 +92,23 @@ def expand_config(config):
                 if item['type'] == 'codex' and 'command' not in item:
                     item.setdefault('args', ['--', '--no-daemon', '--approve-for-me'])
                 items.append(item)
-        config = {**config, 'templates': {'default': default_template}, 'panes': [launcher, *items]}
+        consoles = config.get('consoles')
+        if consoles is None:
+            shells = [launcher]
+        else:
+            if not isinstance(consoles, list) or any(c not in ('cmd', 'powershell') for c in consoles) or len(set(consoles)) != len(consoles):
+                raise ValueError('Invalid consoles list')
+            shells = []
+            for shell in consoles:
+                shells.append({'id': shell, 'title': 'cmd' if shell == 'cmd' else 'PowerShell',
+                               'role': 'shell', 'shellType': shell, 'startupCommand': '',
+                               'command': ['${COMSPEC}', '/d', '/s', '/q', '/k'] if shell == 'cmd' else ['${POWERSHELL}', '-NoExit'],
+                               'cwd': '${WORKSPACE}', 'autoStart': True,
+                               'startSupportServices': shell == 'cmd'})
+                if shell == 'cmd':
+                    shells[-1].update(config.get('launcher', {}))
+                    shells[-1].update(id='cmd', role='shell', shellType='cmd')
+        config = {**config, 'templates': {'default': default_template}, 'panes': [*shells, *items]}
     templates = config.get('templates', {})
     if not isinstance(templates, dict):
         raise ValueError('templates must be an object')
@@ -186,6 +203,7 @@ def apply_instance_config(path, data, root, portable=False):
         launcher = [str(root / '_bootstrap' / 'python.exe'), str(root / '_bootstrap' / 'wrapper_runner.py'), str(agent_root / 'wrapper.py')]
     tokens = {'${WORKSPACE}': str(root.parent), '${AGENTCHATTR}': str(agent_root),
               '${COMSPEC}': os.environ.get('COMSPEC') or str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'cmd.exe'),
+              '${POWERSHELL}': shutil.which('pwsh.exe') or shutil.which('powershell.exe') or 'powershell.exe',
               '${USERPROFILE}': os.environ.get('USERPROFILE') or str(Path.home()),
               '${LOCALAPPDATA}': os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')}
 
@@ -232,7 +250,7 @@ def apply_instance_config(path, data, root, portable=False):
         actual_id = by_identity.get((pane.get('role'), name.casefold())) if name else None
         if actual_id is None:
             actual_id = logical_id
-            if actual_id in existing_ids and not any(p['id'] == actual_id and p.get('role') == pane.get('role') and pane.get('role') == 'launcher' for p in panes):
+            if actual_id in existing_ids and not any(p['id'] == actual_id and p.get('role') == pane.get('role') and (pane.get('role') == 'launcher' or ('consoles' in config and actual_id in config['consoles'] and p.get('shellType') == pane.get('shellType'))) for p in panes):
                 raise ValueError(f'Configured pane id conflicts with a saved pane: {actual_id}')
         if actual_id in replacements:
             raise ValueError(f'Multiple configured panes map to {actual_id}')
@@ -245,7 +263,7 @@ def apply_instance_config(path, data, root, portable=False):
                 raise ValueError('pathPrepend must be a list')
             pane['pathPrepend'] = [resolve(value) for value in pane['pathPrepend']]
         replacements[actual_id] = pane
-    merged = [replacements.pop(p['id'], p) for p in panes] + list(replacements.values())
+    merged = [replacements.pop(p['id'], p) for p in panes if not ('consoles' in config and p['id'] == 'launcher' and p.get('role') == 'launcher')] + list(replacements.values())
     from backend.service import validate_panes
     if portable:
         from backend.default_panes import resolve_portable_panes
@@ -279,5 +297,9 @@ def apply_instance_config(path, data, root, portable=False):
         if not matches:
             spaces.append(space)
     settings.pop('codexWorkersSetup', None)
+    if 'consoles' in config:
+        # Configured workspaces are ordered as declared; retain unrelated tabs afterwards.
+        order = {spec['name']: index for index, spec in enumerate(workspaces)}
+        spaces.sort(key=lambda space: order.get(space.get('name'), len(order)))
     _write(pane_file, merged)
     _write(settings_file, settings)

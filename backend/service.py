@@ -262,8 +262,8 @@ async def start_pane(pane):
         await asyncio.shield(worker)
         if (
             started
-            and pane.definition.get("id") == "launcher"
-            and pane.definition.get("role") == "launcher"
+            and ((pane.definition.get("id") == "launcher" and pane.definition.get("role") == "launcher")
+                 or (pane.definition.get("id") == "cmd" and pane.definition.get("role") == "shell"))
             and pane.definition.get("startSupportServices", True) is True
         ):
             task = asyncio.create_task(asyncio.to_thread(start_support_services))

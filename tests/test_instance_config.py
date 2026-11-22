@@ -20,11 +20,15 @@ class InstanceConfigTests(unittest.TestCase):
 
     def test_simplified_config_matches_legacy(self):
         compact = json.loads((ROOT / 'ai-config.json').read_text())
+        compact.pop('consoles')
+        compact['workspaces'].pop(0)
         legacy = json.loads((ROOT / 'tests/fixtures/ai-config-legacy.json').read_text())
         self.assertEqual(expand_config(compact), expand_config(legacy))
 
     def test_compact_defaults_can_be_overridden(self):
         config = json.loads((ROOT / 'ai-config.json').read_text())
+        config.pop('consoles')
+        config['workspaces'].pop(0)
         config['agents'][0].update({'command': '"my tool" --flag "two words"', 'autoStart': False})
         config['launcher'] = {'startSupportServices': False}
         panes, _ = expand_config(config)
@@ -83,6 +87,10 @@ console.log(JSON.stringify(result));'''
             apply_instance_config(ROOT / 'ai-config.json', data, ROOT)
             actual = json.loads((data / 'settings.json').read_text())
             saved = json.loads((data / 'panes.json').read_text())
+            self.assertEqual([s['name'] for s in actual['workspaces'][:4]], ['Consoles', 'Orchestrators', 'Codex Workers 1', 'Codex Workers 2'])
+            self.assertEqual(list(actual['workspaces'][0]['layout']), ['cmd', 'powershell'])
+            self.assertFalse(any(p['id'] == 'launcher' for p in saved))
+            self.assertEqual([p['shellType'] for p in saved if p['id'] in ('cmd', 'powershell')], ['cmd', 'powershell'])
             self.assertEqual(actual['theme'], 'night')
             self.assertEqual(actual['activeWorkspaceId'], 'old')
             self.assertEqual(next(s for s in actual['workspaces'] if s['id'] == 'other'), settings['workspaces'][2])
@@ -96,6 +104,7 @@ console.log(JSON.stringify(result));'''
             restored = json.loads((data / 'settings.json').read_text())
             self.assertEqual(next(s for s in restored['workspaces'] if s['id'] == 'old')['layout']['codex-1']['w'], 6)
             self.assertEqual(sum(p['role'] == 'codex' for p in json.loads((data / 'panes.json').read_text())), 8)
+            self.assertEqual(sum(p['id'] in ('cmd', 'powershell') for p in json.loads((data / 'panes.json').read_text())), 2)
 
     def test_invalid_config_does_not_change_saved_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -153,7 +162,7 @@ class InstanceStartupTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(service, 'DATA', data), patch.dict('os.environ', env), patch.object(service, 'start_automatic', new_callable=AsyncMock):
                 async with service.lifespan(service.app):
                     self.assertEqual(sum(p.definition.get('role') == 'codex' for p in service.PANES.values()), 8)
-                    self.assertEqual([len(w['layout']) for w in service.settings_load()['workspaces']], [2, 4, 4])
+                    self.assertEqual([len(w['layout']) for w in service.settings_load()['workspaces']], [2, 2, 4, 4])
 
 
 if __name__ == '__main__':
