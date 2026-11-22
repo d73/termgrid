@@ -10,7 +10,7 @@ Each sets up TermGrid if needed, starts its own server and opens a standalone Ch
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
 `start.bat` can show a console when launched. The service
-dashboard should use `start.bat --config ai-config.json`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `scripts/setup/start-termgrid.vbs` is the
+dashboard should use `start.bat --config ai-config.json`, `stop.bat --config ai-config.json`, and `restart.bat --config ai-config.json` for the AI instance. `scripts/setup/start-termgrid.vbs` is the
 windowless helper used by `start.bat`. Setup runs in the background and may take a few
 minutes; the dashboard's normal start timeout may expire before first-time setup completes.
 The app
@@ -37,7 +37,7 @@ existing Launcher without that field defaults to enabled. The helper looks for
 Set `TERMGRID_AHK_EXE` to choose another executable. Missing components or
 an unrecognized dashboard port are reported in `data/termgrid.log`; dashboard
 startup output goes to `data/launcher-support.log`.
-`stop.bat` and `stop-ai.bat` control their respective instances and refuse to stop running panes; add `--force` to stop them. The control
+`stop.bat` and `stop.bat --config ai-config.json` control their respective instances and refuse to stop running panes; add `--force` to stop them. The control
 scripts stop only a server that proves ownership using its per-instance control file.
 
 The data directories and ports are separate per launcher as described above. The underlying server also accepts `TERMGRID_DATA_DIR` and `TERMGRID_PORT` when run directly.
