@@ -368,6 +368,7 @@ async def bootstrap():
     return {
         "settings": settings,
         "panes": [p.snapshot() for p in PANES.values()],
+        "replayBoundary": True,
         "sessionToken": TOKEN,
         "notice": SETTINGS_NOTICE,
     }
@@ -553,6 +554,7 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
         await ws.send_json({"inputOwner": owner})
         for item in history:
             await ws.send_bytes(item)
+        await ws.send_json({"replayEnd": True})
         if exited_at_connect:
             await ws.send_json({"exit": exit_code_at_connect})
             await ws.close()

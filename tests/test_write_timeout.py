@@ -38,7 +38,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
                 pane._publish(b"during-connect")
                 pane.input_gate.release()
                 await asyncio.wait_for(task, 2)
-            self.assertEqual(frames, [{"inputOwner": True}, b"during-connect"])
+            self.assertEqual(frames, [{"inputOwner": True}, b"during-connect", {"replayEnd": True}])
         finally:
             if pane.input_gate.locked():
                 pane.input_gate.release()
