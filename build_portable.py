@@ -52,10 +52,10 @@ def main():
             source.extractall(bootstrap)
         shutil.copy2(ROOT / "termgrid" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
         shutil.copy2(ROOT / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
-        for action in ("start", "stop"):
-            (bundle / f"{action}.bat").write_bytes(
-                f'@echo off\r\n"%~dp0termgrid-service.exe" --control {action} %*\r\nexit /b %errorlevel%\r\n'.encode()
-            )
+        (bundle / "start.bat").write_bytes(b'@echo off\r\nstart "" "%~dp0termgrid.exe"\r\n')
+        (bundle / "stop.bat").write_bytes(
+            b'@echo off\r\n"%~dp0termgrid-service.exe" --control stop %*\r\nexit /b %errorlevel%\r\n'
+        )
         (bundle / "restart.bat").write_bytes(
             b'@echo off\r\ncall "%~dp0stop.bat" %*\r\nif errorlevel 1 exit /b %errorlevel%\r\n'
             b'call "%~dp0start.bat"\r\nexit /b %errorlevel%\r\n'
