@@ -6,7 +6,7 @@ activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 Close the ConsoleZ team first to avoid starting duplicate sessions. Double-click
 `start-termgrid.vbs` to start the server and the dedicated Edge app
 window minimized; open it from the taskbar. `start-termgrid.bat` and `start.bat`
-are command-line entry points and can show a console when double-clicked. The
+also launch the window and can show a console when double-clicked. The
 production launch's focus behavior on the normal desktop remains unverified.
 The server listens only on `127.0.0.1:8791` (`TERMGRID_PORT` overrides the port).
 On first launch, the script uses the sibling `agentchattr` Python environment to
