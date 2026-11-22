@@ -16,13 +16,13 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from termgrid.bridge import PaneBridge
-from termgrid.core import Presence, local_headers, token_matches
-from termgrid.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
-from termgrid.panes import Pane
-from termgrid.paths import app_root
-from termgrid.support_services import start_support_services
-from termgrid.tickets import Tickets
+from backend.bridge import PaneBridge
+from backend.core import Presence, local_headers, token_matches
+from backend.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
+from backend.panes import Pane
+from backend.paths import app_root
+from backend.support_services import start_support_services
+from backend.tickets import Tickets
 
 ROOT = app_root()
 DATA = Path(os.environ.get("TERMGRID_DATA_DIR", ROOT / "data")).resolve()
@@ -296,13 +296,13 @@ async def lifespan(_app):
         pass  # Preserve newer or unrepairable files; later API calls report the error.
     ensure_default_panes(DATA / "panes.json", ROOT, portable=getattr(sys, "frozen", False))
     if os.environ.get("TERMGRID_PROFILE") == "ai":
-        from termgrid.agent_names import remove_launch_prefixes
+        from backend.agent_names import remove_launch_prefixes
         try:
             remove_launch_prefixes(DATA / "panes.json")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logging.getLogger(__name__).error("Agent name update was skipped: %s", exc)
     if os.environ.get("TERMGRID_PROFILE") == "ai" and os.environ.get("TERMGRID_CODEX_WORKERS") == "8":
-        from termgrid.worker_setup import configure_workers
+        from backend.worker_setup import configure_workers
         try:
             configure_workers(DATA)
         except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -736,7 +736,7 @@ def main():
 
     import uvicorn
 
-    from termgrid.instance_lock import InstanceLock
+    from backend.instance_lock import InstanceLock
 
     global SHUTDOWN, CONTROL_TOKEN
     DATA.mkdir(parents=True, exist_ok=True)

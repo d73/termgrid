@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
         "PYTHONPATH": os.environ.get("TERMGRID_SERVER_PYTHONPATH", ""),
     }
     server = subprocess.Popen(
-        [SERVER_PYTHON, "-m", "termgrid.service"],
+        [SERVER_PYTHON, "-m", "backend.service"],
         cwd=SERVER_ROOT,
         env=env,
         stdin=subprocess.DEVNULL,

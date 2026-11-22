@@ -1,6 +1,6 @@
 import unittest
 
-from termgrid.tickets import Tickets
+from backend.tickets import Tickets
 
 
 class TicketTests(unittest.TestCase):

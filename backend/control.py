@@ -9,10 +9,10 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from termgrid.instance_lock import InstanceLock
-from termgrid.loopback import listening
-from termgrid.paths import APP_NAME, ENV_PREFIX, app_root, data_root
-from termgrid.service import PORT as DEFAULT_PORT
+from backend.instance_lock import InstanceLock
+from backend.loopback import listening
+from backend.paths import APP_NAME, ENV_PREFIX, app_root, data_root
+from backend.service import PORT as DEFAULT_PORT
 
 OPENER = build_opener(ProxyHandler({}))
 
@@ -52,7 +52,7 @@ def start(port: int) -> None:
     mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
     with log_path.open(mode) as log:
         child = subprocess.Popen(
-            [str(pythonw)] if getattr(sys, "frozen", False) else [str(pythonw), "-m", "termgrid.service"],
+            [str(pythonw)] if getattr(sys, "frozen", False) else [str(pythonw), "-m", "backend.service"],
             cwd=app_root(),
             env={**os.environ, f"{ENV_PREFIX}_PORT": str(port), f"{ENV_PREFIX}_BACKGROUND": "1"},
             stdin=subprocess.DEVNULL,

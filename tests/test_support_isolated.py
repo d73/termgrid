@@ -11,7 +11,7 @@ from ctypes import wintypes
 from pathlib import Path
 from unittest.mock import patch
 
-from termgrid import support_services
+from backend import support_services
 
 if __package__:
     from ._test_paths import TEMP

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from termgrid.panes import Pane, injection_delay
+from backend.panes import Pane, injection_delay
 
 
 class InjectionTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class InjectionTests(unittest.TestCase):
                 self.assertEqual(seconds, delay)
                 pane.process.write.assert_called_once_with("\x1b[200~hello\x1b[201~")
 
-            with patch("termgrid.panes.time.sleep", side_effect=inspect_delay):
+            with patch("backend.panes.time.sleep", side_effect=inspect_delay):
                 pane.inject("hello")
             self.assertEqual(pane.process.write.call_args_list[1].args[0], "\r")
 
@@ -35,7 +35,7 @@ class InjectionTests(unittest.TestCase):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, None)
         pane.process = Mock()
         pane.status = "running"
-        with patch("termgrid.panes.time.sleep"):
+        with patch("backend.panes.time.sleep"):
             pane.inject("hello\x1b[201~\r\x03\x04\x9b\n\tworld")
         first = pane.process.write.call_args_list[0].args[0]
         self.assertEqual(first, "\x1b[200~hello [201~      world\x1b[201~")
@@ -45,7 +45,7 @@ class InjectionTests(unittest.TestCase):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, None)
         pane.process = Mock()
         pane.status = "running"
-        with patch("termgrid.panes.time.sleep", side_effect=lambda _: setattr(pane, "status", "stopped")):  # noqa: SIM117
+        with patch("backend.panes.time.sleep", side_effect=lambda _: setattr(pane, "status", "stopped")):  # noqa: SIM117
             with self.assertRaises(RuntimeError):
                 pane.inject("hello")
         self.assertEqual(pane.process.write.call_count, 1)

@@ -21,11 +21,11 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 if defined config (
-  ".venv\Scripts\python.exe" -m termgrid.control_entry "%config%" stop %force%
+  ".venv\Scripts\python.exe" -m backend.control_entry "%config%" stop %force%
 ) else (
   set "TERMGRID_LAUNCH_ROOT=%~dp0"
   call "%~dp0scripts\launch\generic-env.bat"
-  ".venv\Scripts\python.exe" -m termgrid.control stop %force%
+  ".venv\Scripts\python.exe" -m backend.control stop %force%
 )
 set "result=%errorlevel%"
 popd

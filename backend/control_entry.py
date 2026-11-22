@@ -2,7 +2,7 @@
 import os
 import sys
 
-from termgrid.launch_entry import apply_config
+from backend.launch_entry import apply_config
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
         print(f"TermGrid configuration failed: {exc}", file=sys.stderr)
         return 1
     del sys.argv[1]
-    from termgrid.control import main as control
+    from backend.control import main as control
     return control()
 
 

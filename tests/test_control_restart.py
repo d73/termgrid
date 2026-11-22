@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from termgrid import control
-from termgrid.instance_lock import InstanceLock
+from backend import control
+from backend.instance_lock import InstanceLock
 
 if __package__:
     from ._test_paths import TEMP

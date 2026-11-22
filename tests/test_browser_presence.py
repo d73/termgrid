@@ -29,7 +29,7 @@ class BrowserPresenceTest(unittest.TestCase):
                 port = sock.getsockname()[1]
             base = f"http://127.0.0.1:{port}"
             env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
-            server = subprocess.Popen([sys.executable, "-m", "termgrid.service"], cwd=ROOT, env=env,
+            server = subprocess.Popen([sys.executable, "-m", "backend.service"], cwd=ROOT, env=env,
                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             try:

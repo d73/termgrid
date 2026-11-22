@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from termgrid.worker_setup import configure_workers
-from termgrid.default_panes import make_default_panes
+from backend.worker_setup import configure_workers
+from backend.default_panes import make_default_panes
 
 
 class WorkerSetupTests(unittest.TestCase):
@@ -55,7 +55,7 @@ class WorkerSetupTests(unittest.TestCase):
 
 class WorkerStartupTests(unittest.IsolatedAsyncioTestCase):
     async def test_conflicting_layout_starts_without_changing_files(self):
-        from termgrid import service
+        from backend import service
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from termgrid import service
+from backend import service
 
 if __package__:
     from ._test_paths import TEMP
@@ -71,7 +71,7 @@ class ShellPaneTests(unittest.TestCase):
                     self.assertEqual(config.read_text(encoding='utf-8'), '[]')
 
     def test_start_reports_missing_shell_without_launching(self):
-        from termgrid.panes import Pane
+        from backend.panes import Pane
         pane = Pane({'id': 'x', 'title': 'X', 'role': 'shell', 'shellType': 'cmd',
                      'command': ['old-path'], 'cwd': str(TEMP)}, None)
         with patch.object(service, 'available_shells', return_value=[]):

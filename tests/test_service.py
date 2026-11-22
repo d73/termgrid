@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from termgrid import service
+from backend import service
 
 if __package__:
     from ._test_paths import TEMP

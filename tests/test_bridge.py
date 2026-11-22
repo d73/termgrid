@@ -3,7 +3,7 @@ import threading
 import time
 import unittest
 
-from termgrid.bridge import PaneBridge, read_frame, write_frame
+from backend.bridge import PaneBridge, read_frame, write_frame
 
 
 class FakePane:

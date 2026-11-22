@@ -33,7 +33,7 @@ class ControlScriptsTests(unittest.TestCase):
             python.parent.mkdir(parents=True)
             shutil.copy2(sys.executable, python)
             shutil.copy2(Path(sys.prefix) / 'pyvenv.cfg', app / '.venv' / 'pyvenv.cfg')
-            package = app / 'termgrid'
+            package = app / 'backend'
             package.mkdir()
             (package / '__init__.py').touch()
             marker = 'import json, os, sys\nfrom pathlib import Path\nPath("result.json").write_text(json.dumps({"args": sys.argv[1:], "profile": os.environ.get("TERMGRID_PROFILE"), "data": os.environ.get("TERMGRID_DATA_DIR")}))\n'

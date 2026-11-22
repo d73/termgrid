@@ -11,8 +11,8 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
-from termgrid.loopback import listening
-from termgrid.paths import app_root, data_root
+from backend.loopback import listening
+from backend.paths import app_root, data_root
 
 LOG = logging.getLogger(__name__)
 OPENER = build_opener(ProxyHandler({}))

@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from termgrid import service, support_services
-from termgrid.panes import Pane
+from backend import service, support_services
+from backend.panes import Pane
 
 if __package__:
     from ._test_paths import TEMP

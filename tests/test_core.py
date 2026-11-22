@@ -1,6 +1,6 @@
 import unittest
 
-from termgrid.core import Presence, local_headers, token_matches
+from backend.core import Presence, local_headers, token_matches
 
 
 class SecurityTests(unittest.TestCase):

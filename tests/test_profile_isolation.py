@@ -38,7 +38,7 @@ class ProfileIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             port = free_port()
             env = {**os.environ, 'TERMGRID_PROFILE': 'generic', 'TERMGRID_PORT': str(port), 'TERMGRID_DATA_DIR': tmp}
-            process = subprocess.Popen([sys.executable, '-m', 'termgrid.service'], cwd=ROOT, env=env,
+            process = subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=ROOT, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        creationflags=subprocess.CREATE_NO_WINDOW)
             try:
@@ -70,7 +70,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 self.assertEqual(states[created['id']], 'running')
             finally:
                 if process.poll() is None:
-                    subprocess.run([sys.executable, '-m', 'termgrid.control', 'stop', '--force'], cwd=ROOT, env=env,
+                    subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--force'], cwd=ROOT, env=env,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
                 try: process.wait(timeout=10)
@@ -82,7 +82,7 @@ class ProfileIsolationTests(unittest.TestCase):
             port = free_port()
             Path(tmp, 'panes.json').write_text('[]', encoding='utf-8')
             env = {**os.environ, 'TERMGRID_PROFILE': 'generic', 'TERMGRID_PORT': str(port), 'TERMGRID_DATA_DIR': tmp}
-            process = subprocess.Popen([sys.executable, '-m', 'termgrid.service'], cwd=ROOT, env=env,
+            process = subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=ROOT, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        creationflags=subprocess.CREATE_NO_WINDOW)
             base = f'http://127.0.0.1:{port}'
@@ -110,11 +110,11 @@ class ProfileIsolationTests(unittest.TestCase):
                 self.assertEqual(saved[0]['title'], 'Updated shell')
                 settings = {'version': 1, 'workspaces': [{'id': 'workspace', 'name': 'Test', 'layout': {pane_id: {'x': 0, 'y': 0, 'w': 12, 'h': 12}}}]}
                 request('PUT', '/api/settings', {'settings': settings})
-                stopped = subprocess.run([sys.executable, '-m', 'termgrid.control', 'stop', '--force'], cwd=ROOT, env=env,
+                stopped = subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--force'], cwd=ROOT, env=env,
                                          capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
                 self.assertEqual(stopped.returncode, 0, stopped.stderr.decode(errors='replace'))
                 process.wait(timeout=10)
-                process = subprocess.Popen([sys.executable, '-m', 'termgrid.service'], cwd=ROOT, env=env,
+                process = subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=ROOT, env=env,
                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                            creationflags=subprocess.CREATE_NO_WINDOW)
                 deadline = time.monotonic() + 20
@@ -126,7 +126,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 self.assertIn(pane_id, restored['settings']['workspaces'][0]['layout'])
             finally:
                 if process.poll() is None:
-                    subprocess.run([sys.executable, '-m', 'termgrid.control', 'stop', '--force'], cwd=ROOT, env=env,
+                    subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--force'], cwd=ROOT, env=env,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
                 try: process.wait(timeout=10)
@@ -146,7 +146,7 @@ class ProfileIsolationTests(unittest.TestCase):
                     (data / 'panes.json').write_text('[]', encoding='utf-8')
                     env = {**os.environ, 'TERMGRID_PROFILE': profile, 'TERMGRID_PORT': str(port), 'TERMGRID_DATA_DIR': str(data)}
                     environments.append(env)
-                    processes.append(subprocess.Popen([sys.executable, '-m', 'termgrid.service'], cwd=ROOT, env=env,
+                    processes.append(subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=ROOT, env=env,
                                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                                       creationflags=subprocess.CREATE_NO_WINDOW))
                 deadline = time.monotonic() + 20
@@ -155,7 +155,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 self.assertTrue(all(ready(port) for port in ports), 'Both isolated servers should start')
                 for profile, port in zip(('ai', 'generic'), ports):
                     self.assertTrue((Path(tmp) / profile / f'.termgrid-control-{port}.json').is_file())
-                result = subprocess.run([sys.executable, '-m', 'termgrid.control', 'stop'], cwd=ROOT, env=environments[1],
+                result = subprocess.run([sys.executable, '-m', 'backend.control', 'stop'], cwd=ROOT, env=environments[1],
                                         capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
                 self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
                 self.assertFalse(ready(ports[1]))

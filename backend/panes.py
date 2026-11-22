@@ -10,7 +10,7 @@ import time
 from collections import deque
 from pathlib import Path, PureWindowsPath
 
-from termgrid.screen_model import ScreenModel
+from backend.screen_model import ScreenModel
 
 
 def injection_delay(base, characters):
@@ -69,7 +69,7 @@ class Pane:
             spawn = self.spawn
         # Gate the bootstrap until it is in its kill-on-close job: otherwise a
         # fast wrapper can create descendants before assignment.
-        from termgrid.winjob import Gate, Job
+        from backend.winjob import Gate, Job
 
         name = "Local\\termgrid-" + secrets.token_hex(16)
         job, gate, process = None, None, None

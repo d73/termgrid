@@ -2,7 +2,7 @@ import threading
 import unittest
 from unittest.mock import Mock
 
-from termgrid.panes import Pane
+from backend.panes import Pane
 
 
 class ReaderThreadTests(unittest.TestCase):
