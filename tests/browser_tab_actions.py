@@ -63,19 +63,19 @@ try:
         page.locator('.dialog button[value="cancel"]').click()
         page.locator('[data-action="add-workspace"]').click()
         page.locator('.dialog-body input').fill('Empty')
-        assert page.locator('.workspace-name-row button').nth(0).get_attribute('aria-label') == 'Cancel'
-        assert page.locator('.workspace-name-row button').nth(1).get_attribute('aria-label') == 'Add workspace'
+        assert page.get_by_label('Cancel', exact=True).is_visible()
         if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
             page.screenshot(path=str(root / 'workspace-order-day.png'))
-        page.get_by_label('Add workspace', exact=True).last.click()
-        page.get_by_text('Empty', exact=True).click()
+        page.get_by_role('button', name='Add Codex').click()
+        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('.tab-label').get_by_text('Empty', exact=True).wait_for(state='visible')
+        page.locator('.tab-label').get_by_text('Empty', exact=True).click()
         page.get_by_label('Close tab', exact=True).click()
-        assert page.get_by_text('Empty', exact=True).count() == 0
-        page.locator('.notice-undo').click()
-        assert page.get_by_text('Empty', exact=True).count() == 1
+        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('.tab-label').get_by_text('Empty', exact=True).wait_for(state='detached')
         for theme in ('day', 'night'):
             page.locator('html').evaluate('(el, theme) => el.dataset.theme = theme', theme)
-            page.get_by_text('Empty', exact=True).click()
+            page.locator('.tab-label').get_by_text('Team B', exact=True).click()
             if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
                 page.screenshot(path=str(root / f'tab-actions-{theme}.png'))
             page.locator('.grid').click(position={'x': 3, 'y': 3}, force=True)

@@ -119,6 +119,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .agent-fields .shell-autostart { display:flex; align-items:center; gap:6px; }
 .agent-workspace { justify-self:start; border:1px solid var(--border); border-radius:20px; padding:3px 10px; color:var(--muted); }
 .pane-picker { display:flex; gap:8px; }
+.pane-picker > .agent-card { flex:1; min-width:0; }
 .agent-picker { flex:3; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
 .shell-picker { flex:1; display:flex; gap:8px; }
 .shell-picker:has(> :nth-child(2)) { flex:2; }
