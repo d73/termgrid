@@ -17,6 +17,52 @@ export function clampRect(rect) {
   };
 }
 
+// Swapping complete slots preserves sizes and cannot introduce overlaps.
+export function swap(layout, first, second) {
+  if (!layout[first] || !layout[second] || first === second) return layout;
+  return { ...layout, [first]: { ...layout[second] }, [second]: { ...layout[first] } };
+}
+
+export function clampViewport(rect) {
+  const h = Math.max(MIN_HEIGHT, Math.min(12, Math.round(rect.h)));
+  const result = clampRect({ ...rect, h });
+  return { ...result, y: Math.min(12 - h, result.y) };
+}
+
+// Existing scrollable layouts remain valid, but a new move cannot create overflow.
+export function fitsDrop(before, after) {
+  return Object.entries(after).every(([id, rect]) => {
+    const old = before[id];
+    const unchanged = old && ['x', 'y', 'w', 'h'].every(key => old[key] === rect[key]);
+    return unchanged || (rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= 12 && rect.y + rect.h <= 12);
+  });
+}
+
+// Split the opposite half into cells at least 3x3. Return null when it cannot fit.
+export function snapEdge(layout, id, edge) {
+  if (!layout[id] || !['left', 'right', 'top', 'bottom'].includes(edge)) return null;
+  const others = Object.keys(layout).filter(key => key !== id)
+    .sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+  if (others.length > 8) return null;
+  const vertical = edge === 'left' || edge === 'right';
+  const result = { [id]: vertical
+    ? { x: edge === 'left' ? 0 : 6, y: 0, w: 6, h: 12 }
+    : { x: 0, y: edge === 'top' ? 0 : 6, w: 12, h: 6 } };
+  if (!others.length) return result;
+  const cols = Math.min(vertical ? 2 : 4, others.length);
+  const rows = Math.ceil(others.length / cols);
+  const areaW = vertical ? 6 : 12, areaH = vertical ? 12 : 6;
+  const x0 = edge === 'left' ? 6 : 0, y0 = edge === 'top' ? 6 : 0;
+  others.forEach((key, index) => {
+    const col = index % cols, row = Math.floor(index / cols);
+    const x = Math.floor(col * areaW / cols), y = Math.floor(row * areaH / rows);
+    result[key] = { x: x0 + x, y: y0 + y,
+      w: Math.floor((col + 1) * areaW / cols) - x,
+      h: Math.floor((row + 1) * areaH / rows) - y };
+  });
+  return result;
+}
+
 // Move colliding tiles down, preserving their horizontal positions and sizes.
 export function place(layout, id, proposed) {
   const moved = clampRect(proposed);
