@@ -23,7 +23,6 @@ let dragging = null;
 let noticeTimer;
 let revealedWorkspaceId = null;
 let editingWorkspaceId = null;
-let lastTabClick = { id: null, time: 0 };
 
 const icons = {
   launcher: 'M3 5h18v14H3z M6 9l3 3-3 3 M11 16h5',
@@ -161,20 +160,15 @@ function updateTabs() {
     const label = document.createElement('span'); label.className = 'tab-label'; label.textContent = space.name;
     tab.append(dot, label);
     tab.setAttribute('aria-selected', String(!launcherSelected && index === selected));
-    const reveal = () => {
-      if (launcherSelected || selected !== index) selectWorkspace(index);
+    const activate = () => {
+      if (launcherSelected || selected !== index) { selectWorkspace(index); return; }
       revealedWorkspaceId = space.id; updateTabs();
       tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
     };
-    label.addEventListener('click', () => {
-      const now = Date.now();
-      if (lastTabClick.id === space.id && now - lastTabClick.time < 500) {
-        lastTabClick = { id: null, time: 0 }; beginTabRename(space);
-      } else { lastTabClick = { id: space.id, time: now }; reveal(); }
-    });
-    tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) reveal(); });
+    label.addEventListener('click', activate);
+    tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) activate(); });
     if (revealedWorkspaceId === space.id && !launcherSelected) {
-      tab.append(button('Rename tab (double-click or F2)', 'edit', () => beginTabRename(space)));
+      tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
       const close = button('Close tab', 'close', () => closeWorkspace(space), true);
       if (state.settings.workspaces.length <= 1) {
         close.disabled = true; close.dataset.tooltip = 'Cannot close the last workspace';
@@ -189,7 +183,7 @@ function updateTabs() {
     tab.addEventListener('keydown', event => {
       if (event.target !== tab) return;
       if (event.key === 'F2') { event.preventDefault(); beginTabRename(space); return; }
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); reveal(); return; }
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); return; }
       if (!event.altKey || !event.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       const target = index + (event.key === 'ArrowLeft' ? -1 : 1);
       if (target < 0 || target >= state.settings.workspaces.length) return;
@@ -231,7 +225,6 @@ function updateTabs() {
 }
 
 function beginTabRename(space) {
-  lastTabClick = { id: null, time: 0 };
   const index = state.settings.workspaces.indexOf(space);
   if (index < 0) return;
   if (launcherSelected || selected !== index) selectWorkspace(index);
