@@ -1,5 +1,5 @@
 Option Explicit
-Dim fs, shell, root, pythonw, command, dataDir, logFile, bootstrap, marker
+Dim fs, shell, root, pythonw, command, dataDir, logFile, bootstrap, marker, entry, candidate
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 root = fs.GetParentFolderName(WScript.ScriptFullName)
@@ -12,12 +12,23 @@ If Not fs.FileExists(pythonw) Or fs.FileExists(marker) Then
     dataDir = fs.BuildPath(root, "data")
     If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
     bootstrap = shell.Environment("PROCESS")("TERMGRID_SETUP_PYTHONW")
+    If bootstrap = "" Then
+        For Each entry In Split(shell.Environment("PROCESS")("PATH"), ";")
+            If entry <> "" Then
+                candidate = fs.BuildPath(entry, "pythonw.exe")
+                If fs.FileExists(candidate) And InStr(1, LCase(candidate), "\windowsapps\", vbTextCompare) = 0 Then
+                    bootstrap = candidate
+                    Exit For
+                End If
+            End If
+        Next
+    End If
     If bootstrap = "" Then bootstrap = fs.BuildPath(fs.GetParentFolderName(root), "agentchattr\.venv\Scripts\pythonw.exe")
     If Not fs.FileExists(bootstrap) Then
         Set logFile = fs.OpenTextFile(fs.BuildPath(dataDir, "launcher.log"), 8, True)
-        logFile.WriteLine "Setup needs agentchattr's Python environment: " & bootstrap
+        logFile.WriteLine "Setup needs Python 3.12 or newer; checked: " & bootstrap
         logFile.Close
-        shell.Environment("PROCESS")("TERMGRID_NOTICE") = "Setup needs agentchattr's Python environment. See " & fs.BuildPath(dataDir, "launcher.log")
+        shell.Environment("PROCESS")("TERMGRID_NOTICE") = "Setup needs Python 3.12 or newer. See " & fs.BuildPath(dataDir, "launcher.log")
         shell.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " & Chr(34) & fs.BuildPath(root, "setup-notice.ps1") & Chr(34), 0, False
         WScript.Quit 1
     End If

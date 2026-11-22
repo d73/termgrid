@@ -13,29 +13,45 @@ ROOT = Path(__file__).resolve().parent.parent
 TEMP = ROOT.parent if ROOT.parent.name.lower() == "temp" else ROOT.parent / "Temp"
 
 
+class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
+    def cleanup(self):
+        # The hidden helper can briefly retain a Windows directory handle after writing its marker.
+        for attempt in range(20):
+            try:
+                return super().cleanup()
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.1)
+
+
 @unittest.skipUnless(os.name == "nt", "Windows launch scripts")
 class StartEntryTests(unittest.TestCase):
-    def run_entry(self, mode):
+    def run_entry(self, mode, entry="start.bat", inherited_generic=False):
         TEMP.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+        with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
-            for name in ("start.bat", "start-termgrid.bat", "start-termgrid.vbs"):
+            for name in ("start.bat", "start-ai.bat", "ai-env.bat", "generic-env.bat", "start-termgrid.bat", "start-termgrid.vbs"):
                 shutil.copy2(ROOT / name, app / name)
             package = app / "termgrid"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "launcher.py").write_text("from pathlib import Path\nPath('normal').touch()\n", encoding="utf-8")
-            (app / "setup-termgrid.pyw").write_text("from pathlib import Path\nPath('setup').touch()\n", encoding="utf-8")
+            (package / "launcher.py").write_text("from pathlib import Path\nimport os, json\nroot=Path.cwd()\nos.chdir(root.parent)\ntmp=root/'normal.tmp'\ntmp.write_text(json.dumps({k: os.environ.get(k) for k in ('TERMGRID_PROFILE', 'TERMGRID_PORT', 'TERMGRID_DATA_DIR')}))\ntmp.replace(root/'normal')\n", encoding="utf-8")
+            (app / "setup-termgrid.pyw").write_text("from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n", encoding="utf-8")
             pythonw = str(Path(sys.executable).with_name("pythonw.exe"))
             env = os.environ.copy()
             env.pop("PYTHONPATH", None)
             env.pop("PYTHONHOME", None)
+            for key in ("TERMGRID_PORT", "TERMGRID_GENERIC_PORT", "TERMGRID_DATA_DIR", "TERMGRID_PROFILE"):
+                env.pop(key, None)
+            if inherited_generic:
+                env.update(TERMGRID_PROFILE="generic", TERMGRID_PORT="1234", TERMGRID_DATA_DIR=str(app / "wrong-data"))
             env["TERMGRID_PYTHONW"] = pythonw if mode != "fresh" else str(app / "missing-pythonw.exe")
             env["TERMGRID_SETUP_PYTHONW"] = pythonw
             if mode == "pending":
                 (app / ".termgrid-setup-pending").touch()
             result = subprocess.run(
-                [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat")],
+                [os.environ["ComSpec"], "/d", "/c", str(app / entry)],
                 cwd=app, env=env, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
             )
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
@@ -45,9 +61,25 @@ class StartEntryTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertTrue(expected.exists(), f"{mode}: expected helper was not invoked")
             self.assertFalse((app / ("setup" if mode == "normal" else "normal")).exists())
+            if mode == "normal":
+                import json
+                actual = json.loads(expected.read_text())
+                self.assertEqual(actual["TERMGRID_PROFILE"], "ai" if entry == "start-ai.bat" else "generic")
+                if inherited_generic:
+                    self.assertIsNone(actual["TERMGRID_PORT"])
+                    self.assertIsNone(actual["TERMGRID_DATA_DIR"])
+                if entry == "start.bat":
+                    self.assertEqual(actual["TERMGRID_PORT"], "8792")
+                    self.assertEqual(Path(actual["TERMGRID_DATA_DIR"]), app / "data" / "generic")
 
     def test_existing_environment_launches(self):
         self.run_entry("normal")
+
+    def test_ai_launcher_preserves_default_environment(self):
+        self.run_entry("normal", "start-ai.bat")
+
+    def test_ai_launcher_does_not_inherit_generic_instance(self):
+        self.run_entry("normal", "start-ai.bat", inherited_generic=True)
 
     def test_missing_environment_starts_setup(self):
         self.run_entry("fresh")
