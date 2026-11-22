@@ -15,6 +15,8 @@ test('selection copy respects the setting and preserves Ctrl+C interrupt without
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.deepEqual(copied, []);
   const ctrlC = { type:'keydown', key:'c', ctrlKey:true, preventDefault() { this.prevented = true; } };
+  const ctrlV = { type:'keydown', key:'v', ctrlKey:true, preventDefault() { this.prevented = true; } };
+  assert.equal(keyHandler(ctrlV), false); assert.equal(ctrlV.prevented, undefined);
   assert.equal(keyHandler(ctrlC), false); assert.equal(ctrlC.prevented, true); assert.deepEqual(copied, ['highlighted']);
   const right = event(2); handlers.mousedown(right); assert.equal(right.stopped, true);
   const menu = event(2); handlers.contextmenu(menu); assert.equal(menu.prevented, true); assert.deepEqual(copied, ['highlighted', 'highlighted']);
