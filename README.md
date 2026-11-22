@@ -3,13 +3,13 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic shell instance, or `start-ai.bat` for the existing AI team.
-`start-ai.bat` calls `start.bat --config ai-config.json`. The JSON specifies the profile, port and data directory; relative data paths resolve from the JSON file. Profile-specific environment overrides take precedence. AI stop and restart use the same JSON and overrides.
+Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic shell instance, or `start.bat --config ai-config.json` for the existing AI team.
+The JSON specifies the profile, port and data directory; relative data paths resolve from the JSON file. Profile-specific environment overrides take precedence. AI stop and restart use the same JSON and overrides.
 Each sets up TermGrid if needed, starts its own server and opens a standalone Chrome app
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
-`start.bat` and `start-ai.bat` can show a console when double-clicked. The service
-dashboard should use `start-ai.bat`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `start-termgrid.bat` is a compatibility alias; `start-termgrid.vbs` is the
+`start.bat` can show a console when launched. The service
+dashboard should use `start.bat --config ai-config.json`, `stop-ai.bat`, and `restart-ai.bat` for the AI instance. `start-termgrid.bat` is a compatibility alias; `start-termgrid.vbs` is the
 windowless helper used by `start.bat`. Setup runs in the background and may take a few
 minutes; the dashboard's normal start timeout may expire before first-time setup completes.
 The app
