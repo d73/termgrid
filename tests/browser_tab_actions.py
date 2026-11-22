@@ -23,6 +23,10 @@ try:
         assert page.get_by_label('Close tab', exact=True).count() == 0
         tab.locator('.tab-label').click()
         page.get_by_label('Rename tab (double-click or F2)').click()
+        assert page.locator('.tab-rename + button').get_attribute('aria-label') == 'Cancel rename'
+        assert page.locator('.tab-rename + button + button').get_attribute('aria-label') == 'Save tab name'
+        if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
+            page.screenshot(path=str(root / 'tab-rename-day.png'))
         page.get_by_label('Tab name', exact=True).fill('  Renamed  ')
         page.get_by_label('Tab name', exact=True).press('Enter')
         assert page.locator('.tab-label').first.inner_text() == 'Renamed'
@@ -37,6 +41,9 @@ try:
         tab.locator('.tab-label').click()
         page.get_by_label('Close tab', exact=True).click()
         assert 'panes remain available' in page.locator('.dialog-body').inner_text().lower()
+        assert page.locator('.dialog-actions [value="cancel"]').evaluate('(el) => document.activeElement === el')
+        assert page.locator('.dialog-actions [value="confirm"]').inner_text() == 'Close tab'
+        assert 'destructive-action' in page.locator('.dialog-actions [value="confirm"]').get_attribute('class')
         page.locator('.dialog button[value="cancel"]').click()
         page.locator('.tab-label').nth(1).click()
         page.get_by_label('Close tab', exact=True).click()
@@ -44,7 +51,11 @@ try:
         page.locator('.dialog button[value="cancel"]').click()
         page.locator('[data-action="add-workspace"]').click()
         page.locator('.dialog-body input').fill('Empty')
-        page.locator('.dialog button[value="confirm"]').click()
+        assert page.locator('.workspace-name-row button').nth(0).get_attribute('aria-label') == 'Cancel'
+        assert page.locator('.workspace-name-row button').nth(1).get_attribute('aria-label') == 'Add workspace'
+        if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
+            page.screenshot(path=str(root / 'workspace-order-day.png'))
+        page.get_by_label('Add workspace', exact=True).last.click()
         page.get_by_text('Empty', exact=True).click()
         page.get_by_label('Close tab', exact=True).click()
         assert page.get_by_text('Empty', exact=True).count() == 0

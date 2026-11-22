@@ -19,6 +19,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .tab.drop-target { outline:2px dashed var(--accent); }
 .tab-label { cursor:pointer; }
 .tab .icon-button { width:24px; height:24px; border:0; background:transparent; }
+.tab .icon-button.primary-action, .dialog .icon-button.primary-action { background:var(--accent); color:var(--bg); }
+.dialog .destructive-action { background:var(--danger); border-color:var(--danger); color:var(--bg); }
 .tab .icon-button:disabled { opacity:.4; cursor:not-allowed; }
 .tab-rename { width:140px; min-width:60px; padding:2px 4px; border:1px solid var(--accent); border-radius:4px; background:var(--surface); }
 .spacer { flex:1; }

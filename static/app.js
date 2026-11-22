@@ -246,7 +246,8 @@ function beginTabRename(space) {
     if (event.key === 'Enter') { event.preventDefault(); finish(true); }
     if (event.key === 'Escape') { event.preventDefault(); finish(false); }
   });
-  tab.append(input, button('Save tab name', 'check', () => finish(true)), button('Cancel rename', 'close', () => finish(false)));
+  const save = button('Save tab name', 'check', () => finish(true)); save.classList.add('primary-action');
+  tab.append(input, button('Cancel rename', 'close', () => finish(false)), save);
   input.focus(); input.select();
 }
 
@@ -272,7 +273,7 @@ function closeWorkspace(space) {
       };
     }
   };
-  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Panes remain available from Add pane.', remove);
+  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Panes remain available from Add pane.', remove, 'Close tab');
   else remove();
 }
 
@@ -390,17 +391,21 @@ function flush(id) {
   }
 }
 
-function confirmAction(title, message, action) {
+function confirmAction(title, message, action, destructiveLabel = null) {
   dialog.querySelector('.dialog-title').textContent = title;
   dialog.querySelector('.dialog-body').textContent = message;
+  const confirm = dialog.querySelector('.dialog-actions [value="confirm"]');
+  if (destructiveLabel) { confirm.textContent = destructiveLabel; confirm.classList.add('destructive-action'); }
   dialog.returnValue = '';
   dialog.addEventListener('close', async function onClose() {
+    if (destructiveLabel) { confirm.textContent = 'Confirm'; confirm.classList.remove('destructive-action'); }
     if (dialog.returnValue === 'confirm') {
       try { await action(); }
       catch (error) { showNotice(error.message || 'Action failed. Try again. (E_ACTION)'); }
     }
   }, { once: true });
   dialog.showModal();
+  if (destructiveLabel) dialog.querySelector('.dialog-actions [value="cancel"]').focus();
 }
 
 function choose(title, choices, action) {
@@ -439,7 +444,7 @@ function promptName(title, initial, action) {
   const row = document.createElement('div');
   row.className = 'workspace-name-row';
   const confirm = document.createElement('button');
-  confirm.type = 'submit'; confirm.value = 'confirm'; confirm.className = 'icon-button';
+  confirm.type = 'submit'; confirm.value = 'confirm'; confirm.className = 'icon-button primary-action';
   confirm.setAttribute('aria-label', 'Add workspace'); confirm.title = 'Add workspace';
   confirm.append(svgIcon('check'));
   const cancel = document.createElement('button');
@@ -452,7 +457,7 @@ function promptName(title, initial, action) {
       dialog.querySelector('form').requestSubmit(confirm);
     }
   });
-  row.append(input, confirm, cancel);
+  row.append(input, cancel, confirm);
   body.append(row);
   dialog.returnValue = '';
   dialog.addEventListener('close', () => {
