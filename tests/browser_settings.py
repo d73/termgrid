@@ -28,6 +28,12 @@ try:
         page.get_by_role('button', name='Increase font size').click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         assert '15px preview' in page.locator('.settings-preview').inner_text()
+        page.get_by_label('Terminal font family').select_option('Fira Code')
+        assert 'Fira Code' in page.locator('.settings-preview').evaluate('(el) => el.style.fontFamily')
+        page.get_by_label('Terminal palette').select_option('light')
+        page.get_by_role('button', name='bar cursor').click()
+        page.get_by_role('switch', name='Cursor blink').uncheck()
+        page.get_by_role('tab', name='Terminal').click()
         assert page.get_by_label('Terminal scrollback').is_hidden()
         assert page.get_by_role('button', name='5000 lines of scrollback', exact=True).get_attribute('aria-pressed') == 'true'
         page.get_by_role('button', name='10000 lines of scrollback').click()
@@ -37,18 +43,28 @@ try:
         assert page.get_by_label('Terminal scrollback').evaluate('(el) => el === document.activeElement')
         page.get_by_label('Terminal scrollback').fill('12345')
         assert all(v == 'false' for v in page.locator('.settings-presets button').evaluate_all("els => els.map(e => e.getAttribute('aria-pressed'))"))
+        page.get_by_role('tab', name='Appearance').click()
         page.get_by_role('button', name='Night theme').focus()
         page.keyboard.press('Space')
         assert page.get_by_role('button', name='Night theme').get_attribute('aria-pressed') == 'true'
+        page.get_by_role('tab', name='Behavior').click()
         page.get_by_role('switch', name='Confirm before closing').uncheck()
         page.locator('.dialog button[value="confirm"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         assert 'Night' in page.locator('[data-action="theme"]').get_attribute('data-tooltip')
         settings.click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
+        assert page.get_by_label('Terminal font family').input_value() == 'Fira Code'
+        assert page.get_by_label('Terminal palette').input_value() == 'light'
+        assert page.get_by_role('button', name='bar cursor').get_attribute('aria-pressed') == 'true'
+        assert not page.get_by_role('switch', name='Cursor blink').is_checked()
+        assert page.locator('.terminal').first.evaluate('el => getComputedStyle(el).backgroundColor') == 'rgb(255, 255, 255)'
+        page.get_by_role('tab', name='Terminal').click()
         assert page.get_by_label('Terminal scrollback').input_value() == '12345'
         assert page.get_by_label('Terminal scrollback').is_visible()
+        page.get_by_role('tab', name='Behavior').click()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
+        page.get_by_role('tab', name='Appearance').click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
             page.locator('.dialog').screenshot(path=str(root / 'settings-night.png'))
         page.get_by_role('button', name='Day theme').click()
@@ -66,7 +82,16 @@ try:
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
             page.locator('.dialog').screenshot(path=str(root / 'settings-day.png'))
         assert page.get_by_label('Terminal font size').input_value() == '15'
+        page.get_by_role('tab', name='Behavior').click()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
+        page.get_by_role('button', name='Close settings').click()
+        page.wait_for_timeout(500)
+        page.reload(wait_until='networkidle')
+        page.get_by_role('button', name='Settings', exact=True).click()
+        assert page.get_by_label('Terminal font family').input_value() == 'Fira Code'
+        assert page.get_by_label('Terminal palette').input_value() == 'light'
+        assert page.get_by_role('button', name='bar cursor').get_attribute('aria-pressed') == 'true'
+        assert not page.get_by_role('switch', name='Cursor blink').is_checked()
         assert not errors, errors
         print('PASS: settings controls, validation, cancel, save and themes')
         browser.close()

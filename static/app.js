@@ -37,6 +37,8 @@ const icons = {
   close: 'M5 5l14 14 M19 5L5 19',
   trash: 'M4 7h16 M9 7V4h6v3 M7 7l1 13h8l1-13 M10 10v7 M14 10v7',
   settings: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  theme: 'M12 3a9 9 0 1 0 9 9H12z M12 3v9h9A9 9 0 0 0 12 3z',
+  keyboard: 'M3 6h18v12H3z M6 9h1 M10 9h1 M14 9h1 M18 9h1 M6 12h1 M10 12h1 M14 12h1 M18 12h1 M8 15h8',
   check: 'M4 12l5 5L20 6',
   edit: 'M4 20l4-1 11-11-3-3L5 16z M14 7l3 3',
 };
@@ -129,7 +131,29 @@ function applyTheme(mode) {
   const control = document.querySelector('[data-action="theme"]');
   control.dataset.tooltip = `Theme: ${names[mode]}; switch to ${names[next[mode]]}`;
   control.setAttribute('aria-label', control.dataset.tooltip);
+  for (const entry of terminals.values()) applyTerminalAppearance(entry.term);
   scheduleSave();
+}
+
+const terminalPalettes = {
+  'dark-slate': { background: '#111622', foreground: '#e2e8f0', cursor: '#e2e8f0' },
+  'high-contrast': { background: '#000000', foreground: '#ffffff', cursor: '#ffffff' },
+  light: { background: '#ffffff', foreground: '#172033', cursor: '#172033' },
+};
+const terminalFonts = ['Consolas', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'monospace'];
+function terminalTheme() {
+  const palette = state.settings.terminalPalette;
+  const key = palette === 'match-app' ? (document.documentElement.dataset.theme === 'day' ? 'light' : 'dark-slate') : palette;
+  return Object.hasOwn(terminalPalettes, key) ? terminalPalettes[key] : terminalPalettes['dark-slate'];
+}
+function applyTerminalAppearance(term) {
+  const theme = terminalTheme();
+  term.options.theme = theme;
+  term.options.fontFamily = `${terminalFonts.includes(state.settings.fontFamily) ? state.settings.fontFamily : 'Consolas'}, monospace`;
+  term.options.fontSize = state.settings.fontSize || 14;
+  term.options.cursorStyle = ['block', 'bar', 'underline'].includes(state.settings.cursorStyle) ? state.settings.cursorStyle : 'block';
+  term.options.cursorBlink = state.settings.cursorBlink !== false;
+  term.element?.parentElement?.style.setProperty('--terminal-background', theme.background);
 }
 
 function updateTabs() {
@@ -299,11 +323,12 @@ function fitAll() {
 }
 
 function setupTerminal(pane, element) {
-  const term = new Terminal({ theme: { background: '#111622', foreground: '#e2e8f0', cursor: '#e2e8f0' }, fontFamily: 'Consolas, monospace', fontSize: state.settings.fontSize || 14,
-    scrollback: state.settings.scrollback || 5000, cursorBlink: true });
+  const term = new Terminal({ scrollback: state.settings.scrollback || 5000 });
+  applyTerminalAppearance(term);
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(element);
+  applyTerminalAppearance(term);
   installSelectionCopy(term, element, () => state.settings.copyOnSelection === true, showNotice);
   try {
     const webgl = new WebglAddon.WebglAddon();
@@ -1133,27 +1158,66 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   const close = button('Close settings', 'close', () => dialog.close('cancel'));
   close.classList.add('settings-close'); dialog.querySelector('.dialog-title').after(close);
   const form = dialog.querySelector('form');
+  form.noValidate = true;
   const save = form.querySelector('[value="confirm"]'); save.textContent = 'Save'; save.classList.add('settings-save');
   body.innerHTML = `
-    <section class="settings-section" aria-label="Terminal and app settings">
-      <div class="settings-section-head"><strong>Terminal &amp; App</strong><small>Applies globally</small></div>
+    <div class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
+    <section class="settings-section" data-section="appearance" role="tabpanel" aria-label="Appearance">
+      <div class="settings-section-head"><strong>Appearance</strong><small>Applies globally</small></div>
       <div class="settings-row"><div><strong>Theme</strong><small>System, Day, or Night mode</small></div><div class="settings-themes" role="group" aria-label="Theme"></div></div>
-      <div class="settings-row"><div><label for="settings-font"><strong>Font size</strong></label><small>10–32 px across all panes</small></div>
-        <div class="settings-stepper"><button type="button" data-adjust="-1" aria-label="Decrease font size" data-tooltip="Decrease font size">−</button><span><input id="settings-font" aria-label="Terminal font size" type="number" min="10" max="32" step="1" required> px</span><button type="button" data-adjust="1" aria-label="Increase font size" data-tooltip="Increase font size">+</button></div></div>
+      <div class="settings-row"><label for="settings-palette"><strong>Terminal palette</strong></label><select id="settings-palette" aria-label="Terminal palette"><option value="dark-slate">Dark slate</option><option value="match-app">Match app</option><option value="high-contrast">High contrast</option><option value="light">Light</option></select></div>
+      <div class="settings-font-row"><label for="settings-family"><strong>Font family</strong><select id="settings-family" aria-label="Terminal font family"></select></label>
+        <div><label for="settings-font"><strong>Font size</strong></label><div class="settings-stepper"><button type="button" data-adjust="-1" aria-label="Decrease font size" data-tooltip="Decrease font size">−</button><span><input id="settings-font" aria-label="Terminal font size" type="number" min="10" max="32" step="1" required> px</span><button type="button" data-adjust="1" aria-label="Increase font size" data-tooltip="Increase font size">+</button></div></div></div>
       <div class="settings-preview" aria-live="polite"></div>
+      <div class="settings-row"><strong>Cursor style</strong><div class="settings-cursors" role="group" aria-label="Cursor style"></div></div>
+      <div class="settings-row"><label for="settings-blink"><strong>Cursor blink</strong></label><label class="settings-switch"><input id="settings-blink" type="checkbox" role="switch" aria-label="Cursor blink"><span aria-hidden="true"></span></label></div>
+    </section>
+    <section class="settings-section" data-section="terminal" role="tabpanel" aria-label="Terminal" hidden>
+      <div class="settings-section-head"><strong>Terminal</strong></div>
       <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><button type="button" class="settings-custom" aria-controls="settings-scrollback" data-tooltip="Enter a custom scrollback value">Custom…</button><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
       <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
+    </section>
+    <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
+      <div class="settings-section-head"><strong>Behavior</strong></div>
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
     </section>
+    <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden><div class="settings-section-head"><strong>Shortcuts</strong></div></section>
     `;
+  const tabs = body.querySelector('.settings-tabs');
+  const sections = [...body.querySelectorAll('[data-section]')];
+  function selectSection(index, focus = false) {
+    sections.forEach((section, i) => { section.hidden = i !== index; });
+    [...tabs.children].forEach((tab, i) => { tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1; });
+    if (focus) tabs.children[index].focus();
+  }
+  for (const [index, [label, icon]] of [['Appearance', 'theme'], ['Terminal', 'terminal'], ['Behavior', 'settings'], ['Shortcuts', 'keyboard']].entries()) {
+    const tab = document.createElement('button'); tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-label', label); tab.dataset.tooltip = label;
+    tab.append(svgIcon(icon)); tab.addEventListener('click', () => selectSection(index));
+    tab.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight'].includes(event.key)) { event.preventDefault(); selectSection((index + (event.key === 'ArrowRight' ? 1 : -1) + sections.length) % sections.length, true); } });
+    tabs.append(tab);
+  }
+  selectSection(0);
   const font = body.querySelector('#settings-font'); font.value = state.settings.fontSize || 14;
+  const family = body.querySelector('#settings-family');
+  for (const value of terminalFonts) family.add(new Option(value, value));
+  family.value = terminalFonts.includes(state.settings.fontFamily) ? state.settings.fontFamily : 'Consolas';
+  const palette = body.querySelector('#settings-palette'); palette.value = ['dark-slate', 'match-app', 'high-contrast', 'light'].includes(state.settings.terminalPalette) ? state.settings.terminalPalette : 'dark-slate';
+  const blink = body.querySelector('#settings-blink'); blink.checked = state.settings.cursorBlink !== false;
+  let cursorStyle = ['block', 'bar', 'underline'].includes(state.settings.cursorStyle) ? state.settings.cursorStyle : 'block';
+  const cursors = body.querySelector('.settings-cursors');
+  for (const [value, glyph] of [['block', '▮'], ['bar', '│'], ['underline', '▁']]) {
+    const control = document.createElement('button'); control.type = 'button'; control.textContent = glyph; control.setAttribute('aria-label', `${value} cursor`); control.dataset.tooltip = `${value} cursor`;
+    control.addEventListener('click', () => { cursorStyle = value; updateCursors(); }); cursors.append(control);
+  }
+  function updateCursors() { [...cursors.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['block', 'bar', 'underline'][i] === cursorStyle))); }
+  updateCursors();
   const scrollback = body.querySelector('#settings-scrollback'); scrollback.value = state.settings.scrollback || 5000;
   const copyOnSelection = body.querySelector('#settings-copy'); copyOnSelection.checked = state.settings.copyOnSelection === true;
   const exitConfirm = body.querySelector('#settings-exit'); exitConfirm.checked = state.settings.confirmExit !== false;
   const preview = body.querySelector('.settings-preview');
   const examplePane = state.panes.find(pane => target?.layout?.[pane.id]);
-  function updatePreview() { preview.textContent = `› ${examplePane ? paneName(examplePane) : 'Terminal'} — ready (${font.value || '–'}px preview)`; preview.style.fontSize = `${Math.max(10, Math.min(32, Number(font.value) || 14))}px`; }
-  font.addEventListener('input', updatePreview); updatePreview();
+  function updatePreview() { preview.textContent = `› ${examplePane ? paneName(examplePane) : 'Terminal'} — ready (${font.value || '–'}px preview)`; preview.style.fontSize = `${Math.max(10, Math.min(32, Number(font.value) || 14))}px`; preview.style.fontFamily = `${family.value}, monospace`; }
+  font.addEventListener('input', updatePreview); family.addEventListener('change', updatePreview); updatePreview();
   for (const step of body.querySelectorAll('[data-adjust]')) step.addEventListener('click', () => {
     const next = Math.max(10, Math.min(32, (Number(font.value) || 14) + Number(step.dataset.adjust)));
     font.value = next; updatePreview();
@@ -1180,15 +1244,19 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   scrollback.addEventListener('input', updatePresets); showCustom(!scrollbackPresets.includes(Number(scrollback.value))); updatePresets();
   dialog.returnValue = '';
   const validate = event => {
-    if (event.submitter?.value === 'confirm' && (!font.reportValidity() || !scrollback.reportValidity())) event.preventDefault();
+    if (event.submitter?.value === 'confirm') {
+      if (!font.checkValidity()) { selectSection(0); font.reportValidity(); event.preventDefault(); }
+      else if (!scrollback.checkValidity()) { selectSection(1); showCustom(true); scrollback.reportValidity(); event.preventDefault(); }
+    }
   };
   form.addEventListener('submit', validate);
   dialog.addEventListener('close', () => {
-    form.removeEventListener('submit', validate); body.classList.remove('settings-fields'); dialog.classList.remove('settings-dialog'); close.remove(); save.textContent = 'Confirm'; save.classList.remove('settings-save');
+    form.removeEventListener('submit', validate); form.noValidate = false; body.classList.remove('settings-fields'); dialog.classList.remove('settings-dialog'); close.remove(); save.textContent = 'Confirm'; save.classList.remove('settings-save');
     if (dialog.returnValue !== 'confirm') return;
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
+    state.settings.fontFamily = family.value; state.settings.terminalPalette = palette.value; state.settings.cursorStyle = cursorStyle; state.settings.cursorBlink = blink.checked;
     state.settings.confirmExit = exitConfirm.checked; state.settings.copyOnSelection = copyOnSelection.checked;
-    for (const entry of terminals.values()) { entry.term.options.fontSize = state.settings.fontSize; entry.term.options.scrollback = state.settings.scrollback; }
+    for (const entry of terminals.values()) entry.term.options.scrollback = state.settings.scrollback;
     applyTheme(selectedTheme); updateTabs(); requestAnimationFrame(fitAll);
   }, { once: true });
   dialog.showModal();
