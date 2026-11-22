@@ -582,7 +582,7 @@ function pointerDrag(event, pane, tile, head) {
     if (!active) {
       active = true; dragging = pane.id; tile.classList.add('origin-placeholder');
       pill = document.createElement('div'); pill.className = 'drag-pill';
-      pill.append(head.querySelector('.role-icon').cloneNode(true), document.createTextNode(paneName(pane)));
+      pill.append(head.firstElementChild.cloneNode(true), document.createTextNode(paneName(pane)));
       document.body.append(pill);
     }
     pill.style.left = `${e.clientX + 12}px`; pill.style.top = `${e.clientY + 12}px`;
@@ -724,9 +724,17 @@ function tileFor(pane) {
   head.className = 'tile-head';
   head.tabIndex = 0;
   head.setAttribute('aria-label', `${paneName(pane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
-  const icon = document.createElement('span'); icon.className = 'role-icon';
-  icon.dataset.role = ({ claude: 'claude', antigravity: 'agy', codex: 'codex' })[pane.role] || (/^claude/i.test(pane.id) ? 'claude' : /^agy/i.test(pane.id) ? 'agy' : /^codex/i.test(pane.id) ? 'codex' : 'custom');
-  icon.append(svgIcon(icon.dataset.role)); icon.setAttribute('aria-hidden', 'true');
+  const role = ['claude', 'antigravity', 'codex'].includes(pane.role) ? pane.role
+    : /^claude/i.test(pane.id) ? 'claude' : /^agy/i.test(pane.id) ? 'antigravity' : /^codex/i.test(pane.id) ? 'codex' : null;
+  const icon = role ? agentBadge(role) : document.createElement('span');
+  if (role) {
+    icon.classList.add('tile-agent-badge');
+    icon.dataset.tooltip = ({ claude: 'Claude', antigravity: 'Agy', codex: 'Codex' })[role];
+    icon.setAttribute('aria-label', icon.dataset.tooltip);
+    icon.setAttribute('role', 'img');
+  } else {
+    icon.className = 'role-icon'; icon.append(svgIcon('custom')); icon.setAttribute('aria-hidden', 'true');
+  }
   const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = paneName(pane);
   const readOnly = document.createElement('span'); readOnly.className = 'read-only'; readOnly.textContent = 'Read only';
   readOnly.hidden = mockMode;

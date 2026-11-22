@@ -49,7 +49,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .edge-bottom { left:10px; right:10px; bottom:10px; height:calc(50% - 13px); }
 .tile-head { flex:0 0 31px; min-height:31px; display:flex; align-items:center; gap:7px; padding:1px 6px; border-bottom:1px solid var(--border); cursor:grab; touch-action:none; }
 .tile-head .icon-button { width:27px; height:27px; }
-.role-icon { display:inline-flex; color:var(--muted); } .role-icon[data-role=claude] { color:#c56c4c; } .role-icon[data-role=agy] { color:#6b5cc5; } .role-icon[data-role=codex] { color:#16856b; }
+.role-icon { display:inline-flex; color:var(--muted); }
 .tile-title { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600; }
 .read-only { color:var(--muted); font-size:12px; white-space:nowrap; }
 .tile-status { color:var(--ok); }
@@ -139,6 +139,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .agent-badge[data-role=shell] { background:var(--accent); }
 .agent-badge[data-role=shell] svg { fill:none; stroke:currentColor; stroke-width:1.7; }
 .agent-badge svg { width:19px; height:19px; }
+.tile-agent-badge { width:22px; height:22px; flex:none; }
+.tile-agent-badge svg { width:14px; height:14px; }
 .agent-preview { color:var(--muted); }
 .agent-error { color:var(--danger); }
 .agent-reopen { display:flex; flex-wrap:wrap; align-items:center; gap:6px; border-top:1px solid var(--border); padding-top:10px; }
