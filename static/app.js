@@ -7,6 +7,7 @@ import { MAX_AGENT_NAME, suggestAgentName } from './agent-name.js';
 import { paneChoices } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
 import { installSelectionCopy } from './selection-copy.js';
+import { preferences, validatePreferences } from './settings-preferences.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -43,6 +44,9 @@ const icons = {
   mute: 'M4 9h4l5-4v14l-5-4H4z M17 9l4 6 M21 9l-4 6',
   visual: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   bell: 'M5 17h14l-2-3V10a5 5 0 0 0-10 0v4z M10 20h4',
+  reset: 'M4 8V4 M4 4h4 M4 4l3 3a7 7 0 1 1-1 9',
+  export: 'M12 3v12 M8 11l4 4 4-4 M4 18v3h16v-3',
+  import: 'M12 16V4 M8 8l4-4 4 4 M4 18v3h16v-3',
   check: 'M4 12l5 5L20 6',
   edit: 'M4 20l4-1 11-11-3-3L5 16z M14 7l3 3',
 };
@@ -1238,8 +1242,48 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
       <div class="settings-row"><label for="settings-layout"><strong>Default layout preset</strong></label><select id="settings-layout" aria-label="Default layout preset"><option value="team">Team</option><option value="stack">Stack</option><option value="focus">Focus</option></select></div>
     </section>
-    <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden><div class="settings-section-head"><strong>Shortcuts</strong></div></section>
+    <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>
+      <div class="settings-section-head"><strong>Shortcuts</strong></div>
+      <dl class="settings-shortcuts"><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></dt><dd>Retile panes</dd><dt><kbd>Alt</kbd> + <kbd>Arrow</kbd></dt><dd>Move focused pane</dd><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Arrow</kbd></dt><dd>Resize focused pane</dd><dt><kbd>F</kbd></dt><dd>Maximize or restore focused pane</dd><dt><kbd>Esc</kbd></dt><dd>Close dialog or restore maximized pane</dd></dl>
+    </section>
+    <div class="settings-utility-status" role="status" aria-live="polite"></div>
+    <div class="settings-reset-confirm" hidden><span>Reset all settings to defaults?</span><button type="button" class="settings-reset-cancel">Cancel</button><button type="button" class="settings-reset-accept">Reset</button></div>
     `;
+  const actions = dialog.querySelector('.dialog-actions');
+  const utilities = document.createElement('div'); utilities.className = 'settings-utilities';
+  const file = document.createElement('input'); file.type = 'file'; file.accept = '.json,application/json'; file.hidden = true; body.append(file);
+  const utilityStatus = body.querySelector('.settings-utility-status');
+  const resetConfirm = body.querySelector('.settings-reset-confirm');
+  let settingsActive = true;
+  const reset = button('Reset to defaults', 'reset', () => { resetConfirm.hidden = false; body.querySelector('.settings-reset-cancel').focus(); });
+  const exportButton = button('Export saved settings', 'export', () => {
+    const data = { version: 1, preferences: preferences({ ...state.settingsDefaults, ...state.settings }) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'termgrid-settings.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  const importButton = button('Import settings', 'import', () => file.click());
+  utilities.append(reset, exportButton, importButton); actions.prepend(utilities);
+  function applyPreferences(values) {
+    Object.assign(state.settings, values);
+    for (const entry of terminals.values()) { entry.term.options.scrollback = state.settings.scrollback || 5000; }
+    applyTheme(state.settings.theme || 'system'); updateTabs(); requestAnimationFrame(fitAll);
+    dialog.close('cancel');
+  }
+  body.querySelector('.settings-reset-cancel').addEventListener('click', () => { resetConfirm.hidden = true; reset.focus(); });
+  body.querySelector('.settings-reset-accept').addEventListener('click', () => {
+    try { applyPreferences(validatePreferences({ version: 1, preferences: preferences(state.settingsDefaults || {}) })); }
+    catch (error) { utilityStatus.textContent = error.message; }
+  });
+  file.addEventListener('change', async () => {
+    const selected = file.files[0]; if (!selected) return;
+    try {
+      if (selected.size > 65536) throw new Error('Settings file is too large.');
+      const values = validatePreferences(JSON.parse(await selected.text()));
+      if (!settingsActive) return;
+      applyPreferences(values);
+    } catch (error) { utilityStatus.textContent = error instanceof SyntaxError ? 'Settings file is not valid JSON.' : error.message; }
+    finally { file.value = ''; }
+  });
   const tabs = body.querySelector('.settings-tabs');
   const sections = [...body.querySelectorAll('[data-section]')];
   function selectSection(index, focus = false) {
@@ -1319,7 +1363,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   };
   form.addEventListener('submit', validate);
   dialog.addEventListener('close', () => {
-    form.removeEventListener('submit', validate); form.noValidate = false; body.classList.remove('settings-fields'); dialog.classList.remove('settings-dialog'); close.remove(); save.textContent = 'Confirm'; save.classList.remove('settings-save');
+    settingsActive = false; form.removeEventListener('submit', validate); form.noValidate = false; body.classList.remove('settings-fields'); dialog.classList.remove('settings-dialog'); close.remove(); utilities.remove(); save.textContent = 'Confirm'; save.classList.remove('settings-save');
     if (dialog.returnValue !== 'confirm') return;
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
     state.settings.fontFamily = family.value; state.settings.terminalPalette = palette.value; state.settings.cursorStyle = cursorStyle; state.settings.cursorBlink = blink.checked;
