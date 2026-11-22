@@ -17,7 +17,7 @@ try:
         page = browser.new_page(viewport={'width': 1100, 'height': 900})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
+        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&testReplay=1', wait_until='networkidle')
         settings = page.get_by_role('button', name='Settings', exact=True)
         settings.click()
         assert page.locator('.settings-workspace').count() == 0
@@ -34,6 +34,9 @@ try:
         page.get_by_role('button', name='bar cursor').click()
         page.get_by_role('switch', name='Cursor blink').uncheck()
         page.get_by_role('tab', name='Terminal').click()
+        page.get_by_role('switch', name='Multi-line paste guard').check()
+        page.get_by_label('Right-click').select_option('paste')
+        page.get_by_role('button', name='visual attention alert').click()
         assert page.get_by_label('Terminal scrollback').is_hidden()
         assert page.get_by_role('button', name='5000 lines of scrollback', exact=True).get_attribute('aria-pressed') == 'true'
         page.get_by_role('button', name='10000 lines of scrollback').click()
@@ -49,9 +52,30 @@ try:
         assert page.get_by_role('button', name='Night theme').get_attribute('aria-pressed') == 'true'
         page.get_by_role('tab', name='Behavior').click()
         page.get_by_role('switch', name='Confirm before closing').uncheck()
+        page.get_by_label('Default layout preset').select_option('stack')
         page.locator('.dialog button[value="confirm"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         assert 'Night' in page.locator('[data-action="theme"]').get_attribute('data-tooltip')
+        page.evaluate('''() => { const original = Terminal.prototype.paste; Terminal.prototype.paste = function(text) { window.__pasted = text; return original.call(this, text); }; }''')
+        page.locator('.tile[data-pane="claude"] textarea').evaluate('''el => {
+            const data = new DataTransfer(); data.setData('text/plain', 'one\\ntwo');
+            el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
+        }''')
+        assert page.get_by_text('Paste multiple lines?').is_visible()
+        page.locator('.dialog button[value="cancel"]').click()
+        assert not page.evaluate("(window.__termgridReplayReplies || []).includes('one\\rtwo')")
+        page.wait_for_timeout(100)
+        page.locator('.tile[data-pane="claude"] textarea').evaluate('''el => {
+            const data = new DataTransfer(); data.setData('text/plain', 'one\\ntwo');
+            el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
+        }''')
+        page.locator('.dialog button[value="confirm"]').click()
+        page.wait_for_function("window.__pasted === 'one\\ntwo'", timeout=3000)
+        assert 'one\rtwo' in page.evaluate('window.__termgridReplayReplies || []')
+        page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: {readText: async () => 'one\\ntwo'}, configurable: true})")
+        page.locator('.terminal').first.click(button='right')
+        assert page.get_by_text('Paste multiple lines?').is_visible()
+        page.locator('.dialog button[value="cancel"]').click()
         settings.click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         assert page.get_by_label('Terminal font family').input_value() == 'Fira Code'
@@ -60,10 +84,14 @@ try:
         assert not page.get_by_role('switch', name='Cursor blink').is_checked()
         assert page.locator('.terminal').first.evaluate('el => getComputedStyle(el).backgroundColor') == 'rgb(255, 255, 255)'
         page.get_by_role('tab', name='Terminal').click()
+        assert page.get_by_role('switch', name='Multi-line paste guard').is_checked()
+        assert page.get_by_label('Right-click').input_value() == 'paste'
+        assert page.get_by_role('button', name='visual attention alert').get_attribute('aria-pressed') == 'true'
         assert page.get_by_label('Terminal scrollback').input_value() == '12345'
         assert page.get_by_label('Terminal scrollback').is_visible()
         page.get_by_role('tab', name='Behavior').click()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
+        assert page.get_by_label('Default layout preset').input_value() == 'stack'
         page.get_by_role('tab', name='Appearance').click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
             page.locator('.dialog').screenshot(path=str(root / 'settings-night.png'))
@@ -92,6 +120,20 @@ try:
         assert page.get_by_label('Terminal palette').input_value() == 'light'
         assert page.get_by_role('button', name='bar cursor').get_attribute('aria-pressed') == 'true'
         assert not page.get_by_role('switch', name='Cursor blink').is_checked()
+        page.get_by_role('button', name='Close settings').click()
+        page.get_by_role('button', name='Add workspace').click()
+        page.get_by_label('Workspace name').fill('Preset test')
+        page.get_by_role('button', name='Add Codex').click()
+        page.get_by_label('Agent name').fill('preset-first')
+        page.get_by_label('Agent name').press('Enter')
+        page.get_by_role('button', name='Preset test').wait_for()
+        page.get_by_role('button', name='Add pane', exact=True).click()
+        page.get_by_label('Agent name').fill('preset-second')
+        page.get_by_label('Agent name').press('Enter')
+        page.wait_for_function("document.querySelectorAll('.tile').length === 2")
+        page.wait_for_timeout(500)
+        layout = page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).workspaces.find(w => w.name === 'Preset test').layout")
+        assert sorted((rect['x'], rect['y'], rect['w'], rect['h']) for rect in layout.values()) == [(0, 0, 12, 8), (0, 8, 12, 8)]
         assert not errors, errors
         print('PASS: settings controls, validation, cancel, save and themes')
         browser.close()

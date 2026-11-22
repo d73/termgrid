@@ -39,6 +39,10 @@ const icons = {
   settings: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   theme: 'M12 3a9 9 0 1 0 9 9H12z M12 3v9h9A9 9 0 0 0 12 3z',
   keyboard: 'M3 6h18v12H3z M6 9h1 M10 9h1 M14 9h1 M18 9h1 M6 12h1 M10 12h1 M14 12h1 M18 12h1 M8 15h8',
+  behavior: 'M4 7h16 M4 17h16 M8 4v6 M16 14v6',
+  mute: 'M4 9h4l5-4v14l-5-4H4z M17 9l4 6 M21 9l-4 6',
+  visual: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  bell: 'M5 17h14l-2-3V10a5 5 0 0 0-10 0v4z M10 20h4',
   check: 'M4 12l5 5L20 6',
   edit: 'M4 20l4-1 11-11-3-3L5 16z M14 7l3 3',
 };
@@ -97,7 +101,13 @@ function button(label, glyph, action, destructive = false) {
 }
 
 function workspace() { return state.settings.workspaces[selected]; }
-function addPaneToWorkspace(space, id) { space.layout = addRetiled(space.layout, id); space.maximized = null; }
+function addPaneToWorkspace(space, id) {
+  const layout = state.settings.preset;
+  const ids = Object.keys(space.layout);
+  const followsPreset = ['team', 'stack', 'focus'].includes(layout) && JSON.stringify(space.layout) === JSON.stringify(preset(ids, layout));
+  space.layout = followsPreset ? preset([...ids, id], layout) : addRetiled(space.layout, id);
+  space.maximized = null;
+}
 function activateNewWorkspace(space) {
   if (!state.settings.workspaces.includes(space)) {
     state.settings.workspaces.push(space);
@@ -329,6 +339,35 @@ function setupTerminal(pane, element) {
   term.loadAddon(fit);
   term.open(element);
   applyTerminalAppearance(term);
+  const pasteText = text => {
+    if (term.options.disableStdin || !text) return;
+    const generation = entry.generation;
+    const perform = () => { if (!term.options.disableStdin && entry.generation === generation) { term.focus(); term.paste(text); } };
+    if (state.settings.multilinePasteGuard === true && /[\r\n]/.test(text)) {
+      if (dialog.open) { showNotice('Close the open dialog before pasting multiple lines.'); return; }
+      confirmAction('Paste multiple lines?', 'This will send multiple lines to the terminal.', perform);
+    } else perform();
+  };
+  element.addEventListener('paste', event => {
+    if (state.settings.multilinePasteGuard !== true || !/[\r\n]/.test(event.clipboardData?.getData('text/plain') || '')) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    pasteText(event.clipboardData.getData('text/plain'));
+  }, true);
+  element.addEventListener('mousedown', event => {
+    if (event.button !== 2) return;
+    if (term.hasSelection()) return;
+    event.stopImmediatePropagation();
+    if (state.settings.rightClick === 'paste') event.preventDefault();
+  }, true);
+  element.addEventListener('contextmenu', event => {
+    if (term.hasSelection()) return;
+    event.stopImmediatePropagation();
+    if (state.settings.rightClick !== 'paste') return;
+    event.preventDefault();
+    if (term.options.disableStdin) return;
+    if (!navigator.clipboard?.readText) { showNotice('Clipboard read unavailable. Use Ctrl+V or allow clipboard access. (E_CLIPBOARD)'); return; }
+    navigator.clipboard.readText().then(pasteText, () => showNotice('Could not read the clipboard. Use Ctrl+V or allow clipboard access. (E_CLIPBOARD)'));
+  }, true);
   installSelectionCopy(term, element, () => state.settings.copyOnSelection === true, showNotice);
   try {
     const webgl = new WebglAddon.WebglAddon();
@@ -336,6 +375,20 @@ function setupTerminal(pane, element) {
     term.loadAddon(webgl);
   } catch { /* xterm DOM renderer remains available */ }
   const entry = { term, fit, socket: null, pending: new DragBuffer(), owner: mockMode, generation: 0, replaying: false, replayEpoch: 0 };
+  term.onBell(() => {
+    if (entry.replaying) return;
+    if (state.settings.attentionAlert === 'visual') {
+      element.classList.remove('terminal-attention'); void element.offsetWidth; element.classList.add('terminal-attention');
+    } else if (state.settings.attentionAlert === 'bell') {
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        const audio = new AudioContext(), oscillator = audio.createOscillator(), gain = audio.createGain();
+        oscillator.frequency.value = 880; gain.gain.value = 0.04; oscillator.connect(gain); gain.connect(audio.destination);
+        oscillator.start(); oscillator.stop(audio.currentTime + 0.1); oscillator.onended = () => audio.close();
+      } catch { /* audio may be unavailable or blocked by the browser */ }
+    }
+  });
   // Historical color queries have already been answered; replying again sends
   // unsolicited escape sequences into the currently running program.
   for (const code of [10, 11]) term.parser.registerOscHandler(code, data => entry.replaying && data === '?');
@@ -1176,10 +1229,14 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
       <div class="settings-section-head"><strong>Terminal</strong></div>
       <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><button type="button" class="settings-custom" aria-controls="settings-scrollback" data-tooltip="Enter a custom scrollback value">Custom…</button><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
       <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
+      <div class="settings-row"><div><label for="settings-paste-guard"><strong>Multi-line paste guard</strong></label><small>Confirm before pasting multiple lines</small></div><label class="settings-switch"><input id="settings-paste-guard" type="checkbox" role="switch" aria-label="Multi-line paste guard"><span aria-hidden="true"></span></label></div>
+      <div class="settings-row"><label for="settings-right-click"><strong>Right-click</strong></label><select id="settings-right-click" aria-label="Right-click"><option value="menu">Menu</option><option value="paste">Paste</option></select></div>
+      <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
     </section>
     <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
       <div class="settings-section-head"><strong>Behavior</strong></div>
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
+      <div class="settings-row"><label for="settings-layout"><strong>Default layout preset</strong></label><select id="settings-layout" aria-label="Default layout preset"><option value="team">Team</option><option value="stack">Stack</option><option value="focus">Focus</option></select></div>
     </section>
     <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden><div class="settings-section-head"><strong>Shortcuts</strong></div></section>
     `;
@@ -1190,7 +1247,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     [...tabs.children].forEach((tab, i) => { tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1; });
     if (focus) tabs.children[index].focus();
   }
-  for (const [index, [label, icon]] of [['Appearance', 'theme'], ['Terminal', 'terminal'], ['Behavior', 'settings'], ['Shortcuts', 'keyboard']].entries()) {
+  for (const [index, [label, icon]] of [['Appearance', 'theme'], ['Terminal', 'terminal'], ['Behavior', 'behavior'], ['Shortcuts', 'keyboard']].entries()) {
     const tab = document.createElement('button'); tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-label', label); tab.dataset.tooltip = label;
     tab.append(svgIcon(icon)); tab.addEventListener('click', () => selectSection(index));
     tab.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight'].includes(event.key)) { event.preventDefault(); selectSection((index + (event.key === 'ArrowRight' ? 1 : -1) + sections.length) % sections.length, true); } });
@@ -1213,6 +1270,17 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   updateCursors();
   const scrollback = body.querySelector('#settings-scrollback'); scrollback.value = state.settings.scrollback || 5000;
   const copyOnSelection = body.querySelector('#settings-copy'); copyOnSelection.checked = state.settings.copyOnSelection === true;
+  const pasteGuard = body.querySelector('#settings-paste-guard'); pasteGuard.checked = state.settings.multilinePasteGuard === true;
+  const rightClick = body.querySelector('#settings-right-click'); rightClick.value = state.settings.rightClick === 'paste' ? 'paste' : 'menu';
+  const layout = body.querySelector('#settings-layout'); layout.value = ['team', 'stack', 'focus'].includes(state.settings.preset) ? state.settings.preset : 'team';
+  let attention = ['mute', 'visual', 'bell'].includes(state.settings.attentionAlert) ? state.settings.attentionAlert : 'mute';
+  const alerts = body.querySelector('.settings-alerts');
+  for (const value of ['mute', 'visual', 'bell']) {
+    const control = document.createElement('button'); control.type = 'button'; control.append(svgIcon(value)); control.setAttribute('aria-label', `${value} attention alert`); control.dataset.tooltip = `${value} attention alert`;
+    control.addEventListener('click', () => { attention = value; updateAlerts(); }); alerts.append(control);
+  }
+  function updateAlerts() { [...alerts.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['mute', 'visual', 'bell'][i] === attention))); }
+  updateAlerts();
   const exitConfirm = body.querySelector('#settings-exit'); exitConfirm.checked = state.settings.confirmExit !== false;
   const preview = body.querySelector('.settings-preview');
   const examplePane = state.panes.find(pane => target?.layout?.[pane.id]);
@@ -1256,6 +1324,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
     state.settings.fontFamily = family.value; state.settings.terminalPalette = palette.value; state.settings.cursorStyle = cursorStyle; state.settings.cursorBlink = blink.checked;
     state.settings.confirmExit = exitConfirm.checked; state.settings.copyOnSelection = copyOnSelection.checked;
+    state.settings.multilinePasteGuard = pasteGuard.checked; state.settings.rightClick = rightClick.value; state.settings.attentionAlert = attention; state.settings.preset = layout.value;
     for (const entry of terminals.values()) entry.term.options.scrollback = state.settings.scrollback;
     applyTheme(selectedTheme); updateTabs(); requestAnimationFrame(fitAll);
   }, { once: true });
