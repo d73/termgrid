@@ -3,6 +3,7 @@ import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile } from './grid.js';
+import { suggestAgentName } from './agent-name.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -40,6 +41,29 @@ function svgIcon(name) {
   path.setAttribute('d', icons[name]);
   svg.append(path);
   return svg;
+}
+
+// Match localhost-dashboard's agent badges in the agent picker.
+function agentBadge(role) {
+  const badge = document.createElement('span');
+  badge.className = 'agent-badge';
+  badge.dataset.role = role;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const paths = { codex: "M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.07 6.07 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9 5.98 5.98 0 0 0 4.5 2.01 6.06 6.06 0 0 0 5.77-4.2 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.73-7.08Zm-9.02 12.61a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5Zm-9.66-4.13a4.47 4.47 0 0 1-.54-3.01l.14.08 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06l-4.84 2.79a4.5 4.5 0 0 1-6.13-1.64ZM2.34 7.9a4.49 4.49 0 0 1 2.37-1.97V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0l-4.83-2.79A4.5 4.5 0 0 1 2.34 7.9Zm16.6 3.85-5.84-3.37 2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.5 4.5 0 0 1-.68 8.11v-5.68a.79.79 0 0 0-.4-.69Zm2.01-3.02-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.68ZM8.31 12.86l-2.02-1.16a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.4.68v6.72Zm1.1-2.37 2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5v-3Z", antigravity: "M12 2C12.9 7.4 16.6 11.1 22 12C16.6 12.9 12.9 16.6 12 22C11.1 16.6 7.4 12.9 2 12C7.4 11.1 11.1 7.4 12 2Z" };
+  if (role === 'claude') {
+    svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2.4'); svg.setAttribute('stroke-linecap', 'round');
+    for (const coords of [[12,3,12,21],[3,12,21,12],[5.6,5.6,18.4,18.4],[18.4,5.6,5.6,18.4]]) {
+      const line = document.createElementNS(svg.namespaceURI, 'line');
+      ['x1','y1','x2','y2'].forEach((name, i) => line.setAttribute(name, coords[i])); svg.append(line);
+    }
+  } else {
+    svg.setAttribute('fill', 'currentColor');
+    const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', paths[role]); svg.append(path);
+  }
+  badge.append(svg); return badge;
 }
 
 function setHealth(label, disconnected = false) {
@@ -703,10 +727,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
       error.textContent = message; confirm.disabled = Boolean(message);
     }
     function suggest() {
-      const stem = (workspace().name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 22) || 'team') + '-' + selectedRole[2];
-      let candidate = stem, n = 2;
-      while (existingNames.has(candidate) || state.panes.some(p => p.id === `agent-${candidate}`)) candidate = `${stem}-${n++}`;
-      name.value = candidate; validate();
+      name.value = suggestAgentName(state.panes, selectedRole[0], workspace().name); validate();
     }
     function select(index, focus = false) {
       selectedRole = options[index];
@@ -717,7 +738,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     options.forEach(([value, label, icon], index) => {
       const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card'; card.setAttribute('role', 'radio');
       card.setAttribute('aria-label', label); card.dataset.tooltip = `Create a new ${label} agent pane`;
-      const glyph = document.createElement('span'); glyph.className = 'role-icon'; glyph.dataset.role = icon; glyph.append(svgIcon(icon));
+      const glyph = agentBadge(value);
       card.append(glyph, document.createTextNode(label)); card.addEventListener('click', () => select(index));
       card.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); select((index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + options.length) % options.length, true); } });
       picker.append(card);
