@@ -30,10 +30,10 @@ def make_default_panes(project_root, env=None):
         }
     ]
     for pane_id, title, role, name in [
-        ("claude", "Claude", "claude", "t-claude"),
-        ("agy", "Agy", "antigravity", "t-agy"),
-        ("codex-1", "Codex 1", "codex", "t-c1"),
-        ("codex-2", "Codex 2", "codex", "t-c2"),
+        ("claude", "Claude", "claude", "claude"),
+        ("agy", "Agy", "antigravity", "agy"),
+        ("codex-1", "Codex 1", "codex", "c1"),
+        ("codex-2", "Codex 2", "codex", "c2"),
     ]:
         command = [str(agent_python), str(wrapper), role, "--label", title, "--name", name]
         if role == "codex":
@@ -68,10 +68,10 @@ def portable_default_panes():
         }
     ]
     for pane_id, title, role, name in [
-        ("claude", "Claude", "claude", "t-claude"),
-        ("agy", "Agy", "antigravity", "t-agy"),
-        ("codex-1", "Codex 1", "codex", "t-c1"),
-        ("codex-2", "Codex 2", "codex", "t-c2"),
+        ("claude", "Claude", "claude", "claude"),
+        ("agy", "Agy", "antigravity", "agy"),
+        ("codex-1", "Codex 1", "codex", "c1"),
+        ("codex-2", "Codex 2", "codex", "c2"),
     ]:
         command = [
             "${APP}/_bootstrap/python.exe",

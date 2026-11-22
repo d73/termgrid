@@ -58,7 +58,7 @@ class DefaultPaneTests(unittest.TestCase):
             self.assertTrue(all(p["ptyBridge"] for p in panes[1:]))
             self.assertEqual(panes[1]["command"][1], str((agent / "wrapper.py").resolve()))
             self.assertEqual(panes[3]["command"][-3:], ["--", "--no-daemon", "--approve-for-me"])
-            expected = ["t-claude", "t-agy", "t-c1", "t-c2"]
+            expected = ["claude", "agy", "c1", "c2"]
             for defaults in (panes, portable_default_panes()):
                 self.assertEqual([p["command"][p["command"].index("--name") + 1] for p in defaults[1:]], expected)
                 for pane in defaults[1:]:
