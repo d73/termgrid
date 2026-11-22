@@ -9,6 +9,26 @@ from pathlib import Path
 from backend.worker_setup import _write
 
 
+def auto_tile(ids):
+    """Match static/grid.js autoRetile for panes in reading order."""
+    count = len(ids)
+    if not count:
+        return {}
+    cols = count if count <= 3 else 2 if count == 4 else 3 if count <= 6 else 4
+    rows = (count + cols - 1) // cols
+    result, index = {}, 0
+    for row in range(rows):
+        row_count = min(cols, count - index)
+        y = row * 3 if count > 16 else row * 12 // rows
+        height = 3 if count > 16 else (row + 1) * 12 // rows - y
+        for col in range(row_count):
+            row_cols = 4 if count > 16 else row_count
+            x = col * 12 // row_cols
+            result[ids[index]] = {'x': x, 'y': y, 'w': (col + 1) * 12 // row_cols - x, 'h': height}
+            index += 1
+    return result
+
+
 def expand_config(config):
     """Expand human-friendly templates and grids into the original full form."""
     templates = config.get('templates', {})
@@ -57,6 +77,13 @@ def expand_config(config):
 
     spaces = copy.deepcopy(config['workspaces'])
     for space in spaces:
+        if isinstance(space, dict) and 'panes' in space:
+            if 'layout' in space or 'grid' in space:
+                raise ValueError('Workspace must use only one layout form')
+            ids = space.pop('panes')
+            if not isinstance(ids, list) or len(ids) > 32 or not all(isinstance(i, str) and i for i in ids) or len(ids) != len(set(ids)):
+                raise ValueError('Invalid workspace pane list')
+            space['layout'] = auto_tile(ids)
         if not isinstance(space, dict) or 'grid' not in space:
             continue
         if 'layout' in space:

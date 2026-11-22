@@ -77,37 +77,27 @@
   "workspaces": [
     {
       "name": "Orchestrators",
-      "grid": [
-        [
-          "claude",
-          "agy"
-        ]
+      "panes": [
+        "claude",
+        "agy"
       ]
     },
     {
       "name": "Codex Workers 1",
-      "grid": [
-        [
-          "c1",
-          "c2"
-        ],
-        [
-          "c3",
-          "c4"
-        ]
+      "panes": [
+        "c1",
+        "c2",
+        "c3",
+        "c4"
       ]
     },
     {
       "name": "Codex Workers 2",
-      "grid": [
-        [
-          "c5",
-          "c6"
-        ],
-        [
-          "c7",
-          "c8"
-        ]
+      "panes": [
+        "c5",
+        "c6",
+        "c7",
+        "c8"
       ]
     }
   ]

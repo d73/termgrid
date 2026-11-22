@@ -1,11 +1,12 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from backend.default_panes import make_default_panes
-from backend.instance_config import apply_instance_config, expand_config
+from backend.instance_config import apply_instance_config, auto_tile, expand_config
 from backend.launch_entry import apply_config
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +22,17 @@ class InstanceConfigTests(unittest.TestCase):
         compact = json.loads((ROOT / 'ai-config.json').read_text())
         legacy = json.loads((ROOT / 'tests/fixtures/ai-config-legacy.json').read_text())
         self.assertEqual(expand_config(compact), expand_config(legacy))
+
+    def test_automatic_tiling_matches_browser_for_all_supported_counts(self):
+        script = '''import { autoRetile } from './static/grid.js';
+const result = [];
+for (let n = 0; n <= 32; n++) {
+  const layout = Object.fromEntries(Array.from({length:n}, (_, i) => [`p${i}`, {x:0, y:i, w:3, h:3}]));
+  result.push(autoRetile(layout));
+}
+console.log(JSON.stringify(result));'''
+        browser = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=ROOT, text=True))
+        self.assertEqual(browser, [auto_tile([f'p{i}' for i in range(n)]) for n in range(33)])
 
     def test_templates_and_grid_reject_invalid_input(self):
         config = json.loads((ROOT / 'ai-config.json').read_text())
@@ -39,7 +51,7 @@ class InstanceConfigTests(unittest.TestCase):
         self.assertFalse(pane['autoStart'])
         self.assertEqual(spaces[-1]['layout']['extra'], {'x': 0, 'y': 0, 'w': 12, 'h': 12})
         config = json.loads((ROOT / 'ai-config.json').read_text())
-        config['workspaces'][1]['grid'] = [['c1', 'c1']]
+        config['workspaces'][1]['panes'] = ['c1', 'c1']
         with self.assertRaises(ValueError):
             expand_config(config)
 
@@ -74,7 +86,7 @@ class InstanceConfigTests(unittest.TestCase):
             (data / 'panes.json').write_text(json.dumps(make_default_panes(ROOT)))
             (data / 'settings.json').write_text(json.dumps({'workspaces': []}))
             config = json.loads((ROOT / 'ai-config.json').read_text())
-            config['workspaces'][0]['grid'] = [['claude', 'claude']]
+            config['workspaces'][0]['panes'] = ['claude', 'claude']
             config_path = data / 'bad.json'
             config_path.write_text(json.dumps(config))
             before = (data / 'panes.json').read_bytes(), (data / 'settings.json').read_bytes()
