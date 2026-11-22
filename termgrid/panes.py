@@ -43,8 +43,12 @@ class Pane:
     def snapshot(self):
         result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
         command = self.definition.get("command", [])
-        if "--name" in command and command.index("--name") + 1 < len(command):
+        if self.definition.get("role") != "shell" and "--name" in command and command.index("--name") + 1 < len(command):
             result["agentName"] = command[command.index("--name") + 1]
+        if self.definition.get("role") == "shell" and self.definition.get("shellType"):
+            result["shellConfig"] = {"shell": self.definition["shellType"], "cwd": self.definition["cwd"],
+                                     "command": self.definition.get("startupCommand", ""),
+                                     "autoStart": self.definition.get("autoStart", False)}
         return result
 
     def start(self, *, input_gate_held=False):
