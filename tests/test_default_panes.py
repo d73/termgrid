@@ -12,6 +12,30 @@ TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
 
 
 class DefaultPaneTests(unittest.TestCase):
+    def test_create_agent_saves_unique_valid_definition(self):
+        import asyncio
+        from fastapi import HTTPException
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            old_data, old_root, old_panes = service.DATA, service.ROOT, service.PANES
+            service.DATA = service.ROOT = Path(tmp)
+            service.PANES = {}
+            try:
+                (service.DATA / 'panes.json').write_text('[]', encoding='utf-8')
+                with patch.dict('os.environ', {'TERMGRID_AGENTCHATTR_DIR': tmp}):
+                    result = asyncio.run(service.create_agent_pane({'role': 'codex', 'name': 't-c3'}))
+                self.assertEqual(result['pane']['id'], 'agent-t-c3')
+                saved = json.loads((service.DATA / 'panes.json').read_text(encoding='utf-8'))
+                self.assertEqual(saved[0]['command'][saved[0]['command'].index('--name') + 1], 't-c3')
+                self.assertEqual(saved[0]['role'], 'codex')
+                self.assertIn('agent-t-c3', service.PANES)
+                for request, expected in (({'role': 'codex', 'name': 't-c3'}, 409), ({'role': 'codex', 'name': '../bad'}, 400), ({'role': 'shell', 'name': 'abc'}, 400)):
+                    with self.assertRaises(HTTPException) as raised:
+                        asyncio.run(service.create_agent_pane(request))
+                    self.assertEqual(raised.exception.status_code, expected)
+                self.assertEqual(json.loads((service.DATA / 'panes.json').read_text(encoding='utf-8')), saved)
+            finally:
+                service.DATA, service.ROOT, service.PANES = old_data, old_root, old_panes
+
     def test_default_definitions_use_wrappers_and_are_created_once(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             root = Path(tmp) / "termgrid"
