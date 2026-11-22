@@ -6,6 +6,7 @@ import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile, add
 import { MAX_AGENT_NAME, suggestAgentName } from './agent-name.js';
 import { paneChoices } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
+import { installSelectionCopy } from './selection-copy.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -297,6 +298,7 @@ function setupTerminal(pane, element) {
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(element);
+  installSelectionCopy(term, element, () => state.settings.copyOnSelection === true, showNotice);
   try {
     const webgl = new WebglAddon.WebglAddon();
     webgl.onContextLoss(() => webgl.dispose());
@@ -1041,6 +1043,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
         <div class="settings-stepper"><button type="button" data-adjust="-1" aria-label="Decrease font size" data-tooltip="Decrease font size">−</button><span><input id="settings-font" aria-label="Terminal font size" type="number" min="10" max="32" step="1" required> px</span><button type="button" data-adjust="1" aria-label="Increase font size" data-tooltip="Increase font size">+</button></div></div>
       <div class="settings-preview" aria-live="polite"></div>
       <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
+      <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
     </section>
     <section class="settings-section settings-workspace" aria-label="Current workspace">
@@ -1054,6 +1057,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   const name = body.querySelector('#settings-name'); name.value = target?.name || ''; name.disabled = !target;
   const workspaceSection = body.querySelector('.settings-workspace'); workspaceSection.hidden = !target;
   body.querySelector('.settings-active').textContent = target ? `Active tab: ${target.name}` : '';
+  const copyOnSelection = body.querySelector('#settings-copy'); copyOnSelection.checked = state.settings.copyOnSelection === true;
   const exitConfirm = body.querySelector('#settings-exit'); exitConfirm.checked = state.settings.confirmExit !== false;
   const preview = body.querySelector('.settings-preview');
   const examplePane = state.panes.find(pane => target?.layout?.[pane.id]);
@@ -1100,7 +1104,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     form.removeEventListener('submit', validate); body.classList.remove('settings-fields'); dialog.classList.remove('settings-dialog'); close.remove(); save.textContent = 'Confirm'; save.classList.remove('settings-save');
     if (dialog.returnValue !== 'confirm') return;
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
-    state.settings.confirmExit = exitConfirm.checked;
+    state.settings.confirmExit = exitConfirm.checked; state.settings.copyOnSelection = copyOnSelection.checked;
     for (const entry of terminals.values()) { entry.term.options.fontSize = state.settings.fontSize; entry.term.options.scrollback = state.settings.scrollback; }
     if (target) target.name = name.value.trim();
     applyTheme(selectedTheme); updateTabs(); requestAnimationFrame(fitAll);
