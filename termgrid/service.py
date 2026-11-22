@@ -446,7 +446,9 @@ async def create_shell_pane(body, pane_id=None):
         raise HTTPException(400, "Selected shell is not installed")
     args = [shell["executable"]]
     if shell_id == "cmd":
-        args += ["/d", "/q", "/k"] + ([command] if command else [])
+        # The bootstrap passes the raw command after /s /k so cmd, rather than
+        # Python's argv quoting, interprets embedded quotes and shell syntax.
+        args += ["/d", "/s", "/q", "/k"]
     else:
         args += ["-NoExit"] + (["-Command", command] if command else [])
     path = DATA / "panes.json"
@@ -469,6 +471,11 @@ async def create_shell_pane(body, pane_id=None):
                 raise HTTPException(409, "Pane is busy; retry after the current operation")
         definition.update({"title": name.strip(), "command": args, "shellType": shell_id,
                            "startupCommand": command, "cwd": str(Path(cwd).resolve()), "autoStart": auto_start})
+        environment = dict(definition.get("env", {}))
+        environment.pop("TERMGRID_CMD_RAW", None)
+        if shell_id == "cmd" and command:
+            environment["TERMGRID_CMD_RAW"] = command
+        definition["env"] = environment
         temporary = None
         try:
             with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:

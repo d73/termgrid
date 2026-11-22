@@ -84,7 +84,10 @@ class Pane:
             environment = os.environ.copy()
             environment.pop("TERMGRID_BRIDGE_PORT", None)
             environment.pop("TERMGRID_BRIDGE_TOKEN", None)
+            environment.pop("TERMGRID_CMD_RAW", None)
             environment.update(self.definition.get("env", {}))
+            if self.definition.get("role") != "shell" or self.definition.get("shellType") != "cmd":
+                environment.pop("TERMGRID_CMD_RAW", None)
             environment["TERM"] = "xterm-256color"
             prepend = self.definition.get("pathPrepend", [])
             if prepend:

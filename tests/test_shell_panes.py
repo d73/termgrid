@@ -26,7 +26,8 @@ class ShellPaneTests(unittest.TestCase):
                 result = asyncio.run(service.create_agent_pane({'kind': 'shell', 'name': ' Build ', 'shell': 'cmd', 'cwd': tmp, 'command': 'echo hello world', 'autoStart': True}))
             saved = json.loads((root / 'panes.json').read_text(encoding='utf-8'))
             self.assertEqual(saved[0]['title'], 'Build')
-            self.assertEqual(saved[0]['command'], ['C:/Windows/System32/cmd.exe', '/d', '/q', '/k', 'echo hello world'])
+            self.assertEqual(saved[0]['command'], ['C:/Windows/System32/cmd.exe', '/d', '/s', '/q', '/k'])
+            self.assertEqual(saved[0]['env']['TERMGRID_CMD_RAW'], 'echo hello world')
             self.assertTrue(saved[0]['autoStart'])
             self.assertEqual(result['pane']['status'], 'stopped')
             self.assertIsNone(service.PANES[result['pane']['id']].process)
@@ -90,6 +91,36 @@ class ShellPaneTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('TERMGRID_TEST_CONPTY') == '1', 'isolated ConPTY test only')
 class ShellExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cmd_startup_command_with_quoted_path(self):
+        marker = 'TERMGRID_QUOTED_PATH_PROBE_382'
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            target = Path(tmp) / 'quoted path.txt'
+            target.write_text(marker, encoding='utf-8')
+            old_data, old_panes = service.DATA, service.PANES
+            service.DATA, service.PANES = Path(tmp), {}
+            try:
+                (service.DATA / 'panes.json').write_text('[]', encoding='utf-8')
+                created = await service.create_shell_pane({'name': 'Quoted', 'shell': 'cmd', 'cwd': tmp, 'command': f'type "{target}" & echo %TERMGRID_GENERIC_TEST_VALUE%'})
+                pane = service.PANES[created['pane']['id']]
+                queue = asyncio.Queue(maxsize=512)
+                pane.clients.add(queue)
+                try:
+                    with patch.dict(os.environ, {'TERMGRID_GENERIC_TEST_VALUE': 'TERMGRID_ENV_EXPANDED_492'}):
+                        pane.start()
+                    async def find_output():
+                        output = b''
+                        while marker.encode() not in output or b'TERMGRID_ENV_EXPANDED_492' not in output:
+                            kind, value = await queue.get()
+                            if kind == 'bytes': output += value
+                            if kind == 'exit': self.fail('Shell exited before quoted-path output')
+                    await asyncio.wait_for(find_output(), 15)
+                finally:
+                    pane.stop()
+                    if pane.job: pane.job.close()
+                    if pane.reader: await asyncio.to_thread(pane.reader.join, 5)
+            finally:
+                service.DATA, service.PANES = old_data, old_panes
+
     async def test_installed_shells_execute_startup_command(self):
         marker = 'TERMGRID_SHELL_PROBE_729'
         shells = service.available_shells()

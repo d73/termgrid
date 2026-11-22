@@ -77,7 +77,7 @@ class ProfileIsolationTests(unittest.TestCase):
                     req = Request(base + route, data=json.dumps(value).encode(), method=method, headers=headers)
                     with OPENER.open(req, timeout=15) as response: return json.load(response)
                 options = {'kind': 'shell', 'name': 'Test shell', 'shell': 'cmd', 'cwd': tmp,
-                           'command': 'echo TERMGRID_API_PROBE', 'autoStart': False}
+                           'command': 'echo TERMGRID_API_PROBE', 'autoStart': True}
                 created = request('POST', '/api/panes', options)['pane']
                 pane_id = created['id']
                 self.assertEqual(created['status'], 'stopped')
@@ -88,6 +88,22 @@ class ProfileIsolationTests(unittest.TestCase):
                 self.assertEqual(updated['title'], 'Updated shell')
                 saved = json.loads(Path(tmp, 'panes.json').read_text(encoding='utf-8'))
                 self.assertEqual(saved[0]['title'], 'Updated shell')
+                settings = {'version': 1, 'workspaces': [{'id': 'workspace', 'name': 'Test', 'layout': {pane_id: {'x': 0, 'y': 0, 'w': 12, 'h': 12}}}]}
+                request('PUT', '/api/settings', {'settings': settings})
+                stopped = subprocess.run([sys.executable, '-m', 'termgrid.control', 'stop', '--force'], cwd=ROOT, env=env,
+                                         capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+                self.assertEqual(stopped.returncode, 0, stopped.stderr.decode(errors='replace'))
+                process.wait(timeout=10)
+                process = subprocess.Popen([sys.executable, '-m', 'termgrid.service'], cwd=ROOT, env=env,
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                           creationflags=subprocess.CREATE_NO_WINDOW)
+                deadline = time.monotonic() + 20
+                while not ready(port) and time.monotonic() < deadline: time.sleep(.1)
+                self.assertTrue(ready(port), 'Server should restart')
+                with OPENER.open(base + '/api/bootstrap', timeout=3) as response: restored = json.load(response)
+                self.assertEqual(restored['panes'][0]['status'], 'running')
+                self.assertEqual(restored['panes'][0]['title'], 'Updated shell')
+                self.assertIn(pane_id, restored['settings']['workspaces'][0]['layout'])
             finally:
                 if process.poll() is None:
                     subprocess.run([sys.executable, '-m', 'termgrid.control', 'stop', '--force'], cwd=ROOT, env=env,
