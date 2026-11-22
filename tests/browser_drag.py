@@ -48,8 +48,15 @@ try:
         page.get_by_role("button", name="Launcher", exact=True).click()
         assert page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").is_disabled()
         page.get_by_role("button", name="Team A").click()
+        terminal = page.locator('[data-pane="claude"] .xterm-helper-textarea')
+        terminal.focus()
+        terminal.evaluate("e => { window.terminalKeys = []; e.addEventListener('keydown', event => window.terminalKeys.push(event.code)); }")
         page.keyboard.press("Alt+Shift+R")
         assert page.locator(".notice-text").inner_text() == "Retiled 4 panes"
+        assert "KeyR" not in page.evaluate("window.terminalKeys")
+        terminal.focus()
+        page.keyboard.press("A")
+        assert "KeyA" in page.evaluate("window.terminalKeys")
         page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
         page.get_by_role("button", name="Undo", exact=True).click()
         assert page.locator('[data-pane="claude"].maximized').count() == 1

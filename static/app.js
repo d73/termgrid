@@ -627,10 +627,11 @@ function retile() {
 }
 document.querySelector('[data-action="retile"]').addEventListener('click', retile);
 document.addEventListener('keydown', event => {
-  if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !event.repeat && !dialog.open) {
-    event.preventDefault(); retile();
+  if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !dialog.open) {
+    event.preventDefault(); event.stopPropagation();
+    if (!event.repeat) retile();
   }
-});
+}, true);
 
 document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
   promptName('Name workspace', '', name => {
