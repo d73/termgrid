@@ -40,6 +40,9 @@ scripts stop only a server that proves ownership using its per-instance control 
 
 The data directory defaults to `data/` and may be changed with `TERMGRID_DATA_DIR`.
 Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
+Settings separates global theme, terminal font, scrollback and exit confirmation from
+the current workspace name and removal. Save applies the edited settings; confirming
+workspace removal removes that tab immediately, while its panes remain available to reopen.
 Adding or removing a pane automatically retiles its workspace. Moving a pane between
 workspace tabs retiles both the source and destination, preserving the other panes'
 reading order and clearing any maximized pane. Manual movement within a workspace
