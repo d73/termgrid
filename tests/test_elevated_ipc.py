@@ -5,6 +5,8 @@ import unittest
 import _winapi
 import importlib.util
 import queue
+import re
+import shutil
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -107,7 +109,7 @@ class ElevatedIpcTests(unittest.TestCase):
         spec.loader.exec_module(module)
         class FakeProcess:
             def __init__(self):
-                self.lines = iter(['TERMGRID_ADMIN_TRUE\r\n'])
+                self.lines = iter(['\x1b]0;console title\x1b\\TERMGRID_ADMIN_TRUE\r\n'])
             def read(self, _size):
                 try:
                     return next(self.lines)
@@ -129,6 +131,16 @@ class ElevatedIpcTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec('winpty'), 'pywinpty is required for the ConPTY round-trip')
     def test_helper_pty_roundtrip_without_uac(self):
         from backend.elevated_process import ElevatedProcess
+        from backend.elevated_helper import require_elevation
+        try:
+            require_elevation()
+        except PermissionError:
+            pass
+        else:
+            self.skipTest('normal-token assertion requires a non-elevated test process')
+        powershell = shutil.which('powershell.exe')
+        if not powershell:
+            self.skipTest('PowerShell is required to verify the shell token')
         children = []
         def launch(address):
             exe = getattr(sys, '_base_executable', sys.executable)
@@ -156,6 +168,20 @@ class ElevatedIpcTests(unittest.TestCase):
             text = ''
             while 'termgrid_admin_roundtrip' not in text:
                 text += output.get(timeout=10)
+            expression = ("$p=[Security.Principal.WindowsPrincipal]"
+                          "[Security.Principal.WindowsIdentity]::GetCurrent();"
+                          "'TERMGRID_NORMAL_TOKEN=' + $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)")
+            process.write(subprocess.list2cmdline([powershell, '-NoProfile', '-Command', expression]) + '\r')
+            text = ''
+            while True:
+                plain = re.sub(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)', '', text)
+                plain = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', plain)
+                if re.search(r'(?m)^TERMGRID_NORMAL_TOKEN=False\s*$', plain):
+                    break
+                try:
+                    text += output.get(timeout=10)
+                except queue.Empty:
+                    self.fail(f'Normal token check did not finish: {text!r}')
             process.setwinsize(25, 80)
             process.close(force=True)
             self.assertEqual(children[0].wait(timeout=10), 0)

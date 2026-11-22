@@ -22,6 +22,11 @@ from backend.elevated_process import ElevatedProcess
 from backend.elevated_helper import require_elevation
 
 
+def plain_terminal(text):
+    text = re.sub(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)', '', text)
+    return re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', text)
+
+
 def refusal_test_unavailable():
     try:
         require_elevation()
@@ -107,7 +112,7 @@ def main():
             if chunk is None:
                 break
             output += chunk
-            plain = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output)
+            plain = plain_terminal(output)
             if re.search(r'(?m)^TERMGRID_ADMIN_TRUE\s*$', plain):
                 print('PASS: the shell reports an administrator token.')
                 break
@@ -115,7 +120,7 @@ def main():
                 raise RuntimeError('The launched shell is not an administrator')
         else:
             raise RuntimeError('Timed out waiting for the shell token check')
-        if not re.search(r'(?m)^TERMGRID_ADMIN_TRUE\s*$', re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output)):
+        if not re.search(r'(?m)^TERMGRID_ADMIN_TRUE\s*$', plain_terminal(output)):
             raise RuntimeError('Shell ended without reporting its administrator token')
     finally:
         if process:
