@@ -99,6 +99,15 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-fields { display:grid; gap:12px; }
 .settings-section { display:grid; gap:12px; padding:14px; border:1px solid var(--border); border-radius:9px; background:var(--bg); }
 .settings-section[hidden] { display:none; }
+.settings-reset-confirm[hidden] { display:none; }
+.settings-reset-confirm { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.settings-utility-status:empty { display:none; }
+.settings-utility-status { color:var(--muted); font-size:12px; }
+.settings-utilities { display:flex; gap:4px; margin-right:auto; }
+.settings-utilities svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.settings-shortcuts { display:grid; grid-template-columns:auto 1fr; gap:10px 14px; margin:0; align-items:center; font-size:12px; }
+.settings-shortcuts dd { margin:0; }
+.settings-shortcuts kbd { display:inline-block; padding:2px 4px; border:1px solid var(--border); border-radius:4px; font:inherit; }
 .settings-tabs, .settings-cursors, .settings-alerts { display:flex; gap:6px; }
 .settings-font-row { display:flex; align-items:end; gap:12px; flex-wrap:wrap; }
 .settings-font-row > label, .settings-font-row > div { display:grid; gap:5px; }
