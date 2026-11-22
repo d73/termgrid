@@ -3,6 +3,11 @@
 import sys
 import os
 
+if len(sys.argv) > 1 and sys.argv[1] == "--elevated-helper":
+    from backend.elevated_helper import main
+    main(sys.argv[2:])
+    raise SystemExit(0)
+
 if len(sys.argv) > 1 and sys.argv[1] == "--control":
     config = os.environ.pop("TERMGRID_LAUNCH_CONFIG", None)
     if config:

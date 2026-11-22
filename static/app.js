@@ -38,6 +38,7 @@ const icons = {
   close: 'M5 5l14 14 M19 5L5 19',
   trash: 'M4 7h16 M9 7V4h6v3 M7 7l1 13h8l1-13 M10 10v7 M14 10v7',
   settings: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  shield: 'M12 3l7 3v5c0 4.5-2.7 7.5-7 10-4.3-2.5-7-5.5-7-10V6z M12 3v18',
   theme: 'M12 3a9 9 0 1 0 9 9H12z M12 3v9h9A9 9 0 0 0 12 3z',
   keyboard: 'M3 6h18v12H3z M6 9h1 M10 9h1 M14 9h1 M18 9h1 M6 12h1 M10 12h1 M14 12h1 M18 12h1 M8 15h8',
   behavior: 'M4 7h16 M4 17h16 M8 4v6 M16 14v6',
@@ -786,6 +787,9 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
     const autoStart = document.createElement('input'); autoStart.type = 'checkbox'; autoStart.checked = editedPane?.shellConfig?.autoStart === true;
     autoLabel.append(autoStart, document.createTextNode(' Start automatically when TermGrid starts')); body.append(autoLabel);
     if (other) autoLabel.hidden = true;
+    const adminLabel = document.createElement('label'); adminLabel.className = 'shell-autostart';
+    const elevated = document.createElement('input'); elevated.type = 'checkbox'; elevated.checked = editedPane?.shellConfig?.elevated === true;
+    adminLabel.append(elevated, document.createTextNode(' Run as administrator '), svgIcon('shield')); body.append(adminLabel); adminLabel.hidden = other;
     const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = editedPane ? 'Save' : 'Create & start'; confirm.disabled = !shell.options.length;
     if (!shell.options.length) { const error = document.createElement('p'); error.textContent = 'No supported shell was found. Install Command Prompt or PowerShell and restart.'; body.append(error); }
     if (editedPane) { const hint = document.createElement('small'); hint.textContent = 'Changes apply when this pane is next started.'; body.append(hint); }
@@ -802,7 +806,7 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
       form.removeEventListener('submit', validate); form.removeEventListener('keydown', submitOnEnter); const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
       try {
         if (result !== 'confirm') return;
-        const options = { name: name.value.trim(), shell: shell.value, cwd: cwd.value, command: command.value, autoStart: autoStart.checked, other };
+        const options = { name: name.value.trim(), shell: shell.value, cwd: cwd.value, command: command.value, autoStart: autoStart.checked, elevated: !other && elevated.checked, other };
         if (editedPane) {
           const updated = await transport.updateShell(editedPane.id, options); Object.assign(editedPane, updated.pane);
           const tile = tiles.get(editedPane.id);
@@ -814,7 +818,12 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
         }
         const created = await transport.createShell(options);
         const pane = created.pane; state.panes.push(pane);
-        const started = await transport.action(pane.id, 'start');
+        let started;
+        try { started = await transport.action(pane.id, 'start'); }
+        catch (error) {
+          if (options.elevated) { addPaneToWorkspace(targetWorkspace, pane.id); activateNewWorkspace(targetWorkspace); scheduleSave(); render(); }
+          throw error;
+        }
         if (started?.pane) Object.assign(pane, started.pane); else pane.status = 'running';
         addPaneToWorkspace(targetWorkspace, pane.id); activateNewWorkspace(targetWorkspace); scheduleSave(); render();
       } catch (error) { showNotice(error.message || 'Could not add terminal. Try again. (E_PANE_CREATE)'); }
@@ -848,6 +857,9 @@ function tileFor(pane) {
   status.dataset.status = pane.status || 'unknown';
   status.setAttribute('role', 'img'); status.setAttribute('aria-label', pane.status || 'unknown');
   head.append(icon, title, readOnly, status);
+  if (pane.administrator === true) {
+    const shield = svgIcon('shield'); shield.classList.add('admin-badge'); shield.dataset.tooltip = 'Administrator terminal'; shield.setAttribute('role', 'img'); shield.setAttribute('aria-label', 'Administrator terminal'); shield.removeAttribute('aria-hidden'); head.append(shield);
+  }
   head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
   if (pane.role === 'shell' && pane.shellConfig) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), pane)));
   if (pane.status === 'running') {
