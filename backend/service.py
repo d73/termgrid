@@ -790,7 +790,14 @@ def main():
     if sys.stdout is None or sys.stderr is None:
         stream = (DATA / "termgrid.log").open("a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = stream
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False))
+    # Windows Proactor can fail to detach a reset socket, leaving wait_closed()
+    # stuck forever. TermGrid does not use asyncio subprocesses; the selector
+    # loop avoids that broken transport. Bound the drain as a further safeguard.
+    server = uvicorn.Server(uvicorn.Config(
+        app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False,
+        loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
+        timeout_graceful_shutdown=5,
+    ))
 
     def SHUTDOWN():
         return setattr(server, "should_exit", True)
