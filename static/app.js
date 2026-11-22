@@ -281,7 +281,7 @@ function closeWorkspace(space) {
       };
     }
   };
-  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Panes remain available from Add pane.', remove, 'Close tab');
+  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Panes remain available from Add pane.', remove, 'Close tab', true);
   else remove();
 }
 
@@ -399,13 +399,21 @@ function flush(id) {
   }
 }
 
-function confirmAction(title, message, action, destructiveLabel = null) {
+function confirmAction(title, message, action, destructiveLabel = null, enterConfirms = false) {
   dialog.querySelector('.dialog-title').textContent = title;
   dialog.querySelector('.dialog-body').textContent = message;
   const confirm = dialog.querySelector('.dialog-actions [value="confirm"]');
+  const onKeydown = event => {
+    if (event.key === 'Enter' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      dialog.querySelector('form').requestSubmit(confirm);
+    }
+  };
+  if (enterConfirms) dialog.addEventListener('keydown', onKeydown);
   if (destructiveLabel) { confirm.textContent = destructiveLabel; confirm.classList.add('destructive-action'); }
   dialog.returnValue = '';
   dialog.addEventListener('close', async function onClose() {
+    dialog.removeEventListener('keydown', onKeydown);
     if (destructiveLabel) { confirm.textContent = 'Confirm'; confirm.classList.remove('destructive-action'); }
     if (dialog.returnValue === 'confirm') {
       try { await action(); }
