@@ -81,7 +81,11 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .agent-picker { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
 .agent-card { display:grid; place-items:center; gap:5px; padding:12px; background:var(--control); border:1px solid var(--border); border-radius:8px; }
 .agent-card[aria-checked=true] { border-color:var(--accent); outline:1px solid var(--accent); }
-.agent-card svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; }
+.agent-badge { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; color:#fff; }
+.agent-badge[data-role=claude] { background:#da7756; }
+.agent-badge[data-role=codex] { background:#10a37f; }
+.agent-badge[data-role=antigravity] { background:linear-gradient(135deg, #4285f4 0%, #00bfa5 100%); }
+.agent-badge svg { width:19px; height:19px; }
 .agent-preview { color:var(--muted); }
 .agent-error { color:var(--danger); }
 .agent-reopen { display:flex; flex-wrap:wrap; align-items:center; gap:6px; border-top:1px solid var(--border); padding-top:10px; }
