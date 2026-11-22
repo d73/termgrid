@@ -53,7 +53,7 @@ def main():
                                 '--no-input', '--require-hashes', '--only-binary=:all:', '-r', str(ROOT / 'requirements.lock')], check=True, env=clean_env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=log, creationflags=FLAGS)
                 MARKER.unlink()
-                subprocess.Popen([str(target.with_name('pythonw.exe')), '-m', 'termgrid.launcher'],
+                subprocess.Popen([str(target.with_name('pythonw.exe')), '-m', 'termgrid.launch_entry'],
                                  cwd=ROOT, env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL,
                                  creationflags=FLAGS | subprocess.DETACHED_PROCESS)

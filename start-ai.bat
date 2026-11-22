@@ -1,5 +1,3 @@
 @echo off
-setlocal
-call "%~dp0ai-env.bat"
-"%SystemRoot%\System32\cscript.exe" //B //Nologo "%~dp0start-termgrid.vbs"
+call "%~dp0start.bat" --config "%~dp0ai-config.json"
 exit /b %errorlevel%

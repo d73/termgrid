@@ -37,5 +37,5 @@ If Not fs.FileExists(pythonw) Or fs.FileExists(marker) Then
     WScript.Quit 0
 End If
 shell.CurrentDirectory = root
-command = Chr(34) & pythonw & Chr(34) & " -m termgrid.launcher"
+command = Chr(34) & pythonw & Chr(34) & " -m termgrid.launch_entry"
 shell.Run command, 0, False
