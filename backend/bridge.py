@@ -37,6 +37,7 @@ class PaneBridge:
         self.clients = set()
         self.lock = asyncio.Lock()
         self.accepted = OrderedDict()
+        self.shutdown = asyncio.Event()
 
     async def start(self):
         self.server = await asyncio.start_server(self._handle, host="127.0.0.1", port=0)
@@ -56,6 +57,10 @@ class PaneBridge:
             await write_frame(writer, {"type": "ready"})
             while True:
                 message = await read_frame(reader)
+                if message.get("type") == "wait_shutdown":
+                    await self.shutdown.wait()
+                    await write_frame(writer, {"type": "shutdown"})
+                    return
                 if message.get("type") == "screen":
                     snapshot = await asyncio.to_thread(self.pane.screen.snapshot)
                     await write_frame(writer, snapshot)
@@ -85,8 +90,12 @@ class PaneBridge:
                 await writer.wait_closed()
 
     async def close(self):
+        self.shutdown.set()
         if self.server:
             self.server.close()
             await self.server.wait_closed()
         for client in tuple(self.clients):
             client.close()
+
+    def request_shutdown(self):
+        self.shutdown.set()
