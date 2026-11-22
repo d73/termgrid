@@ -2,7 +2,7 @@
 export const mockBootstrap = {
   token: 'mock',
   panes: [
-    { id: 'launcher', title: 'Launcher', status: 'running' },
+    { id: 'launcher', title: 'cmd', status: 'running' },
     { id: 'claude', title: 'Claude', status: 'running' },
     { id: 'agy', title: 'Agy', status: 'running' },
     ...Array.from({ length: 6 }, (_, i) => ({ id: `codex${i + 1}`, title: `Codex ${i + 1}`, status: 'running' })),

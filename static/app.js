@@ -106,7 +106,7 @@ function updateTabs() {
   const launcherTab = document.createElement('button');
   launcherTab.className = 'launcher-tab tab';
   launcherTab.type = 'button';
-  launcherTab.append(svgIcon('launcher'), document.createTextNode('Launcher'));
+  launcherTab.append(svgIcon('launcher'), document.createTextNode('cmd'));
   launcherTab.setAttribute('aria-selected', String(launcherSelected));
   launcherTab.addEventListener('click', () => { launcherSelected = true; render(); });
   tabs.append(launcherTab);
@@ -588,7 +588,7 @@ async function start() {
   const launcher = state.panes.find(pane => pane.id === 'launcher');
   const strip = document.querySelector('.launcher-panel');
   if (launcher) setupTerminal(launcher, strip);
-  else strip.textContent = 'Launcher unavailable';
+  else strip.textContent = 'cmd unavailable';
   const clientId = crypto.randomUUID();
   transport.connectPresence();
   let missedHeartbeats = 0;

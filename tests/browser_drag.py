@@ -45,7 +45,7 @@ try:
         assert {name: slot(name) for name in before} == before
         assert page.locator('[data-pane="claude"].maximized').count() == 1
         page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
-        page.get_by_role("button", name="Launcher", exact=True).click()
+        page.get_by_role("button", name="cmd", exact=True).click()
         assert page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").is_disabled()
         page.get_by_role("button", name="Team A").click()
         terminal = page.locator('[data-pane="claude"] .xterm-helper-textarea')
