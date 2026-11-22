@@ -44,7 +44,15 @@ try:
         assert page.locator('.dialog-actions [value="cancel"]').evaluate('(el) => document.activeElement === el')
         assert page.locator('.dialog-actions [value="confirm"]').inner_text() == 'Close tab'
         assert 'destructive-action' in page.locator('.dialog-actions [value="confirm"]').get_attribute('class')
-        page.locator('.dialog button[value="cancel"]').click()
+        page.keyboard.press('Escape')
+        assert not page.locator('.dialog').is_visible()
+        assert page.locator('.tab-label').first.inner_text() == 'Renamed'
+        page.wait_for_timeout(550)  # Avoid treating the next click as a tab rename double-click.
+        tab.locator('.tab-label').click()
+        page.get_by_label('Close tab', exact=True).click()
+        page.keyboard.press('Enter')
+        page.get_by_text('Renamed', exact=True).wait_for(state='detached')
+        page.reload(wait_until='networkidle')  # Restore the mock workspaces for the remaining checks.
         page.locator('.tab-label').nth(1).click()
         page.get_by_label('Close tab', exact=True).click()
         # Team B has panes too; cancel, then create an empty workspace.
