@@ -20,6 +20,9 @@ let launcherSelected = true;
 let saveTimer;
 let dragging = null;
 let noticeTimer;
+let revealedWorkspaceId = null;
+let editingWorkspaceId = null;
+let lastTabClick = { id: null, time: 0 };
 
 const icons = {
   launcher: 'M3 5h18v14H3z M6 9l3 3-3 3 M11 16h5',
@@ -35,6 +38,7 @@ const icons = {
   trash: 'M4 7h16 M9 7V4h6v3 M7 7l1 13h8l1-13 M10 10v7 M14 10v7',
   settings: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   check: 'M4 12l5 5L20 6',
+  edit: 'M4 20l4-1 11-11-3-3L5 16z M14 7l3 3',
 };
 function svgIcon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -96,6 +100,7 @@ function addPaneToWorkspace(space, id) { space.layout = addRetiled(space.layout,
 function removePaneFromWorkspace(space, id) { space.layout = removeRetiled(space.layout, id); space.maximized = null; }
 function paneName(pane) { return pane.agentName || pane.title; }
 function selectWorkspace(index) {
+  revealedWorkspaceId = null; editingWorkspaceId = null;
   launcherSelected = false;
   selected = index;
   state.settings.activeWorkspaceId = workspace().id;
@@ -124,18 +129,19 @@ function applyTheme(mode) {
 }
 
 function updateTabs() {
+  if (editingWorkspaceId) return;
   tabs.replaceChildren();
   const launcherTab = document.createElement('button');
   launcherTab.className = 'launcher-tab tab';
   launcherTab.type = 'button';
   launcherTab.append(svgIcon('launcher'), document.createTextNode('cmd'));
   launcherTab.setAttribute('aria-selected', String(launcherSelected));
-  launcherTab.addEventListener('click', () => { launcherSelected = true; render(); });
+  launcherTab.addEventListener('click', () => { revealedWorkspaceId = null; launcherSelected = true; render(); });
   tabs.append(launcherTab);
   state.settings.workspaces.forEach((space, index) => {
-    const tab = document.createElement('button');
+    const tab = document.createElement('div');
     tab.className = 'tab';
-    tab.type = 'button';
+    tab.setAttribute('role', 'button'); tab.tabIndex = 0;
     tab.draggable = true;
     tab.dataset.workspaceIndex = String(index);
     const paneIds = Object.keys(space.layout);
@@ -144,14 +150,38 @@ function updateTabs() {
     dot.className = 'tab-status';
     dot.dataset.status = !paneIds.length ? 'empty' : paneStates.every(status => status === 'running') ? 'running' : 'attention';
     dot.setAttribute('aria-hidden', 'true');
-    tab.append(dot, document.createTextNode(space.name));
+    const label = document.createElement('span'); label.className = 'tab-label'; label.textContent = space.name;
+    tab.append(dot, label);
     tab.setAttribute('aria-selected', String(!launcherSelected && index === selected));
-    tab.addEventListener('click', () => selectWorkspace(index));
+    const reveal = () => {
+      if (launcherSelected || selected !== index) selectWorkspace(index);
+      revealedWorkspaceId = space.id; updateTabs();
+      tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
+    };
+    label.addEventListener('click', () => {
+      const now = Date.now();
+      if (lastTabClick.id === space.id && now - lastTabClick.time < 500) {
+        lastTabClick = { id: null, time: 0 }; beginTabRename(space);
+      } else { lastTabClick = { id: space.id, time: now }; reveal(); }
+    });
+    tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) reveal(); });
+    if (revealedWorkspaceId === space.id && !launcherSelected) {
+      tab.append(button('Rename tab (double-click or F2)', 'edit', () => beginTabRename(space)));
+      const close = button('Close tab', 'close', () => closeWorkspace(space), true);
+      if (state.settings.workspaces.length <= 1) {
+        close.disabled = true; close.dataset.tooltip = 'Cannot close the last workspace';
+        close.setAttribute('aria-label', close.dataset.tooltip);
+      }
+      tab.append(close);
+    }
     tab.addEventListener('dragstart', event => {
       event.dataTransfer.setData('application/x-termgrid-tab', String(index));
       event.dataTransfer.effectAllowed = 'move';
     });
     tab.addEventListener('keydown', event => {
+      if (event.target !== tab) return;
+      if (event.key === 'F2') { event.preventDefault(); beginTabRename(space); return; }
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); reveal(); return; }
       if (!event.altKey || !event.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       const target = index + (event.key === 'ArrowLeft' ? -1 : 1);
       if (target < 0 || target >= state.settings.workspaces.length) return;
@@ -191,6 +221,71 @@ function updateTabs() {
     tabs.append(tab);
   });
 }
+
+function beginTabRename(space) {
+  lastTabClick = { id: null, time: 0 };
+  const index = state.settings.workspaces.indexOf(space);
+  if (index < 0) return;
+  if (launcherSelected || selected !== index) selectWorkspace(index);
+  revealedWorkspaceId = space.id; editingWorkspaceId = space.id;
+  const tab = tabs.querySelector(`[data-workspace-index="${index}"]`);
+  if (!tab) { editingWorkspaceId = null; return; }
+  tab.draggable = false; tab.replaceChildren();
+  const input = document.createElement('input');
+  input.className = 'tab-rename'; input.value = space.name; input.maxLength = 40;
+  input.setAttribute('aria-label', 'Tab name');
+  const finish = save => {
+    if (save && !input.value.trim()) { input.setCustomValidity('Enter a workspace name.'); input.reportValidity(); return; }
+    if (save) { space.name = input.value.trim(); scheduleSave(); }
+    editingWorkspaceId = null; revealedWorkspaceId = null; updateTabs();
+    tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
+  };
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  input.addEventListener('keydown', event => {
+    event.stopPropagation();
+    if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+  });
+  const save = button('Save tab name', 'check', () => finish(true)); save.classList.add('primary-action');
+  tab.append(input, button('Cancel rename', 'close', () => finish(false)), save);
+  input.focus(); input.select();
+}
+
+function closeWorkspace(space) {
+  if (state.settings.workspaces.length <= 1 || !state.settings.workspaces.includes(space)) return;
+  const remove = () => {
+    const index = state.settings.workspaces.indexOf(space);
+    if (index < 0 || state.settings.workspaces.length <= 1) return;
+    const active = workspace(), wasSelected = !launcherSelected && active === space;
+    state.settings.workspaces.splice(index, 1);
+    selected = wasSelected ? Math.min(index, state.settings.workspaces.length - 1) : state.settings.workspaces.indexOf(active);
+    state.settings.activeWorkspaceId = workspace().id;
+    revealedWorkspaceId = null; scheduleSave(); render();
+    if (!Object.keys(space.layout).length) {
+      showNotice(`Closed tab “${space.name}”`);
+      const undo = notice.querySelector('.notice-undo'); undo.hidden = false;
+      undo.onclick = () => {
+        if (state.settings.workspaces.some(item => item.id === space.id)) return;
+        const current = workspace();
+        state.settings.workspaces.splice(Math.min(index, state.settings.workspaces.length), 0, space);
+        selected = state.settings.workspaces.indexOf(current);
+        scheduleSave(); render(); notice.hidden = true; clearTimeout(noticeTimer);
+      };
+    }
+  };
+  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Panes remain available from Add pane.', remove, 'Close tab');
+  else remove();
+}
+
+document.addEventListener('pointerdown', event => {
+  if (!revealedWorkspaceId || event.target.closest('.tab[data-workspace-index]')) return;
+  editingWorkspaceId = null; revealedWorkspaceId = null; updateTabs();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && revealedWorkspaceId && !editingWorkspaceId) {
+    event.stopPropagation(); revealedWorkspaceId = null; updateTabs();
+  }
+}, true);
 
 function renderPositions() {
   for (const tile of grid.querySelectorAll('.tile')) {
@@ -296,17 +391,21 @@ function flush(id) {
   }
 }
 
-function confirmAction(title, message, action) {
+function confirmAction(title, message, action, destructiveLabel = null) {
   dialog.querySelector('.dialog-title').textContent = title;
   dialog.querySelector('.dialog-body').textContent = message;
+  const confirm = dialog.querySelector('.dialog-actions [value="confirm"]');
+  if (destructiveLabel) { confirm.textContent = destructiveLabel; confirm.classList.add('destructive-action'); }
   dialog.returnValue = '';
   dialog.addEventListener('close', async function onClose() {
+    if (destructiveLabel) { confirm.textContent = 'Confirm'; confirm.classList.remove('destructive-action'); }
     if (dialog.returnValue === 'confirm') {
       try { await action(); }
       catch (error) { showNotice(error.message || 'Action failed. Try again. (E_ACTION)'); }
     }
   }, { once: true });
   dialog.showModal();
+  if (destructiveLabel) dialog.querySelector('.dialog-actions [value="cancel"]').focus();
 }
 
 function choose(title, choices, action) {
@@ -345,7 +444,7 @@ function promptName(title, initial, action) {
   const row = document.createElement('div');
   row.className = 'workspace-name-row';
   const confirm = document.createElement('button');
-  confirm.type = 'submit'; confirm.value = 'confirm'; confirm.className = 'icon-button';
+  confirm.type = 'submit'; confirm.value = 'confirm'; confirm.className = 'icon-button primary-action';
   confirm.setAttribute('aria-label', 'Add workspace'); confirm.title = 'Add workspace';
   confirm.append(svgIcon('check'));
   const cancel = document.createElement('button');
@@ -358,7 +457,7 @@ function promptName(title, initial, action) {
       dialog.querySelector('form').requestSubmit(confirm);
     }
   });
-  row.append(input, confirm, cancel);
+  row.append(input, cancel, confirm);
   body.append(row);
   dialog.returnValue = '';
   dialog.addEventListener('close', () => {
