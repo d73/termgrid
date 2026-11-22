@@ -4,6 +4,7 @@ Local-only terminal grid, under development. Real agent injection and screen-bas
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
 Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic shell instance, or `start.bat --config ai-config.json` for the existing AI team.
+The AI configuration sets up eight auto-start Codex workers in two 2×2 workspaces on its next server start. It reuses existing unassigned Codex panes and the existing Codex Workers tab where possible, and preserves the Orchestrators and cmd tabs. Setup runs once, so later workspace edits remain yours. Conflicting worker tabs or incompatible saved data stop setup rather than overwrite them; see the server log for details.
 The JSON specifies the profile, port and data directory; relative data paths resolve from the JSON file. Profile-specific environment overrides take precedence. AI stop and restart use the same JSON and overrides.
 Each sets up TermGrid if needed, starts its own server and opens a standalone Chrome app
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in

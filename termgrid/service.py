@@ -295,6 +295,9 @@ async def lifespan(_app):
     except HTTPException:
         pass  # Preserve newer or unrepairable files; later API calls report the error.
     ensure_default_panes(DATA / "panes.json", ROOT, portable=getattr(sys, "frozen", False))
+    if os.environ.get("TERMGRID_PROFILE") == "ai" and os.environ.get("TERMGRID_CODEX_WORKERS") == "8":
+        from termgrid.worker_setup import configure_workers
+        configure_workers(DATA)
     for definition in load_panes():
         PANES[definition["id"]] = Pane(definition, loop)
     task = None
