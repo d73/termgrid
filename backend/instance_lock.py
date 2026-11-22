@@ -1,6 +1,7 @@
 """A kernel-released lock prevents concurrent servers from replacing control state."""
 
 import msvcrt
+import os
 
 
 class InstanceLock:
@@ -13,8 +14,23 @@ class InstanceLock:
             self.file.seek(0)
             msvcrt.locking(self.file.fileno(), msvcrt.LK_NBLCK, 1)
         except Exception:
+            try:
+                self.file.seek(1)
+                owner = self.file.read(32).decode('ascii').strip()
+            except (OSError, UnicodeError):
+                owner = ''
             self.file.close()
-            raise RuntimeError("Another termgrid instance is starting or running") from None
+            detail = f" (last recorded PID {owner}; may be stale, verify before taking action)" if owner.isdecimal() else " (owner PID unavailable)"
+            raise RuntimeError("Another termgrid instance is starting or running" + detail) from None
+        # Advisory only: the kernel lock, not this PID, determines ownership.
+        try:
+            self.file.seek(1)
+            self.file.truncate()
+            self.file.write(str(os.getpid()).encode('ascii'))
+            self.file.flush()
+        except OSError:
+            self.close()
+            raise
 
     def close(self):
         if self.file:

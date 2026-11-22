@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -15,6 +16,28 @@ from backend.paths import APP_NAME, ENV_PREFIX, app_root, data_root
 from backend.service import PORT as DEFAULT_PORT
 
 OPENER = build_opener(ProxyHandler({}))
+
+
+def startup_log_details(path: Path, offset: int) -> str:
+    """Return only bounded output appended after this launch began."""
+    try:
+        with path.open('rb') as stream:
+            stream.seek(0, 2)
+            end = stream.tell()
+            if end <= offset:
+                return 'No new log output was available for this attempt.'
+            start = max(offset, end - 12000)
+            stream.seek(start)
+            output = stream.read(end - start).decode('utf-8', errors='replace').strip()
+    except OSError as exc:
+        return f'Could not read log output: {exc}'
+    # WebSocket access logs may contain short-lived credentials in query strings.
+    output = re.sub(r'([?&](?:ticket|token|key)=)[^\s&"\']+', r'\1[redacted]', output, flags=re.I)
+    return ('[Earlier output omitted]\n' if start > offset else '') + (output or 'No new log output was available for this attempt.')
+
+
+def startup_failure(reason: str, path: Path, offset: int) -> RuntimeError:
+    return RuntimeError(f'{reason}\nLog: {path.resolve()}\n\nOutput from this attempt:\n{startup_log_details(path, offset)}')
 
 
 def control_request(port: int, action: str, force: bool = False) -> bool:
@@ -51,6 +74,8 @@ def start(port: int) -> None:
     log_path = data_root() / f"{APP_NAME}.log"
     mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
     with log_path.open(mode) as log:
+        log.seek(0, 2)
+        log_offset = log.tell()
         child = subprocess.Popen(
             [str(pythonw)] if getattr(sys, "frozen", False) else [str(pythonw), "-m", "backend.service"],
             cwd=app_root(),
@@ -67,11 +92,9 @@ def start(port: int) -> None:
             print(f"{APP_NAME} started: http://127.0.0.1:{port}")
             return
         if child.poll() is not None:
-            raise RuntimeError(f"{APP_NAME} exited during startup. Check {log_path}.")
+            raise startup_failure(f"{APP_NAME} exited during startup.", log_path, log_offset)
         time.sleep(0.2)
-    raise RuntimeError(
-        f"{APP_NAME} did not start. Check the log at {data_root() / f'{APP_NAME}.log'} and that port {port} is free."
-    )
+    raise startup_failure(f"{APP_NAME} did not start; check that port {port} is free.", log_path, log_offset)
 
 
 def stop(port: int, force: bool = False) -> None:

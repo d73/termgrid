@@ -70,7 +70,7 @@ class StartupWindow:
                     refresh = '<meta http-equiv="refresh" content="0.5">' if owner.state == 'starting' else ''
                     body = (f'<!doctype html><meta charset="utf-8">{refresh}'
                             f'<title>TermGrid</title><body style="background:#111622;color:#e2e8f0;'
-                            f'font:16px sans-serif;padding:2rem">{message}</body>').encode('utf-8')
+                            f'font:16px sans-serif;padding:2rem;white-space:pre-wrap;overflow-wrap:anywhere">{message}</body>').encode('utf-8')
                     self.send_response(200)
                     self.send_header('Content-Type', 'text/html; charset=utf-8')
                     self.send_header('Cache-Control', 'no-store')
