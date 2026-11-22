@@ -409,6 +409,46 @@ function confirmAction(title, message, action, destructiveLabel = null, enterCon
   if (destructiveLabel) dialog.querySelector('.dialog-actions [value="cancel"]').focus();
 }
 
+function confirmRestart(pane) {
+  const title = dialog.querySelector('.dialog-title');
+  const body = dialog.querySelector('.dialog-body');
+  const cancel = dialog.querySelector('.dialog-actions [value="cancel"]');
+  const confirm = dialog.querySelector('.dialog-actions [value="confirm"]');
+  title.textContent = `Restart pane “${paneName(pane)}”?`;
+  body.hidden = true;
+  dialog.classList.add('restart-confirm');
+  for (const [control, label, icon] of [[cancel, 'Cancel restart', 'close'], [confirm, 'Restart pane', 'check']]) {
+    control.classList.add('icon-button');
+    control.setAttribute('aria-label', label);
+    control.title = label;
+    control.replaceChildren(svgIcon(icon));
+  }
+  confirm.classList.add('primary-action');
+  const onKeydown = event => {
+    if (event.key === 'Enter' && !event.isComposing && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      dialog.querySelector('form').requestSubmit(confirm);
+    }
+  };
+  dialog.addEventListener('keydown', onKeydown);
+  dialog.returnValue = '';
+  dialog.addEventListener('close', async () => {
+    dialog.removeEventListener('keydown', onKeydown);
+    dialog.classList.remove('restart-confirm');
+    body.hidden = false;
+    for (const [control, label] of [[cancel, 'Cancel'], [confirm, 'Confirm']]) {
+      control.classList.remove('icon-button', 'primary-action');
+      control.removeAttribute('aria-label'); control.removeAttribute('title');
+      control.textContent = label;
+    }
+    if (dialog.returnValue === 'confirm') {
+      try { await paneAction(pane, 'restart'); }
+      catch (error) { showNotice(error.message || 'Action failed. Try again. (E_ACTION)'); }
+    }
+  }, { once: true });
+  dialog.showModal();
+}
+
 function choose(title, choices, action) {
   dialog.querySelector('.dialog-title').textContent = title;
   const body = dialog.querySelector('.dialog-body');
@@ -726,7 +766,7 @@ function tileFor(pane) {
   head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
   if (pane.role === 'shell' && pane.shellConfig) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), pane)));
   if (pane.status === 'running') {
-    head.append(button('Restart pane', 'restart', () => confirmAction('Restart pane?', `Restart ${paneName(pane)}?`, () => paneAction(pane, 'restart'))));
+    head.append(button('Restart pane', 'restart', () => confirmRestart(pane)));
   } else if (pane.status !== 'starting') {
     head.append(button('Start pane', 'start', async () => {
       try { await paneAction(pane, 'start'); }
