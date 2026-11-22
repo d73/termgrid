@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from termgrid.instance_lock import InstanceLock
 from termgrid.paths import APP_NAME, ENV_PREFIX, app_root, data_root
 from termgrid.service import PORT as DEFAULT_PORT
 
@@ -92,8 +93,14 @@ def stop(port: int, force: bool = False) -> None:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if not listening(port):
-            print(f"{APP_NAME} stopped.")
-            return
+            try:
+                lock = InstanceLock(data_root() / f".{APP_NAME}-instance-{port}.lock")
+            except RuntimeError:
+                pass  # The old server is still finishing its cleanup.
+            else:
+                lock.close()
+                print(f"{APP_NAME} stopped.")
+                return
         time.sleep(0.2)
     raise RuntimeError(f"{APP_NAME} did not stop in time; no other process was terminated.")
 
