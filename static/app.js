@@ -811,6 +811,12 @@ function render() {
       choices.append(card);
     }
     empty.append(heading, hint, choices);
+    if (state.settings.workspaces.length > 1) {
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'empty-cancel';
+      cancel.textContent = 'Cancel'; cancel.dataset.tooltip = 'Close empty tab';
+      cancel.addEventListener('click', () => closeWorkspace(target));
+      empty.append(cancel);
+    }
     grid.append(empty);
   }
   renderPositions();

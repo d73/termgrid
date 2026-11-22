@@ -22,6 +22,14 @@ try:
         page.locator('.dialog-body input').press('Enter')
         assert not page.locator('.dialog').evaluate('(el) => el.open')
         page.get_by_role('heading', name='Add a pane to "New team"').wait_for()
+        cancel = page.locator('.empty-cancel')
+        assert cancel.is_visible()
+        cancel.click()
+        assert page.get_by_role('button', name='New team').count() == 0
+        assert page.get_by_text('Closed tab “New team”').is_visible()
+        page.get_by_role('button', name='Undo').click()
+        page.get_by_role('button', name='New team').click()
+        assert page.locator('.empty-cancel').is_visible()
         for theme in ('day', 'night'):
             page.locator('html').evaluate('(el, theme) => el.dataset.theme = theme', theme)
             assert page.locator('.empty-choices').get_by_role('button', name='Codex').is_visible()
@@ -55,6 +63,7 @@ try:
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
+        assert page.locator('.empty-cancel').count() == 0
         page.locator('.empty-choices').get_by_role('button', name='PowerShell').click()
         assert page.get_by_label('Shell').input_value() == 'powershell'
         assert page.locator('.agent-reopen').count() == 0
