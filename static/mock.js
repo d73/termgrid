@@ -12,6 +12,7 @@ export const mockBootstrap = {
   defaultCwd: 'C:\\Projects',
   currentCwd: 'C:\\Projects',
   settings: { theme: 'system', fontSize: 14, scrollback: 5000, workspaces: [] },
+  settingsDefaults: { theme: 'system', fontSize: 14, fontFamily: 'Consolas', terminalPalette: 'dark-slate', cursorStyle: 'block', cursorBlink: true, scrollback: 5000, confirmExit: true, copyOnSelection: false, multilinePasteGuard: false, rightClick: 'menu', attentionAlert: 'mute', preset: 'team' },
 };
 
 export class MockTransport {

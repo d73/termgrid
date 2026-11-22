@@ -428,6 +428,7 @@ async def bootstrap():
     settings = settings_load()
     return {
         "settings": settings,
+        "settingsDefaults": load_defaults()["settings"],
         "profile": os.environ.get("TERMGRID_PROFILE", "ai"),
         "shells": [{"id": x["id"], "label": x["label"]} for x in available_shells()],
         "defaultCwd": str(ROOT.parent),
