@@ -24,6 +24,17 @@ try:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(f"http://127.0.0.1:{server.server_port}/static/index.html?mock=1", wait_until="networkidle")
         assert page.locator(".tile").count() == 4
+        for size in ({"width": 1000, "height": 700}, {"width": 1280, "height": 760}):
+            page.set_viewport_size(size)
+            page.wait_for_timeout(150)
+            assert page.evaluate("""() => {
+                const grid = document.querySelector('.grid').getBoundingClientRect();
+                const launcher = document.querySelector('.launcher-strip').getBoundingClientRect();
+                return launcher.height <= 64 && [...document.querySelectorAll('.tile')].every(tile => {
+                    const rect = tile.getBoundingClientRect();
+                    return rect.top >= grid.top && rect.bottom <= grid.bottom;
+                });
+            }"""), f"default tiles should fit within the workspace at {size}"
         assert page.evaluate("""() => {
             const el = document.createElement('div');
             document.body.append(el);

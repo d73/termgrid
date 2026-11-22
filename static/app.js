@@ -312,7 +312,8 @@ function pointerResize(event, id, direction) {
   dragging = id;
   const move = moveEvent => {
     const dx = Math.round((moveEvent.clientX - startX) / width);
-    const dy = Math.round((moveEvent.clientY - startY) / 50);
+    const style = getComputedStyle(grid);
+    const dy = Math.round((moveEvent.clientY - startY) / (parseFloat(style.gridAutoRows) + parseFloat(style.rowGap)));
     const next = { ...origin };
     if (direction.includes('e')) next.w += dx;
     if (direction.includes('s')) next.h += dy;
@@ -455,7 +456,8 @@ grid.addEventListener('drop', event => {
   const columnWidth = (grid.clientWidth - 24 + 10) / 12;
   const current = workspace().layout[id];
   changeRect(id, { ...current, x: Math.round((event.clientX - bounds.left - 12) / columnWidth),
-    y: Math.round((event.clientY - bounds.top - 10 + grid.scrollTop) / 50) });
+    y: Math.round((event.clientY - bounds.top - 10 + grid.scrollTop) /
+      (parseFloat(getComputedStyle(grid).gridAutoRows) + parseFloat(getComputedStyle(grid).rowGap))) });
 });
 
 document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
