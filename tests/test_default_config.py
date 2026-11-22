@@ -76,6 +76,7 @@ class DefaultConfigTests(unittest.TestCase):
             self.assertFalse(cmd['startSupportServices'])
             self.assertIn('cmd-2', first_settings['workspaces'][0]['layout'])
             self.assertEqual(json.loads((data / 'panes.json').read_text()), first_panes)
+            self.assertEqual(json.loads((data / 'settings.json').read_text()), first_settings)
 
     def test_legacy_ai_saved_pane_is_preserved_on_migration(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
