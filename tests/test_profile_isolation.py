@@ -34,7 +34,7 @@ def ready(port):
 
 @unittest.skipUnless(os.environ.get('TERMGRID_TEST_CONPTY') == '1', 'isolated desktop test only')
 class ProfileIsolationTests(unittest.TestCase):
-    def test_fresh_generic_server_starts_only_cmd(self):
+    def test_fresh_generic_server_starts_empty(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             port = free_port()
             env = {**os.environ, 'TERMGRID_PROFILE': 'generic', 'TERMGRID_PORT': str(port), 'TERMGRID_DATA_DIR': tmp}
@@ -48,12 +48,10 @@ class ProfileIsolationTests(unittest.TestCase):
                 with OPENER.open(f'http://127.0.0.1:{port}/api/bootstrap', timeout=3) as response:
                     boot = json.load(response)
                 self.assertEqual(boot['profile'], 'generic')
-                self.assertEqual([pane['id'] for pane in boot['panes']], ['launcher'])
-                self.assertEqual(boot['panes'][0]['status'], 'running')
-                self.assertEqual(boot['panes'][0]['shellType'], 'cmd')
+                self.assertEqual(boot['panes'], [])
                 self.assertTrue(any(shell['id'] == 'cmd' for shell in boot['shells']))
                 saved = json.loads((Path(tmp) / 'panes.json').read_text(encoding='utf-8'))
-                self.assertFalse(saved[0]['startSupportServices'])
+                self.assertEqual(saved, [])
                 base = f'http://127.0.0.1:{port}'
                 headers = {'Origin': base, 'Content-Type': 'application/json', 'X-Termgrid-Token': boot['sessionToken']}
                 payload = {'kind': 'shell', 'name': 'New cmd', 'shell': 'cmd', 'cwd': tmp, 'command': '', 'autoStart': False}
@@ -66,7 +64,6 @@ class ProfileIsolationTests(unittest.TestCase):
                     self.assertEqual(json.load(response)['pane']['status'], 'running')
                 with OPENER.open(base + '/api/bootstrap', timeout=3) as response:
                     states = {pane['id']: pane['status'] for pane in json.load(response)['panes']}
-                self.assertEqual(states['launcher'], 'running')
                 self.assertEqual(states[created['id']], 'running')
             finally:
                 if process.poll() is None:

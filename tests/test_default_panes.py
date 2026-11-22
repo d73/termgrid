@@ -53,7 +53,7 @@ class DefaultPaneTests(unittest.TestCase):
                 "COMSPEC": r"C:\Windows\System32\cmd.exe",
             }
             panes = make_default_panes(root, env)
-            self.assertEqual([p["id"] for p in panes], ["launcher", "claude", "agy", "codex-1", "codex-2"])
+            self.assertEqual([p["id"] for p in panes], ["cmd", "claude", "agy", "codex-1", "codex-2"])
             self.assertTrue(all(p["autoStart"] for p in panes))
             self.assertTrue(panes[0]["startSupportServices"])
             self.assertTrue(all(p["ptyBridge"] for p in panes[1:]))

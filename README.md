@@ -3,10 +3,10 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic shell instance, or `start.bat --config ai-config.json` for the existing AI team.
+Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic instance defined by `default.json`, or `start.bat --config ai-config.json` for the existing AI team. No-argument stop and restart use `default.json` too. Its initial layout is applied only for a fresh generic profile; later workspace and pane edits are preserved.
 `ai-config.json` lists consoles, AI agents and workspace membership. Each AI server start reapplies the configured panes and layouts, so UI edits to those entries last only until the next start. Existing unrelated panes and tabs are preserved; unrelated panes in a configured tab move to a preserved tab. If the file is invalid or conflicts with saved identities, the server logs the error and uses the saved state. Relative data paths resolve from the JSON file. For this AI configuration, its port and data directory take precedence over environment overrides.
 
-Defaults provide the AI profile, port 8791, `data` directory and standard agent commands, paths and auto-start settings. The optional `consoles` list supports `cmd` and `powershell`; its IDs can be placed in workspace pane lists. If omitted, the legacy dedicated cmd launcher remains available. Override `profile`, `port`, or `data_dir` at the top level, `launcher` fields on the launcher, or agent fields such as `title`, `command`, `cwd` and `autoStart` on an agent entry. An entry can use `id` for one agent or `ids` for a group. Commands accept Windows command-line strings with quoted arguments or arrays of arguments; they run directly without a shell. Agent type must be `claude`, `antigravity` or `codex`. Existing explicit pane and template configurations are still supported.
+Defaults provide the AI profile, port 8791, `data` directory and standard agent commands, paths and auto-start settings. The `consoles` list supports `cmd` and `powershell`; its IDs can be placed in workspace pane lists. Override `profile`, `port`, or `data_dir` at the top level, or agent fields such as `title`, `command`, `cwd` and `autoStart` on an agent entry. An entry can use `id` for one agent or `ids` for a group. Commands accept Windows command-line strings with quoted arguments or arrays of arguments; they run directly without a shell. Agent type must be `claude`, `antigravity` or `codex`. Existing explicit pane and template configurations are still supported; old dedicated console definitions migrate to ordinary panes.
 
 Each workspace `panes` list names its panes in reading order, for example `["c1", "c2", "c3", "c4"]`. Startup automatically tiles them using the same rules as the browser; four panes form a 2×2 grid. Duplicate or unknown pane IDs and circular or unknown templates are rejected. Existing files can still use `grid` rows or explicit `layout` coordinates for custom layouts. A workspace must use only one of these forms.
 The `${AGENT_LAUNCHER}` command token resolves to the installed agentchattr wrapper and its Python; `${AGENTCHATTR}`, `${WORKSPACE}`, `${COMSPEC}`, `${USERPROFILE}`, and `${LOCALAPPDATA}` resolve from the current environment. Runtime settings, logs, browser profiles and control files remain under the data directory.
@@ -31,12 +31,11 @@ window focus. If setup fails, inspect `data/setup.log`; a missing bootstrap Pyth
 is recorded in `data/launcher.log`. An existing incomplete environment is never
 replaced automatically. Agent panes require the updated sibling agentchattr bridge
 files and its running server.
-When the Launcher pane starts, it also starts the existing localhost dashboard
+When a pane with `startSupportServices` enabled starts, it also starts the existing localhost dashboard
 and IB Gateway tray helper if available. It does not open a browser, start Gateway,
 or sign in. These independent services stay running after termgrid closes. The
-dashboard keeps its own network configuration. Set `startSupportServices` to
-`false` on the Launcher in `ai-config.json` to disable these startup tasks; an
-existing Launcher without that field defaults to enabled. The helper looks for
+dashboard keeps its own network configuration. The configured AI cmd pane enables these
+startup tasks by default. The helper looks for
 `AutoHotkey64.exe` on PATH, then falls back to `C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`.
 Set `TERMGRID_AHK_EXE` to choose another executable. Missing components or
 an unrecognized dashboard port are reported in `data/termgrid.log`; dashboard

@@ -13,10 +13,12 @@ class PortableHelpersTest(unittest.TestCase):
             self.assertFalse((bundle / "stop-ai.bat").exists())
             self.assertFalse((bundle / "restart-ai.bat").exists())
             self.assertTrue((bundle / "ai-config.json").exists())
+            self.assertTrue((bundle / "default.json").exists())
             for name in ("start.bat", "stop.bat"):
                 script = (bundle / name).read_text()
                 self.assertIn("--config", script)
                 self.assertIn("TERMGRID_LAUNCH_CONFIG", script)
+                self.assertIn("%~dp0default.json", script)
             restart = (bundle / "restart.bat").read_text()
             self.assertIn('call "%~dp0stop.bat" --config "%config%" %force%', restart)
             self.assertIn('call "%~dp0start.bat" --config "%config%"', restart)

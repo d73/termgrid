@@ -17,6 +17,7 @@ try:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
+        page.locator('.tab[data-workspace-index="1"] .tab-label').click()
         tab = page.locator('.tab[data-workspace-index="0"]')
         assert page.get_by_label('Close tab', exact=True).count() == 0
         tab.locator('.tab-label').hover()

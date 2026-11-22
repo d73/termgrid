@@ -20,9 +20,11 @@ def make_default_panes(project_root, env=None):
         path_prepend.append(str(Path(local) / "agy" / "bin"))
     panes = [
         {
-            "id": "launcher",
+            "id": "cmd",
             "title": "cmd",
-            "role": "launcher",
+            "role": "shell",
+            "shellType": "cmd",
+            "startupCommand": "",
             "command": [console, "/d", "/q", "/k"],
             "cwd": str(project_root.parent),
             "autoStart": True,
@@ -58,9 +60,11 @@ def portable_default_panes():
     """Keep machine-specific integrations as runtime tokens, never saved absolute paths."""
     panes = [
         {
-            "id": "launcher",
+            "id": "cmd",
             "title": "cmd",
-            "role": "launcher",
+            "role": "shell",
+            "shellType": "cmd",
+            "startupCommand": "",
             "command": ["${SYSTEMROOT}/System32/cmd.exe", "/d", "/q", "/k"],
             "cwd": "${WORKSPACE}",
             "autoStart": True,

@@ -24,10 +24,8 @@ try:
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(f"http://127.0.0.1:{server.server_port}/static/index.html?mock=1", wait_until="networkidle")
-        assert page.get_by_role("button", name="cmd", exact=True).get_attribute("aria-selected") == "true"
-        assert page.locator(".launcher-panel").is_visible()
-        assert page.locator(".launcher-panel .xterm-helper-textarea").evaluate("e => e === document.activeElement")
-        page.get_by_role("button", name="Team A").click()
+        assert page.get_by_role("button", name="Team A").get_attribute("aria-selected") == "true"
+        assert page.get_by_role("button", name="cmd", exact=True).count() == 0
         assert page.locator(".tile").count() == 4
         assert page.locator(".health").count() == 0
         assert page.locator(".tab-status[data-status=running]").count() == 2
@@ -51,37 +49,26 @@ try:
         assert "copied" in copy.get_attribute("class")
         page.wait_for_function("!document.querySelector('.copied')", timeout=3000)
         page.get_by_role("button", name="Add pane", exact=True).click()
-        assert page.locator(".notice").is_visible()
-        page.get_by_role("button", name="Dismiss notice").click()
-        assert page.locator(".notice").is_hidden()
-        page.get_by_role("button", name="Add pane", exact=True).click()
-        page.wait_for_function("document.querySelector('.notice').hidden", timeout=6500)
+        assert page.locator(".dialog").is_visible()
+        page.locator(".dialog button[value=cancel]").click()
         for size in ({"width": 1000, "height": 700}, {"width": 1280, "height": 760}):
             page.set_viewport_size(size)
             page.wait_for_timeout(150)
             assert page.evaluate("""() => {
                 const grid = document.querySelector('.grid').getBoundingClientRect();
-                return document.querySelector('.launcher-panel').hidden && [...document.querySelectorAll('.tile')].every(tile => {
+                return [...document.querySelectorAll('.tile')].every(tile => {
                     const rect = tile.getBoundingClientRect();
                     return rect.top >= grid.top && rect.bottom <= grid.bottom;
                 });
             }"""), f"default tiles should fit within the workspace at {size}"
-        page.get_by_role("button", name="cmd", exact=True).click()
-        assert page.locator(".grid").is_hidden()
-        assert page.locator(".launcher-panel").is_visible()
-        assert page.locator(".launcher-panel .xterm").count() == 1
         assert page.get_by_role("button", name="Settings").is_enabled()
         page.get_by_role("button", name="Settings").click()
-        assert page.get_by_label("Workspace name").is_disabled()
-        assert page.get_by_role("button", name="Remove workspace").is_disabled()
+        assert page.get_by_label("Workspace name").is_enabled()
         page.get_by_label("Terminal font size").fill("16")
         page.locator(".dialog button[value=confirm]").click()
         page.get_by_role("button", name="Settings").click()
         assert page.get_by_label("Terminal font size").input_value() == "16"
         page.locator(".dialog button[value=cancel]").click()
-        page.get_by_role("button", name="Team A").click()
-        assert page.locator(".launcher-panel").is_hidden()
-        assert page.locator(".tile").count() == 4
         theme = page.locator('[data-action="theme"]')
         assert "System" in theme.get_attribute("data-tooltip")
         theme.click()
@@ -101,15 +88,15 @@ try:
         assert page.locator('.workspace-name-row button[value=cancel]').get_attribute('title') == 'Cancel'
         page.get_by_label("Name workspace").press("Enter")
         page.locator(".empty-state").wait_for(state="visible")
-        page.locator(".empty-state button").click()
-        assert page.locator(".notice").is_visible()
+        page.locator(".empty-choices").get_by_role("button", name="Codex").click()
+        page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Settings").click()
         page.get_by_label("Workspace name").fill("Renamed")
         page.locator(".dialog button[value=confirm]").click()
         page.get_by_role("button", name="Renamed").wait_for(state="visible")
         page.get_by_role("button", name="Settings").click()
         page.get_by_role("button", name="Remove workspace").click()
-        page.locator(".dialog button[value=confirm]").click()
+        page.locator(".settings-remove-confirm-button").click()
         page.get_by_role("button", name="Renamed").wait_for(state="detached")
         page.locator('.tile-status').first.hover()
         assert page.locator('.floating-tooltip').is_visible()
@@ -154,7 +141,7 @@ try:
         assert tile.evaluate("(element) => element.style.gridColumn") != before_resize
         assert tile.evaluate("(element) => element.style.gridRow") != before_row
         page.get_by_role("button", name="Team A").drag_to(page.get_by_role("button", name="Team B"))
-        assert page.locator(".tab").all_text_contents() == ["cmd", "Team B", "Team A"]
+        assert page.locator(".tab").all_text_contents() == ["Team B", "Team A"]
         page.locator(".tile-head").first.focus()
         page.keyboard.press("f")
         assert page.locator(".tile.maximized").count() == 1
