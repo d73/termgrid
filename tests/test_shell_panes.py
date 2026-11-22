@@ -17,6 +17,29 @@ else:
 
 
 class ShellPaneTests(unittest.TestCase):
+    def test_other_requires_command_and_preserves_type_on_edit(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            old_data, old_panes = service.DATA, service.PANES
+            service.DATA, service.PANES = Path(tmp), {}
+            self.addCleanup(setattr, service, 'DATA', old_data)
+            self.addCleanup(setattr, service, 'PANES', old_panes)
+            (service.DATA / 'panes.json').write_text('[]', encoding='utf-8')
+            shells = [{'id': 'cmd', 'label': 'Command Prompt', 'executable': 'cmd.exe'}]
+            request = {'kind': 'shell', 'name': 'Build', 'shell': 'cmd', 'cwd': tmp, 'other': True, 'command': 'echo hello'}
+            with patch.object(service, 'available_shells', return_value=shells):
+                for command in ('', '   '):
+                    with self.assertRaises(HTTPException):
+                        asyncio.run(service.create_agent_pane({**request, 'command': command}))
+                created = asyncio.run(service.create_agent_pane(request))
+                pane_id = created['pane']['id']
+                self.assertTrue(created['pane']['shellConfig']['other'])
+                with self.assertRaises(HTTPException):
+                    asyncio.run(service.update_shell_pane(pane_id, {**request, 'other': False, 'command': ''}))
+                updated = asyncio.run(service.update_shell_pane(pane_id, {**request, 'command': 'echo changed'}))
+            self.assertTrue(updated['pane']['shellConfig']['other'])
+            saved = json.loads((service.DATA / 'panes.json').read_text(encoding='utf-8'))[0]
+            self.assertEqual(saved['env']['TERMGRID_CMD_RAW'], 'echo changed')
+
     def test_save_named_shell_with_command_without_starting(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             root = Path(tmp)
@@ -104,7 +127,7 @@ class ShellExecutionTests(unittest.IsolatedAsyncioTestCase):
             service.DATA, service.PANES = Path(tmp), {}
             try:
                 (service.DATA / 'panes.json').write_text('[]', encoding='utf-8')
-                created = await service.create_shell_pane({'name': 'Quoted', 'shell': 'cmd', 'cwd': tmp, 'command': f'type "{target}" & echo %TERMGRID_GENERIC_TEST_VALUE%'})
+                created = await service.create_shell_pane({'name': 'Quoted', 'shell': 'cmd', 'cwd': tmp, 'other': True, 'command': f'type "{target}" & echo %TERMGRID_GENERIC_TEST_VALUE%'})
                 pane = service.PANES[created['pane']['id']]
                 queue = asyncio.Queue(maxsize=512)
                 pane.clients.add(queue)

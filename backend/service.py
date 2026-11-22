@@ -425,6 +425,7 @@ async def bootstrap():
         "profile": os.environ.get("TERMGRID_PROFILE", "ai"),
         "shells": [{"id": x["id"], "label": x["label"]} for x in available_shells()],
         "defaultCwd": str(ROOT.parent),
+        "currentCwd": os.getcwd(),
         "panes": [p.snapshot() for p in PANES.values()],
         "replayBoundary": True,
         "sessionToken": TOKEN,
@@ -468,6 +469,13 @@ async def ticket(body: dict):
 async def create_shell_pane(body, pane_id=None):
     name, shell_id, cwd, command = (body.get("name"), body.get("shell"), body.get("cwd"), body.get("command", ""))
     auto_start = body.get("autoStart", False)
+    other = body.get("other", False)
+    if type(other) is not bool:
+        raise HTTPException(400, "Invalid pane type")
+    if pane_id is not None and PANES.get(pane_id):
+        other = PANES[pane_id].definition.get("other", False)
+    if other and (shell_id != "cmd" or not isinstance(command, str) or not command.strip()):
+        raise HTTPException(400, "Other panes require a startup command and Command Prompt")
     if not isinstance(name, str) or not name.strip() or len(name) > 80 or any(ord(c) < 32 for c in name):
         raise HTTPException(400, "Enter a pane name of at most 80 characters")
     if not isinstance(cwd, str) or len(cwd) > 4096 or "\x00" in cwd or not Path(cwd).is_dir():
@@ -506,6 +514,8 @@ async def create_shell_pane(body, pane_id=None):
                 raise HTTPException(409, "Pane is busy; retry after the current operation")
         definition.update({"title": name.strip(), "command": args, "shellType": shell_id,
                            "startupCommand": command, "cwd": str(Path(cwd).resolve()), "autoStart": auto_start})
+        if other:
+            definition["other"] = True
         environment = dict(definition.get("env", {}))
         environment.pop("TERMGRID_CMD_RAW", None)
         if shell_id == "cmd" and command:

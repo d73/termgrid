@@ -67,6 +67,8 @@ class Pane:
             result["shellConfig"] = {"shell": self.definition["shellType"], "cwd": self.definition["cwd"],
                                      "command": self.definition.get("startupCommand", ""),
                                      "autoStart": self.definition.get("autoStart", False)}
+            if self.definition.get("other") is True:
+                result["shellConfig"]["other"] = True
         return result
 
     def start(self, *, input_gate_held=False):
