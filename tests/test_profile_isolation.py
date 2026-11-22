@@ -50,8 +50,24 @@ class ProfileIsolationTests(unittest.TestCase):
                 self.assertEqual(boot['profile'], 'generic')
                 self.assertEqual([pane['id'] for pane in boot['panes']], ['launcher'])
                 self.assertEqual(boot['panes'][0]['status'], 'running')
+                self.assertEqual(boot['panes'][0]['shellType'], 'cmd')
+                self.assertTrue(any(shell['id'] == 'cmd' for shell in boot['shells']))
                 saved = json.loads((Path(tmp) / 'panes.json').read_text(encoding='utf-8'))
                 self.assertFalse(saved[0]['startSupportServices'])
+                base = f'http://127.0.0.1:{port}'
+                headers = {'Origin': base, 'Content-Type': 'application/json', 'X-Termgrid-Token': boot['sessionToken']}
+                payload = {'kind': 'shell', 'name': 'New cmd', 'shell': 'cmd', 'cwd': tmp, 'command': '', 'autoStart': False}
+                req = Request(base + '/api/panes', data=json.dumps(payload).encode(), method='POST', headers=headers)
+                with OPENER.open(req, timeout=10) as response:
+                    created = json.load(response)['pane']
+                self.assertNotEqual(created['id'], 'launcher')
+                req = Request(base + f"/api/panes/{created['id']}/start", data=b'{}', method='POST', headers=headers)
+                with OPENER.open(req, timeout=15) as response:
+                    self.assertEqual(json.load(response)['pane']['status'], 'running')
+                with OPENER.open(base + '/api/bootstrap', timeout=3) as response:
+                    states = {pane['id']: pane['status'] for pane in json.load(response)['panes']}
+                self.assertEqual(states['launcher'], 'running')
+                self.assertEqual(states[created['id']], 'running')
             finally:
                 if process.poll() is None:
                     subprocess.run([sys.executable, '-m', 'termgrid.control', 'stop', '--force'], cwd=ROOT, env=env,

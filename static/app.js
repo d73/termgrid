@@ -4,6 +4,7 @@ import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
 import { MAX_AGENT_NAME, suggestAgentName } from './agent-name.js';
+import { paneChoices } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
@@ -631,7 +632,7 @@ function pointerDrag(event, pane, tile, head) {
   window.addEventListener('blur', cancel);
 }
 
-function shellDialog(targetWorkspace, available = [], addExisting = null, editedPane = null) {
+function shellDialog(targetWorkspace, available = [], addExisting = null, editedPane = null, initialShell = null) {
     dialog.querySelector('.dialog-title').textContent = editedPane ? 'Configure terminal pane' : 'Add terminal pane';
     const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
     const field = (labelText, node) => {
@@ -640,8 +641,21 @@ function shellDialog(targetWorkspace, available = [], addExisting = null, edited
     };
     const name = field('Pane name', document.createElement('input')); name.required = true; name.maxLength = 80; name.value = editedPane?.title || '';
     const shell = field('Shell', document.createElement('select')); shell.required = true;
-    for (const option of state.shells || []) { const item = document.createElement('option'); item.value = option.id; item.textContent = option.label; shell.append(item); }
+    const shells = editedPane ? (state.shells || []) : paneChoices(state).filter(choice => choice.kind === 'shell');
+    for (const option of shells) { const item = document.createElement('option'); item.value = option.id; item.textContent = option.label; shell.append(item); }
     if (editedPane?.shellConfig) shell.value = editedPane.shellConfig.shell;
+    else if (initialShell) shell.value = initialShell;
+    let nameEdited = Boolean(editedPane);
+    const suggestName = () => {
+      const label = shell.selectedOptions[0]?.textContent || '';
+      const existing = new Set(state.panes.map(pane => paneName(pane).trim().toLowerCase()));
+      let candidate = label;
+      for (let number = 2; existing.has(candidate.toLowerCase()); number++) candidate = `${label} ${number}`;
+      name.value = candidate;
+    };
+    if (!nameEdited) suggestName();
+    name.addEventListener('input', () => { nameEdited = true; });
+    shell.addEventListener('change', () => { if (!nameEdited) suggestName(); });
     const cwd = field('Working directory', document.createElement('input')); cwd.required = true; cwd.value = editedPane?.shellConfig?.cwd || state.defaultCwd || '';
     const command = field('Startup command (optional)', document.createElement('input')); command.maxLength = 8192; command.value = editedPane?.shellConfig?.command || '';
     const autoLabel = document.createElement('label'); autoLabel.className = 'shell-autostart';
@@ -657,6 +671,9 @@ function shellDialog(targetWorkspace, available = [], addExisting = null, edited
       body.append(reopen);
     }
     const form = dialog.querySelector('form');
+    name.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !confirm.disabled) { event.preventDefault(); form.requestSubmit(confirm); }
+    });
     const validate = event => { if (event.submitter?.value === 'confirm' && (!name.value.trim() || !name.reportValidity() || !cwd.reportValidity())) event.preventDefault(); };
     form.addEventListener('submit', validate); dialog.returnValue = '';
     dialog.addEventListener('close', async () => {
@@ -865,8 +882,24 @@ document.querySelector('[data-action="presets"]').addEventListener('click', () =
 document.querySelector('[data-action="theme"]').addEventListener('click', () => {
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[state.settings.theme] || 'system');
 });
-document.querySelector('[data-action="add-pane"]').addEventListener('click', () => {
+async function openAddPane(preselected = null) {
+  if (launcherSelected || dialog.open) return;
   const targetWorkspace = workspace();
+  if (!mockMode) {
+    try {
+      const latest = await transport.bootstrap();
+      if (launcherSelected || dialog.open || workspace() !== targetWorkspace) return;
+      state.shells = latest.shells || [];
+      for (const pane of latest.panes || []) {
+        const current = state.panes.find(item => item.id === pane.id);
+        if (current) Object.assign(current, pane);
+        else state.panes.push(pane);
+      }
+    } catch {
+      showNotice('Could not refresh open panes. Try again. (E_PANE_REFRESH)');
+      return;
+    }
+  }
   const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
   const available = state.panes.filter(pane => pane.id !== 'launcher' && !assigned.has(pane.id));
   const addExisting = async id => {
@@ -879,12 +912,20 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     scheduleSave();
     render();
   };
+  const choices = paneChoices(state);
+  if (preselected?.kind === 'shell') {
+    const match = choices.find(choice => choice.kind === 'shell' && choice.id === preselected.shell);
+    if (match) shellDialog(targetWorkspace, available, addExisting, null, match.id);
+    else showNotice('That shell is no longer available. Open the picker to see current choices.');
+    return;
+  }
   const createAgent = () => {
-    dialog.querySelector('.dialog-title').textContent = 'Add agent pane';
+    dialog.querySelector('.dialog-title').textContent = 'Add pane';
     const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
     const workspaceLabel = document.createElement('span'); workspaceLabel.className = 'agent-workspace'; workspaceLabel.textContent = workspace().name;
+    const choicesRow = document.createElement('div'); choicesRow.className = 'pane-picker';
     const picker = document.createElement('div'); picker.className = 'agent-picker'; picker.setAttribute('role', 'radiogroup'); picker.setAttribute('aria-label', 'Agent type');
-    const options = [['claude', 'Claude'], ['antigravity', 'Agy'], ['codex', 'Codex']];
+    const options = choices.filter(choice => choice.kind === 'agent').map(choice => [choice.id, choice.label]);
     let selectedRole = options[0], edited = false;
     const nameLabel = document.createElement('label'); nameLabel.textContent = 'Name';
     const name = document.createElement('input'); name.setAttribute('aria-label', 'Agent name'); name.required = true; name.maxLength = MAX_AGENT_NAME;
@@ -913,18 +954,30 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     options.forEach(([value, label], index) => {
       const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card'; card.setAttribute('role', 'radio');
       card.setAttribute('aria-label', label); card.dataset.tooltip = `Create a new ${label} agent pane`;
-      const glyph = agentBadge(value);
-      card.append(glyph, document.createTextNode(label)); card.addEventListener('click', () => select(index));
+      card.append(agentBadge(value), document.createTextNode(label)); card.addEventListener('click', () => select(index));
       card.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); select((index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + options.length) % options.length, true); } });
       picker.append(card);
     });
+    choicesRow.append(picker);
+    const shellChoices = choices.filter(choice => choice.kind === 'shell');
+    if (shellChoices.length) {
+      const shellPicker = document.createElement('div'); shellPicker.className = 'shell-picker';
+      for (const choice of shellChoices) {
+        const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card';
+        card.setAttribute('aria-label', `Create ${choice.label} pane`); card.dataset.tooltip = `Start a new ${choice.label} session`;
+        const glyph = document.createElement('span'); glyph.className = 'agent-badge'; glyph.dataset.role = 'shell'; glyph.append(svgIcon('launcher'));
+        card.append(glyph, document.createTextNode(choice.label)); card.addEventListener('click', () => dialog.close(`shell:${choice.id}`));
+        shellPicker.append(card);
+      }
+      choicesRow.append(shellPicker);
+    }
     name.addEventListener('input', () => { edited = true; validate(); });
     name.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !confirm.disabled) {
         event.preventDefault(); dialog.querySelector('form').requestSubmit(confirm);
       }
     });
-    nameLabel.append(name); body.append(workspaceLabel, picker, nameLabel, preview, error);
+    nameLabel.append(name); body.append(workspaceLabel, choicesRow, nameLabel, preview, error);
     if (available.length) {
       const reopen = document.createElement('div'); reopen.className = 'agent-reopen';
       const label = document.createElement('span'); label.textContent = 'Or reopen stopped'; reopen.append(label);
@@ -934,11 +987,13 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
       }
       body.append(reopen);
     }
-    select(0); dialog.returnValue = '';
+    const initial = options.findIndex(option => option[0] === preselected?.role);
+    select(initial >= 0 ? initial : 0); dialog.returnValue = '';
     dialog.addEventListener('close', async () => {
       const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
       try {
         if (result.startsWith('reopen:')) { await addExisting(result.slice(7)); return; }
+        if (result.startsWith('shell:')) { shellDialog(targetWorkspace, available, addExisting, null, result.slice(6)); return; }
         if (result !== 'confirm') return;
         const created = await transport.createPane(selectedRole[0], name.value);
         const pane = created.pane; state.panes.push(pane);
@@ -951,7 +1006,9 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     dialog.showModal();
   };
   if (state.profile === 'generic') shellDialog(targetWorkspace, available, addExisting); else createAgent();
-});
+}
+document.querySelector('[data-action="add-pane"]').addEventListener('click', () => openAddPane());
+document.addEventListener('termgrid:add-pane', event => openAddPane(event.detail));
 document.querySelector('[data-action="settings"]').addEventListener('click', () => {
   dialog.querySelector('.dialog-title').textContent = 'Settings';
   dialog.querySelector('.dialog-title').prepend(svgIcon('settings'));
