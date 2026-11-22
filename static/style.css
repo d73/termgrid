@@ -92,7 +92,6 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-dialog .settings-close { position:absolute; top:17px; right:17px; padding:6px; }
 .settings-fields { display:grid; gap:12px; }
 .settings-section { display:grid; gap:12px; padding:14px; border:1px solid var(--border); border-radius:9px; background:var(--bg); }
-.settings-section[hidden], .settings-remove-confirm[hidden] { display:none; }
 .settings-section-head, .settings-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .settings-section-head strong { text-transform:uppercase; color:var(--muted); font-size:11px; letter-spacing:.05em; }
 .settings-section-head small { border-radius:12px; padding:2px 7px; background:var(--control); }
@@ -112,14 +111,6 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-switch input:checked + span { background:var(--accent); }
 .settings-switch input:checked + span::after { transform:translateX(18px); }
 .settings-switch input:focus-visible + span { outline:2px solid var(--accent); outline-offset:3px; }
-.settings-dialog #settings-name { width:48%; min-width:0; }
-.settings-danger { border-top:1px solid var(--border); padding-top:10px; }
-.settings-danger strong { color:var(--danger); }
-.settings-dialog .settings-remove { color:var(--danger); border-color:var(--danger); padding:6px; }
-.settings-remove svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; }
-.settings-remove:disabled { opacity:.45; }
-.settings-remove-confirm { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:8px; font-size:12px; }
-.settings-dialog .settings-remove-confirm-button { color:var(--danger); border-color:var(--danger); }
 .settings-dialog .settings-save { background:var(--accent); border-color:var(--accent); color:#fff; }
 [data-theme=night] .settings-themes button[aria-pressed=true], [data-theme=night] .settings-presets button[aria-pressed=true], [data-theme=night] .settings-dialog .settings-save { color:#111827; }
 @media (max-width:480px) { .settings-scroll-row { align-items:flex-start; flex-direction:column; } .settings-scroll-controls { flex-wrap:wrap; } }

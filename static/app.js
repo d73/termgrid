@@ -1046,17 +1046,9 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
       <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
     </section>
-    <section class="settings-section settings-workspace" aria-label="Current workspace">
-      <div class="settings-section-head"><strong>Current Workspace</strong><small class="settings-active"></small></div>
-      <div class="settings-row"><label for="settings-name"><strong>Workspace name</strong></label><input id="settings-name" aria-label="Workspace name" type="text" maxlength="40" required></div>
-      <div class="settings-danger"><div class="settings-row"><div><strong>Remove workspace</strong><small>Deletes tab &amp; layout (panes stay reopenable)</small></div><button type="button" class="settings-remove" aria-label="Remove workspace" data-tooltip="Remove workspace"></button></div>
-        <div class="settings-remove-confirm" hidden><span></span><button type="button" class="settings-remove-cancel">Cancel</button><button type="button" class="settings-remove-confirm-button">Confirm Remove</button></div></div>
-    </section>`;
+    `;
   const font = body.querySelector('#settings-font'); font.value = state.settings.fontSize || 14;
   const scrollback = body.querySelector('#settings-scrollback'); scrollback.value = state.settings.scrollback || 5000;
-  const name = body.querySelector('#settings-name'); name.value = target?.name || ''; name.disabled = !target;
-  const workspaceSection = body.querySelector('.settings-workspace'); workspaceSection.hidden = !target;
-  body.querySelector('.settings-active').textContent = target ? `Active tab: ${target.name}` : '';
   const copyOnSelection = body.querySelector('#settings-copy'); copyOnSelection.checked = state.settings.copyOnSelection === true;
   const exitConfirm = body.querySelector('#settings-exit'); exitConfirm.checked = state.settings.confirmExit !== false;
   const preview = body.querySelector('.settings-preview');
@@ -1084,21 +1076,10 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   }
   function updatePresets() { [...presets.children].forEach((chip, i) => chip.setAttribute('aria-pressed', String(Number(scrollback.value) === scrollbackPresets[i]))); }
   scrollback.addEventListener('input', updatePresets); updatePresets();
-  const remove = body.querySelector('.settings-remove'); remove.append(svgIcon('trash')); remove.disabled = !target || state.settings.workspaces.length === 1;
-  const confirmation = body.querySelector('.settings-remove-confirm');
-  remove.addEventListener('click', () => { confirmation.querySelector('span').textContent = `Remove “${target.name}”?`; confirmation.hidden = false; confirmation.querySelector('.settings-remove-cancel').focus(); });
-  confirmation.querySelector('.settings-remove-cancel').addEventListener('click', () => { confirmation.hidden = true; remove.focus(); });
-  confirmation.querySelector('.settings-remove-confirm-button').addEventListener('click', () => {
-    const index = state.settings.workspaces.indexOf(target);
-    if (index < 0 || state.settings.workspaces.length <= 1) return;
-    state.settings.workspaces.splice(index, 1); dialog.close('cancel'); selectWorkspace(0);
-  });
   dialog.returnValue = '';
   const validate = event => {
-    name.setCustomValidity(target && !name.value.trim() ? 'Enter a workspace name.' : '');
-    if (event.submitter?.value === 'confirm' && (!font.reportValidity() || !scrollback.reportValidity() || (target && !name.reportValidity()))) event.preventDefault();
+    if (event.submitter?.value === 'confirm' && (!font.reportValidity() || !scrollback.reportValidity())) event.preventDefault();
   };
-  name.addEventListener('input', () => name.setCustomValidity(''));
   form.addEventListener('submit', validate);
   dialog.addEventListener('close', () => {
     form.removeEventListener('submit', validate); body.classList.remove('settings-fields'); dialog.classList.remove('settings-dialog'); close.remove(); save.textContent = 'Confirm'; save.classList.remove('settings-save');
@@ -1106,7 +1087,6 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
     state.settings.confirmExit = exitConfirm.checked; state.settings.copyOnSelection = copyOnSelection.checked;
     for (const entry of terminals.values()) { entry.term.options.fontSize = state.settings.fontSize; entry.term.options.scrollback = state.settings.scrollback; }
-    if (target) target.name = name.value.trim();
     applyTheme(selectedTheme); updateTabs(); requestAnimationFrame(fitAll);
   }, { once: true });
   dialog.showModal();
