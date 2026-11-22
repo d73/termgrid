@@ -1,9 +1,13 @@
 """Start the local server and open an isolated standalone browser window."""
 
 import os
+import html
+import secrets
 import subprocess
 import sys
+import threading
 import winreg
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from backend.control import start
@@ -42,6 +46,57 @@ def open_app(url, profile):
     )
 
 
+class StartupWindow:
+    """Temporary loopback page; redirect only after the managed server is verified."""
+    def __init__(self, target):
+        self.target = target
+        self.path = '/' + secrets.token_urlsafe(24)
+        self.state = 'starting'
+        self.error = ''
+        self.delivered = threading.Event()
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path != owner.path:
+                    self.send_error(404)
+                    return
+                if owner.state == 'ready':
+                    self.send_response(302)
+                    self.send_header('Location', owner.target)
+                    self.end_headers()
+                else:
+                    message = 'Starting TermGrid...' if owner.state == 'starting' else html.escape(owner.error)
+                    refresh = '<meta http-equiv="refresh" content="0.5">' if owner.state == 'starting' else ''
+                    body = (f'<!doctype html><meta charset="utf-8">{refresh}'
+                            f'<title>TermGrid</title><body style="background:#111622;color:#e2e8f0;'
+                            f'font:16px sans-serif;padding:2rem">{message}</body>').encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/html; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                if owner.state != 'starting':
+                    owner.delivered.set()
+
+            def log_message(self, format, *args):
+                pass
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    @property
+    def url(self):
+        return f'http://127.0.0.1:{self.server.server_port}{self.path}'
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
 def main():
     data = data_root()
     stream = (data / "launcher.log").open("a", encoding="utf-8", buffering=1)
@@ -50,15 +105,27 @@ def main():
     if sys.stderr is None:
         sys.stderr = stream
     lock = None
+    splash = None
     try:
         lock = InstanceLock(data / f".termgrid-window-{PORT}.lock")
-        start(PORT)
-        open_app(f"http://127.0.0.1:{PORT}/", data / "browser-profile")
+        splash = StartupWindow(f"http://127.0.0.1:{PORT}/")
+        open_app(splash.url, data / "browser-profile")
+        try:
+            start(PORT)
+        except (OSError, RuntimeError, ValueError) as exc:
+            splash.error = str(exc)
+            splash.state = 'failed'
+            splash.delivered.wait(5)
+            raise
+        splash.state = 'ready'
+        splash.delivered.wait(10)
         return 0
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"termgrid launch failed: {exc}", file=sys.stderr, flush=True)
         return 1
     finally:
+        if splash:
+            splash.close()
         if lock:
             lock.close()
         stream.close()

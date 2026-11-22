@@ -375,7 +375,9 @@ function setupTerminal(pane, element) {
   };
   if (pane.status === 'running') entry.reconnect();
   else entry.socket = { send() {}, close() {} };
-  if (pane.status !== 'running') term.write('Pane is not running. Use Start in the header.');
+  if (pane.status === 'starting') term.write('Starting...');
+  else if (pane.status === 'failed') term.write('Startup failed. Use Start in the header to retry.');
+  else if (pane.status !== 'running') term.write('Pane is not running. Use Start in the header.');
   term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
   term.onData(data => { if (entry.owner) entry.socket.send(new TextEncoder().encode(data)); });
   terminals.set(pane.id, entry);
@@ -732,7 +734,7 @@ function tileFor(pane) {
   if (pane.role === 'shell' && pane.shellConfig) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), pane)));
   if (pane.status === 'running') {
     head.append(button('Restart pane', 'restart', () => confirmAction('Restart pane?', `Restart ${paneName(pane)}?`, () => paneAction(pane, 'restart'))));
-  } else {
+  } else if (pane.status !== 'starting') {
     head.append(button('Start pane', 'start', async () => {
       try { await paneAction(pane, 'start'); }
       catch (error) { showNotice(error.message); }
@@ -857,7 +859,33 @@ async function start() {
   heartbeat();
   heartbeatTimer = setInterval(heartbeat, 3000);
   render();
+  if (state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
   if (document.hasFocus() && document.activeElement === document.body) terminals.get('launcher')?.term.focus();
+}
+
+async function pollStartingPanes() {
+  try {
+    const latest = await transport.bootstrap();
+    for (const pane of state.panes) {
+      if (pane.status !== 'starting') continue;
+      const fresh = latest.panes.find(item => item.id === pane.id);
+      if (!fresh || fresh.status === 'starting') continue;
+      Object.assign(pane, fresh);
+      const oldTile = tiles.get(pane.id);
+      const visible = oldTile && grid.contains(oldTile);
+      const entry = terminals.get(pane.id);
+      if (entry) { entry.stop(); entry.term.dispose(); terminals.delete(pane.id); }
+      oldTile?.remove(); tiles.delete(pane.id);
+      if (pane.id === 'launcher') setupTerminal(pane, document.querySelector('.launcher-panel'));
+      else if (visible) {
+        tileFor(pane);
+        tiles.get(pane.id).classList.toggle('maximized', workspace().maximized === pane.id);
+        renderPositions(); requestAnimationFrame(fitAll);
+      }
+      updateTabs();
+    }
+  } catch { /* Retry while startup is in progress; heartbeat reports disconnection. */ }
+  if (state.panes.some(pane => pane.status === 'starting')) setTimeout(pollStartingPanes, 500);
 }
 
 new ResizeObserver(() => fitAll()).observe(grid);

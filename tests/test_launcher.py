@@ -1,10 +1,49 @@
 import unittest
+import tempfile
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, build_opener
 from unittest.mock import MagicMock, patch
 
 from backend import launcher
 
 
 class LauncherTests(unittest.TestCase):
+    def test_window_opens_before_waiting_for_server(self):
+        events = []
+        splash = MagicMock(url='http://127.0.0.1:12345/nonce')
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]) as directory:
+            with (patch.object(launcher, 'data_root', return_value=Path(directory)),
+                  patch.object(launcher, 'InstanceLock'),
+                  patch.object(launcher, 'StartupWindow', return_value=splash),
+                  patch.object(launcher, 'open_app', side_effect=lambda *args: events.append('window')),
+                  patch.object(launcher, 'start', side_effect=lambda *args: events.append('server'))):
+                self.assertEqual(launcher.main(), 0)
+        self.assertEqual(events, ['window', 'server'])
+        self.assertEqual(splash.state, 'ready')
+        splash.close.assert_called_once()
+
+    def test_startup_window_only_redirects_after_ready_and_displays_failures(self):
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        opener = build_opener(NoRedirect())
+        window = launcher.StartupWindow('http://127.0.0.1:8791/')
+        try:
+            with opener.open(window.url) as response:
+                self.assertIn(b'Starting TermGrid', response.read())
+            window.state = 'failed'
+            window.error = '<failure>'
+            with opener.open(window.url) as response:
+                self.assertIn(b'&lt;failure&gt;', response.read())
+            window.state = 'ready'
+            with self.assertRaises(HTTPError) as result:
+                opener.open(window.url)
+            self.assertEqual(result.exception.code, 302)
+            self.assertEqual(result.exception.headers['Location'], 'http://127.0.0.1:8791/')
+        finally:
+            window.close()
+
     def test_opens_app_with_separate_profile_and_maximized_window(self):
         startup = MagicMock()
         with (

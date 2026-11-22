@@ -1,6 +1,7 @@
 """Termgrid's guarded loopback API and PTY WebSocket transport."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -285,7 +286,8 @@ async def start_automatic(panes):
             continue
         try:
             await start_pane(pane)
-        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+        except Exception as exc:
+            pane.status = "failed"
             logging.getLogger(__name__).error("Auto-start failed for pane %s: %s", pane.definition["id"], exc)
         await asyncio.sleep(0.5)
 
@@ -322,12 +324,20 @@ async def lifespan(_app):
             logging.getLogger(__name__).error("Codex worker setup was skipped: %s", exc)
     for definition in load_panes():
         PANES[definition["id"]] = Pane(definition, loop)
+    for pane in PANES.values():
+        if pane.definition.get("autoStart") is True:
+            pane.status = "starting"
     task = None
+    automatic = None
     try:
-        await start_automatic(PANES.values())
+        automatic = asyncio.create_task(start_automatic(list(PANES.values())))
         task = asyncio.create_task(presence_watch())
         yield
     finally:
+        if automatic:
+            automatic.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await automatic
         if task:
             task.cancel()
         for pane in PANES.values():
@@ -581,6 +591,8 @@ async def pane_action(pane_id: str, action: str):
     pane = PANES.get(pane_id)
     if not pane or action not in ("start", "stop", "restart"):
         raise HTTPException(404, "Unknown pane or action")
+    if pane.status == "starting":
+        raise HTTPException(409, "Pane is starting; try again when startup finishes")
     try:
         if action == "start" and pane.process and pane.process.isalive():
             raise RuntimeError("pane is still running or stopping")
