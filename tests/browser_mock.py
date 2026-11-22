@@ -63,7 +63,7 @@ try:
             }"""), f"default tiles should fit within the workspace at {size}"
         assert page.get_by_role("button", name="Settings").is_enabled()
         page.get_by_role("button", name="Settings").click()
-        assert page.get_by_label("Workspace name").is_enabled()
+        assert page.locator(".settings-workspace").count() == 0
         page.get_by_label("Terminal font size").fill("16")
         page.locator(".dialog button[value=confirm]").click()
         page.get_by_role("button", name="Settings").click()
@@ -90,6 +90,7 @@ try:
         page.locator(".empty-state").wait_for(state="visible")
         page.locator(".empty-choices").get_by_role("button", name="Codex").click()
         page.locator(".dialog button[value=cancel]").click()
+        page.get_by_role('button', name='Team A').click()
         page.locator('.tile-status').first.hover()
         assert page.locator('.floating-tooltip').is_visible()
         assert page.locator('.floating-tooltip').text_content() == 'running'
@@ -133,7 +134,7 @@ try:
         assert tile.evaluate("(element) => element.style.gridColumn") != before_resize
         assert tile.evaluate("(element) => element.style.gridRow") != before_row
         page.get_by_role("button", name="Team A").drag_to(page.get_by_role("button", name="Team B"))
-        assert page.locator(".tab").all_text_contents() == ["Team B", "Team A"]
+        assert page.locator(".tab").all_text_contents() == ["Team B", "Team A", "Empty"]
         page.locator(".tile-head").first.focus()
         page.keyboard.press("f")
         assert page.locator(".tile.maximized").count() == 1
