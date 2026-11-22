@@ -8,10 +8,15 @@ from unittest.mock import patch
 from termgrid import control
 from termgrid.instance_lock import InstanceLock
 
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 class StopLockTest(unittest.TestCase):
     def test_stop_waits_for_lock_after_port_closes(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]) as directory:
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             lock = InstanceLock(Path(directory) / ".termgrid-instance-8791.lock")
             sleeps = []
 

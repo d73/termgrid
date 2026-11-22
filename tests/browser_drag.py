@@ -1,5 +1,6 @@
 """Headless pointer drag integration on the mock transport."""
 
+import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,7 +16,7 @@ try:
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
-            executable_path=r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            executable_path=os.environ.get("TERMGRID_TEST_BROWSER") or None,
             args=["--disable-gpu"],
         )
         page = browser.new_page(viewport={"width": 1000, "height": 700})

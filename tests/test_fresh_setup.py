@@ -13,7 +13,11 @@ from pathlib import Path
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_FRESH_SETUP") == "1", "fresh setup is opt-in")

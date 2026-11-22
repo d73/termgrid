@@ -13,7 +13,11 @@ from unittest.mock import patch
 
 from termgrid import support_services
 
-TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 
 def desktop_name():

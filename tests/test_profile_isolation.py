@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
-TEMP = Path(__file__).resolve().parents[2]
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 ROOT = Path(__file__).resolve().parents[1]
 OPENER = build_opener(ProxyHandler({}))
 

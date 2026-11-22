@@ -1,5 +1,6 @@
 """Opt-in headless mock UI checks; starts only a loopback server on a spare port."""
 
+import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,7 +17,7 @@ try:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             headless=True,
-            executable_path=r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            executable_path=os.environ.get("TERMGRID_TEST_BROWSER") or None,
             args=["--disable-gpu"],
         )
         page = browser.new_page(viewport={"width": 1280, "height": 760})

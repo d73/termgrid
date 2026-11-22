@@ -6,6 +6,7 @@ All server data and child processes are isolated and removed when the test exits
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -16,7 +17,11 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 SERVER_ROOT = Path(os.environ["TERMGRID_SERVER_ROOT"])
 SERVER_PYTHON = os.environ["TERMGRID_SERVER_PYTHON"]
 
@@ -29,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
                     "id": "test",
                     "title": "Test",
                     "role": "cmd",
-                    "command": [r"C:\Windows\System32\cmd.exe", "/Q", "/K"],
+                    "command": [os.environ.get("COMSPEC") or shutil.which("cmd.exe"), "/Q", "/K"],
                     "cwd": tmp,
                 }
             ]
@@ -69,7 +74,7 @@ with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 headless=True,
-                executable_path=r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                executable_path=os.environ.get("TERMGRID_TEST_BROWSER") or None,
                 args=["--disable-gpu"],
             )
             context = browser.new_context(viewport={"width": 1280, "height": 760})

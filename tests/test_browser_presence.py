@@ -10,7 +10,11 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMP = ROOT.parent if ROOT.parent.name.lower() == "temp" else ROOT.parent / "Temp"
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_BROWSER_PRESENCE") == "1", "opt-in headless browser test")

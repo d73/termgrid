@@ -12,11 +12,11 @@ test('suggests the next available identity from the selected role', () => {
   assert.equal(suggestAgentName(panes, 'antigravity', 'Other'), 't-agy2');
 });
 
-test('uses other existing prefixes and avoids names reserved by other roles', () => {
+test('uses other existing prefixes and avoids names reserved by other roles or pane IDs', () => {
   const panes = [
     { role: 'codex', agentName: 'blue-worker1' }, { role: 'codex', agentName: 'blue-worker2' },
-    { role: 'claude', agentName: 'blue-worker3' },
+    { role: 'claude', agentName: 'blue-worker3' }, { id: 'agent-blue-worker4' },
   ];
-  assert.equal(suggestAgentName(panes, 'codex', 'Other'), 'blue-worker4');
+  assert.equal(suggestAgentName(panes, 'codex', 'Other'), 'blue-worker5');
   assert.equal(suggestAgentName([], 'codex', 'Team B'), 'team-b-codex');
 });

@@ -10,7 +10,11 @@ from unittest.mock import Mock, patch
 from termgrid import service, support_services
 from termgrid.panes import Pane
 
-TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 
 class SupportServiceTests(unittest.TestCase):
@@ -87,6 +91,22 @@ class SupportServiceTests(unittest.TestCase):
                 self.assertTrue(kwargs["creationflags"] & support_services.subprocess.CREATE_NO_WINDOW)
                 self.assertTrue(kwargs["creationflags"] & support_services.subprocess.DETACHED_PROCESS)
                 self.assertNotIn("shell", kwargs)
+
+    def test_gateway_helper_finds_autohotkey_on_supplied_path(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            root = Path(tmp) / "termgrid"
+            root.mkdir()
+            helper = Path(tmp) / "gateway-tray.ahk"
+            helper.touch()
+            ahk = Path(tmp) / "AutoHotkey64.exe"
+            ahk.touch()
+            with (
+                patch.object(support_services.shutil, "which", return_value=str(ahk)) as which,
+                patch.object(support_services.subprocess, "Popen") as spawn,
+            ):
+                support_services.start_gateway_tray(root, {"PATH": str(tmp), "TERMGRID_GATEWAY_HELPER": str(helper)})
+                which.assert_called_once_with("AutoHotkey64.exe", path=str(tmp))
+                self.assertEqual(spawn.call_args.args[0], [str(ahk), str(helper)])
 
     def test_failure_of_one_helper_does_not_prevent_the_other(self):
         with (

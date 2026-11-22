@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import shutil
-import socket
 import subprocess
 import threading
 import time
@@ -12,6 +11,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
+from termgrid.loopback import listening
 from termgrid.paths import app_root, data_root
 
 LOG = logging.getLogger(__name__)
@@ -31,18 +31,12 @@ def dashboard_ready(port):
         return False
 
 
-def listening(port):
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-            return True
-    except OSError:
-        return False
-
-
 def start_gateway_tray(root, env):
     """Start the single-instance helper only; never launch or sign in to Gateway."""
     helper = Path(env.get("TERMGRID_GATEWAY_HELPER") or root.parent / "ibkr-launcher" / "gateway-tray.ahk")
-    ahk = Path(env.get("TERMGRID_AHK_EXE") or r"C:\Apps\AutoHotkey\v2\AutoHotkey64.exe")
+    # Preserve the existing installation fallback, but prefer the executable on this environment's PATH.
+    ahk = Path(env.get("TERMGRID_AHK_EXE") or shutil.which("AutoHotkey64.exe", path=env.get("PATH", ""))
+               or r"C:\Apps\AutoHotkey\v2\AutoHotkey64.exe")
     missing = [str(path) for path in (ahk, helper) if not path.is_file()]
     if missing:
         LOG.warning("Gateway tray helper was not started; check the missing paths: %s", ", ".join(missing))

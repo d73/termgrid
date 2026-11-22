@@ -9,8 +9,11 @@ from ctypes import wintypes
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
-temp = root.parent / "Temp"
-temp.mkdir(parents=True, exist_ok=True)
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+temp = TEMP
 name = "termgrid-test-" + secrets.token_hex(8)
 report = temp / (name + ".txt")
 user = ctypes.WinDLL("user32", use_last_error=True)

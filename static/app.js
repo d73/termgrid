@@ -884,7 +884,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
     const workspaceLabel = document.createElement('span'); workspaceLabel.className = 'agent-workspace'; workspaceLabel.textContent = workspace().name;
     const picker = document.createElement('div'); picker.className = 'agent-picker'; picker.setAttribute('role', 'radiogroup'); picker.setAttribute('aria-label', 'Agent type');
-    const options = [['claude', 'Claude', 'claude'], ['antigravity', 'Agy', 'agy'], ['codex', 'Codex', 'codex']];
+    const options = [['claude', 'Claude'], ['antigravity', 'Agy'], ['codex', 'Codex']];
     let selectedRole = options[0], edited = false;
     const nameLabel = document.createElement('label'); nameLabel.textContent = 'Name';
     const name = document.createElement('input'); name.setAttribute('aria-label', 'Agent name'); name.required = true; name.maxLength = 40;
@@ -910,7 +910,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
       if (!edited) suggest();
       if (focus) picker.children[index].focus();
     }
-    options.forEach(([value, label, icon], index) => {
+    options.forEach(([value, label], index) => {
       const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card'; card.setAttribute('role', 'radio');
       card.setAttribute('aria-label', label); card.dataset.tooltip = `Create a new ${label} agent pane`;
       const glyph = agentBadge(value);
@@ -1002,12 +1002,13 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   function updateThemes() { [...themes.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['system', 'light', 'dark'][i] === selectedTheme))); }
   updateThemes();
   const presets = body.querySelector('.settings-presets');
-  for (const value of [2000, 5000, 10000, 25000]) {
+  const scrollbackPresets = [2000, 5000, 10000, 25000];
+  for (const value of scrollbackPresets) {
     const chip = document.createElement('button'); chip.type = 'button'; chip.textContent = `${value / 1000}k`;
     chip.setAttribute('aria-label', `${value} lines of scrollback`); chip.dataset.tooltip = `${value} lines of scrollback`;
     chip.addEventListener('click', () => { scrollback.value = value; updatePresets(); }); presets.append(chip);
   }
-  function updatePresets() { [...presets.children].forEach((chip, i) => chip.setAttribute('aria-pressed', String(Number(scrollback.value) === [2000, 5000, 10000, 25000][i]))); }
+  function updatePresets() { [...presets.children].forEach((chip, i) => chip.setAttribute('aria-pressed', String(Number(scrollback.value) === scrollbackPresets[i]))); }
   scrollback.addEventListener('input', updatePresets); updatePresets();
   const remove = body.querySelector('.settings-remove'); remove.append(svgIcon('trash')); remove.disabled = !target || state.settings.workspaces.length === 1;
   const confirmation = body.querySelector('.settings-remove-confirm');
