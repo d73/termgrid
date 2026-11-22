@@ -24,6 +24,22 @@ try:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(f"http://127.0.0.1:{server.server_port}/static/index.html?mock=1", wait_until="networkidle")
         assert page.locator(".tile").count() == 4
+        assert page.locator(".health").get_attribute("data-tooltip") == "Mock connection"
+        assert page.locator(".tab-status[data-status=running]").count() == 2
+        assert page.locator(".role-icon[data-role=claude]").count() == 1
+        assert page.locator(".role-icon[data-role=codex]").count() == 2
+        assert page.locator(".terminal").first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(17, 22, 34)"
+        page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {}}})")
+        copy = page.get_by_role("button", name="Copy output").first
+        copy.click()
+        assert "copied" in copy.get_attribute("class")
+        page.wait_for_function("!document.querySelector('.copied')", timeout=3000)
+        page.get_by_role("button", name="Add pane", exact=True).click()
+        assert page.locator(".notice").is_visible()
+        page.get_by_role("button", name="Dismiss notice").click()
+        assert page.locator(".notice").is_hidden()
+        page.get_by_role("button", name="Add pane", exact=True).click()
+        page.wait_for_function("document.querySelector('.notice').hidden", timeout=6500)
         for size in ({"width": 1000, "height": 700}, {"width": 1280, "height": 760}):
             page.set_viewport_size(size)
             page.wait_for_timeout(150)
@@ -38,6 +54,10 @@ try:
         assert page.locator(".grid").is_hidden()
         assert page.locator(".launcher-panel").is_visible()
         assert page.locator(".launcher-panel .xterm").count() == 1
+        assert page.get_by_role("button", name="Settings").is_enabled()
+        page.get_by_role("button", name="Settings").click()
+        assert page.locator(".dialog select option").all_text_contents() == ["Terminal font size", "Terminal scrollback"]
+        page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Team A").click()
         assert page.locator(".launcher-panel").is_hidden()
         assert page.locator(".tile").count() == 4
@@ -68,6 +88,7 @@ try:
         assert page.locator(".tile").count() == 4
         tile = page.locator(".tile").first
         before_resize = tile.evaluate("(element) => element.style.gridColumn")
+        before_row = tile.evaluate("(element) => element.style.gridRow")
         tile.locator(".resize-se").scroll_into_view_if_needed()
         handle = tile.locator(".resize-se").bounding_box()
         page.mouse.move(handle["x"] + 6, handle["y"] + 6)
@@ -75,6 +96,7 @@ try:
         page.mouse.move(handle["x"] - 90, handle["y"] - 50, steps=5)
         page.mouse.up()
         assert tile.evaluate("(element) => element.style.gridColumn") != before_resize
+        assert tile.evaluate("(element) => element.style.gridRow") != before_row
         page.get_by_role("button", name="Team A").drag_to(page.get_by_role("button", name="Team B"))
         assert page.locator(".tab").all_text_contents() == ["Launcher", "Team B", "Team A"]
         page.locator(".tile-head").first.focus()

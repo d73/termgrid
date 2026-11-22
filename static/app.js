@@ -17,21 +17,57 @@ let selected = 0;
 let launcherSelected = false;
 let saveTimer;
 let dragging = null;
+let noticeTimer;
+
+const icons = {
+  launcher: 'M3 5h18v14H3z M6 9l3 3-3 3 M11 16h5',
+  claude: 'M12 3v18 M3 12h18 M5.6 5.6l12.8 12.8 M18.4 5.6L5.6 18.4',
+  agy: 'M12 3l2.6 5.4L20 11l-5.4 2.6L12 19l-2.6-5.4L4 11l5.4-2.6z',
+  codex: 'M8 6l-5 6 5 6 M16 6l5 6-5 6 M14 4l-4 16',
+  custom: 'M4 5h16v14H4z M7 9l3 3-3 3 M12 16h4',
+  maximize: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+  restart: 'M20 7v5h-5 M19 12a7 7 0 1 1-2-5',
+  start: 'M7 4l12 8-12 8z',
+  copy: 'M8 8h12v12H8z M4 16V4h12',
+  close: 'M5 5l14 14 M19 5L5 19',
+  check: 'M4 12l5 5L20 6',
+};
+function svgIcon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', icons[name]);
+  svg.append(path);
+  return svg;
+}
+
+function setHealth(label, disconnected = false) {
+  const health = document.querySelector('.health');
+  health.dataset.tooltip = label;
+  health.setAttribute('aria-label', label);
+  health.dataset.status = disconnected ? 'disconnected' : 'connected';
+}
 
 function showNotice(message) {
-  notice.textContent = message;
+  clearTimeout(noticeTimer);
+  notice.querySelector('.notice-text').textContent = message;
   notice.hidden = false;
+  const fatal = /\(E_(CONNECTION|TERMINAL_CONNECTION|BOOTSTRAP)\)/.test(message);
+  if (/\(E_(CONNECTION|BOOTSTRAP)\)/.test(message)) setHealth('Disconnected', true);
+  if (!fatal) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
 }
+notice.querySelector('.notice-close').addEventListener('click', () => { clearTimeout(noticeTimer); notice.hidden = true; });
 
 function button(label, glyph, action, destructive = false) {
   const item = document.createElement('button');
   item.type = 'button';
   item.className = 'icon-button';
-  item.textContent = glyph;
+  item.append(svgIcon(glyph));
   item.setAttribute('aria-label', label);
   item.dataset.tooltip = label;
   if (destructive) item.dataset.danger = '';
-  item.addEventListener('click', event => { event.stopPropagation(); action(); });
+  item.addEventListener('click', event => { event.stopPropagation(); action(item); });
   return item;
 }
 
@@ -64,7 +100,7 @@ function updateTabs() {
   const launcherTab = document.createElement('button');
   launcherTab.className = 'launcher-tab tab';
   launcherTab.type = 'button';
-  launcherTab.textContent = 'Launcher';
+  launcherTab.append(svgIcon('launcher'), document.createTextNode('Launcher'));
   launcherTab.setAttribute('aria-selected', String(launcherSelected));
   launcherTab.addEventListener('click', () => { launcherSelected = true; render(); });
   tabs.append(launcherTab);
@@ -73,7 +109,13 @@ function updateTabs() {
     tab.className = 'tab';
     tab.type = 'button';
     tab.draggable = true;
-    tab.textContent = space.name;
+    const paneIds = Object.keys(space.layout);
+    const paneStates = paneIds.map(id => state.panes.find(p => p.id === id)?.status);
+    const dot = document.createElement('span');
+    dot.className = 'tab-status';
+    dot.dataset.status = !paneIds.length ? 'empty' : paneStates.every(status => status === 'running') ? 'running' : 'attention';
+    dot.setAttribute('aria-hidden', 'true');
+    tab.append(dot, document.createTextNode(space.name));
     tab.setAttribute('aria-selected', String(!launcherSelected && index === selected));
     tab.addEventListener('click', () => selectWorkspace(index));
     tab.addEventListener('dragstart', event => {
@@ -143,7 +185,7 @@ function fitAll() {
 }
 
 function setupTerminal(pane, element) {
-  const term = new Terminal({ fontFamily: 'Consolas, monospace', fontSize: state.settings.fontSize || 14,
+  const term = new Terminal({ theme: { background: '#111622', foreground: '#e2e8f0', cursor: '#e2e8f0' }, fontFamily: 'Consolas, monospace', fontSize: state.settings.fontSize || 14,
     scrollback: state.settings.scrollback || 5000, cursorBlink: true });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
@@ -183,6 +225,7 @@ function setupTerminal(pane, element) {
     }, code => {
       if (generation !== entry.generation) return;
       pane.status = 'exited';
+      updateTabs();
       const status = tiles.get(pane.id)?.querySelector('.tile-status');
       if (status) {
         status.dataset.status = 'exited';
@@ -316,7 +359,7 @@ function pointerResize(event, id, direction) {
   event.preventDefault();
   event.stopPropagation();
   const origin = { ...workspace().layout[id] };
-  const width = (grid.clientWidth - 24 + 10) / 12;
+  const width = (grid.clientWidth - 20 + 8) / 12;
   const startX = event.clientX;
   const startY = event.clientY;
   dragging = id;
@@ -350,7 +393,9 @@ function tileFor(pane) {
   head.tabIndex = 0;
   head.draggable = true;
   head.setAttribute('aria-label', `${pane.title}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
-  const icon = document.createElement('span'); icon.textContent = '◆'; icon.setAttribute('aria-hidden', 'true');
+  const icon = document.createElement('span'); icon.className = 'role-icon';
+  icon.dataset.role = /^claude/i.test(pane.id) ? 'claude' : /^agy/i.test(pane.id) ? 'agy' : /^codex/i.test(pane.id) ? 'codex' : 'custom';
+  icon.append(svgIcon(icon.dataset.role)); icon.setAttribute('aria-hidden', 'true');
   const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = pane.title;
   const readOnly = document.createElement('span'); readOnly.className = 'read-only'; readOnly.textContent = 'Read only';
   readOnly.hidden = mockMode;
@@ -358,21 +403,26 @@ function tileFor(pane) {
   status.dataset.status = pane.status || 'unknown';
   status.setAttribute('role', 'img'); status.setAttribute('aria-label', pane.status || 'unknown');
   head.append(icon, title, readOnly, status);
-  head.append(button('Maximize or restore', '⛶', () => toggleMaximize(pane.id)));
+  head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
   if (pane.status === 'running') {
-    head.append(button('Restart pane', '↻', () => confirmAction('Restart pane?', `Restart ${pane.title}?`, () => paneAction(pane, 'restart'))));
+    head.append(button('Restart pane', 'restart', () => confirmAction('Restart pane?', `Restart ${pane.title}?`, () => paneAction(pane, 'restart'))));
   } else {
-    head.append(button('Start pane', '▶', async () => {
+    head.append(button('Start pane', 'start', async () => {
       try { await paneAction(pane, 'start'); }
       catch (error) { showNotice(error.message); }
     }));
   }
-  head.append(button('Copy output', '⧉', async () => {
+  head.append(button('Copy output', 'copy', async item => {
     const buffer = terminals.get(pane.id).term.buffer.active;
     const text = Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index)?.translateToString(true) || '').join('\n');
-    try { await navigator.clipboard.writeText(text); } catch { showNotice('Could not copy output. Check clipboard access. (E_CLIPBOARD)'); }
+    try {
+      await navigator.clipboard.writeText(text);
+      item.replaceChildren(svgIcon('check')); item.classList.add('copied');
+      clearTimeout(item.copyTimer);
+      item.copyTimer = setTimeout(() => { item.replaceChildren(svgIcon('copy')); item.classList.remove('copied'); }, 1500);
+    } catch { showNotice('Could not copy output. Check clipboard access. (E_CLIPBOARD)'); }
   }));
-  head.append(button('Close pane', '✕', () => confirmAction('Close pane?', `Stop ${pane.title}?`, async () => {
+  head.append(button('Close pane', 'close', () => confirmAction('Close pane?', `Stop ${pane.title}?`, async () => {
     await paneAction(pane, 'stop');
   }), true));
   head.addEventListener('dblclick', () => toggleMaximize(pane.id));
@@ -408,7 +458,7 @@ function tileFor(pane) {
 function render() {
   grid.hidden = launcherSelected;
   document.querySelector('.launcher-panel').hidden = !launcherSelected;
-  for (const action of ['presets', 'add-pane', 'settings']) {
+  for (const action of ['presets', 'add-pane']) {
     document.querySelector(`[data-action="${action}"]`).disabled = launcherSelected;
   }
   grid.replaceChildren();
@@ -440,7 +490,7 @@ async function start() {
   const mode = state.settings.theme || 'system';
   const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = light ? 'day' : 'night';
-  document.querySelector('.health').textContent = mockMode ? 'Mock connection' : 'Connected';
+  setHealth(mockMode ? 'Mock connection' : 'Connected — local server');
   const launcher = state.panes.find(pane => pane.id === 'launcher');
   const strip = document.querySelector('.launcher-panel');
   if (launcher) setupTerminal(launcher, strip);
@@ -468,10 +518,10 @@ grid.addEventListener('drop', event => {
   const id = event.dataTransfer.getData('text/plain');
   if (!workspace().layout[id]) return;
   const bounds = grid.getBoundingClientRect();
-  const columnWidth = (grid.clientWidth - 24 + 10) / 12;
+  const columnWidth = (grid.clientWidth - 20 + 8) / 12;
   const current = workspace().layout[id];
-  changeRect(id, { ...current, x: Math.round((event.clientX - bounds.left - 12) / columnWidth),
-    y: Math.round((event.clientY - bounds.top - 10 + grid.scrollTop) /
+  changeRect(id, { ...current, x: Math.round((event.clientX - bounds.left - 10) / columnWidth),
+    y: Math.round((event.clientY - bounds.top - 8 + grid.scrollTop) /
       (parseFloat(getComputedStyle(grid).gridAutoRows) + parseFloat(getComputedStyle(grid).rowGap))) });
 });
 
@@ -509,7 +559,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
   });
 });
 document.querySelector('[data-action="settings"]').addEventListener('click', () => {
-  choose('Settings', [['rename', 'Rename workspace'], ['remove', 'Remove workspace'],
+  choose('Settings', [...(launcherSelected ? [] : [['rename', 'Rename workspace'], ['remove', 'Remove workspace']]),
     ['font', 'Terminal font size'], ['scrollback', 'Terminal scrollback']], value => {
     if (value === 'rename') promptName('Rename workspace', workspace().name, name => {
       workspace().name = name; scheduleSave(); updateTabs();
