@@ -50,6 +50,10 @@ try:
         page.get_by_role("button", name="Team A").click()
         page.keyboard.press("Alt+Shift+R")
         assert page.locator(".notice-text").inner_text() == "Retiled 4 panes"
+        page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
+        page.get_by_role("button", name="Undo", exact=True).click()
+        assert page.locator('[data-pane="claude"].maximized').count() == 1
+        assert page.locator(".notice-text").inner_text() == "Layout changed; undo is no longer available."
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.reload(wait_until="networkidle")
 
