@@ -2,7 +2,7 @@
 import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
-import { place, preset, swap, snapEdge, clampViewport } from './grid.js';
+import { place, preset, swap, snapEdge, clampViewport, fitsDrop } from './grid.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -459,7 +459,7 @@ function pointerDrag(event, pane, tile, head) {
         if (target.type === 'swap') result = swap(workspace().layout, pane.id, target.id);
         else if (target.type === 'edge') result = snapEdge(workspace().layout, pane.id, target.edge);
         else result = place(workspace().layout, pane.id, target.rect);
-        if (result && Object.values(result).every(r => r.x >= 0 && r.y >= 0 && r.x + r.w <= 12 && r.y + r.h <= 12)) {
+        if (result && (target.type === 'swap' || fitsDrop(workspace().layout, result))) {
           workspace().layout = result; renderPositions(); scheduleSave();
         } else showNotice('The tiles cannot fit in the workspace at that position.');
       }

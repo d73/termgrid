@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clampRect, clampViewport, intersects, place, preset, snapEdge, swap } from '../static/grid.js';
+import { clampRect, clampViewport, fitsDrop, intersects, place, preset, snapEdge, swap } from '../static/grid.js';
 
 test('clamps tile to the grid and minimum size', () => {
   assert.deepEqual(clampRect({ x: 20, y: -1, w: 20, h: 0 }), { x: 0, y: 0, w: 12, h: 3 });
@@ -42,4 +42,21 @@ test('edge docking fits all sides without overlap and rejects impossible capacit
 });
 test('viewport clamp respects both axes', () => {
   assert.deepEqual(clampViewport({ x: 20, y: 30, w: 6, h: 6 }), { x: 6, y: 6, w: 6, h: 6 });
+});
+test('scrollable presets can swap slots and dock without changing the existing preset', () => {
+  for (const kind of ['stack', 'focus']) {
+    const layout = preset(['a', 'b', 'c', 'd'], kind);
+    const swapped = swap(layout, 'a', 'b');
+    assert.deepEqual(swapped.a, layout.b);
+    assert.deepEqual(swapped.b, layout.a);
+    for (const edge of ['left', 'right', 'top', 'bottom']) {
+      const docked = snapEdge(layout, 'a', edge);
+      assert.ok(fitsDrop(layout, docked));
+    }
+  }
+});
+test('open moves may leave old overflow untouched but may not create new overflow', () => {
+  const before = { a: { x: 0, y: 0, w: 3, h: 3 }, b: { x: 0, y: 16, w: 3, h: 3 } };
+  assert.equal(fitsDrop(before, { ...before, a: { ...before.a, x: 3 } }), true);
+  assert.equal(fitsDrop(before, { ...before, b: { ...before.b, y: 17 } }), false);
 });

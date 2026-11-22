@@ -29,6 +29,15 @@ export function clampViewport(rect) {
   return { ...result, y: Math.min(12 - h, result.y) };
 }
 
+// Existing scrollable layouts remain valid, but a new move cannot create overflow.
+export function fitsDrop(before, after) {
+  return Object.entries(after).every(([id, rect]) => {
+    const old = before[id];
+    const unchanged = old && ['x', 'y', 'w', 'h'].every(key => old[key] === rect[key]);
+    return unchanged || (rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= 12 && rect.y + rect.h <= 12);
+  });
+}
+
 // Split the opposite half into cells at least 3x3. Return null when it cannot fit.
 export function snapEdge(layout, id, edge) {
   if (!layout[id] || !['left', 'right', 'top', 'bottom'].includes(edge)) return null;

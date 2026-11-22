@@ -36,6 +36,21 @@ try:
         def slot(name):
             return page.locator(f'[data-pane="{name}"]').evaluate("e => [e.style.gridColumn,e.style.gridRow]")
 
+        for preset_name in ("stack", "focus"):
+            page.get_by_role("button", name="Layout presets").click()
+            page.get_by_label("Layout preset", exact=True).select_option(preset_name)
+            page.locator(".dialog button[value=confirm]").click()
+            initial = slot("claude"), slot("agy")
+            grid = page.locator(".grid").bounding_box()
+            dest = page.locator('[data-pane="agy"]').bounding_box()
+            y = max(dest["y"] + 45, min(dest["y"] + dest["height"] / 2, grid["y"] + grid["height"] - 45))
+            drag("claude", dest["x"] + dest["width"] / 2, y, ".swap-target")
+            assert (slot("claude"), slot("agy")) == initial[::-1]
+            grid = page.locator(".grid").bounding_box()
+            drag("claude", grid["x"] + 5, grid["y"] + grid["height"] / 2, ".edge-left")
+            assert slot("claude") == ["1 / span 6", "1 / span 12"]
+        page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
+        page.goto(url, wait_until="networkidle")
         initial = slot("claude"), slot("agy")
         dest = page.locator('[data-pane="agy"]').bounding_box()
         drag("claude", dest["x"] + dest["width"] / 2, dest["y"] + dest["height"] / 2, ".swap-target")
@@ -74,3 +89,4 @@ finally:
     server.shutdown()
     server.server_close()
     thread.join()
+
