@@ -4,6 +4,7 @@ import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
 import { suggestAgentName } from './agent-name.js';
+import { confirmExitNeeded } from './exit-confirm.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -797,6 +798,11 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   const font = field('Terminal font size', 'number', state.settings.fontSize || 14, 10, 32);
   const scrollback = field('Terminal scrollback', 'number', state.settings.scrollback || 5000, 100, 100000);
   const name = field('Workspace name', 'text', workspace().name);
+  const exitLabel = document.createElement('label'); exitLabel.className = 'exit-confirm-setting';
+  const exitConfirm = document.createElement('input'); exitConfirm.type = 'checkbox';
+  exitConfirm.checked = state.settings.confirmExit !== false;
+  exitLabel.append(exitConfirm, document.createTextNode(' Ask before closing when panes are open'));
+  body.append(exitLabel);
   const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove workspace';
   remove.disabled = launcherSelected || state.settings.workspaces.length === 1;
   const confirmation = document.createElement('label'); confirmation.className = 'remove-confirm'; confirmation.hidden = true;
@@ -814,6 +820,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     form.removeEventListener('submit', validate); body.classList.remove('settings-fields');
     if (dialog.returnValue !== 'confirm') return;
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
+    state.settings.confirmExit = exitConfirm.checked;
     for (const entry of terminals.values()) { entry.term.options.fontSize = state.settings.fontSize; entry.term.options.scrollback = state.settings.scrollback; }
     if (!launcherSelected && checkbox.checked) { state.settings.workspaces.splice(selected, 1); selectWorkspace(0); }
     else { if (!launcherSelected) workspace().name = name.value.trim(); scheduleSave(); updateTabs(); requestAnimationFrame(fitAll); }
@@ -826,7 +833,7 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('beforeunload', event => {
-  if (!mockMode && state?.panes.some(pane => pane.status === 'running')) {
+  if (!mockMode && confirmExitNeeded(state?.settings, state?.panes)) {
     // Browsers use their own wording and may show this for reload as well as close.
     event.preventDefault();
     event.returnValue = '';

@@ -72,8 +72,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .empty-state { grid-column:1 / -1; grid-row:1 / 13; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--muted); }
 .empty-state button { padding:7px 12px; border:1px solid var(--border); border-radius:7px; background:var(--control); }
 .settings-fields { display:grid; gap:12px; }
-.settings-fields label:not(.remove-confirm) { display:grid; gap:4px; }
-.settings-fields .remove-confirm { display:flex; align-items:center; gap:6px; }
+.settings-fields label:not(.remove-confirm):not(.exit-confirm-setting) { display:grid; gap:4px; }
+.settings-fields .remove-confirm, .settings-fields .exit-confirm-setting { display:flex; align-items:center; gap:6px; }
 .settings-fields .remove-confirm[hidden] { display:none; }
 .agent-fields { display:grid; gap:12px; min-width:340px; }
 .agent-fields label { display:grid; gap:5px; }
