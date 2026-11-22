@@ -84,6 +84,9 @@ try:
         page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Add workspace").click()
         page.get_by_label("Workspace name").fill("Empty")
+        page.get_by_label("Workspace name").press("Enter")
+        assert page.locator(".dialog").is_visible()
+        assert page.locator(".empty-choices button").first.evaluate("el => document.activeElement === el")
         page.get_by_role("button", name="Add Codex").click()
         page.locator(".dialog button[value=cancel]").click()
         assert page.get_by_role("button", name="Empty").count() == 0
@@ -140,7 +143,7 @@ try:
         assert tile.evaluate("(element) => element.style.gridColumn") != before_resize
         assert tile.evaluate("(element) => element.style.gridRow") != before_row
         page.get_by_role("button", name="Team A").drag_to(page.get_by_role("button", name="Team B"))
-        assert page.locator(".tab").all_text_contents() == ["Team B", "Team A", "Empty"]
+        assert page.locator(".tab").all_text_contents() == ["Team B", "Team A"]
         page.locator(".tile-head").first.focus()
         page.keyboard.press("f")
         assert page.locator(".tile.maximized").count() == 1

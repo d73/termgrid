@@ -923,6 +923,12 @@ document.querySelector('[data-action="add-workspace"]').addEventListener('click'
     picker.append(card);
   }
   name.addEventListener('input', () => name.setCustomValidity(''));
+  name.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    if (!name.value.trim()) { name.setCustomValidity('Enter a workspace name.'); name.reportValidity(); return; }
+    picker.querySelector('button')?.focus();
+  });
   body.append(picker, button('Cancel', 'close', () => dialog.close()));
   dialog.addEventListener('close', () => {
     actions.hidden = false; body.className = 'dialog-body';
