@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clampRect, clampViewport, fitsDrop, intersects, place, preset, snapEdge, swap } from '../static/grid.js';
+import { autoRetile, clampRect, clampViewport, fitsDrop, intersects, place, preset, snapEdge, swap } from '../static/grid.js';
+
+test('auto-retile packs panes in reading order with full rows and viewport bounds', () => {
+  for (let n = 1; n <= 20; n++) {
+    const layout = Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, { x: 0, y: n - i, w: 3, h: 3 }]));
+    const result = autoRetile(layout), entries = Object.entries(result), rects = Object.values(result);
+    assert.deepEqual(entries.map(([id]) => id), Object.keys(layout).reverse());
+    rects.forEach((a, i) => {
+      assert.ok(a.w >= 3 && a.h >= 3 && a.x + a.w <= 12);
+      if (n <= 16) assert.ok(a.y + a.h <= 12);
+      rects.slice(i + 1).forEach(b => assert.equal(intersects(a, b), false));
+    });
+    if (n <= 16) for (const y of new Set(rects.map(r => r.y))) assert.equal(rects.filter(r => r.y === y).reduce((s, r) => s + r.w, 0), 12);
+  }
+});
 
 test('clamps tile to the grid and minimum size', () => {
   assert.deepEqual(clampRect({ x: 20, y: -1, w: 20, h: 0 }), { x: 0, y: 0, w: 12, h: 3 });

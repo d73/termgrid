@@ -3,6 +3,26 @@ export const COLUMNS = 12;
 export const MIN_WIDTH = 3;
 export const MIN_HEIGHT = 3;
 
+// Fill the viewport in reading order; beyond 16 panes use scrollable rows.
+export function autoRetile(layout) {
+  const ids = Object.keys(layout).sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+  if (!ids.length) return {};
+  const cols = ids.length <= 3 ? ids.length : ids.length === 4 ? 2 : ids.length <= 6 ? 3 : 4;
+  const rows = Math.ceil(ids.length / cols), result = {};
+  let index = 0;
+  for (let row = 0; row < rows; row++) {
+    const count = Math.min(cols, ids.length - index);
+    const y = ids.length > 16 ? row * 3 : Math.floor(row * 12 / rows);
+    const h = ids.length > 16 ? 3 : Math.floor((row + 1) * 12 / rows) - y;
+    for (let col = 0; col < count; col++) {
+      const rowCols = ids.length > 16 ? 4 : count;
+      const x = Math.floor(col * 12 / rowCols);
+      result[ids[index++]] = { x, y, w: Math.floor((col + 1) * 12 / rowCols) - x, h };
+    }
+  }
+  return result;
+}
+
 export function intersects(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
