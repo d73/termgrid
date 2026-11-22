@@ -37,7 +37,7 @@ try:
         assert page.get_by_role('button', name='Night theme').get_attribute('aria-pressed') == 'true'
         page.get_by_role('switch', name='Confirm before closing').uncheck()
         page.locator('.dialog button[value="confirm"]').click()
-        assert page.locator('html').get_attribute('data-theme') == 'night'
+        page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         assert 'Night' in page.locator('[data-action="theme"]').get_attribute('data-tooltip')
         settings.click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
@@ -51,7 +51,7 @@ try:
         assert page.locator('.dialog').is_visible()
         page.get_by_label('Terminal font size').fill('16')
         page.locator('.dialog button[value="cancel"]').click()
-        assert page.locator('html').get_attribute('data-theme') == 'night'
+        page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         settings.click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         page.get_by_role('button', name='Day theme').click()
