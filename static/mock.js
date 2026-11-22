@@ -10,6 +10,7 @@ export const mockBootstrap = {
   ],
   shells: [{ id: 'cmd', label: 'Command Prompt' }, { id: 'powershell', label: 'PowerShell' }],
   defaultCwd: 'C:\\Projects',
+  currentCwd: 'C:\\Projects',
   settings: { theme: 'system', fontSize: 14, scrollback: 5000, workspaces: [] },
 };
 

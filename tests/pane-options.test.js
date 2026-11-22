@@ -6,12 +6,13 @@ const shells = [{ id: 'cmd', label: 'Command Prompt' }, { id: 'powershell', labe
 test('AI choices include only installed shell types with running panes', () => {
   const panes = [{ status: 'running', shellType: 'cmd' }, { status: 'running', shellType: 'cmd' },
     { status: 'stopped', shellConfig: { shell: 'powershell' } }];
-  assert.deepEqual(paneChoices({ panes, shells }).map(choice => choice.id), ['claude', 'antigravity', 'codex', 'cmd']);
+  assert.deepEqual(paneChoices({ panes, shells }).map(choice => choice.id), ['claude', 'antigravity', 'codex', 'cmd', 'other']);
   panes[2].status = 'running';
-  assert.deepEqual(paneChoices({ panes, shells }).map(choice => choice.id), ['claude', 'antigravity', 'codex', 'cmd', 'powershell']);
+  assert.deepEqual(paneChoices({ panes, shells }).map(choice => choice.id), ['claude', 'antigravity', 'codex', 'cmd', 'other', 'powershell']);
   assert.equal(paneChoices({ panes, shells: [] }).length, 3);
+  assert.deepEqual(paneChoices({ panes: [], shells }).map(choice => choice.id), ['claude', 'antigravity', 'codex', 'other']);
 });
 test('generic choices use available shells and no AI roles', () => {
-  assert.deepEqual(paneChoices({ profile: 'generic', panes: [], shells }).map(choice => choice.id), ['cmd', 'powershell']);
+  assert.deepEqual(paneChoices({ profile: 'generic', panes: [], shells }).map(choice => choice.id), ['cmd', 'other', 'powershell']);
   assert.deepEqual(paneChoices({ profile: 'generic', panes: [], shells: [] }), []);
 });

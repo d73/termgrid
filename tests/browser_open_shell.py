@@ -19,8 +19,23 @@ try:
         page.get_by_role('button', name='Team A', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
         assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
+        assert page.get_by_role('button', name='Create Other pane').count() == 1
+        assert page.locator('.shell-picker button').all_text_contents()[:2] == ['Command Prompt', 'Other']
         assert page.get_by_role('button', name='Create PowerShell pane').count() == 0
         assert page.get_by_role('radio', name='Codex').count() == 1
+        page.get_by_role('button', name='Create Other pane').click()
+        assert page.get_by_label('Working directory').input_value() == r'C:\Projects'
+        assert page.get_by_label('Startup command (required)').get_attribute('required') is not None
+        page.get_by_label('Name', exact=True).fill('Build')
+        page.get_by_role('button', name='Create & start').click()
+        assert page.locator('.dialog').evaluate('(el) => el.open')
+        page.get_by_label('Startup command (required)').fill('echo hello')
+        page.get_by_role('button', name='Create & start').click()
+        page.locator('.tile-title').get_by_text('Build', exact=True).wait_for()
+        page.locator('.tile', has=page.locator('.tile-title', has_text='Build')).get_by_label('Configure pane').click()
+        assert page.get_by_label('Startup command (required)').input_value() == 'echo hello'
+        page.locator('.dialog button[value=cancel]').click()
+        page.get_by_role('button', name='Add pane', exact=True).click()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         page.get_by_role('button', name='Create Command Prompt pane').click()
@@ -64,6 +79,13 @@ try:
         page.get_by_role('button', name='Add pane', exact=True).click()
         page.locator('.dialog[open]').wait_for()
         assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
+        page.close()
+        page = browser.new_page()
+        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
+        page.get_by_role('button', name='Workspace', exact=True).click()
+        page.get_by_role('button', name='Add pane', exact=True).click()
+        page.get_by_role('button', name='Create Other pane').click()
+        page.get_by_label('Startup command (required)').wait_for()
         browser.close()
         print('PASS: running shell choice, independent pane and launchpad preselection')
 finally:

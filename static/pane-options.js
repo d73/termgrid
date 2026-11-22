@@ -15,6 +15,7 @@ export function paneChoices(state) {
     if (state?.profile === 'generic' || running.has(shell.id)) {
       choices.push({ kind: 'shell', id: shell.id, label: shell.label });
     }
+    if (shell.id === 'cmd') choices.push({ kind: 'other', id: 'other', label: 'Other' });
   }
   return choices;
 }
