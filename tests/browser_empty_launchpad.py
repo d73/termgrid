@@ -48,15 +48,18 @@ try:
         page.locator('[data-action="add-workspace"]').click()
         page.locator('.dialog-body input').fill('Reopen')
         page.locator('.dialog-body input').press('Enter')
-        page.locator('.empty-reopen').get_by_role('button', name='Claude').click()
-        page.locator('[data-pane="claude"]').wait_for()
+        assert page.locator('.empty-reopen').count() == 0
+        page.locator('.empty-choices').get_by_role('button', name='Codex').click()
+        assert page.locator('.agent-reopen').count() == 0
+        page.locator('.dialog button[value="cancel"]').click()
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
         page.locator('.empty-choices').get_by_role('button', name='PowerShell').click()
         assert page.get_by_label('Shell').input_value() == 'powershell'
+        assert page.locator('.agent-reopen').count() == 0
         assert not errors, errors
         browser.close()
-        print('PASS: launchpad selection, cancel, themes, drag-in and reopen')
+        print('PASS: launchpad selection, cancel, themes, drag-in and no reopen controls')
 finally:
     server.shutdown(); server.server_close(); thread.join()

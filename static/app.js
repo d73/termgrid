@@ -100,13 +100,6 @@ function workspace() { return state.settings.workspaces[selected]; }
 function addPaneToWorkspace(space, id) { space.layout = addRetiled(space.layout, id); space.maximized = null; }
 function removePaneFromWorkspace(space, id) { space.layout = removeRetiled(space.layout, id); space.maximized = null; }
 function paneName(pane) { return pane.agentName || pane.title; }
-async function attachExistingPane(space, pane) {
-  if (pane.status !== 'running') {
-    const result = await transport.action(pane.id, 'start');
-    if (result?.pane) Object.assign(pane, result.pane);
-  }
-  addPaneToWorkspace(space, pane.id); scheduleSave(); render();
-}
 function selectWorkspace(index) {
   revealedWorkspaceId = null; editingWorkspaceId = null;
   launcherSelected = false;
@@ -281,7 +274,7 @@ function closeWorkspace(space) {
       };
     }
   };
-  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Panes remain available from Add pane.', remove, 'Close tab', true);
+  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, 'Close tab', true);
   else remove();
 }
 
@@ -647,7 +640,7 @@ function pointerDrag(event, pane, tile, head) {
   window.addEventListener('blur', cancel);
 }
 
-function shellDialog(targetWorkspace, available = [], addExisting = null, editedPane = null, initialShell = null) {
+function shellDialog(targetWorkspace, editedPane = null, initialShell = null) {
     dialog.querySelector('.dialog-title').textContent = editedPane ? 'Configure terminal pane' : 'Add terminal pane';
     const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
     const field = (labelText, node) => {
@@ -679,12 +672,6 @@ function shellDialog(targetWorkspace, available = [], addExisting = null, edited
     const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = editedPane ? 'Save' : 'Create & start'; confirm.disabled = !shell.options.length;
     if (!shell.options.length) { const error = document.createElement('p'); error.textContent = 'No supported shell was found. Install Command Prompt or PowerShell and restart.'; body.append(error); }
     if (editedPane) { const hint = document.createElement('small'); hint.textContent = 'Changes apply when this pane is next started.'; body.append(hint); }
-    if (available.length && !editedPane) {
-      const reopen = document.createElement('div'); reopen.className = 'agent-reopen';
-      const title = document.createElement('span'); title.textContent = 'Or reopen'; reopen.append(title);
-      for (const pane of available) { const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = paneName(pane); chip.addEventListener('click', () => dialog.close(`reopen:${pane.id}`)); reopen.append(chip); }
-      body.append(reopen);
-    }
     const form = dialog.querySelector('form');
     name.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !confirm.disabled) { event.preventDefault(); form.requestSubmit(confirm); }
@@ -694,7 +681,6 @@ function shellDialog(targetWorkspace, available = [], addExisting = null, edited
     dialog.addEventListener('close', async () => {
       form.removeEventListener('submit', validate); const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
       try {
-        if (result.startsWith('reopen:')) { await addExisting(result.slice(7)); return; }
         if (result !== 'confirm') return;
         const options = { name: name.value.trim(), shell: shell.value, cwd: cwd.value, command: command.value, autoStart: autoStart.checked };
         if (editedPane) {
@@ -743,7 +729,7 @@ function tileFor(pane) {
   status.setAttribute('role', 'img'); status.setAttribute('aria-label', pane.status || 'unknown');
   head.append(icon, title, readOnly, status);
   head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
-  if (pane.role === 'shell' && pane.shellConfig) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), [], null, pane)));
+  if (pane.role === 'shell' && pane.shellConfig) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), pane)));
   if (pane.status === 'running') {
     head.append(button('Restart pane', 'restart', () => confirmAction('Restart pane?', `Restart ${paneName(pane)}?`, () => paneAction(pane, 'restart'))));
   } else {
@@ -825,24 +811,6 @@ function render() {
       choices.append(card);
     }
     empty.append(heading, hint, choices);
-    const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
-    const available = state.panes.filter(pane => pane.id !== 'launcher' && !assigned.has(pane.id));
-    if (available.length) {
-      const reopen = document.createElement('div'); reopen.className = 'empty-reopen';
-      const label = document.createElement('span'); label.textContent = 'Reopen unassigned:'; reopen.append(label);
-      for (const pane of available) {
-        const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = paneName(pane);
-        chip.dataset.tooltip = `Reopen ${paneName(pane)}`;
-        chip.addEventListener('click', async () => {
-          chip.disabled = true;
-          try {
-            await attachExistingPane(target, pane);
-          } catch (error) { chip.disabled = false; showNotice(error.message || 'Could not reopen pane. Try again. (E_PANE_CREATE)'); }
-        });
-        reopen.append(chip);
-      }
-      empty.append(reopen);
-    }
     grid.append(empty);
   }
   renderPositions();
@@ -950,13 +918,10 @@ async function openAddPane(preselected = null) {
       return;
     }
   }
-  const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
-  const available = state.panes.filter(pane => pane.id !== 'launcher' && !assigned.has(pane.id));
-  const addExisting = id => attachExistingPane(targetWorkspace, available.find(item => item.id === id));
   const choices = paneChoices(state);
   if (preselected?.kind === 'shell') {
     const match = choices.find(choice => choice.kind === 'shell' && choice.id === preselected.shell);
-    if (match) shellDialog(targetWorkspace, available, addExisting, null, match.id);
+    if (match) shellDialog(targetWorkspace, null, match.id);
     else showNotice('That shell is no longer available. Open the picker to see current choices.');
     return;
   }
@@ -1019,22 +984,12 @@ async function openAddPane(preselected = null) {
       }
     });
     nameLabel.append(name); body.append(workspaceLabel, choicesRow, nameLabel, preview, error);
-    if (available.length) {
-      const reopen = document.createElement('div'); reopen.className = 'agent-reopen';
-      const label = document.createElement('span'); label.textContent = 'Or reopen stopped'; reopen.append(label);
-      for (const pane of available) {
-        const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'agent-chip'; chip.textContent = paneName(pane);
-        chip.addEventListener('click', () => dialog.close(`reopen:${pane.id}`)); reopen.append(chip);
-      }
-      body.append(reopen);
-    }
     const initial = options.findIndex(option => option[0] === preselected?.role);
     select(initial >= 0 ? initial : 0); dialog.returnValue = '';
     dialog.addEventListener('close', async () => {
       const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
       try {
-        if (result.startsWith('reopen:')) { await addExisting(result.slice(7)); return; }
-        if (result.startsWith('shell:')) { shellDialog(targetWorkspace, available, addExisting, null, result.slice(6)); return; }
+        if (result.startsWith('shell:')) { shellDialog(targetWorkspace, null, result.slice(6)); return; }
         if (result !== 'confirm') return;
         const created = await transport.createPane(selectedRole[0], name.value);
         const pane = created.pane; state.panes.push(pane);
@@ -1046,7 +1001,7 @@ async function openAddPane(preselected = null) {
     }, { once: true });
     dialog.showModal();
   };
-  if (state.profile === 'generic') shellDialog(targetWorkspace, available, addExisting); else createAgent();
+  if (state.profile === 'generic') shellDialog(targetWorkspace); else createAgent();
 }
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => openAddPane());
 document.addEventListener('termgrid:add-pane', event => openAddPane(event.detail));
