@@ -1,4 +1,7 @@
 // Derive a role's naming stem from configured panes; never reuse an existing identity.
+// This matches the agentchattr identity-registration limit enforced by the server.
+export const MAX_AGENT_NAME = 40;
+
 export function suggestAgentName(panes, role, workspaceName) {
   const occupied = new Set(panes.map(p => p.agentName).filter(Boolean));
   for (const pane of panes) if (pane.id?.startsWith('agent-')) occupied.add(pane.id.slice(6));
@@ -15,6 +18,10 @@ export function suggestAgentName(panes, role, workspaceName) {
   const numbered = panes.some(p => p.role === role && p.agentName && /^\d+$/.test(p.agentName.slice(stem.length)) && p.agentName.startsWith(stem));
   if (!numbered && !taken(stem)) return stem;
   let number = numbered ? 1 : 2;
-  while (taken(`${stem}${number}`)) number++;
-  return `${stem}${number}`;
+  let candidate;
+  do {
+    const suffix = String(number++);
+    candidate = `${stem.slice(0, MAX_AGENT_NAME - suffix.length)}${suffix}`;
+  } while (taken(candidate));
+  return candidate;
 }

@@ -14,9 +14,20 @@ try:
   browser_path = os.environ.get('TERMGRID_TEST_BROWSER')
   b=p.chromium.launch(headless=True,executable_path=browser_path or None,args=['--disable-gpu'])
   page=b.new_page()
+  existing = 'team-' + 'a' * 35
+  mock = (root / 'static/mock.js').read_text(encoding='utf-8').replace(
+      "{ id: 'claude', title: 'Claude', status:",
+      "{ id: 'claude', title: 'Claude', role: 'claude', agentName: '" + existing + "', status:")
+  page.route('**/static/mock.js', lambda route: route.fulfill(content_type='text/javascript', body=mock))
   page.goto(f'http://127.0.0.1:{s.server_port}/static/index.html?mock=1',wait_until='networkidle')
   page.get_by_role('button',name='Team B').click()
   page.get_by_role('button',name='Add pane',exact=True).first.click()
+  name = page.get_by_label('Agent name')
+  assert name.input_value() == existing[:-1] + '2'
+  assert len(name.input_value()) == 40
+  assert page.get_by_role('button',name='Create & start').is_enabled()
+  name.fill(''); name.press_sequentially('a' * 41)
+  assert len(name.input_value()) == 40
   page.get_by_role('radio',name='Claude').focus()
   page.keyboard.press('ArrowRight')
   assert page.get_by_role('radio',name='Agy').get_attribute('aria-checked') == 'true'

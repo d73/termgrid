@@ -20,3 +20,18 @@ test('uses other existing prefixes and avoids names reserved by other roles or p
   assert.equal(suggestAgentName(panes, 'codex', 'Other'), 'blue-worker5');
   assert.equal(suggestAgentName([], 'codex', 'Team B'), 'team-b-codex');
 });
+
+test('long stems fit the limit while avoiding collisions as suffixes grow', () => {
+  const stem = 'team-' + 'a'.repeat(35);
+  const panes = [{ role: 'claude', agentName: stem }];
+  for (let n = 2; n < 10; n++) panes.push({ id: `agent-${stem.slice(0, 39)}${n}` });
+  const suggestion = suggestAgentName(panes, 'claude', 'Team');
+  assert.equal(suggestion, `${stem.slice(0, 38)}10`);
+  assert.equal(suggestion.length, 40);
+  assert.match(suggestion, /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/);
+});
+
+test('a numbered identity at the length limit produces a valid new suggestion', () => {
+  const existing = 'b'.repeat(39) + '1';
+  assert.equal(suggestAgentName([{ role: 'codex', agentName: existing }], 'codex', 'Team'), 'b'.repeat(39) + '2');
+});

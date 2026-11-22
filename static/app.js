@@ -3,7 +3,7 @@ import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
-import { suggestAgentName } from './agent-name.js';
+import { MAX_AGENT_NAME, suggestAgentName } from './agent-name.js';
 import { confirmExitNeeded } from './exit-confirm.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
@@ -887,7 +887,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
     const options = [['claude', 'Claude'], ['antigravity', 'Agy'], ['codex', 'Codex']];
     let selectedRole = options[0], edited = false;
     const nameLabel = document.createElement('label'); nameLabel.textContent = 'Name';
-    const name = document.createElement('input'); name.setAttribute('aria-label', 'Agent name'); name.required = true; name.maxLength = 40;
+    const name = document.createElement('input'); name.setAttribute('aria-label', 'Agent name'); name.required = true; name.maxLength = MAX_AGENT_NAME;
     const preview = document.createElement('small'); preview.className = 'agent-preview';
     const error = document.createElement('small'); error.className = 'agent-error'; error.setAttribute('role', 'status');
     const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = 'Create & start';
@@ -897,7 +897,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
       preview.textContent = value ? `Chat identity: @${value}` : 'Chat identity: —';
       let message = '';
       if (!value) message = 'Enter a name.';
-      else if (!/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(value)) message = 'Use lowercase letters, digits and internal hyphens.';
+      else if (value.length > MAX_AGENT_NAME || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(value)) message = 'Use lowercase letters, digits and internal hyphens.';
       else if (['system', 'user'].includes(value) || existingNames.has(value) || state.panes.some(p => p.id === `agent-${value}`)) message = 'That name is unavailable.';
       error.textContent = message; confirm.disabled = Boolean(message);
     }
