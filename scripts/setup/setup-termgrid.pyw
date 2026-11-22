@@ -5,7 +5,7 @@ import subprocess
 import sys
 import traceback
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from termgrid.instance_lock import InstanceLock
 
@@ -18,7 +18,7 @@ FLAGS = subprocess.CREATE_NO_WINDOW
 def notice(message):
     try:
         subprocess.Popen(['powershell.exe', '-NoProfile', '-WindowStyle', 'Hidden',
-                          '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'setup-notice.ps1')],
+                          '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'scripts' / 'setup' / 'setup-notice.ps1')],
                          env={**os.environ, 'TERMGRID_NOTICE': message},
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, creationflags=FLAGS)

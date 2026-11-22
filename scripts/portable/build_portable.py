@@ -12,21 +12,23 @@ import tomllib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
+PORTABLE = Path(__file__).resolve().parent
 
 
 def write_portable_helpers(bundle):
-    for helper in ("generic-env.bat", "ai-env.bat", "restart.bat"):
-        shutil.copy2(ROOT / helper, bundle / helper)
+    for helper in ("generic-env.bat", "ai-env.bat"):
+        shutil.copy2(ROOT / "scripts" / "launch" / helper, bundle / helper)
+    shutil.copy2(ROOT / "restart.bat", bundle / "restart.bat")
     # The bundled start.bat has no --config option; use its AI-specific wrapper.
     (bundle / "restart-ai.bat").write_text(
         '@echo off\ncall "%~dp0stop-ai.bat" %*\nif errorlevel 1 exit /b %errorlevel%\n'
         'call "%~dp0start-ai.bat"\nexit /b %errorlevel%\n', encoding="ascii")
     for suffix, helper in (("", "generic-env.bat"), ("-ai", "ai-env.bat")):
         (bundle / f"start{suffix}.bat").write_text(
-            f'@echo off\nsetlocal\ncall "%~dp0{helper}"\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
+            f'@echo off\nsetlocal\nset "TERMGRID_LAUNCH_ROOT=%~dp0"\ncall "%~dp0{helper}"\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
         (bundle / f"stop{suffix}.bat").write_text(
-            f'@echo off\nsetlocal\ncall "%~dp0{helper}"\n"%~dp0termgrid-service.exe" --control stop %*\nexit /b %errorlevel%\n', encoding="ascii")
+            f'@echo off\nsetlocal\nset "TERMGRID_LAUNCH_ROOT=%~dp0"\ncall "%~dp0{helper}"\n"%~dp0termgrid-service.exe" --control stop %*\nexit /b %errorlevel%\n', encoding="ascii")
 
 
 def main():
@@ -54,7 +56,7 @@ def main():
                 str(build / "dist"),
                 "--workpath",
                 str(build / "work"),
-                str(ROOT / "termgrid.spec"),
+                str(PORTABLE / "termgrid.spec"),
             ],
             cwd=ROOT,
             check=True,
@@ -65,7 +67,7 @@ def main():
         with ZipFile(args.python_embed) as source:
             source.extractall(bootstrap)
         shutil.copy2(ROOT / "termgrid" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
-        shutil.copy2(ROOT / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
+        shutil.copy2(PORTABLE / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
         write_portable_helpers(bundle)
         regex_path = Path(importlib.util.find_spec("regex").origin).parent
         shutil.copytree(regex_path, bootstrap / "regex", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
