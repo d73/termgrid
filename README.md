@@ -8,7 +8,8 @@ Close the ConsoleZ team first to avoid starting duplicate sessions. Double-click
 browser. `start-termgrid.bat` and `start.bat` also launch it and can show a console
 when double-clicked. Windows is asked to open without activation, but an already-running
 browser may ignore that request. Closing the last Termgrid tab ends the server and its
-panes after the presence grace period.
+panes after the presence grace period. If the browser discards the last Termgrid
+tab and closes its connection, the server and panes can stop the same way.
 The server listens only on `127.0.0.1:8791` (`TERMGRID_PORT` overrides the port).
 On first launch, the script uses the sibling `agentchattr` Python environment to
 create its own `.venv` and download pinned dependencies from PyPI over the network.
