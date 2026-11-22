@@ -15,7 +15,7 @@ const terminals = new Map();
 const tiles = new Map();
 let state;
 let selected = 0;
-let launcherSelected = false;
+let launcherSelected = true;
 let saveTimer;
 let dragging = null;
 let noticeTimer;
@@ -644,6 +644,7 @@ async function start() {
   heartbeat();
   heartbeatTimer = setInterval(heartbeat, 3000);
   render();
+  if (document.hasFocus() && document.activeElement === document.body) terminals.get('launcher')?.term.focus();
 }
 
 new ResizeObserver(() => fitAll()).observe(grid);

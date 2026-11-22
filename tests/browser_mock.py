@@ -23,6 +23,10 @@ try:
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(f"http://127.0.0.1:{server.server_port}/static/index.html?mock=1", wait_until="networkidle")
+        assert page.get_by_role("button", name="cmd", exact=True).get_attribute("aria-selected") == "true"
+        assert page.locator(".launcher-panel").is_visible()
+        assert page.locator(".launcher-panel .xterm-helper-textarea").evaluate("e => e === document.activeElement")
+        page.get_by_role("button", name="Team A").click()
         assert page.locator(".tile").count() == 4
         assert page.locator(".health").get_attribute("data-tooltip") == "Mock connection"
         assert page.locator(".tab-status[data-status=running]").count() == 2
