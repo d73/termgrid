@@ -4,6 +4,7 @@ Local-only terminal grid, under development. Real agent injection and screen-bas
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
 Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic shell instance, or `start-ai.bat` for the existing AI team.
+`start-ai.bat` calls `start.bat --config ai-config.json`. The JSON specifies the profile, port and data directory; relative data paths resolve from the JSON file. Profile-specific environment overrides take precedence. Keep custom AI port and data values consistent with the AI stop and restart scripts.
 Each sets up TermGrid if needed, starts its own server and opens a standalone Chrome app
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
