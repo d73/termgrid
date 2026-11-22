@@ -4,10 +4,14 @@ Local-only terminal grid, under development. Real agent injection and screen-bas
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
 Close the ConsoleZ team first to avoid starting duplicate sessions. Double-click
-`start-termgrid.vbs` to start the server and open Termgrid in the Windows default
-browser. `start-termgrid.bat` and `start.bat` also launch it and can show a console
-when double-clicked. Windows is asked to open without activation, but an already-running
-browser may ignore that request. Closing the last Termgrid tab ends the server and its
+`start-termgrid.vbs` to start the server and open Termgrid in a standalone Chrome app
+window with its own profile under `data/browser-profile`. The launcher finds Chrome in
+Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
+`start-termgrid.bat` and `start.bat` also launch it and can show a console when
+double-clicked. The same start script can be used by the service dashboard. The app
+window is requested minimized and without activation. The web manifest also makes the
+site installable, but the launcher does not register it as an installed Windows app.
+Closing the last Termgrid window ends the server and its
 panes after the presence grace period. If the browser discards the last Termgrid
 tab and closes its connection, the server and panes can stop the same way.
 The server listens only on `127.0.0.1:8791` (`TERMGRID_PORT` overrides the port).
