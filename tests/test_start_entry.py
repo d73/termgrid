@@ -27,11 +27,11 @@ class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
 
 @unittest.skipUnless(os.name == "nt", "Windows launch scripts")
 class StartEntryTests(unittest.TestCase):
-    def run_entry(self, mode, entry="start.bat", inherited_generic=False):
+    def run_entry(self, mode, ai=False, inherited_generic=False):
         TEMP.mkdir(parents=True, exist_ok=True)
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
-            for name in ("start.bat", "start-ai.bat", "ai-config.json", "ai-env.bat", "generic-env.bat", "start-termgrid.bat", "start-termgrid.vbs"):
+            for name in ("start.bat", "ai-config.json", "ai-env.bat", "generic-env.bat", "start-termgrid.bat", "start-termgrid.vbs"):
                 shutil.copy2(ROOT / name, app / name)
             package = app / "termgrid"
             package.mkdir()
@@ -52,7 +52,7 @@ class StartEntryTests(unittest.TestCase):
             if mode == "pending":
                 (app / ".termgrid-setup-pending").touch()
             result = subprocess.run(
-                [os.environ["ComSpec"], "/d", "/c", str(app / entry)],
+                [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"), *(["--config", str(app / "ai-config.json")] if ai else [])],
                 cwd=app, env=env, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
             )
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
@@ -65,11 +65,11 @@ class StartEntryTests(unittest.TestCase):
             if mode == "normal":
                 import json
                 actual = json.loads(expected.read_text())
-                self.assertEqual(actual["TERMGRID_PROFILE"], "ai" if entry == "start-ai.bat" else "generic")
-                if entry == "start-ai.bat":
+                self.assertEqual(actual["TERMGRID_PROFILE"], "ai" if ai else "generic")
+                if ai:
                     self.assertEqual(actual["TERMGRID_PORT"], "8791")
                     self.assertEqual(Path(actual["TERMGRID_DATA_DIR"]), app / "data")
-                if entry == "start.bat":
+                if not ai:
                     self.assertEqual(actual["TERMGRID_PORT"], "8792")
                     self.assertEqual(Path(actual["TERMGRID_DATA_DIR"]), app / "data" / "generic")
 
@@ -77,10 +77,10 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("normal")
 
     def test_ai_launcher_preserves_default_environment(self):
-        self.run_entry("normal", "start-ai.bat")
+        self.run_entry("normal", ai=True)
 
     def test_ai_launcher_does_not_inherit_generic_instance(self):
-        self.run_entry("normal", "start-ai.bat", inherited_generic=True)
+        self.run_entry("normal", ai=True, inherited_generic=True)
 
     def test_missing_environment_starts_setup(self):
         self.run_entry("fresh")
