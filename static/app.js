@@ -2,7 +2,7 @@
 import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
-import { place, preset, swap, snapEdge, clampViewport, fitsDrop } from './grid.js';
+import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile } from './grid.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -51,6 +51,7 @@ function setHealth(label, disconnected = false) {
 
 function showNotice(message) {
   clearTimeout(noticeTimer);
+  notice.querySelector('.notice-undo').hidden = true;
   notice.querySelector('.notice-text').textContent = message;
   notice.hidden = false;
   const fatal = /\(E_(CONNECTION|TERMINAL_CONNECTION|BOOTSTRAP)\)/.test(message);
@@ -547,6 +548,7 @@ function render() {
   for (const action of ['presets', 'add-pane']) {
     document.querySelector(`[data-action="${action}"]`).disabled = launcherSelected;
   }
+  document.querySelector('[data-action="retile"]').disabled = launcherSelected || !Object.keys(workspace().layout).length;
   grid.replaceChildren();
   updateTabs();
   for (const pane of state.panes) {
@@ -604,6 +606,31 @@ async function start() {
 }
 
 new ResizeObserver(() => fitAll()).observe(grid);
+
+function retile() {
+  if (launcherSelected || !Object.keys(workspace().layout).length) return;
+  const space = workspace(), before = structuredClone(space.layout), maximized = space.maximized;
+  space.layout = autoRetile(space.layout);
+  space.maximized = null;
+  const after = JSON.stringify(space.layout);
+  scheduleSave(); render();
+  showNotice(`Retiled ${Object.keys(space.layout).length} panes`);
+  const undo = notice.querySelector('.notice-undo');
+  undo.hidden = false;
+  undo.onclick = () => {
+    if (JSON.stringify(space.layout) !== after || space.maximized || !state.settings.workspaces.includes(space)) {
+      showNotice('Layout changed; undo is no longer available.'); return;
+    }
+    space.layout = before; space.maximized = maximized;
+    scheduleSave(); render(); notice.hidden = true; clearTimeout(noticeTimer);
+  };
+}
+document.querySelector('[data-action="retile"]').addEventListener('click', retile);
+document.addEventListener('keydown', event => {
+  if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !event.repeat && !dialog.open) {
+    event.preventDefault(); retile();
+  }
+});
 
 document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
   promptName('Name workspace', '', name => {

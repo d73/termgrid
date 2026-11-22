@@ -36,6 +36,23 @@ try:
         def slot(name):
             return page.locator(f'[data-pane="{name}"]').evaluate("e => [e.style.gridColumn,e.style.gridRow]")
 
+        before = {name: slot(name) for name in ("claude", "agy", "codex1", "codex2")}
+        page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
+        page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").click()
+        assert page.locator(".tile.maximized").count() == 0
+        assert page.locator(".notice-text").inner_text() == "Retiled 4 panes"
+        page.get_by_role("button", name="Undo", exact=True).click()
+        assert {name: slot(name) for name in before} == before
+        assert page.locator('[data-pane="claude"].maximized').count() == 1
+        page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
+        page.get_by_role("button", name="Launcher", exact=True).click()
+        assert page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").is_disabled()
+        page.get_by_role("button", name="Team A").click()
+        page.keyboard.press("Alt+Shift+R")
+        assert page.locator(".notice-text").inner_text() == "Retiled 4 panes"
+        page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
+        page.reload(wait_until="networkidle")
+
         for preset_name in ("stack", "focus"):
             page.get_by_role("button", name="Layout presets").click()
             page.get_by_label("Layout preset", exact=True).select_option(preset_name)
@@ -89,4 +106,3 @@ finally:
     server.shutdown()
     server.server_close()
     thread.join()
-
