@@ -19,7 +19,7 @@ try:
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
         page.locator('[data-action="add-workspace"]').click()
         page.get_by_label('Name workspace').fill('Test workspace')
-        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('.workspace-name-row button[value="confirm"]').click()
         page.get_by_role('button', name='Team A').click()
 
         def slots():
@@ -51,7 +51,7 @@ try:
 
         # Removing the new pane expands the remaining pane to fill the workspace.
         page.locator('[data-pane="agent-test-agent"] button[aria-label="Close pane"]').click()
-        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('.dialog-actions button[value="confirm"]').click()
         page.locator('[data-pane="agent-test-agent"]').wait_for(state='detached')
         assert slots()['claude'] == ['1 / span 12', '1 / span 12'], slots()
         # Reopening an unassigned pane also retiles; the native drop path retiles both tabs.
