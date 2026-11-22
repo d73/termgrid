@@ -1,0 +1,78 @@
+"""Headless membership changes retile source and destination workspaces."""
+
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+root = Path(__file__).resolve().parent.parent
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+thread = Thread(target=server.serve_forever, daemon=True)
+thread.start()
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER') or None)
+        page = browser.new_page(viewport={'width': 1200, 'height': 800})
+        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
+        page.locator('[data-action="add-workspace"]').click()
+        page.get_by_label('Name workspace').fill('Test workspace')
+        page.locator('.dialog button[value="confirm"]').click()
+        page.get_by_role('button', name='Team A').click()
+
+        def slots():
+            return page.locator('.grid .tile').evaluate_all(
+                "els => Object.fromEntries(els.map(e => [e.dataset.pane, [e.style.gridColumn, e.style.gridRow]]))"
+            )
+
+        # Pointer move between tabs retiles both the source and destination.
+        head = page.locator('[data-pane="claude"] .tile-head').bounding_box()
+        target = page.get_by_role('button', name='Test workspace').bounding_box()
+        page.mouse.move(head['x'] + 50, head['y'] + 15)
+        page.mouse.down()
+        page.mouse.move(target['x'] + target['width'] / 2, target['y'] + target['height'] / 2, steps=10)
+        page.mouse.up()
+        assert len(slots()) == 3 and all(row == '1 / span 12' for col, row in slots().values()), slots()
+        page.get_by_role('button', name='Test workspace').click()
+        assert slots()['claude'] == ['1 / span 12', '1 / span 12']
+
+        # New pane fills half the workspace instead of displacing the old pane below it.
+        page.get_by_role('button', name='Add pane', exact=True).first.click()
+        page.get_by_label('Agent name').fill('test-agent')
+        page.get_by_role('button', name='Create & start').click()
+        page.locator('[data-pane="agent-test-agent"]').wait_for()
+        assert slots()['claude'] == ['1 / span 6', '1 / span 12'], slots()
+        assert slots()['agent-test-agent'] == ['7 / span 6', '1 / span 12'], slots()
+        screenshot = os.environ.get('TERMGRID_RETILE_SCREENSHOT')
+        if screenshot:
+            page.screenshot(path=screenshot)
+
+        # Removing the new pane expands the remaining pane to fill the workspace.
+        page.locator('[data-pane="agent-test-agent"] button[aria-label="Close pane"]').click()
+        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('[data-pane="agent-test-agent"]').wait_for(state='detached')
+        assert slots()['claude'] == ['1 / span 12', '1 / span 12'], slots()
+        # Reopening an unassigned pane also retiles; the native drop path retiles both tabs.
+        page.get_by_role('button', name='Add pane', exact=True).first.click()
+        page.locator('.agent-chip', has_text='test-agent').click()
+        page.locator('[data-pane="agent-test-agent"]').wait_for()
+        assert slots()['claude'] == ['1 / span 6', '1 / span 12'], slots()
+        page.get_by_role('button', name='Team A').evaluate("""tab => {
+          const data = new DataTransfer(); data.setData('text/plain', 'agent-test-agent');
+          tab.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: data}));
+        }""")
+        assert slots()['claude'] == ['1 / span 12', '1 / span 12'], slots()
+        page.get_by_role('button', name='Team A').click()
+        assert len(slots()) == 4 and all(row.endswith('span 6') for col, row in slots().values()), slots()
+        page.get_by_role('button', name='Test workspace').click()
+        page.wait_for_timeout(400)
+        page.reload(wait_until='networkidle')
+        assert slots()['claude'] == ['1 / span 12', '1 / span 12'], slots()
+        print('PASS: move, add, remove and persisted retiling')
+        browser.close()
+finally:
+    server.shutdown()
+    server.server_close()
+    thread.join()

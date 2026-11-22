@@ -40,6 +40,10 @@ scripts stop only a server that proves ownership using its per-instance control 
 
 The data directory defaults to `data/` and may be changed with `TERMGRID_DATA_DIR`.
 Pane definitions are local-only in `data/panes.json`; the browser cannot define commands.
+Adding or removing a pane automatically retiles its workspace. Moving a pane between
+workspace tabs retiles both the source and destination, preserving the other panes'
+reading order and clearing any maximized pane. Manual movement within a workspace
+does not trigger retiling.
 The portable archive targets Windows x64 and contains Python and the server runtime. Agent panes additionally need
 agentchattr and the agent CLIs installed and configured; by default it finds the agentchattr
 folder next to the termgrid folder, or uses `TERMGRID_AGENTCHATTR_DIR` as the full path to the
