@@ -490,15 +490,15 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
             await ws.close(code=1008)
         return
     queue = asyncio.Queue(maxsize=512)
-    history = tuple(pane.buffer)
-    exited_at_connect = pane.status == "exited"
-    exit_code_at_connect = pane.exit_code if exited_at_connect else None
-    pane.clients.add(queue)
     async with pane.input_gate:
+        history = tuple(pane.buffer)
+        exited_at_connect = pane.status == "exited"
+        exit_code_at_connect = pane.exit_code if exited_at_connect else None
         initial_owner = pane.owner is None and not exited_at_connect
         if initial_owner:
             pane.owner = queue
         queue.put_nowait(("owner", initial_owner))
+        pane.clients.add(queue)
 
     async def sender():
         _, owner = await queue.get()
