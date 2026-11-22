@@ -1,4 +1,8 @@
 {
+  "consoles": [
+    "cmd",
+    "powershell"
+  ],
   "agents": [
     {
       "type": "claude",
@@ -27,6 +31,13 @@
     }
   ],
   "workspaces": [
+    {
+      "name": "Consoles",
+      "panes": [
+        "cmd",
+        "powershell"
+      ]
+    },
     {
       "name": "Orchestrators",
       "panes": [

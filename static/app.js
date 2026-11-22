@@ -130,13 +130,15 @@ function applyTheme(mode) {
 function updateTabs() {
   if (editingWorkspaceId) return;
   tabs.replaceChildren();
-  const launcherTab = document.createElement('button');
-  launcherTab.className = 'launcher-tab tab';
-  launcherTab.type = 'button';
-  launcherTab.append(svgIcon('launcher'), document.createTextNode('cmd'));
-  launcherTab.setAttribute('aria-selected', String(launcherSelected));
-  launcherTab.addEventListener('click', () => { revealedWorkspaceId = null; launcherSelected = true; render(); });
-  tabs.append(launcherTab);
+  if (state.panes.some(pane => pane.id === 'launcher')) {
+    const launcherTab = document.createElement('button');
+    launcherTab.className = 'launcher-tab tab';
+    launcherTab.type = 'button';
+    launcherTab.append(svgIcon('launcher'), document.createTextNode('cmd'));
+    launcherTab.setAttribute('aria-selected', String(launcherSelected));
+    launcherTab.addEventListener('click', () => { revealedWorkspaceId = null; launcherSelected = true; render(); });
+    tabs.append(launcherTab);
+  }
   state.settings.workspaces.forEach((space, index) => {
     const tab = document.createElement('div');
     tab.className = 'tab';
@@ -837,6 +839,7 @@ async function start() {
   const mode = state.settings.theme || 'system';
   applyTheme(mode);
   const launcher = state.panes.find(pane => pane.id === 'launcher');
+  if (!launcher) launcherSelected = false;
   const strip = document.querySelector('.launcher-panel');
   if (launcher) setupTerminal(launcher, strip);
   else strip.textContent = 'cmd unavailable';

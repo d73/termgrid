@@ -8,9 +8,11 @@ from pathlib import Path
 def apply_config(path, env):
     config_path = Path(path).resolve()
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    if not isinstance(config, dict) or set(config) - {"profile", "port", "data_dir", "codex_workers", "panes", "workspaces", "templates", "agents", "launcher"}:
+    if not isinstance(config, dict) or set(config) - {"profile", "port", "data_dir", "codex_workers", "panes", "workspaces", "templates", "agents", "launcher", "consoles"}:
         raise ValueError("Invalid configuration fields")
     compact = 'agents' in config
+    if 'consoles' in config and not compact:
+        raise ValueError('consoles requires agents')
     if compact and ('panes' in config or 'templates' in config or 'codex_workers' in config):
         raise ValueError('agents cannot be combined with panes, templates or codex_workers')
     if not compact and not {"profile", "port", "data_dir"} <= set(config):
