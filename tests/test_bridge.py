@@ -28,6 +28,16 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.bridge.close()
 
+    async def test_authenticated_shutdown_notification(self):
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        await write_frame(writer, {"type": "hello", "token": self.bridge.token})
+        self.assertEqual(await read_frame(reader), {"type": "ready"})
+        await write_frame(writer, {"type": "wait_shutdown"})
+        self.bridge.request_shutdown()
+        self.assertEqual(await asyncio.wait_for(read_frame(reader), 1), {"type": "shutdown"})
+        writer.close()
+        await writer.wait_closed()
+
     async def test_authentication_and_deduplicated_retry(self):
         reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
         await write_frame(writer, {"type": "hello", "token": "wrong"})

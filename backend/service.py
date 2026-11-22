@@ -337,8 +337,17 @@ async def lifespan(_app):
                 await automatic
         if task:
             task.cancel()
+        # Notify wrapped agents before interrupting or closing their jobs, so
+        # they can exit their agent loop and deregister their identities.
         for pane in PANES.values():
-            pane.stop()
+            if pane.bridge:
+                pane.bridge.request_shutdown()
+        for _ in range(20):
+            if not any(p.bridge and p.process and p.process.isalive() for p in PANES.values()):
+                break
+            await asyncio.sleep(0.1)
+        for pane in PANES.values():
+            pane.stop(grace=2)
             if pane.bridge:
                 await pane.bridge.close()
         for _ in range(60):

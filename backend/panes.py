@@ -201,7 +201,7 @@ class Pane:
         for queue in tuple(self.clients):
             enqueue_client(self.clients, queue, ("exit", code))
 
-    def stop(self):
+    def stop(self, grace=5):
         process = self.process
         job = self.job
         if process and self.status == "running":
@@ -215,7 +215,7 @@ class Pane:
                 except (OSError, EOFError):
                     pass
 
-            timer = threading.Timer(5, terminate_later)
+            timer = threading.Timer(grace, terminate_later)
             timer.daemon = True
             timer.start()
         self.status = "stopped"
