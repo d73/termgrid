@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,118 @@ SERVER_PYTHON = (
 
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_CONPTY") == "1", "opt-in Windows ConPTY test")
 class ServerIntegrationTest(unittest.TestCase):
+    def test_connection_reset_during_cleanup_does_not_strand_server(self):
+        self._check_connection_reset(force_proactor=True)
+
+    def test_default_windows_loop_avoids_proactor_reset_path(self):
+        self._check_connection_reset(force_proactor=False)
+
+    def _check_connection_reset(self, force_proactor):
+        # Reproduce the WinError 10054 in the user's log: on Windows, the
+        # Proactor transport can fail before detaching from asyncio.Server.
+        with tempfile.TemporaryDirectory(prefix='termgrid-reset-', dir=TEMP) as tmp:
+            data = Path(tmp)
+            (data / 'panes.json').write_text('[]', encoding='utf-8')
+            with socket.socket() as listener:
+                listener.bind(('127.0.0.1', 0))
+                port = listener.getsockname()[1]
+            marker = data / 'reset-injected'
+            code = '''
+import os, socket
+from pathlib import Path
+port = int(os.environ['TERMGRID_PORT'])
+marker = Path(os.environ['TERMGRID_RESET_MARKER'])
+original = socket.socket.shutdown
+def reset_once(sock, how):
+    try:
+        matches = sock.getsockname()[1] == port
+    except (OSError, IndexError, TypeError):
+        matches = False
+    if matches and not marker.exists():
+        marker.write_text('injected')
+        raise ConnectionResetError(10054, 'injected reset')
+    return original(sock, how)
+socket.socket.shutdown = reset_once
+if os.environ['TERMGRID_FORCE_PROACTOR'] == '1':
+    import uvicorn
+    original_config = uvicorn.Config
+    def proactor_config(*args, **kwargs):
+        kwargs['loop'] = 'asyncio'
+        return original_config(*args, **kwargs)
+    uvicorn.Config = proactor_config
+from backend.service import main
+main()
+'''
+            env = os.environ | {'TERMGRID_DATA_DIR': tmp, 'TERMGRID_PORT': str(port),
+                                'TERMGRID_PROFILE': 'generic', 'TERMGRID_RESET_MARKER': str(marker),
+                                'TERMGRID_FORCE_PROACTOR': '1' if force_proactor else '0'}
+            process = subprocess.Popen([SERVER_PYTHON, '-c', code], cwd=ROOT, env=env,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            base = f'http://127.0.0.1:{port}'
+            try:
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    try:
+                        request = urllib.request.Request(base + '/api/health', headers={'Connection': 'close'})
+                        urllib.request.urlopen(request, timeout=1).close()
+                        if marker.exists() or not force_proactor:
+                            break
+                    except OSError:
+                        if process.poll() is not None:
+                            self.fail('server exited during startup')
+                    time.sleep(0.1)
+                if force_proactor:
+                    self.assertTrue(marker.exists(), 'reset was not injected')
+                else:
+                    # Abruptly reset a real client connection before shutdown.
+                    with socket.create_connection(('127.0.0.1', port), timeout=2) as client:
+                        client.sendall(b'GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n')
+                        client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('hh', 1, 0))
+                    time.sleep(0.2)
+                    self.assertFalse(marker.exists(), 'server used the Proactor reset path')
+                control = json.loads((data / f'.termgrid-control-{port}.json').read_text())['token']
+                request = urllib.request.Request(base + '/api/control/stop?force=true', data=b'{}',
+                    headers={'X-Control-Token': control, 'Content-Type': 'application/json'}, method='POST')
+                urllib.request.urlopen(request, timeout=2).close()
+                self.assertEqual(process.wait(timeout=12), 0, 'server did not finish shutdown after reset')
+                from backend.instance_lock import InstanceLock
+                lock = InstanceLock(data / f'.termgrid-instance-{port}.lock')
+                lock.close()
+                with socket.socket() as probe:
+                    if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                        probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                    probe.bind(('127.0.0.1', port))
+                clean_env = {key: value for key, value in env.items() if key != 'TERMGRID_RESET_MARKER'}
+                replacement = subprocess.Popen([SERVER_PYTHON, '-m', 'backend.service'], cwd=ROOT,
+                    env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                try:
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline:
+                        try:
+                            urllib.request.urlopen(base + '/api/health', timeout=1).close()
+                            break
+                        except OSError:
+                            if replacement.poll() is not None:
+                                self.fail('replacement server exited during startup')
+                            time.sleep(0.1)
+                    else:
+                        self.fail('replacement server did not start')
+                    token = json.loads((data / f'.termgrid-control-{port}.json').read_text())['token']
+                    request = urllib.request.Request(base + '/api/control/stop?force=true', data=b'{}',
+                        headers={'X-Control-Token': token, 'Content-Type': 'application/json'}, method='POST')
+                    urllib.request.urlopen(request, timeout=2).close()
+                    self.assertEqual(replacement.wait(timeout=12), 0)
+                finally:
+                    if replacement.poll() is None:
+                        replacement.kill()
+                        replacement.wait(timeout=5)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
+
     def test_failed_hidden_start_is_written_to_log(self):
         with tempfile.TemporaryDirectory(prefix="termgrid-start-fail-", dir=TEMP) as tmp:
             with socket.socket() as listener:
