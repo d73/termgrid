@@ -35,6 +35,7 @@ class DefaultPaneTests(unittest.TestCase):
                 self.assertEqual([p["command"][p["command"].index("--name") + 1] for p in defaults[1:]], expected)
                 for pane in defaults[1:]:
                     command = pane["command"]
+                    self.assertNotIn("--label", command)
                     if "--" in command:
                         self.assertLess(command.index("--name"), command.index("--"))
             destination = root / "data" / "panes.json"

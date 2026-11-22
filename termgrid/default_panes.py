@@ -35,7 +35,7 @@ def make_default_panes(project_root, env=None):
         ("codex-1", "Codex 1", "codex", "t-c1"),
         ("codex-2", "Codex 2", "codex", "t-c2"),
     ]:
-        command = [str(agent_python), str(wrapper), role, "--label", title, "--name", name]
+        command = [str(agent_python), str(wrapper), role, "--name", name]
         if role == "codex":
             command += ["--", "--no-daemon", "--approve-for-me"]
         panes.append(
@@ -78,8 +78,6 @@ def portable_default_panes():
             "${APP}/_bootstrap/wrapper_runner.py",
             "${AGENTCHATTR}/wrapper.py",
             role,
-            "--label",
-            title,
             "--name",
             name,
         ]
