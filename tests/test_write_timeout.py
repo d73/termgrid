@@ -3,7 +3,7 @@
 import asyncio
 import threading
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from termgrid import service
 from termgrid.panes import Pane
@@ -11,6 +11,39 @@ from termgrid.service import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_output_while_connect_waits_is_replayed_after_owner_frame(self):
+        pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
+        pane.status = "running"
+        service.PANES["x"] = pane
+        received = asyncio.Event()
+        frames = []
+
+        class Socket:
+            async def send_json(self, value):
+                frames.append(value)
+
+            async def send_bytes(self, value):
+                frames.append(value)
+                received.set()
+
+            async def receive(self):
+                await received.wait()
+                return {"type": "websocket.disconnect"}
+
+        await pane.input_gate.acquire()
+        try:
+            with patch.object(service, "authorize_socket", AsyncMock(return_value=True)):
+                task = asyncio.create_task(service.terminal_socket(Socket(), "x"))
+                await asyncio.sleep(0)
+                pane._publish(b"during-connect")
+                pane.input_gate.release()
+                await asyncio.wait_for(task, 2)
+            self.assertEqual(frames, [{"inputOwner": True}, b"during-connect"])
+        finally:
+            if pane.input_gate.locked():
+                pane.input_gate.release()
+            service.PANES.pop("x", None)
+
     async def test_late_cleanup_does_not_touch_replacement_start(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
         old_process, old_bridge = object(), AsyncMock()

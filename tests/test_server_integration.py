@@ -227,16 +227,20 @@ class ServerIntegrationTest(unittest.TestCase):
                 auth = origin | {"X-Termgrid-Token": bootstrap["sessionToken"]}
                 request("/api/panes/test/start", {}, auth)
                 ticket = request("/api/ws-ticket", {"paneId": "test"}, auth)["ticket"]
+                second_ticket = request("/api/ws-ticket", {"paneId": "test"}, auth)["ticket"]
 
                 async def exchange():
                     async with websockets.connect(
                         f"ws://127.0.0.1:{port}/ws/term/test?ticket={ticket}", origin=base
                     ) as ws:
-                        await ws.send(json.dumps({"focus": True}))
                         while True:
                             message = await asyncio.wait_for(ws.recv(), 10)
                             if isinstance(message, str) and json.loads(message).get("inputOwner") is True:
                                 break
+                        async with websockets.connect(
+                            f"ws://127.0.0.1:{port}/ws/term/test?ticket={second_ticket}", origin=base
+                        ) as other:
+                            self.assertEqual(json.loads(await asyncio.wait_for(other.recv(), 10)), {"inputOwner": False})
                         await ws.send(json.dumps({"resize": [90, 25]}))
                         await ws.send(b"echo TERMGRID_SERVER_CHECK\r")
                         output = b""
