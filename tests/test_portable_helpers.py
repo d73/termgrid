@@ -6,16 +6,21 @@ from scripts.portable.build_portable import write_portable_helpers
 
 
 class PortableHelpersTest(unittest.TestCase):
-    def test_ai_restart_targets_ai_stop_and_start(self):
+    def test_shared_scripts_use_config_and_restart_stops_first(self):
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory)
             write_portable_helpers(bundle)
-            restart = (bundle / "restart-ai.bat").read_text()
-            self.assertIn('call "%~dp0stop-ai.bat" %*', restart)
-            self.assertIn('if errorlevel 1 exit /b %errorlevel%', restart)
-            self.assertIn('call "%~dp0start-ai.bat"', restart)
-            self.assertIn('call "%~dp0ai-env.bat"', (bundle / "start-ai.bat").read_text())
-            self.assertIn('call "%~dp0ai-env.bat"', (bundle / "stop-ai.bat").read_text())
+            self.assertFalse((bundle / "stop-ai.bat").exists())
+            self.assertFalse((bundle / "restart-ai.bat").exists())
+            self.assertTrue((bundle / "ai-config.json").exists())
+            for name in ("start.bat", "stop.bat"):
+                script = (bundle / name).read_text()
+                self.assertIn("--config", script)
+                self.assertIn("TERMGRID_LAUNCH_CONFIG", script)
+            restart = (bundle / "restart.bat").read_text()
+            self.assertIn('call "%~dp0stop.bat" --config "%config%" %force%', restart)
+            self.assertIn('call "%~dp0start.bat" --config "%config%"', restart)
+            self.assertIn("if errorlevel 1 exit /b 1", restart)
 
 
 if __name__ == "__main__":

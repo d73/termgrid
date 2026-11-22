@@ -17,18 +17,25 @@ PORTABLE = Path(__file__).resolve().parent
 
 
 def write_portable_helpers(bundle):
-    for helper in ("generic-env.bat", "ai-env.bat"):
-        shutil.copy2(ROOT / "scripts" / "launch" / helper, bundle / helper)
+    shutil.copy2(ROOT / "scripts" / "launch" / "generic-env.bat", bundle / "generic-env.bat")
+    shutil.copy2(ROOT / "ai-config.json", bundle / "ai-config.json")
     shutil.copy2(ROOT / "restart.bat", bundle / "restart.bat")
-    # The bundled start.bat has no --config option; use its AI-specific wrapper.
-    (bundle / "restart-ai.bat").write_text(
-        '@echo off\ncall "%~dp0stop-ai.bat" %*\nif errorlevel 1 exit /b %errorlevel%\n'
-        'call "%~dp0start-ai.bat"\nexit /b %errorlevel%\n', encoding="ascii")
-    for suffix, helper in (("", "generic-env.bat"), ("-ai", "ai-env.bat")):
-        (bundle / f"start{suffix}.bat").write_text(
-            f'@echo off\nsetlocal\nset "TERMGRID_LAUNCH_ROOT=%~dp0"\ncall "%~dp0{helper}"\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
-        (bundle / f"stop{suffix}.bat").write_text(
-            f'@echo off\nsetlocal\nset "TERMGRID_LAUNCH_ROOT=%~dp0"\ncall "%~dp0{helper}"\n"%~dp0termgrid-service.exe" --control stop %*\nexit /b %errorlevel%\n', encoding="ascii")
+    select_profile = (
+        'set "TERMGRID_LAUNCH_CONFIG="\n'
+        'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'
+        'if /i "%~1"=="--config" (\n'
+        '  set "TERMGRID_LAUNCH_CONFIG=%~f2"\n  shift\n  shift\n'
+        ') else (\n  set "TERMGRID_LAUNCH_ROOT=%~dp0"\n'
+        '  call "%~dp0generic-env.bat"\n)\n'
+    )
+    (bundle / "start.bat").write_text(
+        '@echo off\nsetlocal\n' + select_profile +
+        'if not "%~1"=="" exit /b 2\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
+    (bundle / "stop.bat").write_text(
+        '@echo off\nsetlocal\n' + select_profile +
+        'set "force="\nif not "%~1"=="" if /i not "%~1"=="--force" exit /b 2\nif /i "%~1"=="--force" (\n'
+        '  set "force=--force"\n  shift\n)\nif not "%~1"=="" exit /b 2\n'
+        '"%~dp0termgrid-service.exe" --control stop %force%\nexit /b %errorlevel%\n', encoding="ascii")
 
 
 def main():
