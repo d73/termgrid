@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import re
 import tempfile
 import uuid
 from pathlib import Path
@@ -45,6 +46,11 @@ def configure_workers(data):
     templates = [p for p in panes if p.get('role') == 'codex']
     if not templates:
         raise ValueError('Cannot configure Codex workers: no Codex pane template')
+    template_command = templates[0].get('command', [])
+    if '--name' not in template_command or template_command.index('--name') + 1 >= len(template_command):
+        raise ValueError('Cannot configure Codex workers: template has no agent name')
+    existing_name = template_command[template_command.index('--name') + 1]
+    stem = (re.sub(r'\d+$', '', existing_name) if re.search(r'\d+$', existing_name) else existing_name + '-')[:32] or 'codex-'
     names = set()
     for pane in panes:
         command = pane.get('command', [])
@@ -52,9 +58,9 @@ def configure_workers(data):
             names.add(command[command.index('--name') + 1])
     number = 1
     while len(current) < 8:
-        while f't-c{number}' in names or f'codex-worker-{number}' in by_id:
+        while f'{stem}{number}' in names or f'worker-{stem}{number}' in by_id:
             number += 1
-        name, pane_id = f't-c{number}', f'codex-worker-{number}'
+        name, pane_id = f'{stem}{number}', f'worker-{stem}{number}'
         pane = copy.deepcopy(templates[0])
         pane.update(id=pane_id, title=name, autoStart=True)
         command = pane['command']

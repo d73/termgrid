@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from termgrid.worker_setup import configure_workers
 from termgrid.default_panes import make_default_panes
@@ -50,6 +51,20 @@ class WorkerSetupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 configure_workers(root)
             self.assertEqual(before, ((root / 'settings.json').read_bytes(), (root / 'panes.json').read_bytes()))
+
+
+class WorkerStartupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_conflicting_layout_starts_without_changing_files(self):
+        from termgrid import service
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'panes.json').write_text(json.dumps([{'id': 'shell', 'role': 'launcher'}]))
+            (root / 'settings.json').write_text(json.dumps({'workspaces': [{'name': 'Codex Workers', 'layout': {'shell': {}}}]}))
+            before = (root / 'settings.json').read_bytes(), (root / 'panes.json').read_bytes()
+            with patch.object(service, 'DATA', root), patch.dict('os.environ', {'TERMGRID_PROFILE': 'ai', 'TERMGRID_CODEX_WORKERS': '8'}), patch.object(service, 'load_panes', return_value=[]), patch.object(service, 'start_automatic', new_callable=AsyncMock), self.assertLogs(service.__name__, level='ERROR'):
+                async with service.lifespan(service.app):
+                    self.assertEqual(before, ((root / 'settings.json').read_bytes(), (root / 'panes.json').read_bytes()))
 
 
 if __name__ == '__main__':
