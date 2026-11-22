@@ -3,18 +3,20 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic instance defined by `default.json`, or `start.bat --config ai-config.json` for the existing AI team. No-argument stop and restart use `default.json` too. Its initial layout is applied only for a fresh generic profile; later workspace and pane edits are preserved.
-`ai-config.json` lists consoles, AI agents and workspace membership. Each AI server start reapplies the configured panes and layouts, so UI edits to those entries last only until the next start. Existing unrelated panes and tabs are preserved; unrelated panes in a configured tab move to a preserved tab. If the file is invalid or conflicts with saved identities, the server logs the error and uses the saved state. Relative data paths resolve from the JSON file. For this AI configuration, its port and data directory take precedence over environment overrides.
+Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic instance defined by `generic.json`, or `start.bat --config ai.json` for the existing AI team. No-argument stop and restart use `generic.json` too. Its initial layout is applied only for a fresh generic profile; later workspace and pane edits are preserved.
+`ai.json` lists consoles, AI agents and workspace membership. Each AI server start reapplies the configured panes and layouts, so UI edits to those entries last only until the next start. Existing unrelated panes and tabs are preserved; unrelated panes in a configured tab move to a preserved tab. If the file is invalid or conflicts with saved identities, the server logs the error and uses the saved state. Relative data paths resolve from the JSON file. For this AI configuration, its port and data directory take precedence over environment overrides.
 
-Defaults provide the AI profile, port 8791, `data` directory and standard agent commands, paths and auto-start settings. The `consoles` list supports `cmd` and `powershell`; its IDs can be placed in workspace pane lists. Override `profile`, `port`, or `data_dir` at the top level, or agent fields such as `title`, `command`, `cwd` and `autoStart` on an agent entry. An entry can use `id` for one agent or `ids` for a group. Commands accept Windows command-line strings with quoted arguments or arrays of arguments; they run directly without a shell. Agent type must be `claude`, `antigravity` or `codex`. Existing explicit pane and template configurations are still supported; old dedicated console definitions migrate to ordinary panes.
+`default-configs.json` contains shared settings, shell commands, and installed-agent defaults. `generic.json` and `ai.json` specify each instance's port, data folder, panes and workspaces. Explicit instance settings take precedence. The application folder is `${APP}`; relative data paths resolve from the instance file.
+
+In `pane_templates` and individual `panes`, `executable` names the program; alternatively, `command` accepts an executable and argument array (or quoted command string). `args` accepts an array or a Windows-quoted string. Arguments are parsed without a shell before `${id}` and `${title}` substitution; a title with spaces stays one argument. `${id}` is the pane ID and `${title}` is its display name, defaulting to the ID. For example, `--label "${title}" --name "${id}"` for c1 becomes four arguments: `--label`, `c1`, `--name`, `c1`. Use `installed_agent` to select a shared installed-agent executable and default args, or specify `command` and `args` explicitly. Templates can run programs directly without AgentChattr; `ptyBridge` defaults to false for general panes; set it to true to enable the bridge. Bridge integration requires the program to support TermGrid's bridge protocol. The provided AI templates launch AgentChattr's wrapper, which separately chooses its own underlying agent executable; changing the shared installed-agent path affects direct launches, not that wrapper.
 
 Each workspace `panes` list names its panes in reading order, for example `["c1", "c2", "c3", "c4"]`. Startup automatically tiles them using the same rules as the browser; four panes form a 2×2 grid. Duplicate or unknown pane IDs and circular or unknown templates are rejected. Existing files can still use `grid` rows or explicit `layout` coordinates for custom layouts. A workspace must use only one of these forms.
-The `${AGENT_LAUNCHER}` command token resolves to the installed agentchattr wrapper and its Python; `${AGENTCHATTR}`, `${WORKSPACE}`, `${COMSPEC}`, `${USERPROFILE}`, and `${LOCALAPPDATA}` resolve from the current environment. Runtime settings, logs, browser profiles and control files remain under the data directory.
+`${WORKSPACE}`, `${COMSPEC}`, `${USERPROFILE}`, and `${LOCALAPPDATA}` resolve from the current environment. Runtime settings, logs, browser profiles and control files remain under the data directory.
 Each sets up TermGrid if needed, starts its own server and opens a standalone Chrome app
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
 `start.bat` can show a console when launched. The service
-dashboard should use `start.bat --config ai-config.json`, `stop.bat --config ai-config.json`, and `restart.bat --config ai-config.json` for the AI instance. `scripts/setup/start-termgrid.vbs` is the
+dashboard should use `start.bat --config ai.json`, `stop.bat --config ai.json`, and `restart.bat --config ai.json` for the AI instance. `scripts/setup/start-termgrid.vbs` is the
 windowless helper used by `start.bat`. Setup runs in the background and may take a few
 minutes; the dashboard's normal start timeout may expire before first-time setup completes.
 The app
@@ -23,7 +25,7 @@ site installable, but the launcher does not register it as an installed Windows 
 Closing the last Termgrid window ends the server and its
 panes after the presence grace period. If the browser discards the last Termgrid
 tab and closes its connection, the server and panes can stop the same way.
-Both servers listen only on loopback. The AI instance uses the port and data directory in `ai-config.json` (initially 8791 and `data/`); the generic instance defaults to port 8792 and `data/generic/`, configurable with `TERMGRID_GENERIC_PORT` and `TERMGRID_GENERIC_DATA_DIR`. A port occupied by another service is never stopped.
+Both servers listen only on loopback. The AI instance uses the port and data directory in `ai.json` (initially 8791 and `data/`); the generic instance defaults to port 8792 and `data/generic/`, configured in `generic.json`. A port occupied by another service is never stopped.
 On first launch, the helper searches PATH for Python, falling back to the sibling `agentchattr` Python environment, to
 create its own `.venv` and download pinned dependencies from PyPI over the network.
 The bootstrap Python must be version 3.12 or newer. Setup notifications do not request
@@ -40,7 +42,7 @@ startup tasks by default. The helper looks for
 Set `TERMGRID_AHK_EXE` to choose another executable. Missing components or
 an unrecognized dashboard port are reported in `data/termgrid.log`; dashboard
 startup output goes to `data/launcher-support.log`.
-`stop.bat` and `stop.bat --config ai-config.json` control their respective instances and refuse to stop running panes; add `--force` to stop them. The control
+`stop.bat` and `stop.bat --config ai.json` control their respective instances and refuse to stop running panes; add `--force` to stop them. The control
 scripts stop only a server that proves ownership using its per-instance control file.
 
 The data directories and ports are separate per launcher as described above. The underlying server also accepts `TERMGRID_DATA_DIR` and `TERMGRID_PORT` when run directly.
@@ -75,7 +77,7 @@ the normal desktop have not been verified. An isolated full launch confirmed tha
 panes stayed running and four wrappers registered with a separate test chat.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
-The AI configuration starts cmd, Claude, Agy and eight Codex workers. Set a pane's `autoStart` to `false` in `ai-config.json` to leave it stopped. A fresh generic instance instead opens an empty workspace, with support services disabled; existing saved panes and workspaces are retained.
+The AI configuration starts cmd, Claude, Agy and eight Codex workers. Set a pane's `autoStart` to `false` in `ai.json` to leave it stopped. A fresh generic instance instead opens an empty workspace, with support services disabled; existing saved panes and workspaces are retained.
 Agent prompt injection waits between bracketed paste and Enter: the default base
 is 2 seconds plus 1 second per 1,000 characters, capped at an extra 8 seconds.
 Set a pane's `injectDelay` from 0.5 to 10 seconds to adjust the base. Typing in

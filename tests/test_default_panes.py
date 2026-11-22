@@ -68,7 +68,7 @@ class DefaultPaneTests(unittest.TestCase):
                         self.assertLess(command.index("--name"), command.index("--"))
             destination = root / "data" / "panes.json"
             self.assertTrue(ensure_default_panes(destination, root, env))
-            self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), panes)
+            self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), [])
             destination.write_text('[{"custom": true}]', encoding="utf-8")
             self.assertFalse(ensure_default_panes(destination, root, env))
             self.assertEqual(destination.read_text(encoding="utf-8"), '[{"custom": true}]')

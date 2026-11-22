@@ -1,0 +1,118 @@
+{
+  "profile": "ai",
+  "workspaces": [
+    {
+      "name": "Consoles",
+      "panes": [
+        "cmd",
+        "powershell"
+      ]
+    },
+    {
+      "name": "Orchestrators",
+      "panes": [
+        "claude",
+        "agy"
+      ]
+    },
+    {
+      "name": "Codex Workers 1",
+      "panes": [
+        "c1",
+        "c2",
+        "c3",
+        "c4"
+      ]
+    },
+    {
+      "name": "Codex Workers 2",
+      "panes": [
+        "c5",
+        "c6",
+        "c7",
+        "c8"
+      ]
+    }
+  ],
+  "port": 8791,
+  "data_dir": "${APP}/data",
+  "pane_templates": {
+    "claude": {
+      "cwd": "${APP}/../agentchattr",
+      "autoStart": true,
+      "pathPrepend": [
+        "${USERPROFILE}/.local/bin",
+        "${LOCALAPPDATA}/agy/bin"
+      ],
+      "env": {
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
+      },
+      "executable": "${APP}/../agentchattr/.venv/Scripts/python.exe",
+      "args": "\"${APP}/../agentchattr/wrapper.py\" claude --label \"${title}\" --name \"${id}\"",
+      "ptyBridge": true
+    },
+    "antigravity": {
+      "cwd": "${APP}/../agentchattr",
+      "autoStart": true,
+      "pathPrepend": [
+        "${USERPROFILE}/.local/bin",
+        "${LOCALAPPDATA}/agy/bin"
+      ],
+      "env": {
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
+      },
+      "executable": "${APP}/../agentchattr/.venv/Scripts/python.exe",
+      "args": "\"${APP}/../agentchattr/wrapper.py\" antigravity --label \"${title}\" --name \"${id}\"",
+      "ptyBridge": true
+    },
+    "codex": {
+      "cwd": "${APP}/../agentchattr",
+      "autoStart": true,
+      "pathPrepend": [
+        "${USERPROFILE}/.local/bin",
+        "${LOCALAPPDATA}/agy/bin"
+      ],
+      "env": {
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
+      },
+      "executable": "${APP}/../agentchattr/.venv/Scripts/python.exe",
+      "args": "\"${APP}/../agentchattr/wrapper.py\" codex --label \"${title}\" --name \"${id}\" -- --no-daemon --approve-for-me",
+      "ptyBridge": true
+    }
+  },
+  "panes": [
+    {
+      "id": "cmd",
+      "shell": "cmd"
+    },
+    {
+      "id": "powershell",
+      "shell": "powershell"
+    },
+    {
+      "template": "claude",
+      "ids": [
+        "claude"
+      ]
+    },
+    {
+      "template": "antigravity",
+      "ids": [
+        "agy"
+      ]
+    },
+    {
+      "template": "codex",
+      "ids": [
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "c6",
+        "c7",
+        "c8"
+      ]
+    }
+  ]
+}

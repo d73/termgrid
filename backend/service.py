@@ -22,13 +22,15 @@ from backend.core import Presence, local_headers, token_matches
 from backend.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
 from backend.panes import Pane, enqueue_client
 from backend.paths import app_root
+from backend.config_defaults import load_defaults, profile_defaults, resolve_app_path
 from backend.support_services import start_support_services
 from backend.tickets import Tickets
 
 ROOT = app_root()
-DATA = Path(os.environ.get("TERMGRID_DATA_DIR", ROOT / "data")).resolve()
+PROFILE_DEFAULTS = profile_defaults(os.environ.get("TERMGRID_PROFILE", "ai"))
+DATA = Path(os.environ.get("TERMGRID_DATA_DIR", resolve_app_path(PROFILE_DEFAULTS['data_dir'], ROOT))).resolve()
 WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
-PORT = int(os.environ.get("TERMGRID_PORT", "8791"))
+PORT = int(os.environ.get("TERMGRID_PORT", PROFILE_DEFAULTS['port']))
 TOKEN = secrets.token_urlsafe(32)
 TICKETS = Tickets()
 PRESENCE = Presence()
@@ -38,15 +40,7 @@ CONTROL_TOKEN = None
 SETTINGS_NOTICE = None
 STARTUP_NOTICES = []
 SUPPORT_TASKS = set()
-DEFAULT_SETTINGS = {
-    "version": 1,
-    "theme": "system",
-    "fontSize": 14,
-    "scrollback": 5000,
-    "confirmExit": True,
-    "workspaces": [],
-    "activeWorkspaceId": None,
-}
+DEFAULT_SETTINGS = {"version": 1, "workspaces": [], "activeWorkspaceId": None, **load_defaults()["settings"]}
 
 
 def settings_load(repair=False):
@@ -127,8 +121,10 @@ def validate_panes(value):
             or not all(isinstance(x, str) and x for x in pane["command"])
         ):
             raise ValueError("pane command must be a nonempty argument list")
-        if not isinstance(pane.get("cwd"), str) or not Path(pane["cwd"]).is_dir():
+        if not isinstance(pane.get("cwd"), str) or (not Path(pane["cwd"]).is_dir() and pane.get('deferMissingCwd') is not True):
             raise ValueError(f"pane {pane['id']} working directory is missing: {pane.get('cwd')}")
+        if 'deferMissingCwd' in pane and type(pane['deferMissingCwd']) is not bool:
+            raise ValueError('deferMissingCwd must be a boolean')
         if "ptyBridge" in pane and type(pane["ptyBridge"]) is not bool:
             raise ValueError("ptyBridge must be a boolean")
         if "autoStart" in pane and type(pane["autoStart"]) is not bool:
@@ -189,8 +185,10 @@ def support_task_done(task):
 
 async def start_pane(pane):
     """Start one pane and its optional authenticated bridge; clean up on failure."""
+    if pane.definition.get('deferMissingCwd') and not Path(pane.definition['cwd']).is_dir():
+        raise RuntimeError(f"Working directory does not exist: {Path(pane.definition['cwd']).resolve()}")
     shell_type = pane.definition.get("shellType")
-    if pane.definition.get("role") == "shell" and shell_type:
+    if pane.definition.get("role") == "shell" and shell_type and not pane.definition.get("configuredShell"):
         shell = next((item for item in available_shells() if item["id"] == shell_type), None)
         if not shell:
             raise RuntimeError("Selected shell is not installed; install it and retry")
@@ -198,6 +196,8 @@ async def start_pane(pane):
     if pane.process and pane.process.isalive():
         raise RuntimeError("pane is still running or stopping")
     command = pane.definition["command"]
+    if pane.definition.get('deferMissingCwd') and Path(command[0]).is_absolute() and not Path(command[0]).is_file():
+        raise RuntimeError(f"Executable does not exist: {Path(command[0]).resolve()}")
     if pane.definition.get("ptyBridge") and len(command) > 1 and Path(command[1]).name.lower() == "wrapper.py":
         wrapper = Path(command[1])
         for required in (
@@ -319,26 +319,6 @@ async def lifespan(_app):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logging.getLogger(__name__).error("Configuration was not applied: %s", exc)
             STARTUP_NOTICES.append(f"Configuration was not applied ({Path(instance_config).resolve()}): {exc}")
-    from backend.legacy_migration import migrate
-    try:
-        migrate(DATA, os.environ.get("TERMGRID_PROFILE", "ai"))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        logging.getLogger(__name__).error("Could not migrate old launcher: %s", exc)
-        STARTUP_NOTICES.append(f"Could not migrate old launcher ({DATA}): {exc}")
-    if os.environ.get("TERMGRID_PROFILE") == "ai":
-        from backend.agent_names import remove_launch_prefixes
-        try:
-            remove_launch_prefixes(DATA / "panes.json")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            logging.getLogger(__name__).error("Agent name update was skipped: %s", exc)
-            STARTUP_NOTICES.append(f"Agent name update was skipped ({DATA / 'panes.json'}): {exc}")
-    if os.environ.get("TERMGRID_PROFILE") == "ai" and os.environ.get("TERMGRID_CODEX_WORKERS") == "8":
-        from backend.worker_setup import configure_workers
-        try:
-            configure_workers(DATA)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            logging.getLogger(__name__).error("Codex worker setup was skipped: %s", exc)
-            STARTUP_NOTICES.append(f"Codex worker setup was skipped (data directory: {DATA}): {exc}")
     for definition in load_panes():
         PANES[definition["id"]] = Pane(definition, loop)
     for pane in PANES.values():
