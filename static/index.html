@@ -18,15 +18,15 @@
     <nav class="tabs" aria-label="Workspaces"></nav>
     <button class="icon-button" type="button" data-action="add-workspace" aria-label="Add workspace" data-tooltip="Add workspace">＋</button>
     <span class="spacer"></span>
-    <span class="health" role="status">Connecting</span>
+    <span class="health" role="status" aria-label="Connecting" data-tooltip="Connecting" tabindex="0"></span>
     <button class="icon-button" type="button" data-action="presets" aria-label="Layout presets" data-tooltip="Layout presets">▦</button>
-    <button class="icon-button" type="button" data-action="add-pane" aria-label="Add pane" data-tooltip="Add pane">＋</button>
+    <button class="icon-button" type="button" data-action="add-pane" aria-label="Add pane" data-tooltip="Add pane"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 9l3 3-3 3 M11 16h4 M18 10v6 M15 13h6"/></svg></button>
     <button class="icon-button" type="button" data-action="theme" aria-label="Change theme" data-tooltip="Change theme">◐</button>
     <button class="icon-button" type="button" data-action="settings" aria-label="Settings" data-tooltip="Settings">⚙</button>
   </header>
   <main class="launcher-panel" aria-label="Launcher" hidden></main>
   <main class="grid" aria-label="Terminal workspace"></main>
-  <div class="notice" role="status" hidden></div>
+  <div class="notice" role="status" hidden><span class="notice-text"></span><button type="button" class="notice-close" aria-label="Dismiss notice" data-tooltip="Dismiss notice">×</button></div>
   <dialog class="dialog"><form method="dialog"><h2 class="dialog-title"></h2><div class="dialog-body"></div><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button value="confirm">Confirm</button></div></form></dialog>
 </body>
 </html>
