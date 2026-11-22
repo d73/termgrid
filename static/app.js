@@ -951,9 +951,10 @@ document.querySelector('[data-action="add-workspace"]').addEventListener('click'
   const actions = dialog.querySelector('.dialog-actions'); actions.hidden = true;
   let next = null;
   for (const choice of paneChoices(state)) {
+    const label = choice.kind === 'shell' && choice.id === 'cmd' ? 'Cmd' : choice.label;
     const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card';
-    card.dataset.tooltip = `Add ${choice.label}`; card.setAttribute('aria-label', `Add ${choice.label}`);
-    card.append(choice.kind === 'agent' ? agentBadge(choice.id) : svgIcon('custom'), document.createTextNode(choice.label));
+    card.dataset.tooltip = `Add ${label}`; card.setAttribute('aria-label', `Add ${label}`);
+    card.append(choice.kind === 'agent' ? agentBadge(choice.id) : svgIcon('custom'), document.createTextNode(label));
     card.addEventListener('click', () => {
       if (!name.value.trim()) { name.setCustomValidity('Enter a workspace name.'); name.reportValidity(); return; }
       const target = { id: crypto.randomUUID(), name: name.value.trim(), layout: {} };
@@ -963,13 +964,22 @@ document.querySelector('[data-action="add-workspace"]').addEventListener('click'
     picker.append(card);
   }
   name.addEventListener('input', () => name.setCustomValidity(''));
+  picker.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    const cards = [...picker.querySelectorAll('button')];
+    const index = cards.indexOf(document.activeElement);
+    if (index < 0 || !cards.length) return;
+    event.preventDefault();
+    const step = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1;
+    cards[(index + step + cards.length) % cards.length].focus();
+  });
   name.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing) return;
     event.preventDefault();
     if (!name.value.trim()) { name.setCustomValidity('Enter a workspace name.'); name.reportValidity(); return; }
     picker.querySelector('button')?.focus();
   });
-  body.append(picker, button('Cancel', 'close', () => dialog.close()));
+  body.append(picker);
   dialog.addEventListener('close', () => {
     actions.hidden = false; body.className = 'dialog-body';
     if (next) openAddPane(next.preselected, next.target);
@@ -1081,9 +1091,9 @@ async function openAddPane(preselected = null, newWorkspace = null) {
     }
     name.addEventListener('input', () => { edited = true; validate(); });
     name.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && !confirm.disabled) {
-        event.preventDefault(); dialog.querySelector('form').requestSubmit(confirm);
-      }
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      if (!confirm.disabled) dialog.querySelector('form').requestSubmit(confirm);
     });
     nameLabel.append(name); body.append(workspaceLabel, choicesRow, nameLabel, preview, error);
     const initial = options.findIndex(option => option[0] === preselected?.role);
