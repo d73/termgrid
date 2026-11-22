@@ -29,12 +29,18 @@ try:
             page.wait_for_timeout(150)
             assert page.evaluate("""() => {
                 const grid = document.querySelector('.grid').getBoundingClientRect();
-                const launcher = document.querySelector('.launcher-strip').getBoundingClientRect();
-                return launcher.height <= 64 && [...document.querySelectorAll('.tile')].every(tile => {
+                return document.querySelector('.launcher-panel').hidden && [...document.querySelectorAll('.tile')].every(tile => {
                     const rect = tile.getBoundingClientRect();
                     return rect.top >= grid.top && rect.bottom <= grid.bottom;
                 });
             }"""), f"default tiles should fit within the workspace at {size}"
+        page.get_by_role("button", name="Launcher", exact=True).click()
+        assert page.locator(".grid").is_hidden()
+        assert page.locator(".launcher-panel").is_visible()
+        assert page.locator(".launcher-panel .xterm").count() == 1
+        page.get_by_role("button", name="Team A").click()
+        assert page.locator(".launcher-panel").is_hidden()
+        assert page.locator(".tile").count() == 4
         assert page.evaluate("""() => {
             const el = document.createElement('div');
             document.body.append(el);
@@ -70,7 +76,7 @@ try:
         page.mouse.up()
         assert tile.evaluate("(element) => element.style.gridColumn") != before_resize
         page.get_by_role("button", name="Team A").drag_to(page.get_by_role("button", name="Team B"))
-        assert page.locator(".tab").all_text_contents() == ["Team B", "Team A"]
+        assert page.locator(".tab").all_text_contents() == ["Launcher", "Team B", "Team A"]
         page.locator(".tile-head").first.focus()
         page.keyboard.press("f")
         assert page.locator(".tile.maximized").count() == 1
