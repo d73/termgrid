@@ -18,6 +18,19 @@ def injection_delay(base, characters):
     return base + min(8, characters / 1000)
 
 
+def enqueue_client(clients, queue, item):
+    """Disconnect a slow client when it cannot receive a complete stream."""
+    try:
+        queue.put_nowait(item)
+        return True
+    except asyncio.QueueFull:
+        clients.discard(queue)
+        while not queue.empty():
+            queue.get_nowait()
+        queue.put_nowait(("close", None))
+        return False
+
+
 class Pane:
     LIMIT = 2 * 1024 * 1024
 
@@ -172,12 +185,7 @@ class Pane:
         while self.buffer_size > self.LIMIT:
             self.buffer_size -= len(self.buffer.popleft())
         for queue in tuple(self.clients):
-            try:
-                queue.put_nowait(("bytes", data))
-            except asyncio.QueueFull:
-                # Close slow clients rather than silently lose terminal bytes.
-                self.clients.discard(queue)
-                asyncio.create_task(queue.put(("close", None)))
+            enqueue_client(self.clients, queue, ("bytes", data))
 
     def _exited(self, process):
         if self.process is not process:
@@ -186,10 +194,7 @@ class Pane:
         code = process.exitstatus
         self.exit_code = code
         for queue in tuple(self.clients):
-            try:
-                queue.put_nowait(("exit", code))
-            except asyncio.QueueFull:
-                self.clients.discard(queue)
+            enqueue_client(self.clients, queue, ("exit", code))
 
     def stop(self):
         process = self.process

@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
 from backend.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
-from backend.panes import Pane
+from backend.panes import Pane, enqueue_client
 from backend.paths import app_root
 from backend.support_services import start_support_services
 from backend.tickets import Tickets
@@ -732,9 +732,10 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
                         raise ValueError("terminal control frame must be an object")
                     if event.get("focus") is True:
                         async with pane.input_gate:
-                            pane.owner = queue
-                            for peer in tuple(pane.clients):
-                                peer.put_nowait(("owner", peer is queue))
+                            if enqueue_client(pane.clients, queue, ("owner", True)):
+                                pane.owner = queue
+                                for peer in tuple(pane.clients - {queue}):
+                                    enqueue_client(pane.clients, peer, ("owner", False))
                     elif "resize" in event:
                         cols, rows = event["resize"]
                         if type(cols) is int and type(rows) is int and 2 <= cols <= 500 and 1 <= rows <= 300:
