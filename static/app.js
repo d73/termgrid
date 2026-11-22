@@ -348,6 +348,12 @@ function promptName(title, initial, action) {
   input.setAttribute('aria-label', title);
   input.value = initial;
   input.maxLength = 40;
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      dialog.querySelector('form').requestSubmit(dialog.querySelector('button[value="confirm"]'));
+    }
+  });
   body.append(input);
   dialog.returnValue = '';
   dialog.addEventListener('close', () => {
