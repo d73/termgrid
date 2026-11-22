@@ -129,6 +129,8 @@ def validate_panes(value):
             raise ValueError("ptyBridge must be a boolean")
         if "autoStart" in pane and type(pane["autoStart"]) is not bool:
             raise ValueError("autoStart must be a boolean")
+        if "elevated" in pane and (type(pane["elevated"]) is not bool or (pane["elevated"] and (pane.get("role") != "shell" or pane.get("other") is True or pane.get("configuredShell") is True or pane.get("shellType") not in ("cmd", "powershell")))):
+            raise ValueError("elevated must be a boolean for a terminal shell")
         if "injectDelay" in pane and (
             type(pane["injectDelay"]) not in (int, float) or not 0.5 <= pane["injectDelay"] <= 10
         ):
@@ -477,10 +479,13 @@ async def create_shell_pane(body, pane_id=None):
     name, shell_id, cwd, command = (body.get("name"), body.get("shell"), body.get("cwd"), body.get("command", ""))
     auto_start = body.get("autoStart", False)
     other = body.get("other", False)
+    elevated = body.get("elevated", False)
     if type(other) is not bool:
         raise HTTPException(400, "Invalid pane type")
     if pane_id is not None and PANES.get(pane_id):
         other = PANES[pane_id].definition.get("other", False)
+    if type(elevated) is not bool or (other and elevated):
+        raise HTTPException(400, "Invalid administrator setting")
     if other and (shell_id != "cmd" or not isinstance(command, str) or not command.strip()):
         raise HTTPException(400, "Other panes require a startup command and Command Prompt")
     if not isinstance(name, str) or not name.strip() or len(name) > 80 or any(ord(c) < 32 for c in name):
@@ -519,7 +524,7 @@ async def create_shell_pane(body, pane_id=None):
                 raise HTTPException(404, "Unknown shell pane")
             if pane.input_gate.locked():
                 raise HTTPException(409, "Pane is busy; retry after the current operation")
-        definition.update({"title": name.strip(), "command": args, "shellType": shell_id,
+        definition.update({"title": name.strip(), "command": args, "shellType": shell_id, "elevated": elevated,
                            "startupCommand": command, "cwd": str(Path(cwd).resolve()), "autoStart": auto_start})
         if other:
             definition["other"] = True

@@ -17,6 +17,25 @@ else:
 
 
 class ShellPaneTests(unittest.TestCase):
+    def test_administrator_setting_is_validated_and_saved(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            old_data, old_panes = service.DATA, service.PANES
+            service.DATA, service.PANES = Path(tmp), {}
+            self.addCleanup(setattr, service, 'DATA', old_data)
+            self.addCleanup(setattr, service, 'PANES', old_panes)
+            (service.DATA / 'panes.json').write_text('[]', encoding='utf-8')
+            request = {'kind': 'shell', 'name': 'Admin', 'shell': 'cmd', 'cwd': tmp, 'elevated': True}
+            shells = [{'id': 'cmd', 'label': 'Command Prompt', 'executable': 'cmd.exe'}]
+            with patch.object(service, 'available_shells', return_value=shells):
+                result = asyncio.run(service.create_agent_pane(request))
+                self.assertTrue(result['pane']['shellConfig']['elevated'])
+                self.assertFalse(result['pane']['administrator'])
+                with self.assertRaises(HTTPException):
+                    asyncio.run(service.create_agent_pane({**request, 'elevated': 'true'}))
+                with self.assertRaises(HTTPException):
+                    asyncio.run(service.create_agent_pane({**request, 'other': True, 'command': 'echo x'}))
+            self.assertTrue(json.loads((service.DATA / 'panes.json').read_text())[0]['elevated'])
+
     def test_other_requires_command_and_preserves_type_on_edit(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             old_data, old_panes = service.DATA, service.PANES

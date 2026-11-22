@@ -53,9 +53,11 @@ class Pane:
         self.bridge = None
         self.bridge_env = {}
         self.screen = ScreenModel()
+        self.running_elevated = False
 
     def snapshot(self):
         result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
+        result["administrator"] = self.status == "running" and self.running_elevated
         if self.start_error:
             result["startError"] = self.start_error
         command = self.definition.get("command", [])
@@ -69,7 +71,8 @@ class Pane:
         if self.definition.get("role") == "shell" and self.definition.get("shellType"):
             result["shellConfig"] = {"shell": self.definition["shellType"], "cwd": self.definition["cwd"],
                                      "command": self.definition.get("startupCommand", ""),
-                                     "autoStart": self.definition.get("autoStart", False)}
+                                     "autoStart": self.definition.get("autoStart", False),
+                                     "elevated": self.definition.get("elevated", False)}
             if self.definition.get("other") is True:
                 result["shellConfig"]["other"] = True
         return result
@@ -79,6 +82,13 @@ class Pane:
             raise RuntimeError("pane input is still in progress")
         if self.process and self.process.isalive():
             raise RuntimeError("pane is still running or stopping")
+        if self.definition.get('elevated') is True:
+            if (self.definition.get('role') != 'shell' or self.definition.get('other') is True
+                    or self.definition.get('configuredShell') is True
+                    or self.definition.get('shellType') not in ('cmd', 'powershell')):
+                raise ValueError('Administrator mode is only available for terminal shells')
+            self._start_elevated()
+            return
         if self.spawn is None:
             from winpty import PtyProcess
 
@@ -134,6 +144,7 @@ class Pane:
                 gate.close()
             raise
         self.process, self.job = process, job
+        self.running_elevated = False
         self.status = "running"
         self.screen = ScreenModel()
         self.exit_code = None
@@ -142,6 +153,34 @@ class Pane:
         self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate, self.screen), daemon=True)
         self.reader.start()
         self.monitor = threading.Thread(target=self._monitor, args=(self.process, job), daemon=True)
+        self.monitor.start()
+
+    def _start_elevated(self):
+        from backend.elevated_process import ElevatedProcess, HelperJob, NoGate
+
+        environment = os.environ.copy()
+        environment.pop('TERMGRID_BRIDGE_PORT', None)
+        environment.pop('TERMGRID_BRIDGE_TOKEN', None)
+        environment.pop('TERMGRID_CMD_RAW', None)
+        environment.update(self.definition.get('env', {}))
+        if self.definition.get('shellType') != 'cmd':
+            environment.pop('TERMGRID_CMD_RAW', None)
+        environment['TERM'] = 'xterm-256color'
+        prepend = self.definition.get('pathPrepend', [])
+        if prepend:
+            environment['PATH'] = os.pathsep.join([*prepend, environment.get('PATH', '')])
+        process = ElevatedProcess(self.definition, environment)
+        job, gate = HelperJob(process), NoGate()
+        self.process, self.job = process, job
+        self.status = 'running'
+        self.running_elevated = True
+        self.screen = ScreenModel()
+        self.exit_code = None
+        self.buffer.clear()
+        self.buffer_size = 0
+        self.reader = threading.Thread(target=self._reader, args=(process, job, gate, self.screen), daemon=True)
+        self.reader.start()
+        self.monitor = threading.Thread(target=self._monitor, args=(process, job), daemon=True)
         self.monitor.start()
 
     def _monitor(self, process, job):

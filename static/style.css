@@ -135,6 +135,9 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-switch input:checked + span { background:var(--accent); }
 .settings-switch input:checked + span::after { transform:translateX(18px); }
 .settings-switch input:focus-visible + span { outline:2px solid var(--accent); outline-offset:3px; }
+.shell-autostart svg, .admin-badge { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; flex:none; }
+.admin-badge { color:var(--accent); }
+.admin-warning { color:var(--muted); line-height:1.4; }
 .settings-dialog .settings-save { background:var(--accent); border-color:var(--accent); color:#fff; }
 [data-theme=night] .settings-themes button[aria-pressed=true], [data-theme=night] .settings-presets button[aria-pressed=true], [data-theme=night] .settings-dialog .settings-save { color:#111827; }
 @media (max-width:480px) { .settings-scroll-row { align-items:flex-start; flex-direction:column; } .settings-scroll-controls { flex-wrap:wrap; } }

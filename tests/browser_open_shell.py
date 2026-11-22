@@ -40,14 +40,23 @@ try:
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         page.get_by_role('button', name='Create Command Prompt pane').click()
         assert page.get_by_label('Shell').input_value() == 'cmd'
+        assert not page.get_by_label('Run as administrator').is_checked()
+        assert page.locator('.admin-warning').is_hidden()
         assert page.get_by_label('Pane name').evaluate('el => document.activeElement === el')
         page.keyboard.press('Escape')
         assert not page.locator('.dialog').evaluate('(el) => el.open')
         page.get_by_role('button', name='Add pane', exact=True).click()
         page.get_by_role('button', name='Create Command Prompt pane').click()
         page.get_by_label('Pane name').fill('New cmd')
+        page.get_by_label('Run as administrator').check()
+        assert page.locator('.admin-warning').is_visible()
+        assert 'Windows may elevate without asking' in page.locator('.admin-warning').inner_text()
         page.get_by_label('Working directory').press('Enter')
         page.get_by_text('New cmd', exact=True).wait_for()
+        page.locator('.tile', has=page.locator('.tile-title', has_text='New cmd')).get_by_label('Configure pane').click()
+        assert page.get_by_label('Run as administrator').is_checked()
+        page.locator('.dialog button[value=cancel]').click()
+        page.wait_for_timeout(100)
         assert page.get_by_role('button', name='cmd', exact=True).count() == 0
         page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'shell', shell: 'cmd'}}))")
         assert page.get_by_label('Shell').input_value() == 'cmd'
@@ -57,6 +66,18 @@ try:
         page.locator('.tile-title').get_by_text(suggested, exact=True).wait_for()
         page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'agent', role: 'codex'}}))")
         assert page.get_by_role('radio', name='Codex').get_attribute('aria-checked') == 'true'
+        page.locator('.dialog button[value=cancel]').click()
+        page.wait_for_timeout(100)
+        page.evaluate("async () => { const {MockTransport} = await import('/static/mock.js'); MockTransport.prototype.action = async () => { throw new Error('Administrator permission was declined'); }; }")
+        page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'shell', shell: 'cmd'}}))")
+        page.get_by_label('Pane name').fill('Denied admin')
+        page.get_by_label('Run as administrator').check()
+        page.get_by_label('Pane name').press('Enter')
+        denied = page.locator('.tile', has=page.locator('.tile-title', has_text='Denied admin'))
+        denied.wait_for()
+        assert denied.locator('.tile-status').get_attribute('data-status') == 'stopped'
+        assert denied.locator('.admin-badge').count() == 0
+        assert page.get_by_text('Administrator permission was declined').is_visible()
         assert not errors, errors
         # A real transport gets a fresh server snapshot each time the picker opens.
         page.close()
