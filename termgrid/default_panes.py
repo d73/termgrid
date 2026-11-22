@@ -21,7 +21,7 @@ def make_default_panes(project_root, env=None):
     panes = [
         {
             "id": "launcher",
-            "title": "Launcher",
+            "title": "cmd",
             "role": "launcher",
             "command": [console, "/d", "/q", "/k"],
             "cwd": str(project_root.parent),
@@ -59,7 +59,7 @@ def portable_default_panes():
     panes = [
         {
             "id": "launcher",
-            "title": "Launcher",
+            "title": "cmd",
             "role": "launcher",
             "command": ["${SYSTEMROOT}/System32/cmd.exe", "/d", "/q", "/k"],
             "cwd": "${WORKSPACE}",
