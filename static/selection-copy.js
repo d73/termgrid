@@ -27,6 +27,9 @@ export function installSelectionCopy(term, element, autoCopyEnabled, notify) {
     return true;
   };
   term.attachCustomKeyEventHandler(event => {
+    // Let the browser dispatch its native paste event instead of sending ^V
+    // to the terminal. xterm's paste listener handles the clipboard data.
+    if (event.type === 'keydown' && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'v') return false;
     if (event.type === 'keydown' && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'c' && copy()) {
       event.preventDefault();
       return false;
