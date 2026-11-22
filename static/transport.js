@@ -74,7 +74,7 @@ export class ServerTransport {
     return { close() { closed = true; clearTimeout(timer); socket?.close(); } };
   }
 
-  connect(id, onData, onOpen, onExit, onOwnership) {
+  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {
     let socket;
     let closed = false;
     let exited = false;
@@ -104,6 +104,7 @@ export class ServerTransport {
               const frame = JSON.parse(event.data);
               if (Object.hasOwn(frame, 'exit')) { exited = true; onExit(frame.exit); }
               if (typeof frame.inputOwner === 'boolean') onOwnership(frame.inputOwner);
+              if (frame.replayEnd === true) onReplayEnd();
             } catch { this.onError('Invalid terminal message. Restart termgrid. (E_TERMINAL_FRAME)'); }
           }
         });

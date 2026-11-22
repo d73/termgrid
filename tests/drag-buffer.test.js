@@ -23,3 +23,13 @@ test('many tiny frames cannot grow an unbounded frame array', () => {
   assert.equal(pending.frames.length, 0);
   assert.equal(pending.take().overflow, true);
 });
+
+test('replay boundary keeps its order with buffered terminal data', () => {
+  const pending = new DragBuffer(8, 4);
+  const history = new Uint8Array([1]);
+  const live = new Uint8Array([2]);
+  assert.equal(pending.push(history), true);
+  assert.equal(pending.markReplayEnd(7), true);
+  assert.equal(pending.push(live), true);
+  assert.deepEqual(pending.take(), { frames: [history, { replayEnd: 7 }, live], overflow: false });
+});

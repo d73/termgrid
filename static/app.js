@@ -202,7 +202,13 @@ function setupTerminal(pane, element) {
     webgl.onContextLoss(() => webgl.dispose());
     term.loadAddon(webgl);
   } catch { /* xterm DOM renderer remains available */ }
-  const entry = { term, fit, socket: null, pending: new DragBuffer(), owner: mockMode, generation: 0 };
+  const entry = { term, fit, socket: null, pending: new DragBuffer(), owner: mockMode, generation: 0, replaying: false, replayEpoch: 0 };
+  // Historical color queries have already been answered; replying again sends
+  // unsolicited escape sequences into the currently running program.
+  for (const code of [10, 11]) term.parser.registerOscHandler(code, data => entry.replaying && data === '?');
+  entry.endReplay = epoch => term.write('', () => {
+    if (entry.replayEpoch === epoch) entry.replaying = false;
+  });
   const reflectOwnership = owner => {
     entry.owner = owner;
     term.options.disableStdin = !owner;
@@ -226,6 +232,8 @@ function setupTerminal(pane, element) {
     }, () => {
       if (generation !== entry.generation) return;
       term.reset();
+      entry.replayEpoch += 1;
+      entry.replaying = state.replayBoundary === true;
       reflectOwnership(mockMode);
       if (document.activeElement === term.textarea) entry.socket.send(JSON.stringify({ focus: true }));
       requestAnimationFrame(fitAll);
@@ -240,7 +248,12 @@ function setupTerminal(pane, element) {
         status.dataset.tooltip = 'exited';
       }
       term.write(`\r\n\x1b[33mProcess exited (code ${Number(code)}). Use Restart in the header.\x1b[0m\r\n`);
-    }, owner => { if (generation === entry.generation) reflectOwnership(owner); });
+    }, owner => { if (generation === entry.generation) reflectOwnership(owner); }, () => {
+      if (generation !== entry.generation) return;
+      if (dragging === pane.id) {
+        if (!entry.pending.markReplayEnd(entry.replayEpoch)) entry.stop();
+      } else entry.endReplay(entry.replayEpoch);
+    });
   };
   if (pane.status === 'running') entry.reconnect();
   else entry.socket = { send() {}, close() {} };
@@ -255,7 +268,10 @@ function flush(id) {
   if (!entry) return;
   const pending = entry.pending.take();
   if (pending.overflow) entry.reconnect();
-  else for (const frame of pending.frames) entry.term.write(frame);
+  else for (const frame of pending.frames) {
+    if (!(frame instanceof Uint8Array)) entry.endReplay(frame.replayEnd);
+    else entry.term.write(frame);
+  }
 }
 
 function confirmAction(title, message, action) {

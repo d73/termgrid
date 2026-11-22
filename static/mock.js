@@ -1,6 +1,7 @@
 // Mock-only transport for developing without creating or attaching real agents.
 export const mockBootstrap = {
   token: 'mock',
+  replayBoundary: true,
   panes: [
     { id: 'launcher', title: 'cmd', status: 'running' },
     { id: 'claude', title: 'Claude', status: 'running' },
@@ -29,9 +30,10 @@ export class MockTransport {
   }
   async heartbeat() { return true; }
   connectPresence() { return { close() {} }; }
-  connect(id, onData, onOpen) {
+  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {
     const encoder = new TextEncoder();
     const testFlood = new URLSearchParams(location.search).get('testFlood') === '1';
+    const testReplay = new URLSearchParams(location.search).get('testReplay') === '1';
     let listener;
     if (testFlood) {
       window.__termgridMockConnections ||= {};
@@ -43,9 +45,17 @@ export class MockTransport {
     }
     const timer = setTimeout(() => {
       onOpen();
+      if (testReplay && id === 'claude') onData(encoder.encode('\x1b]10;?\x07\x1b]11;?\x07'));
+      onReplayEnd();
+      if (testReplay && id === 'claude') onData(encoder.encode('\x1b]10;?\x07\x1b]11;?\x07'));
       onData(encoder.encode(`\x1b[36m${id}\x1b[0m · mock terminal\r\n> `));
     }, 50);
-    return { send() {}, close() {
+    return { send(data) {
+      if (testReplay && id === 'claude' && data instanceof Uint8Array) {
+        window.__termgridReplayReplies ||= [];
+        window.__termgridReplayReplies.push(new TextDecoder().decode(data));
+      }
+    }, close() {
       clearTimeout(timer);
       if (listener) window.removeEventListener('termgrid-mock-output', listener);
     } };

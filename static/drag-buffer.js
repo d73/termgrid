@@ -21,6 +21,16 @@ export class DragBuffer {
     return true;
   }
 
+  markReplayEnd(epoch) {
+    if (this.overflow) return false;
+    if (this.frames.length >= this.frameLimit) {
+      this.frames = []; this.bytes = 0; this.overflow = true;
+      return false;
+    }
+    this.frames.push({ replayEnd: epoch });
+    return true;
+  }
+
   take() {
     const result = { frames: this.frames, overflow: this.overflow };
     this.frames = [];
