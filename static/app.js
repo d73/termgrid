@@ -14,6 +14,7 @@ const terminals = new Map();
 const tiles = new Map();
 let state;
 let selected = 0;
+let launcherSelected = false;
 let saveTimer;
 let dragging = null;
 
@@ -36,6 +37,7 @@ function button(label, glyph, action, destructive = false) {
 
 function workspace() { return state.settings.workspaces[selected]; }
 function selectWorkspace(index) {
+  launcherSelected = false;
   selected = index;
   state.settings.activeWorkspaceId = workspace().id;
   scheduleSave();
@@ -59,13 +61,20 @@ function applyTheme(mode) {
 
 function updateTabs() {
   tabs.replaceChildren();
+  const launcherTab = document.createElement('button');
+  launcherTab.className = 'launcher-tab tab';
+  launcherTab.type = 'button';
+  launcherTab.textContent = 'Launcher';
+  launcherTab.setAttribute('aria-selected', String(launcherSelected));
+  launcherTab.addEventListener('click', () => { launcherSelected = true; render(); });
+  tabs.append(launcherTab);
   state.settings.workspaces.forEach((space, index) => {
     const tab = document.createElement('button');
     tab.className = 'tab';
     tab.type = 'button';
     tab.draggable = true;
     tab.textContent = space.name;
-    tab.setAttribute('aria-selected', String(index === selected));
+    tab.setAttribute('aria-selected', String(!launcherSelected && index === selected));
     tab.addEventListener('click', () => selectWorkspace(index));
     tab.addEventListener('dragstart', event => {
       event.dataTransfer.setData('application/x-termgrid-tab', String(index));
@@ -82,7 +91,7 @@ function updateTabs() {
       selected = state.settings.workspaces.indexOf(active);
       scheduleSave();
       render();
-      tabs.children[target].focus();
+      tabs.children[target + 1].focus();
     });
     tab.addEventListener('dragover', event => { event.preventDefault(); tab.classList.add('drop-target'); });
     tab.addEventListener('dragleave', () => tab.classList.remove('drop-target'));
@@ -124,6 +133,7 @@ function renderPositions() {
 function fitAll() {
   if (dragging) return;
   for (const [id, entry] of terminals) {
+    if ((id === 'launcher') !== launcherSelected) continue;
     if (id !== 'launcher' && !workspace().layout[id]) continue;
     try {
       entry.fit.fit();
@@ -312,7 +322,8 @@ function pointerResize(event, id, direction) {
   dragging = id;
   const move = moveEvent => {
     const dx = Math.round((moveEvent.clientX - startX) / width);
-    const dy = Math.round((moveEvent.clientY - startY) / 50);
+    const style = getComputedStyle(grid);
+    const dy = Math.round((moveEvent.clientY - startY) / (parseFloat(style.gridAutoRows) + parseFloat(style.rowGap)));
     const next = { ...origin };
     if (direction.includes('e')) next.w += dx;
     if (direction.includes('s')) next.h += dy;
@@ -395,6 +406,11 @@ function tileFor(pane) {
 }
 
 function render() {
+  grid.hidden = launcherSelected;
+  document.querySelector('.launcher-panel').hidden = !launcherSelected;
+  for (const action of ['presets', 'add-pane', 'settings']) {
+    document.querySelector(`[data-action="${action}"]`).disabled = launcherSelected;
+  }
   grid.replaceChildren();
   updateTabs();
   for (const pane of state.panes) {
@@ -426,7 +442,7 @@ async function start() {
   document.documentElement.dataset.theme = light ? 'day' : 'night';
   document.querySelector('.health').textContent = mockMode ? 'Mock connection' : 'Connected';
   const launcher = state.panes.find(pane => pane.id === 'launcher');
-  const strip = document.querySelector('.launcher-strip');
+  const strip = document.querySelector('.launcher-panel');
   if (launcher) setupTerminal(launcher, strip);
   else strip.textContent = 'Launcher unavailable';
   const clientId = crypto.randomUUID();
@@ -455,7 +471,8 @@ grid.addEventListener('drop', event => {
   const columnWidth = (grid.clientWidth - 24 + 10) / 12;
   const current = workspace().layout[id];
   changeRect(id, { ...current, x: Math.round((event.clientX - bounds.left - 12) / columnWidth),
-    y: Math.round((event.clientY - bounds.top - 10 + grid.scrollTop) / 50) });
+    y: Math.round((event.clientY - bounds.top - 10 + grid.scrollTop) /
+      (parseFloat(getComputedStyle(grid).gridAutoRows) + parseFloat(getComputedStyle(grid).rowGap))) });
 });
 
 document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
