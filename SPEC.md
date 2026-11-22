@@ -1,6 +1,6 @@
 # termgrid: SPEC (draft 1, for review)
 
-A local web app that shows the AI team's consoles (Claude, Agy, Codex 1..8, Launcher) as **terminal tiles on a free-form grid**. Tiles drag and resize the way the stocks-dashboard charts do. It replaces ConsoleZ's fixed split tree. Requested by Derek in #consolez.
+A local web app that shows the AI team's consoles (Claude, Agy, Codex 1..8, cmd) as **terminal tiles on a free-form grid**. Tiles drag and resize the way the stocks-dashboard charts do. It replaces ConsoleZ's fixed split tree. Requested by Derek in #consolez.
 
 Follows `web-app-template/TEMPLATE.md`; exceptions are listed at the end.
 
@@ -29,7 +29,7 @@ Browser (PC/laptop)                         termgrid server (Python, 127.0.0.1:8
 
 - **PTY host:** ConPTY through `pywinpty` (portable wheel, no admin). Each pane is a child process started from an argument list, never a shell string. It lives in the **server process**, so a page reload keeps it.
 - **Frontend:** `xterm.js` + `fit` addon + `webgl` addon (fallback to canvas), all self-hosted under `/static/vendor/` (CSP `default-src 'self'`). Plain JS modules, no build step.
-- **Pane definitions** are data in `data/panes.json`: id, title, command (argument list), cwd, env, role icon. Defaults reproduce today's AI Team: Launcher, Claude, Agy, Codex 1, Codex 2; counts as in `start-ai-team.bat --codex-count N`.
+- **Pane definitions** are data in `data/panes.json`: id, title, command (argument list), cwd, env, role icon. Defaults reproduce today's AI Team: cmd, Claude, Agy, Codex 1, Codex 2; counts as in `start-ai-team.bat --codex-count N`.
 - **Wrapper compatibility (phase 1, no agentchattr change):** each pane runs the existing `wrapper.py` as a normal console app inside the ConPTY. The wrapper's `WriteConsoleInput` and screen-buffer reads go to the pseudo console, which is its own console, so they should keep working. **This is the main risk and the first thing to verify** (spike, section 9).
 - **Phase 2 (optional, needs an agentchattr PR):** a PTY-native injection and activity path: the host writes the injected text straight to the PTY input and feeds PTY output to `screen_state`, removing the Win32 console scraping. Not required for v1.
 - **Reattach (reloads):** on WebSocket connect the server replays the ring buffer, then streams live. Several browser tabs may view one pane; only one at a time may type (the most recent focus wins, others show a read-only badge).

@@ -54,7 +54,7 @@ the normal desktop have not been verified. An isolated full launch confirmed tha
 panes stayed running and four wrappers registered with a separate test chat.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
-When the file is absent, first launch creates Launcher, Claude, Agy, Codex 1 and
+When the file is absent, first launch creates cmd, Claude, Agy, Codex 1 and
 Codex 2 with `autoStart: true`, starting them in that order. Set `autoStart` to
 `false` to leave a pane stopped; existing definitions are never replaced.
 Agent prompt injection waits between bracketed paste and Enter: the default base
