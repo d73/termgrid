@@ -2,7 +2,7 @@
 import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
-import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile } from './grid.js';
+import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
 import { suggestAgentName } from './agent-name.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
@@ -97,6 +97,8 @@ function button(label, glyph, action, destructive = false) {
 }
 
 function workspace() { return state.settings.workspaces[selected]; }
+function addPaneToWorkspace(space, id) { space.layout = addRetiled(space.layout, id); space.maximized = null; }
+function removePaneFromWorkspace(space, id) { space.layout = removeRetiled(space.layout, id); space.maximized = null; }
 function paneName(pane) { return pane.agentName || pane.title; }
 function selectWorkspace(index) {
   launcherSelected = false;
@@ -186,8 +188,8 @@ function updateTabs() {
       }
       const id = event.dataTransfer.getData('text/plain');
       if (!id || !workspace().layout[id] || index === selected) return;
-      delete workspace().layout[id];
-      space.layout = place(space.layout, id, { x: 0, y: 0, w: 6, h: 8 });
+      removePaneFromWorkspace(workspace(), id);
+      addPaneToWorkspace(space, id);
       scheduleSave();
       render();
     });
@@ -392,13 +394,14 @@ function toggleMaximize(id) {
 }
 
 async function paneAction(pane, action) {
+  const space = workspace();
   const result = await transport.action(pane.id, action);
   if (result?.pane) Object.assign(pane, result.pane);
   const entry = terminals.get(pane.id);
   if (entry) { entry.stop(); entry.term.dispose(); terminals.delete(pane.id); }
   tiles.get(pane.id)?.remove();
   tiles.delete(pane.id);
-  if (action === 'stop') delete workspace().layout[pane.id];
+  if (action === 'stop') removePaneFromWorkspace(space, pane.id);
   scheduleSave();
   render();
 }
@@ -493,8 +496,8 @@ function pointerDrag(event, pane, tile, head) {
     if (e.type !== 'pointercancel' && e.type !== 'blur' && target) {
       if (target.type === 'tab') {
         const space = state.settings.workspaces[target.index];
-        delete workspace().layout[pane.id];
-        space.layout = place(space.layout, pane.id, { x: 0, y: 0, w: 6, h: 8 });
+        removePaneFromWorkspace(workspace(), pane.id);
+        addPaneToWorkspace(space, pane.id);
         scheduleSave(); render();
       } else {
         let result;
@@ -694,6 +697,7 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[state.settings.theme] || 'system');
 });
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => {
+  const targetWorkspace = workspace();
   const assigned = new Set(state.settings.workspaces.flatMap(space => Object.keys(space.layout)));
   const available = state.panes.filter(pane => pane.id !== 'launcher' && !assigned.has(pane.id));
   const addExisting = async id => {
@@ -702,7 +706,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
       const result = await transport.action(id, 'start');
       if (result?.pane) Object.assign(pane, result.pane);
     }
-    workspace().layout = place(workspace().layout, id, { x: 0, y: 0, w: 6, h: 8 });
+    addPaneToWorkspace(targetWorkspace, id);
     scheduleSave();
     render();
   };
@@ -771,7 +775,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
         const pane = created.pane; state.panes.push(pane);
         const started = await transport.action(pane.id, 'start');
         if (started?.pane) Object.assign(pane, started.pane); else pane.status = 'running';
-        workspace().layout = place(workspace().layout, pane.id, { x: 0, y: 0, w: 6, h: 8 });
+        addPaneToWorkspace(targetWorkspace, pane.id);
         scheduleSave(); render();
       } catch (error) { showNotice(error.message || 'Could not add pane. Try again. (E_PANE_CREATE)'); }
     }, { once: true });

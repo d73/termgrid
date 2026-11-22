@@ -23,6 +23,20 @@ export function autoRetile(layout) {
   return result;
 }
 
+// Append new members after the existing reading order before filling the grid.
+export function addRetiled(layout, id) {
+  if (layout[id]) return layout;
+  const bottom = Math.max(0, ...Object.values(layout).map(rect => rect.y + rect.h));
+  return autoRetile({ ...layout, [id]: { x: 0, y: bottom, w: 3, h: 3 } });
+}
+
+export function removeRetiled(layout, id) {
+  if (!layout[id]) return layout;
+  const remaining = { ...layout };
+  delete remaining[id];
+  return autoRetile(remaining);
+}
+
 export function intersects(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }

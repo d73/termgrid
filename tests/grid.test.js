@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoRetile, clampRect, clampViewport, fitsDrop, intersects, place, preset, snapEdge, swap } from '../static/grid.js';
+import { addRetiled, removeRetiled, autoRetile, clampRect, clampViewport, fitsDrop, intersects, place, preset, snapEdge, swap } from '../static/grid.js';
+
+test('membership changes retile in reading order and append the new pane', () => {
+  const before = { a: {x: 0, y: 0, w: 6, h: 6}, b: {x: 6, y: 0, w: 6, h: 6}, c: {x: 0, y: 6, w: 12, h: 6} };
+  const removed = removeRetiled(before, 'b');
+  assert.deepEqual(removed, { a: {x: 0, y: 0, w: 6, h: 12}, c: {x: 6, y: 0, w: 6, h: 12} });
+  const added = addRetiled(removed, 'd');
+  assert.deepEqual(Object.keys(added), ['a', 'c', 'd']);
+  assert.deepEqual(added.d, {x: 8, y: 0, w: 4, h: 12});
+  assert.deepEqual(removeRetiled({ a: before.a }, 'a'), {});
+});
 
 test('auto-retile packs panes in reading order with full rows and viewport bounds', () => {
   for (let n = 1; n <= 20; n++) {
