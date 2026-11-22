@@ -104,7 +104,7 @@ def expand_config(config):
                                'role': 'shell', 'shellType': shell, 'startupCommand': '',
                                'command': ['${COMSPEC}', '/d', '/s', '/q', '/k'] if shell == 'cmd' else ['${POWERSHELL}', '-NoExit'],
                                'cwd': '${WORKSPACE}', 'autoStart': True,
-                               'startSupportServices': shell == 'cmd'})
+                               'startSupportServices': shell == 'cmd' and config.get('profile', 'ai') == 'ai'})
                 if shell == 'cmd':
                     shells[-1].update(config.get('launcher', {}))
                     shells[-1].update(id='cmd', role='shell', shellType='cmd')
@@ -180,6 +180,29 @@ def expand_config(config):
                 top, bottom = 12 * y // len(grid), 12 * (y + 1) // len(grid)
                 layout[key] = {'x': left, 'y': top, 'w': right - left, 'h': bottom - top}
         space['layout'] = layout
+    legacy = next((pane for pane in panes if pane.get('id') == 'launcher' and pane.get('role') == 'launcher'), None)
+    if legacy:
+        ids = {pane['id'] for pane in panes}
+        candidate, number = 'cmd', 2
+        while candidate in ids:
+            candidate, number = f'cmd-{number}', number + 1
+        legacy['id'] = candidate
+        legacy['configSource'] = 'legacy-launcher'
+        if legacy['command'][0] == '${COMSPEC}':
+            legacy.update(role='shell', shellType='cmd', startupCommand='')
+        else:
+            legacy['role'] = 'custom'
+        placed = False
+        for space in spaces:
+            if 'launcher' in space.get('layout', {}):
+                space['layout'][candidate] = space['layout'].pop('launcher')
+                placed = True
+        if not placed:
+            existing_names = {space.get('name') for space in spaces}
+            name, number = 'Consoles', 2
+            while name in existing_names:
+                name, number = f'Consoles {number}', number + 1
+            spaces.insert(0, {'name': name, 'layout': auto_tile([candidate])})
     return panes, spaces
 
 
@@ -193,6 +216,8 @@ def _agent_name(pane):
 
 def apply_instance_config(path, data, root, portable=False):
     config = json.loads(Path(path).read_text(encoding='utf-8'))
+    if config.get('profile') == 'generic' and 'consoles' in config and 'agents' not in config:
+        config = {**config, 'agents': []}
     if (not isinstance(config.get('panes'), list) and not isinstance(config.get('agents'), list)) or not isinstance(config.get('workspaces'), list):
         raise ValueError('Invalid configured panes or workspaces')
     declared, workspaces = expand_config(config)
@@ -248,9 +273,24 @@ def apply_instance_config(path, data, root, portable=False):
                 raise ValueError(f'Duplicate configured agent identity: {name}')
             identities.add(name.casefold())
         actual_id = by_identity.get((pane.get('role'), name.casefold())) if name else None
+        if pane.get('configSource') == 'legacy-launcher':
+            matches = [p['id'] for p in panes if p.get('configSource') == 'legacy-launcher']
+            if len(matches) > 1:
+                raise ValueError('Multiple saved legacy console migrations')
+            if matches:
+                actual_id = matches[0]
+            else:
+                actual_id, number = logical_id, 2
+                while actual_id in existing_ids:
+                    actual_id, number = f'{logical_id}-{number}', number + 1
         if actual_id is None:
             actual_id = logical_id
-            if actual_id in existing_ids and not any(p['id'] == actual_id and p.get('role') == pane.get('role') and (pane.get('role') == 'launcher' or ('consoles' in config and actual_id in config['consoles'] and p.get('shellType') == pane.get('shellType'))) for p in panes):
+            if actual_id in existing_ids and not any(
+                p['id'] == actual_id and (
+                    (pane.get('role') == p.get('role') == 'shell' and pane.get('shellType') in ('cmd', 'powershell') and p.get('shellType') == pane.get('shellType'))
+                    or (pane.get('configSource') == p.get('configSource') == 'legacy-launcher')
+                ) for p in panes
+            ):
                 raise ValueError(f'Configured pane id conflicts with a saved pane: {actual_id}')
         if actual_id in replacements:
             raise ValueError(f'Multiple configured panes map to {actual_id}')
@@ -263,7 +303,7 @@ def apply_instance_config(path, data, root, portable=False):
                 raise ValueError('pathPrepend must be a list')
             pane['pathPrepend'] = [resolve(value) for value in pane['pathPrepend']]
         replacements[actual_id] = pane
-    merged = [replacements.pop(p['id'], p) for p in panes if not ('consoles' in config and p['id'] == 'launcher' and p.get('role') == 'launcher')] + list(replacements.values())
+    merged = [replacements.pop(p['id'], p) for p in panes if not (p['id'] == 'launcher' and p.get('role') == 'launcher')] + list(replacements.values())
     from backend.service import validate_panes
     if portable:
         from backend.default_panes import resolve_portable_panes

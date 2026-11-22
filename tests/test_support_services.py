@@ -149,7 +149,7 @@ class SupportServiceTests(unittest.TestCase):
 class StartSchedulingTests(unittest.IsolatedAsyncioTestCase):
     async def test_launcher_schedules_helpers_and_opt_out_does_not(self):
         with patch.object(service, "start_support_services") as start:
-            pane = Pane({"id": "launcher", "role": "launcher", "command": ["test"]}, asyncio.get_running_loop())
+            pane = Pane({"id": "cmd", "role": "shell", "command": ["test"], "startSupportServices": True}, asyncio.get_running_loop())
             pane.start = lambda **kwargs: setattr(pane, "status", "running")
             await service.start_pane(pane)
             await asyncio.gather(*tuple(service.SUPPORT_TASKS))

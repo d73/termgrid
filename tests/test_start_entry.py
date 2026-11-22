@@ -45,7 +45,7 @@ class StartEntryTests(unittest.TestCase):
     def run_entry(self, mode, ai=False, inherited_generic=False):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory)
-            for name in ("start.bat", "ai-config.json"):
+            for name in ("start.bat", "ai-config.json", "default.json"):
                 shutil.copy2(ROOT / name, app / name)
             shutil.copytree(ROOT / "scripts", app / "scripts")
             package = app / "backend"

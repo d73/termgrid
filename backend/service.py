@@ -262,9 +262,7 @@ async def start_pane(pane):
         await asyncio.shield(worker)
         if (
             started
-            and ((pane.definition.get("id") == "launcher" and pane.definition.get("role") == "launcher")
-                 or (pane.definition.get("id") == "cmd" and pane.definition.get("role") == "shell"))
-            and pane.definition.get("startSupportServices", True) is True
+            and pane.definition.get("startSupportServices", False) is True
         ):
             task = asyncio.create_task(asyncio.to_thread(start_support_services))
             SUPPORT_TASKS.add(task)
@@ -305,19 +303,28 @@ async def lifespan(_app):
     PANES.clear()
     STARTUP_NOTICES.clear()
     loop = asyncio.get_running_loop()
+    fresh_generic = (os.environ.get("TERMGRID_PROFILE") == "generic"
+                     and not (DATA / "panes.json").exists()
+                     and not (DATA / "settings.json").exists())
     try:  # noqa: SIM105 -- preserve the explanation of recovery behavior
         settings_load(repair=True)
     except HTTPException:
         pass  # Preserve newer or unrepairable files; later API calls report the error.
     ensure_default_panes(DATA / "panes.json", ROOT, portable=getattr(sys, "frozen", False))
     instance_config = os.environ.get("TERMGRID_INSTANCE_CONFIG")
-    if os.environ.get("TERMGRID_PROFILE") == "ai" and instance_config:
+    if instance_config and (os.environ.get("TERMGRID_PROFILE") == "ai" or fresh_generic):
         from backend.instance_config import apply_instance_config
         try:
             apply_instance_config(Path(instance_config), DATA, ROOT, portable=getattr(sys, "frozen", False))
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            logging.getLogger(__name__).error("AI configuration was not applied: %s", exc)
-            STARTUP_NOTICES.append(f"AI configuration was not applied ({Path(instance_config).resolve()}): {exc}")
+            logging.getLogger(__name__).error("Configuration was not applied: %s", exc)
+            STARTUP_NOTICES.append(f"Configuration was not applied ({Path(instance_config).resolve()}): {exc}")
+    from backend.legacy_migration import migrate
+    try:
+        migrate(DATA, os.environ.get("TERMGRID_PROFILE", "ai"))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logging.getLogger(__name__).error("Could not migrate old launcher: %s", exc)
+        STARTUP_NOTICES.append(f"Could not migrate old launcher ({DATA}): {exc}")
     if os.environ.get("TERMGRID_PROFILE") == "ai":
         from backend.agent_names import remove_launch_prefixes
         try:

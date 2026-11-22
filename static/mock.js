@@ -3,10 +3,10 @@ export const mockBootstrap = {
   token: 'mock',
   replayBoundary: true,
   panes: [
-    { id: 'launcher', title: 'cmd', shellType: 'cmd', status: 'running' },
     { id: 'claude', title: 'Claude', status: 'running' },
     { id: 'agy', title: 'Agy', status: 'running' },
     ...Array.from({ length: 6 }, (_, i) => ({ id: `codex${i + 1}`, title: `Codex ${i + 1}`, status: 'running' })),
+    { id: 'cmd', title: 'cmd', shellType: 'cmd', status: 'running' },
   ],
   shells: [{ id: 'cmd', label: 'Command Prompt' }, { id: 'powershell', label: 'PowerShell' }],
   defaultCwd: 'C:\\Projects',
@@ -19,7 +19,7 @@ export class MockTransport {
     const data = structuredClone(mockBootstrap);
     if (new URLSearchParams(location.search).get('profile') === 'generic') {
       data.profile = 'generic';
-      data.panes = data.panes.filter(pane => pane.id === 'launcher');
+      data.panes = [];
       data.shells = [{ id: 'cmd', label: 'Command Prompt' }, { id: 'powershell', label: 'PowerShell' }];
       data.defaultCwd = 'C:\\Projects';
     }

@@ -2,7 +2,7 @@
 setlocal
 set "TERMGRID_INTERACTIVE=0"
 for /f %%I in ('"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\interactive-console.ps1"') do set "TERMGRID_INTERACTIVE=%%I"
-set "config="
+set "config=%~dp0default.json"
 set "force="
 if /i "%~1"=="--config" if "%~2"=="" goto usage
 if /i "%~1"=="--config" (
@@ -23,13 +23,7 @@ if not exist ".venv\Scripts\python.exe" (
   if "%TERMGRID_INTERACTIVE%"=="1" pause
   exit /b 1
 )
-if defined config (
-  ".venv\Scripts\python.exe" -m backend.control_entry "%config%" stop %force%
-) else (
-  set "TERMGRID_LAUNCH_ROOT=%~dp0"
-  call "%~dp0scripts\launch\generic-env.bat"
-  ".venv\Scripts\python.exe" -m backend.control stop %force%
-)
+".venv\Scripts\python.exe" -m backend.control_entry "%config%" stop %force%
 set "result=%errorlevel%"
 popd
 if not "%result%"=="0" if "%TERMGRID_INTERACTIVE%"=="1" pause

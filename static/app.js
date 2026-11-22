@@ -17,7 +17,6 @@ const terminals = new Map();
 const tiles = new Map();
 let state;
 let selected = 0;
-let launcherSelected = true;
 let saveTimer;
 let dragging = null;
 let noticeTimer;
@@ -25,7 +24,7 @@ let revealedWorkspaceId = null;
 let editingWorkspaceId = null;
 
 const icons = {
-  launcher: 'M3 5h18v14H3z M6 9l3 3-3 3 M11 16h5',
+  terminal: 'M3 5h18v14H3z M6 9l3 3-3 3 M11 16h5',
   claude: 'M12 3v18 M3 12h18 M5.6 5.6l12.8 12.8 M18.4 5.6L5.6 18.4',
   agy: 'M12 3l2.6 5.4L20 11l-5.4 2.6L12 19l-2.6-5.4L4 11l5.4-2.6z',
   codex: 'M8 6l-5 6 5 6 M16 6l5 6-5 6 M14 4l-4 16',
@@ -100,7 +99,6 @@ function removePaneFromWorkspace(space, id) { space.layout = removeRetiled(space
 function paneName(pane) { return pane.agentName || pane.title; }
 function selectWorkspace(index) {
   revealedWorkspaceId = null; editingWorkspaceId = null;
-  launcherSelected = false;
   selected = index;
   state.settings.activeWorkspaceId = workspace().id;
   scheduleSave();
@@ -130,15 +128,6 @@ function applyTheme(mode) {
 function updateTabs() {
   if (editingWorkspaceId) return;
   tabs.replaceChildren();
-  if (state.panes.some(pane => pane.id === 'launcher')) {
-    const launcherTab = document.createElement('button');
-    launcherTab.className = 'launcher-tab tab';
-    launcherTab.type = 'button';
-    launcherTab.append(svgIcon('launcher'), document.createTextNode('cmd'));
-    launcherTab.setAttribute('aria-selected', String(launcherSelected));
-    launcherTab.addEventListener('click', () => { revealedWorkspaceId = null; launcherSelected = true; render(); });
-    tabs.append(launcherTab);
-  }
   state.settings.workspaces.forEach((space, index) => {
     const tab = document.createElement('div');
     tab.className = 'tab';
@@ -153,15 +142,15 @@ function updateTabs() {
     dot.setAttribute('aria-hidden', 'true');
     const label = document.createElement('span'); label.className = 'tab-label'; label.textContent = space.name;
     tab.append(dot, label);
-    tab.setAttribute('aria-selected', String(!launcherSelected && index === selected));
+    tab.setAttribute('aria-selected', String(index === selected));
     const activate = () => {
-      if (launcherSelected || selected !== index) { selectWorkspace(index); return; }
+      if (selected !== index) { selectWorkspace(index); return; }
       revealedWorkspaceId = space.id; updateTabs();
       tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
     };
     label.addEventListener('click', activate);
     tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) activate(); });
-    if (revealedWorkspaceId === space.id && !launcherSelected) {
+    if (revealedWorkspaceId === space.id) {
       tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
       const close = button('Close tab', 'close', () => closeWorkspace(space), true);
       if (state.settings.workspaces.length <= 1) {
@@ -188,7 +177,7 @@ function updateTabs() {
       selected = state.settings.workspaces.indexOf(active);
       scheduleSave();
       render();
-      tabs.children[target + 1].focus();
+      tabs.children[target].focus();
     });
     tab.addEventListener('dragover', event => { event.preventDefault(); tab.classList.add('drop-target'); });
     tab.addEventListener('dragleave', () => tab.classList.remove('drop-target'));
@@ -221,7 +210,7 @@ function updateTabs() {
 function beginTabRename(space) {
   const index = state.settings.workspaces.indexOf(space);
   if (index < 0) return;
-  if (launcherSelected || selected !== index) selectWorkspace(index);
+  if (selected !== index) selectWorkspace(index);
   revealedWorkspaceId = space.id; editingWorkspaceId = space.id;
   const tab = tabs.querySelector(`[data-workspace-index="${index}"]`);
   if (!tab) { editingWorkspaceId = null; return; }
@@ -251,7 +240,7 @@ function closeWorkspace(space) {
   const remove = () => {
     const index = state.settings.workspaces.indexOf(space);
     if (index < 0 || state.settings.workspaces.length <= 1) return;
-    const active = workspace(), wasSelected = !launcherSelected && active === space;
+    const active = workspace(), wasSelected = active === space;
     state.settings.workspaces.splice(index, 1);
     selected = wasSelected ? Math.min(index, state.settings.workspaces.length - 1) : state.settings.workspaces.indexOf(active);
     state.settings.activeWorkspaceId = workspace().id;
@@ -294,8 +283,7 @@ function renderPositions() {
 function fitAll() {
   if (dragging) return;
   for (const [id, entry] of terminals) {
-    if ((id === 'launcher') !== launcherSelected) continue;
-    if (id !== 'launcher' && !workspace().layout[id]) continue;
+    if (!workspace().layout[id]) continue;
     try {
       entry.fit.fit();
       if (entry.owner) entry.socket.send(JSON.stringify({ resize: [entry.term.cols, entry.term.rows] }));
@@ -780,12 +768,7 @@ function tileFor(pane) {
 }
 
 function render() {
-  grid.hidden = launcherSelected;
-  document.querySelector('.launcher-panel').hidden = !launcherSelected;
-  for (const action of ['presets', 'add-pane']) {
-    document.querySelector(`[data-action="${action}"]`).disabled = launcherSelected;
-  }
-  document.querySelector('[data-action="retile"]').disabled = launcherSelected || !Object.keys(workspace().layout).length;
+  document.querySelector('[data-action="retile"]').disabled = !Object.keys(workspace().layout).length;
   grid.replaceChildren();
   updateTabs();
   for (const pane of state.panes) {
@@ -825,7 +808,7 @@ function render() {
 async function start() {
   state = await transport.bootstrap();
   if (!state.settings.workspaces.length) {
-    const ids = state.panes.filter(p => p.id !== 'launcher').map(p => p.id);
+    const ids = state.panes.map(p => p.id);
     state.settings.workspaces = state.profile === 'generic' ? [
       { id: crypto.randomUUID(), name: 'Workspace', layout: {} },
     ] : [
@@ -838,11 +821,6 @@ async function start() {
   selected = Math.max(0, savedIndex);
   const mode = state.settings.theme || 'system';
   applyTheme(mode);
-  const launcher = state.panes.find(pane => pane.id === 'launcher');
-  if (!launcher) launcherSelected = false;
-  const strip = document.querySelector('.launcher-panel');
-  if (launcher) setupTerminal(launcher, strip);
-  else strip.textContent = 'cmd unavailable';
   const clientId = crypto.randomUUID();
   transport.connectPresence();
   let missedHeartbeats = 0;
@@ -859,7 +837,6 @@ async function start() {
   render();
   if (state.notice) showNotice(`${state.notice} (E_STARTUP)`);
   if (state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
-  if (document.hasFocus() && document.activeElement === document.body) terminals.get('launcher')?.term.focus();
 }
 
 async function pollStartingPanes() {
@@ -875,8 +852,7 @@ async function pollStartingPanes() {
       const entry = terminals.get(pane.id);
       if (entry) { entry.stop(); entry.term.dispose(); terminals.delete(pane.id); }
       oldTile?.remove(); tiles.delete(pane.id);
-      if (pane.id === 'launcher') setupTerminal(pane, document.querySelector('.launcher-panel'));
-      else if (visible) {
+      if (visible) {
         tileFor(pane);
         tiles.get(pane.id).classList.toggle('maximized', workspace().maximized === pane.id);
         renderPositions(); requestAnimationFrame(fitAll);
@@ -890,7 +866,7 @@ async function pollStartingPanes() {
 new ResizeObserver(() => fitAll()).observe(grid);
 
 function retile() {
-  if (launcherSelected || !Object.keys(workspace().layout).length) return;
+  if (!Object.keys(workspace().layout).length) return;
   const space = workspace(), before = structuredClone(space.layout), maximized = space.maximized;
   space.layout = autoRetile(space.layout);
   space.maximized = null;
@@ -934,12 +910,12 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[state.settings.theme] || 'system');
 });
 async function openAddPane(preselected = null) {
-  if (launcherSelected || dialog.open) return;
+  if (dialog.open) return;
   const targetWorkspace = workspace();
   if (!mockMode) {
     try {
       const latest = await transport.bootstrap();
-      if (launcherSelected || dialog.open || workspace() !== targetWorkspace) return;
+      if (dialog.open || workspace() !== targetWorkspace) return;
       state.shells = latest.shells || [];
       for (const pane of latest.panes || []) {
         const current = state.panes.find(item => item.id === pane.id);
@@ -1009,7 +985,7 @@ async function openAddPane(preselected = null) {
       for (const choice of shellChoices) {
         const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card';
         card.setAttribute('aria-label', `Create ${choice.label} pane`); card.dataset.tooltip = choice.kind === 'other' ? 'Start a custom command' : `Start a new ${choice.label} session`;
-        const glyph = document.createElement('span'); glyph.className = 'agent-badge'; glyph.dataset.role = 'shell'; glyph.append(svgIcon('launcher'));
+        const glyph = document.createElement('span'); glyph.className = 'agent-badge'; glyph.dataset.role = 'shell'; glyph.append(svgIcon('terminal'));
         card.append(glyph, document.createTextNode(choice.label)); card.addEventListener('click', () => dialog.close(choice.kind === 'other' ? 'other' : `shell:${choice.id}`));
         shellPicker.append(card);
       }
@@ -1051,7 +1027,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   dialog.querySelector('.dialog-title').prepend(svgIcon('settings'));
   const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.classList.add('settings-fields');
   dialog.classList.add('settings-dialog');
-  const target = launcherSelected ? null : workspace();
+  const target = workspace();
   let selectedTheme = state.settings.theme || 'system';
   const close = button('Close settings', 'close', () => dialog.close('cancel'));
   close.classList.add('settings-close'); dialog.querySelector('.dialog-title').after(close);

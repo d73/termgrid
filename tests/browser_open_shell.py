@@ -43,7 +43,7 @@ try:
         page.get_by_label('Pane name').fill('New cmd')
         page.get_by_role('button', name='Create & start').click()
         page.get_by_text('New cmd', exact=True).wait_for()
-        assert page.get_by_role('button', name='cmd', exact=True).count() == 1
+        assert page.get_by_role('button', name='cmd', exact=True).count() == 0
         page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'shell', shell: 'cmd'}}))")
         assert page.get_by_label('Shell').input_value() == 'cmd'
         suggested = page.get_by_label('Pane name').input_value()
@@ -61,7 +61,7 @@ try:
             if route.request.url.endswith('/api/bootstrap'):
                 route.fulfill(json={'sessionToken': 'test', 'profile': 'ai', 'defaultCwd': str(root),
                                     'shells': [{'id': 'cmd', 'label': 'Command Prompt'}],
-                                    'panes': [{'id': 'launcher', 'title': 'cmd', 'role': 'launcher', 'shellType': 'cmd', 'status': state['status']}],
+                                    'panes': [{'id': 'cmd', 'title': 'cmd', 'role': 'shell', 'shellType': 'cmd', 'status': state['status']}],
                                     'settings': {'workspaces': [{'id': 'one', 'name': 'Workspace', 'layout': {}}]}})
             elif route.request.url.endswith('/api/ws-ticket'):
                 route.fulfill(json={'ticket': 'test'})

@@ -4,8 +4,7 @@ set "TERMGRID_INTERACTIVE=0"
 for /f %%I in ('"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\interactive-console.ps1"') do set "TERMGRID_INTERACTIVE=%%I"
 set "TERMGRID_LAUNCH_CONFIG="
 if "%~1"=="" (
-  set "TERMGRID_LAUNCH_ROOT=%~dp0"
-  call "%~dp0scripts\launch\generic-env.bat"
+  set "TERMGRID_LAUNCH_CONFIG=%~dp0default.json"
 ) else (
   if /i not "%~1"=="--config" goto usage
   if "%~2"=="" goto usage
