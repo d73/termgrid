@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from termgrid import service
-from termgrid.default_panes import ensure_default_panes, make_default_panes
+from termgrid.default_panes import ensure_default_panes, make_default_panes, portable_default_panes
 
 TEMP = Path(r"C:\Users\DL\Documents\Github\Temp")
 
@@ -30,6 +30,13 @@ class DefaultPaneTests(unittest.TestCase):
             self.assertTrue(all(p["ptyBridge"] for p in panes[1:]))
             self.assertEqual(panes[1]["command"][1], str((agent / "wrapper.py").resolve()))
             self.assertEqual(panes[3]["command"][-3:], ["--", "--no-daemon", "--approve-for-me"])
+            expected = ["t-claude", "t-agy", "t-c1", "t-c2"]
+            for defaults in (panes, portable_default_panes()):
+                self.assertEqual([p["command"][p["command"].index("--name") + 1] for p in defaults[1:]], expected)
+                for pane in defaults[1:]:
+                    command = pane["command"]
+                    if "--" in command:
+                        self.assertLess(command.index("--name"), command.index("--"))
             destination = root / "data" / "panes.json"
             self.assertTrue(ensure_default_panes(destination, root, env))
             self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), panes)
