@@ -340,9 +340,29 @@ function promptName(title, initial, action) {
   input.setAttribute('aria-label', title);
   input.value = initial;
   input.maxLength = 40;
-  body.append(input);
+  const actions = dialog.querySelector('.dialog-actions');
+  actions.hidden = true;
+  const row = document.createElement('div');
+  row.className = 'workspace-name-row';
+  const confirm = document.createElement('button');
+  confirm.type = 'submit'; confirm.value = 'confirm'; confirm.className = 'icon-button';
+  confirm.setAttribute('aria-label', 'Add workspace'); confirm.title = 'Add workspace';
+  confirm.append(svgIcon('check'));
+  const cancel = document.createElement('button');
+  cancel.type = 'submit'; cancel.value = 'cancel'; cancel.formNoValidate = true; cancel.className = 'icon-button';
+  cancel.setAttribute('aria-label', 'Cancel'); cancel.title = 'Cancel';
+  cancel.append(svgIcon('close'));
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      dialog.querySelector('form').requestSubmit(confirm);
+    }
+  });
+  row.append(input, confirm, cancel);
+  body.append(row);
   dialog.returnValue = '';
   dialog.addEventListener('close', () => {
+    actions.hidden = false;
     if (dialog.returnValue === 'confirm' && input.value.trim()) action(input.value.trim());
   }, { once: true });
   dialog.showModal();
