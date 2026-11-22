@@ -21,6 +21,7 @@ try:
         switch=page.get_by_role('switch', name='Copy on selection')
         assert not switch.is_checked()
         switch.check()
+        page.get_by_label('Right-click').select_option('paste')
         page.get_by_role('button', name='Save', exact=True).click()
         page.wait_for_timeout(500)
         page.reload(wait_until='networkidle')
@@ -28,6 +29,18 @@ try:
         page.get_by_role('tab', name='Terminal').click()
         assert page.get_by_role('switch', name='Copy on selection').is_checked()
         page.get_by_role('button', name='Close settings').click()
+        screen = page.locator('.tile[data-pane="claude"] .xterm-screen')
+        box = screen.bounding_box()
+        page.mouse.move(box['x'] + 3, box['y'] + 8)
+        page.mouse.down()
+        page.mouse.move(box['x'] + 55, box['y'] + 8, steps=5)
+        page.mouse.up()
+        page.wait_for_timeout(100)
+        selected = page.evaluate('window.copied')
+        assert selected
+        page.evaluate("window.copied = ''")
+        screen.click(button='right')
+        assert page.evaluate('window.copied') == selected
         page.evaluate('''async () => {
           const {installSelectionCopy} = await import('/static/selection-copy.js');
           const el = document.createElement('div'); el.id = 'test-terminal'; document.body.append(el);

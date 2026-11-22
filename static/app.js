@@ -40,6 +40,9 @@ const icons = {
   theme: 'M12 3a9 9 0 1 0 9 9H12z M12 3v9h9A9 9 0 0 0 12 3z',
   keyboard: 'M3 6h18v12H3z M6 9h1 M10 9h1 M14 9h1 M18 9h1 M6 12h1 M10 12h1 M14 12h1 M18 12h1 M8 15h8',
   behavior: 'M4 7h16 M4 17h16 M8 4v6 M16 14v6',
+  mute: 'M4 9h4l5-4v14l-5-4H4z M17 9l4 6 M21 9l-4 6',
+  visual: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  bell: 'M5 17h14l-2-3V10a5 5 0 0 0-10 0v4z M10 20h4',
   check: 'M4 12l5 5L20 6',
   edit: 'M4 20l4-1 11-11-3-3L5 16z M14 7l3 3',
 };
@@ -352,10 +355,12 @@ function setupTerminal(pane, element) {
   }, true);
   element.addEventListener('mousedown', event => {
     if (event.button !== 2) return;
+    if (term.hasSelection()) return;
     event.stopImmediatePropagation();
     if (state.settings.rightClick === 'paste') event.preventDefault();
   }, true);
   element.addEventListener('contextmenu', event => {
+    if (term.hasSelection()) return;
     event.stopImmediatePropagation();
     if (state.settings.rightClick !== 'paste') return;
     event.preventDefault();
@@ -1270,8 +1275,8 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   const layout = body.querySelector('#settings-layout'); layout.value = ['team', 'stack', 'focus'].includes(state.settings.preset) ? state.settings.preset : 'team';
   let attention = ['mute', 'visual', 'bell'].includes(state.settings.attentionAlert) ? state.settings.attentionAlert : 'mute';
   const alerts = body.querySelector('.settings-alerts');
-  for (const [value, icon] of [['mute', '◌'], ['visual', '◉'], ['bell', '♬']]) {
-    const control = document.createElement('button'); control.type = 'button'; control.textContent = icon; control.setAttribute('aria-label', `${value} attention alert`); control.dataset.tooltip = `${value} attention alert`;
+  for (const value of ['mute', 'visual', 'bell']) {
+    const control = document.createElement('button'); control.type = 'button'; control.append(svgIcon(value)); control.setAttribute('aria-label', `${value} attention alert`); control.dataset.tooltip = `${value} attention alert`;
     control.addEventListener('click', () => { attention = value; updateAlerts(); }); alerts.append(control);
   }
   function updateAlerts() { [...alerts.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['mute', 'visual', 'bell'][i] === attention))); }
