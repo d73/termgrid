@@ -3,7 +3,8 @@
     "theme": "system",
     "fontSize": 14,
     "scrollback": 5000,
-    "confirmExit": true
+    "confirmExit": true,
+    "copyOnSelection": false
   },
   "shells": {
     "cmd": {
