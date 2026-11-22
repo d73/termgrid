@@ -25,9 +25,14 @@ class PortablePathsTests(unittest.TestCase):
             ensure_default_panes(path, old_root, portable=True)
             saved = path.read_text(encoding="utf-8")
             self.assertNotIn(tmp, saved)
-            panes = resolve_portable_panes(json.loads(saved), new_root)
+            self.assertEqual(json.loads(saved), [])
+            definitions = [
+                {'command': ['${SYSTEMROOT}/System32/cmd.exe'], 'cwd': '${WORKSPACE}'},
+                {'command': ['${APP}/_bootstrap/python.exe'], 'cwd': '${APP}/chat'},
+            ]
+            panes = resolve_portable_panes(definitions, new_root)
             self.assertEqual(panes[1]["command"][0], str(new_root.resolve() / "_bootstrap" / "python.exe"))
-            agent_root = (new_root.parent / "agentchattr").resolve()
+            agent_root = (new_root / "chat").resolve()
             self.assertEqual(panes[1]["cwd"], str(agent_root))
             self.assertEqual((Path(panes[1]["cwd"]) / "relative-project").resolve(), agent_root / "relative-project")
             self.assertEqual(panes[0]["cwd"], str(new_root.parent.resolve()))

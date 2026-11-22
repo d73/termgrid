@@ -152,12 +152,7 @@ def ensure_default_panes(path, project_root, env=None, portable=False):
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as file:
             temp_name = file.name
-            current_env = os.environ if env is None else env
-            if current_env.get("TERMGRID_PROFILE") == "generic":
-                defaults = generic_default_panes(project_root, current_env, portable)
-            else:
-                defaults = portable_default_panes() if portable else make_default_panes(project_root, current_env)
-            json.dump(defaults, file, indent=2)
+            json.dump([], file, indent=2)
             file.write("\n")
         try:
             # On Windows rename fails if the destination exists, including when

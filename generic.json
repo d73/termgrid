@@ -1,0 +1,12 @@
+{
+  "profile": "generic",
+  "workspaces": [
+    {
+      "name": "Workspace",
+      "panes": []
+    }
+  ],
+  "port": 8792,
+  "data_dir": "${APP}/data/generic",
+  "panes": []
+}

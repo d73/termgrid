@@ -17,11 +17,12 @@ PORTABLE = Path(__file__).resolve().parent
 
 
 def write_portable_helpers(bundle):
-    shutil.copy2(ROOT / "default.json", bundle / "default.json")
-    shutil.copy2(ROOT / "ai-config.json", bundle / "ai-config.json")
+    shutil.copy2(ROOT / "default-configs.json", bundle / "default-configs.json")
+    shutil.copy2(ROOT / "generic.json", bundle / "generic.json")
+    shutil.copy2(ROOT / "ai.json", bundle / "ai.json")
     shutil.copy2(ROOT / "restart.bat", bundle / "restart.bat")
     select_profile = (
-        'set "TERMGRID_LAUNCH_CONFIG=%~dp0default.json"\n'
+        'set "TERMGRID_LAUNCH_CONFIG=%~dp0generic.json"\n'
         'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'
         'if /i "%~1"=="--config" (\n'
         '  set "TERMGRID_LAUNCH_CONFIG=%~f2"\n  shift\n  shift\n'
