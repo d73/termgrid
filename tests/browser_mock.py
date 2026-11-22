@@ -83,14 +83,20 @@ try:
         assert page.locator(".dialog").is_visible()
         page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Add workspace").click()
-        page.get_by_label("Name workspace").fill("Empty")
-        assert page.locator('.workspace-name-row button[value=confirm]').get_attribute('title') == 'Add workspace'
-        assert page.locator('.workspace-name-row button[value=cancel]').get_attribute('title') == 'Cancel'
-        page.get_by_label("Name workspace").press("Enter")
-        page.locator(".empty-state").wait_for(state="visible")
-        page.locator(".empty-choices").get_by_role("button", name="Codex").click()
+        page.get_by_label("Workspace name").fill("Empty")
+        page.get_by_role("button", name="Add Codex").click()
         page.locator(".dialog button[value=cancel]").click()
-        page.get_by_role('button', name='Team A').click()
+        assert page.get_by_role("button", name="Empty").count() == 0
+        page.get_by_role("button", name="Add workspace").click()
+        page.get_by_label("Workspace name").fill("Empty")
+        page.get_by_role("button", name="Add Codex").click()
+        page.locator(".dialog button[value=confirm]").click()
+        page.get_by_role("button", name="Empty").wait_for(state="visible")
+        page.get_by_role("button", name="Empty").click()
+        page.get_by_label("Close tab", exact=True).click()
+        page.locator(".dialog button[value=confirm]").click()
+        page.get_by_role("button", name="Empty").wait_for(state="detached")
+        page.get_by_role("button", name="Team A").click()
         page.locator('.tile-status').first.hover()
         assert page.locator('.floating-tooltip').is_visible()
         assert page.locator('.floating-tooltip').text_content() == 'running'

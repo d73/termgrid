@@ -96,6 +96,12 @@ function button(label, glyph, action, destructive = false) {
 
 function workspace() { return state.settings.workspaces[selected]; }
 function addPaneToWorkspace(space, id) { space.layout = addRetiled(space.layout, id); space.maximized = null; }
+function activateNewWorkspace(space) {
+  if (!state.settings.workspaces.includes(space)) {
+    state.settings.workspaces.push(space);
+    selectWorkspace(state.settings.workspaces.length - 1);
+  }
+}
 function removePaneFromWorkspace(space, id) { space.layout = removeRetiled(space.layout, id); space.maximized = null; }
 function paneName(pane) { return pane.agentName || pane.title; }
 function selectWorkspace(index) {
@@ -685,7 +691,7 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
         const pane = created.pane; state.panes.push(pane);
         const started = await transport.action(pane.id, 'start');
         if (started?.pane) Object.assign(pane, started.pane); else pane.status = 'running';
-        addPaneToWorkspace(targetWorkspace, pane.id); scheduleSave(); render();
+        addPaneToWorkspace(targetWorkspace, pane.id); activateNewWorkspace(targetWorkspace); scheduleSave(); render();
       } catch (error) { showNotice(error.message || 'Could not add terminal. Try again. (E_PANE_CREATE)'); }
     }, { once: true });
     dialog.showModal();
@@ -894,10 +900,35 @@ document.addEventListener('keydown', event => {
 }, true);
 
 document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
-  promptName('Name workspace', '', name => {
-    state.settings.workspaces.push({ id: crypto.randomUUID(), name, layout: {} });
-    selectWorkspace(state.settings.workspaces.length - 1);
-  });
+  if (dialog.open) return;
+  dialog.querySelector('.dialog-title').textContent = 'New workspace';
+  const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
+  const label = document.createElement('label'); label.textContent = 'Workspace name';
+  const name = document.createElement('input'); name.setAttribute('aria-label', 'Workspace name'); name.maxLength = 40; name.required = true;
+  label.append(name); body.append(label);
+  const heading = document.createElement('span'); heading.textContent = 'Choose a pane to start'; body.append(heading);
+  const picker = document.createElement('div'); picker.className = 'empty-choices';
+  const actions = dialog.querySelector('.dialog-actions'); actions.hidden = true;
+  let next = null;
+  for (const choice of paneChoices(state)) {
+    const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card';
+    card.dataset.tooltip = `Add ${choice.label}`; card.setAttribute('aria-label', `Add ${choice.label}`);
+    card.append(choice.kind === 'agent' ? agentBadge(choice.id) : svgIcon('custom'), document.createTextNode(choice.label));
+    card.addEventListener('click', () => {
+      if (!name.value.trim()) { name.setCustomValidity('Enter a workspace name.'); name.reportValidity(); return; }
+      const target = { id: crypto.randomUUID(), name: name.value.trim(), layout: {} };
+      const preselected = choice.kind === 'agent' ? { kind: 'agent', role: choice.id } : choice.kind === 'other' ? { kind: 'other' } : { kind: 'shell', shell: choice.id };
+      next = { preselected, target }; dialog.close();
+    });
+    picker.append(card);
+  }
+  name.addEventListener('input', () => name.setCustomValidity(''));
+  body.append(picker, button('Cancel', 'close', () => dialog.close()));
+  dialog.addEventListener('close', () => {
+    actions.hidden = false; body.className = 'dialog-body';
+    if (next) openAddPane(next.preselected, next.target);
+  }, { once: true });
+  dialog.showModal(); name.focus();
 });
 document.querySelector('[data-action="presets"]').addEventListener('click', () => {
   choose('Layout preset', [['team', 'Team'], ['stack', 'Stack'], ['focus', 'Focus']], value => {
@@ -911,13 +942,14 @@ document.querySelector('[data-action="presets"]').addEventListener('click', () =
 document.querySelector('[data-action="theme"]').addEventListener('click', () => {
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[state.settings.theme] || 'system');
 });
-async function openAddPane(preselected = null) {
+async function openAddPane(preselected = null, newWorkspace = null) {
   if (dialog.open) return;
-  const targetWorkspace = workspace();
+  const currentWorkspace = workspace();
+  const targetWorkspace = newWorkspace || currentWorkspace;
   if (!mockMode) {
     try {
       const latest = await transport.bootstrap();
-      if (dialog.open || workspace() !== targetWorkspace) return;
+      if (dialog.open || workspace() !== currentWorkspace) return;
       state.shells = latest.shells || [];
       for (const pane of latest.panes || []) {
         const current = state.panes.find(item => item.id === pane.id);
@@ -944,7 +976,7 @@ async function openAddPane(preselected = null) {
   const createAgent = () => {
     dialog.querySelector('.dialog-title').textContent = 'Add pane';
     const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
-    const workspaceLabel = document.createElement('span'); workspaceLabel.className = 'agent-workspace'; workspaceLabel.textContent = workspace().name;
+    const workspaceLabel = document.createElement('span'); workspaceLabel.className = 'agent-workspace'; workspaceLabel.textContent = targetWorkspace.name;
     const choicesRow = document.createElement('div'); choicesRow.className = 'pane-picker';
     const picker = document.createElement('div'); picker.className = 'agent-picker'; picker.setAttribute('role', 'radiogroup'); picker.setAttribute('aria-label', 'Agent type');
     const options = choices.filter(choice => choice.kind === 'agent').map(choice => [choice.id, choice.label]);
@@ -965,7 +997,7 @@ async function openAddPane(preselected = null) {
       error.textContent = message; confirm.disabled = Boolean(message);
     }
     function suggest() {
-      name.value = suggestAgentName(state.panes, selectedRole[0], workspace().name); validate();
+      name.value = suggestAgentName(state.panes, selectedRole[0], targetWorkspace.name); validate();
     }
     function select(index, focus = false) {
       selectedRole = options[index];
@@ -980,8 +1012,7 @@ async function openAddPane(preselected = null) {
       card.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); select((index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + options.length) % options.length, true); } });
       picker.append(card);
     });
-    choicesRow.append(picker);
-    const shellChoices = choices.filter(choice => choice.kind === 'shell' || choice.kind === 'other');
+    const shellChoices = choices.filter(choice => choice.kind === 'shell');
     if (shellChoices.length) {
       const shellPicker = document.createElement('div'); shellPicker.className = 'shell-picker';
       for (const choice of shellChoices) {
@@ -992,6 +1023,15 @@ async function openAddPane(preselected = null) {
         shellPicker.append(card);
       }
       choicesRow.append(shellPicker);
+    }
+    choicesRow.append(picker);
+    const otherChoice = choices.find(choice => choice.kind === 'other');
+    if (otherChoice) {
+      const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card';
+      card.setAttribute('aria-label', `Create ${otherChoice.label} pane`); card.dataset.tooltip = 'Start a custom command';
+      const glyph = document.createElement('span'); glyph.className = 'agent-badge'; glyph.dataset.role = 'shell'; glyph.append(svgIcon('terminal'));
+      card.append(glyph, document.createTextNode(otherChoice.label)); card.addEventListener('click', () => dialog.close('other'));
+      choicesRow.append(card);
     }
     name.addEventListener('input', () => { edited = true; validate(); });
     name.addEventListener('keydown', event => {
@@ -1015,7 +1055,7 @@ async function openAddPane(preselected = null) {
         const started = await transport.action(pane.id, 'start');
         if (started?.pane) Object.assign(pane, started.pane); else pane.status = 'running';
         addPaneToWorkspace(targetWorkspace, pane.id);
-        scheduleSave(); render();
+        activateNewWorkspace(targetWorkspace); scheduleSave(); render();
       } catch (error) { showNotice(error.message || 'Could not add pane. Try again. (E_PANE_CREATE)'); }
     }, { once: true });
     dialog.showModal();

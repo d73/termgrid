@@ -6,16 +6,21 @@ const AGENTS = [
 ];
 
 export function paneChoices(state) {
-  const choices = state?.profile === 'generic' ? [] : AGENTS.map(choice => ({ ...choice }));
+  const choices = [];
   const running = new Set((state?.panes || [])
     .filter(pane => pane.status === 'running')
     .map(pane => pane.shellType || pane.shellConfig?.shell)
     .filter(Boolean));
-  for (const shell of state?.shells || []) {
+  const shells = [...(state?.shells || [])].sort((a, b) => {
+    const rank = id => id === 'cmd' ? 0 : id === 'powershell' ? 1 : 2;
+    return rank(a.id) - rank(b.id) || a.label.localeCompare(b.label);
+  });
+  for (const shell of shells) {
     if (state?.profile === 'generic' || running.has(shell.id)) {
       choices.push({ kind: 'shell', id: shell.id, label: shell.label });
     }
-    if (shell.id === 'cmd') choices.push({ kind: 'other', id: 'other', label: 'Other' });
   }
+  if (state?.profile !== 'generic') choices.push(...AGENTS.map(choice => ({ ...choice })).sort((a, b) => a.label.localeCompare(b.label)));
+  if ((state?.shells || []).some(shell => shell.id === 'cmd')) choices.push({ kind: 'other', id: 'other', label: 'Other' });
   return choices;
 }
