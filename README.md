@@ -9,7 +9,7 @@ window with its own profile under `data/browser-profile`. The launcher finds Chr
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
 `start-termgrid.bat` and `start.bat` also launch it and can show a console when
 double-clicked. The same start script can be used by the service dashboard. The app
-window opens visible, focused and maximized. The web manifest also makes the
+launcher requests a visible, focused, maximized window; Windows and Chrome decide activation, and focus has not been verified in a real launch. The web manifest also makes the
 site installable, but the launcher does not register it as an installed Windows app.
 Closing the last Termgrid window ends the server and its
 panes after the presence grace period. If the browser discards the last Termgrid
