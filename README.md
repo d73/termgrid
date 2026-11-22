@@ -4,8 +4,8 @@ Local-only terminal grid, under development. Real agent injection and screen-bas
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
 Close the ConsoleZ team first to avoid starting duplicate sessions. Run `start.bat` for the generic shell instance, or `start.bat --config ai-config.json` for the existing AI team.
-The AI configuration sets up eight auto-start Codex workers in two 2×2 workspaces on its next server start. It reuses existing unassigned Codex panes and the existing Codex Workers tab where possible, and preserves the Orchestrators and cmd tabs. Setup runs once, so later workspace edits remain yours. Conflicting worker tabs or incompatible saved data skip worker setup rather than overwrite them; the server starts with the saved layout and logs the reason.
-The JSON specifies the profile, port and data directory; relative data paths resolve from the JSON file. Profile-specific environment overrides take precedence. AI stop and restart use the same JSON and overrides.
+`ai-config.json` contains the AI pane commands, names, auto-start flags, and workspace layouts as well as the port and data directory. Each AI server start reapplies the configured panes and layouts, so UI edits to those entries last only until the next start. Existing unrelated panes and tabs are preserved; unrelated panes in a configured tab move to a preserved tab. If the file is invalid or conflicts with saved identities, the server logs the error and uses the saved state. Relative data paths resolve from the JSON file. For this complete AI configuration, its port and data directory take precedence over environment overrides.
+The `${AGENT_LAUNCHER}` command token resolves to the installed agentchattr wrapper and its Python; `${AGENTCHATTR}`, `${WORKSPACE}`, `${COMSPEC}`, `${USERPROFILE}`, and `${LOCALAPPDATA}` resolve from the current environment. Runtime settings, logs, browser profiles and control files remain under the data directory.
 Each sets up TermGrid if needed, starts its own server and opens a standalone Chrome app
 window with its own profile under `data/browser-profile`. The launcher finds Chrome in
 Windows' registered app paths; set `TERMGRID_BROWSER_PATH` to override it.
@@ -19,7 +19,7 @@ site installable, but the launcher does not register it as an installed Windows 
 Closing the last Termgrid window ends the server and its
 panes after the presence grace period. If the browser discards the last Termgrid
 tab and closes its connection, the server and panes can stop the same way.
-Both servers listen only on loopback. The existing AI instance defaults to port 8791 and `data/`; the generic instance defaults to port 8792 and `data/generic/`. Set `TERMGRID_AI_PORT` or `TERMGRID_GENERIC_PORT` and the corresponding `TERMGRID_AI_DATA_DIR` or `TERMGRID_GENERIC_DATA_DIR` to override each profile. A port occupied by another service is never stopped.
+Both servers listen only on loopback. The AI instance uses the port and data directory in `ai-config.json` (initially 8791 and `data/`); the generic instance defaults to port 8792 and `data/generic/`, configurable with `TERMGRID_GENERIC_PORT` and `TERMGRID_GENERIC_DATA_DIR`. A port occupied by another service is never stopped.
 On first launch, the helper searches PATH for Python, falling back to the sibling `agentchattr` Python environment, to
 create its own `.venv` and download pinned dependencies from PyPI over the network.
 The bootstrap Python must be version 3.12 or newer. Setup notifications do not request
@@ -31,7 +31,7 @@ When the Launcher pane starts, it also starts the existing localhost dashboard
 and IB Gateway tray helper if available. It does not open a browser, start Gateway,
 or sign in. These independent services stay running after termgrid closes. The
 dashboard keeps its own network configuration. Set `startSupportServices` to
-`false` on the Launcher in `data/panes.json` to disable these startup tasks; an
+`false` on the Launcher in `ai-config.json` to disable these startup tasks; an
 existing Launcher without that field defaults to enabled. The helper looks for
 `AutoHotkey64.exe` on PATH, then falls back to `C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`.
 Set `TERMGRID_AHK_EXE` to choose another executable. Missing components or
@@ -72,9 +72,7 @@ the normal desktop have not been verified. An isolated full launch confirmed tha
 panes stayed running and four wrappers registered with a separate test chat.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
-For the AI instance, when the file is absent, first launch creates cmd, Claude, Agy, Codex 1 and
-Codex 2 with `autoStart: true`, starting them in that order. The generic instance instead creates only a cmd pane, with support services disabled. Set `autoStart` to
-`false` to leave a pane stopped; existing definitions are never replaced.
+The AI configuration starts cmd, Claude, Agy and eight Codex workers. Set a pane's `autoStart` to `false` in `ai-config.json` to leave it stopped. The generic instance instead creates only a cmd pane, with support services disabled.
 Agent prompt injection waits between bracketed paste and Enter: the default base
 is 2 seconds plus 1 second per 1,000 characters, capped at an extra 8 seconds.
 Set a pane's `injectDelay` from 0.5 to 10 seconds to adjust the base. Typing in

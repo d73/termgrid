@@ -1,0 +1,82 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from backend.default_panes import make_default_panes
+from backend.instance_config import apply_instance_config
+from backend.launch_entry import apply_config
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class InstanceConfigTests(unittest.TestCase):
+    def setUp(self):
+        environment = patch.dict('os.environ', {'TERMGRID_AGENTCHATTR_DIR': str(ROOT)})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def test_config_controls_every_start_and_preserves_unrelated_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            panes = make_default_panes(ROOT)
+            panes.append({'id': 'extra', 'title': 'Extra', 'role': 'shell', 'command': ['cmd'], 'cwd': directory})
+            settings = {'version': 1, 'theme': 'night', 'workspaces': [{'id': 'orch', 'name': 'Orchestrators', 'layout': {'claude': {}, 'agy': {}}}, {'id': 'old', 'name': 'Codex Workers', 'layout': {'codex-1': {}, 'codex-2': {}}}, {'id': 'other', 'name': 'Other', 'layout': {'extra': {'x': 0, 'y': 0, 'w': 6, 'h': 6}}}], 'activeWorkspaceId': 'old'}
+            (data / 'panes.json').write_text(json.dumps(panes))
+            (data / 'settings.json').write_text(json.dumps(settings))
+            apply_instance_config(ROOT / 'ai-config.json', data, ROOT)
+            actual = json.loads((data / 'settings.json').read_text())
+            saved = json.loads((data / 'panes.json').read_text())
+            self.assertEqual(actual['theme'], 'night')
+            self.assertEqual(actual['activeWorkspaceId'], 'old')
+            self.assertEqual(next(s for s in actual['workspaces'] if s['id'] == 'other'), settings['workspaces'][2])
+            self.assertIn('extra', [p['id'] for p in saved])
+            self.assertEqual([len(s['layout']) for s in actual['workspaces'] if s['name'].startswith('Codex Workers')], [4, 4])
+            self.assertEqual(sum(p['role'] == 'codex' for p in saved), 8)
+            first = next(s for s in actual['workspaces'] if s['id'] == 'old')
+            first['layout']['codex-1']['w'] = 1
+            (data / 'settings.json').write_text(json.dumps(actual))
+            apply_instance_config(ROOT / 'ai-config.json', data, ROOT)
+            restored = json.loads((data / 'settings.json').read_text())
+            self.assertEqual(next(s for s in restored['workspaces'] if s['id'] == 'old')['layout']['codex-1']['w'], 6)
+            self.assertEqual(sum(p['role'] == 'codex' for p in json.loads((data / 'panes.json').read_text())), 8)
+
+    def test_invalid_config_does_not_change_saved_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            (data / 'panes.json').write_text(json.dumps(make_default_panes(ROOT)))
+            (data / 'settings.json').write_text(json.dumps({'workspaces': []}))
+            config = json.loads((ROOT / 'ai-config.json').read_text())
+            config['workspaces'][0]['layout']['claude']['w'] = 99
+            config_path = data / 'bad.json'
+            config_path.write_text(json.dumps(config))
+            before = (data / 'panes.json').read_bytes(), (data / 'settings.json').read_bytes()
+            with self.assertRaises(ValueError):
+                apply_instance_config(config_path, data, ROOT)
+            self.assertEqual(before, ((data / 'panes.json').read_bytes(), (data / 'settings.json').read_bytes()))
+
+    def test_config_path_passes_to_server(self):
+        env = {'TERMGRID_AI_PORT': '1111', 'TERMGRID_AI_DATA_DIR': 'wrong'}
+        apply_config(ROOT / 'ai-config.json', env)
+        self.assertEqual(env['TERMGRID_INSTANCE_CONFIG'], str((ROOT / 'ai-config.json').resolve()))
+        self.assertEqual(env['TERMGRID_PORT'], '8791')
+        self.assertEqual(Path(env['TERMGRID_DATA_DIR']), ROOT / 'data')
+
+
+class InstanceStartupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ai_server_loads_configured_panes(self):
+        from backend import service
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            (data / 'panes.json').write_text(json.dumps(make_default_panes(ROOT)))
+            (data / 'settings.json').write_text(json.dumps({'version': 1, 'workspaces': []}))
+            env = {'TERMGRID_PROFILE': 'ai', 'TERMGRID_INSTANCE_CONFIG': str(ROOT / 'ai-config.json'), 'TERMGRID_AGENTCHATTR_DIR': str(ROOT)}
+            with patch.object(service, 'DATA', data), patch.dict('os.environ', env), patch.object(service, 'start_automatic', new_callable=AsyncMock):
+                async with service.lifespan(service.app):
+                    self.assertEqual(sum(p.definition.get('role') == 'codex' for p in service.PANES.values()), 8)
+                    self.assertEqual([len(w['layout']) for w in service.settings_load()['workspaces']], [2, 4, 4])
+
+
+if __name__ == '__main__':
+    unittest.main()

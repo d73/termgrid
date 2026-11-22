@@ -98,10 +98,14 @@ def load_panes():
     if not path.is_file():
         return []
     value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, list) or len(value) > 32:
-        raise ValueError("panes.json must be a list of at most 32 panes")
     if getattr(sys, "frozen", False):
         value = resolve_portable_panes(value, ROOT)
+    return validate_panes(value)
+
+
+def validate_panes(value):
+    if not isinstance(value, list) or len(value) > 32:
+        raise ValueError("panes.json must be a list of at most 32 panes")
     ids = set()
     for pane in value:
         if not isinstance(pane, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", pane.get("id", "")):
@@ -295,6 +299,13 @@ async def lifespan(_app):
     except HTTPException:
         pass  # Preserve newer or unrepairable files; later API calls report the error.
     ensure_default_panes(DATA / "panes.json", ROOT, portable=getattr(sys, "frozen", False))
+    instance_config = os.environ.get("TERMGRID_INSTANCE_CONFIG")
+    if os.environ.get("TERMGRID_PROFILE") == "ai" and instance_config:
+        from backend.instance_config import apply_instance_config
+        try:
+            apply_instance_config(Path(instance_config), DATA, ROOT, portable=getattr(sys, "frozen", False))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logging.getLogger(__name__).error("AI configuration was not applied: %s", exc)
     if os.environ.get("TERMGRID_PROFILE") == "ai":
         from backend.agent_names import remove_launch_prefixes
         try:
