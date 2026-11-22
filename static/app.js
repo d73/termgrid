@@ -69,20 +69,12 @@ function agentBadge(role) {
   badge.append(svg); return badge;
 }
 
-function setHealth(label, disconnected = false) {
-  const health = document.querySelector('.health');
-  health.dataset.tooltip = label;
-  health.setAttribute('aria-label', label);
-  health.dataset.status = disconnected ? 'disconnected' : 'connected';
-}
-
 function showNotice(message) {
   clearTimeout(noticeTimer);
   notice.querySelector('.notice-undo').hidden = true;
   notice.querySelector('.notice-text').textContent = message;
   notice.hidden = false;
   const fatal = /\(E_(CONNECTION|TERMINAL_CONNECTION|BOOTSTRAP)\)/.test(message);
-  if (/\(E_(CONNECTION|BOOTSTRAP)\)/.test(message)) setHealth('Disconnected', true);
   if (!fatal) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
 }
 notice.querySelector('.notice-close').addEventListener('click', () => { clearTimeout(noticeTimer); notice.hidden = true; });
@@ -631,7 +623,6 @@ async function start() {
   selected = Math.max(0, savedIndex);
   const mode = state.settings.theme || 'system';
   applyTheme(mode);
-  setHealth(mockMode ? 'Mock connection' : 'Connected — local server');
   const launcher = state.panes.find(pane => pane.id === 'launcher');
   const strip = document.querySelector('.launcher-panel');
   if (launcher) setupTerminal(launcher, strip);

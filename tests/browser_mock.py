@@ -28,7 +28,7 @@ try:
         assert page.locator(".launcher-panel .xterm-helper-textarea").evaluate("e => e === document.activeElement")
         page.get_by_role("button", name="Team A").click()
         assert page.locator(".tile").count() == 4
-        assert page.locator(".health").get_attribute("data-tooltip") == "Mock connection"
+        assert page.locator(".health").count() == 0
         assert page.locator(".tab-status[data-status=running]").count() == 2
         assert page.locator(".role-icon[data-role=claude]").count() == 1
         assert page.locator(".role-icon[data-role=codex]").count() == 2

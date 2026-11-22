@@ -9,7 +9,6 @@ button,input,select { font:inherit; color:inherit; }
 button { cursor:pointer; }
 button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .topbar { flex:0 0 44px; min-height:44px; display:flex; align-items:center; gap:6px; padding:0 12px; border-bottom:1px solid var(--border); }
-.brand { font:600 18px DIN,'Segoe UI',sans-serif; margin-right:10px; }
 .tabs { display:flex; gap:4px; overflow:auto; }
 .tab { padding:5px 11px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--muted); white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
 .launcher-tab { background:var(--control); border-color:var(--border); margin-right:12px; position:relative; }
@@ -26,8 +25,6 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .icon-button[data-danger]:hover { color:var(--danger); }
 .floating-tooltip { position:fixed; z-index:100; max-width:calc(100vw - 8px); padding:5px 8px; border:1px solid var(--border); border-radius:7px; background:var(--surface); color:var(--text); font-size:13px; pointer-events:none; }
 .floating-tooltip[hidden] { display:none; }
-.health { position:relative; display:block; width:9px; height:9px; border-radius:50%; background:var(--ok); flex:none; }
-.health[data-status=disconnected] { background:var(--danger); }
 .launcher-panel { flex:1; min-height:0; margin:10px 12px 12px; border:1px solid var(--border); border-radius:7px; background:var(--surface); overflow:hidden; padding:8px; font-family:Consolas,monospace; }
 .grid { flex:1; min-height:0; position:relative; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); grid-auto-rows:max(20px,calc((100% - 88px) / 12)); gap:8px; padding:8px 10px 10px; overflow:auto; align-content:start; }
 .grid[hidden], .launcher-panel[hidden] { display:none; }
