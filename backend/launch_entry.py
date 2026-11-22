@@ -53,11 +53,17 @@ def main():
         from backend.launcher import main as launch
         return launch()
     except (OSError, ValueError) as exc:
+        from backend.error_report import report
         root = Path(__file__).resolve().parent.parent
         log_dir = root / "data"
-        log_dir.mkdir(exist_ok=True)
-        with (log_dir / "launcher.log").open("a", encoding="utf-8") as log:
-            print(f"termgrid launch configuration failed: {exc}", file=log)
+        message = f"TermGrid launch configuration failed ({Path(config).resolve() if config else 'no configuration file'}): {exc}"
+        try:
+            log_dir.mkdir(exist_ok=True)
+            with (log_dir / "launcher.log").open("a", encoding="utf-8") as log:
+                print(message, file=log)
+        except OSError as log_error:
+            message += f"\nCould not write {log_dir / 'launcher.log'}: {log_error}"
+        report(message)
         return 1
 
 

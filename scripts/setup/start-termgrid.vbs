@@ -29,7 +29,9 @@ If Not fs.FileExists(pythonw) Or fs.FileExists(marker) Then
         logFile.WriteLine "Setup needs Python 3.12 or newer; checked: " & bootstrap
         logFile.Close
         shell.Environment("PROCESS")("TERMGRID_NOTICE") = "Setup needs Python 3.12 or newer. See " & fs.BuildPath(dataDir, "launcher.log")
-        shell.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " & Chr(34) & fs.BuildPath(root, "scripts\setup\setup-notice.ps1") & Chr(34), 0, False
+        If shell.Environment("PROCESS")("TERMGRID_INTERACTIVE") = "1" Then
+            shell.Popup "Setup needs Python 3.12 or newer. Checked: " & bootstrap & vbCrLf & "Log: " & fs.BuildPath(dataDir, "launcher.log"), 0, "TermGrid error", 16
+        End If
         WScript.Quit 1
     End If
     shell.CurrentDirectory = root

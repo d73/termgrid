@@ -78,8 +78,7 @@ function showNotice(message) {
   notice.querySelector('.notice-undo').hidden = true;
   notice.querySelector('.notice-text').textContent = message;
   notice.hidden = false;
-  const fatal = /\(E_(CONNECTION|TERMINAL_CONNECTION|BOOTSTRAP)\)/.test(message);
-  if (!fatal) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
+  if (!/\(E_[A-Z_]+\)/.test(message)) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
 }
 notice.querySelector('.notice-close').addEventListener('click', () => { clearTimeout(noticeTimer); notice.hidden = true; });
 
@@ -111,7 +110,7 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     try { await transport.saveSettings(state.settings); }
-    catch { showNotice('Settings could not be saved. Retry the change. (E_SETTINGS_SAVE)'); }
+    catch (error) { showNotice(`Settings could not be saved: ${error.message} (E_SETTINGS_SAVE)`); }
   }, 300);
 }
 
@@ -369,7 +368,7 @@ function setupTerminal(pane, element) {
   if (pane.status === 'running') entry.reconnect();
   else entry.socket = { send() {}, close() {} };
   if (pane.status === 'starting') term.write('Starting...');
-  else if (pane.status === 'failed') term.write('Startup failed. Use Start in the header to retry.');
+  else if (pane.status === 'failed') term.write(`Startup failed: ${pane.startError || 'Unknown error.'}\r\nUse Start in the header to retry.`);
   else if (pane.status !== 'running') term.write('Pane is not running. Use Start in the header.');
   term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
   term.onData(data => { if (entry.owner) entry.socket.send(new TextEncoder().encode(data)); });
@@ -855,6 +854,7 @@ async function start() {
   heartbeat();
   heartbeatTimer = setInterval(heartbeat, 3000);
   render();
+  if (state.notice) showNotice(`${state.notice} (E_STARTUP)`);
   if (state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
   if (document.hasFocus() && document.activeElement === document.body) terminals.get('launcher')?.term.focus();
 }
@@ -1140,7 +1140,7 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
-start().catch(() => showNotice('Workspace could not load. Reload the page. (E_BOOTSTRAP)'));
+start().catch(error => showNotice(`Workspace could not load: ${error.message} (E_BOOTSTRAP)`));
 
 const tooltip = document.createElement('div'); tooltip.className = 'floating-tooltip'; tooltip.hidden = true; tooltip.setAttribute('role', 'tooltip');
 document.body.append(tooltip);

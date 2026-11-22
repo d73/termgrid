@@ -8,6 +8,7 @@ import traceback
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from backend.instance_lock import InstanceLock
+from backend.error_report import report
 
 DATA = ROOT / 'data'
 VENV = ROOT / '.venv'
@@ -59,13 +60,17 @@ def main():
                                  creationflags=FLAGS | subprocess.DETACHED_PROCESS)
                 print('Setup completed.', file=log)
                 return 0
-            except Exception:
+            except Exception as exc:
                 traceback.print_exc(file=log)
-                notice(f'Setup failed. See {DATA / "setup.log"} for details.')
+                report(f'Setup failed: {exc}\nSee {DATA / "setup.log"} for details.')
                 return 1
     finally:
         lock.close()
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        report(f'Setup failed: {exc}\nData directory: {DATA}')
+        raise

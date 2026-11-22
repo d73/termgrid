@@ -15,7 +15,7 @@ export class ServerTransport {
     if (!response.ok) {
       let detail = {};
       try { detail = await response.json(); } catch { /* use an actionable generic error */ }
-      throw new Error(`${detail.detail || 'Request failed.'} ${detail.action || 'Retry the action.'} (${detail.code || 'E_REQUEST'})`);
+      throw new Error(`${detail.detail || detail.error || `Request failed (HTTP ${response.status}).`} ${detail.action || 'Retry the action.'} (${detail.code || 'E_REQUEST'})`);
     }
     return response.json();
   }

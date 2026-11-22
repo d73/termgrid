@@ -21,7 +21,7 @@ def chrome_path():
     if override:
         if Path(override).is_file():
             return override
-        raise RuntimeError("TERMGRID_BROWSER_PATH does not point to a browser executable.")
+        raise RuntimeError(f"TERMGRID_BROWSER_PATH does not point to a browser executable: {Path(override).resolve()}")
     key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
     for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         try:
@@ -98,21 +98,26 @@ class StartupWindow:
 
 
 def main():
-    data = data_root()
-    stream = (data / "launcher.log").open("a", encoding="utf-8", buffering=1)
-    if sys.stdout is None:
-        sys.stdout = stream
-    if sys.stderr is None:
-        sys.stderr = stream
+    from backend.error_report import report
+    stream = None
+    old_stdout, old_stderr = sys.stdout, sys.stderr
     lock = None
     splash = None
+    window_opened = False
     try:
+        data = data_root()
+        stream = (data / "launcher.log").open("a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = stream
+        if sys.stderr is None:
+            sys.stderr = stream
         lock = InstanceLock(data / f".termgrid-window-{PORT}.lock")
         splash = StartupWindow(f"http://127.0.0.1:{PORT}/")
         open_app(splash.url, data / "browser-profile")
+        window_opened = True
         try:
             start(PORT)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except Exception as exc:
             splash.error = str(exc)
             splash.state = 'failed'
             splash.delivered.wait(5)
@@ -120,15 +125,21 @@ def main():
         splash.state = 'ready'
         splash.delivered.wait(10)
         return 0
-    except (OSError, RuntimeError, ValueError) as exc:
-        print(f"termgrid launch failed: {exc}", file=sys.stderr, flush=True)
+    except Exception as exc:
+        message = f"TermGrid launch failed: {exc}"
+        if window_opened:
+            print(message, file=sys.stderr, flush=True)
+        else:
+            report(message)
         return 1
     finally:
         if splash:
             splash.close()
         if lock:
             lock.close()
-        stream.close()
+        if stream:
+            sys.stdout, sys.stderr = old_stdout, old_stderr
+            stream.close()
 
 
 if __name__ == "__main__":

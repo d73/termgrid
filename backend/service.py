@@ -36,6 +36,7 @@ PANES = {}
 SHUTDOWN = None
 CONTROL_TOKEN = None
 SETTINGS_NOTICE = None
+STARTUP_NOTICES = []
 SUPPORT_TASKS = set()
 DEFAULT_SETTINGS = {
     "version": 1,
@@ -82,13 +83,15 @@ def settings_save(value):
     if len(json.dumps(value)) > 1024 * 1024:
         raise HTTPException(413, "Settings exceed 1 MiB")
     settings_load(repair=True)
-    DATA.mkdir(parents=True, exist_ok=True)
     name = None
     try:
+        DATA.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
             name = file.name
             json.dump(value, file)
         os.replace(name, DATA / "settings.json")
+    except OSError as exc:
+        raise HTTPException(409, f"Could not save settings to {DATA / 'settings.json'}: {exc}") from exc
     finally:
         if name and os.path.exists(name):
             os.unlink(name)
@@ -285,9 +288,12 @@ async def start_automatic(panes):
         if pane.definition.get("autoStart") is not True:
             continue
         try:
+            pane.start_error = None
             await start_pane(pane)
         except Exception as exc:
             pane.status = "failed"
+            detail = f"{exc} (pane {pane.definition['id']}; working directory: {pane.definition.get('cwd', 'not specified')})"
+            pane.start_error = "".join(c if c.isprintable() else " " for c in detail)
             logging.getLogger(__name__).error("Auto-start failed for pane %s: %s", pane.definition["id"], exc)
         await asyncio.sleep(0.5)
 
@@ -297,6 +303,7 @@ async def lifespan(_app):
     global PRESENCE
     PRESENCE = Presence()
     PANES.clear()
+    STARTUP_NOTICES.clear()
     loop = asyncio.get_running_loop()
     try:  # noqa: SIM105 -- preserve the explanation of recovery behavior
         settings_load(repair=True)
@@ -310,18 +317,21 @@ async def lifespan(_app):
             apply_instance_config(Path(instance_config), DATA, ROOT, portable=getattr(sys, "frozen", False))
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logging.getLogger(__name__).error("AI configuration was not applied: %s", exc)
+            STARTUP_NOTICES.append(f"AI configuration was not applied ({Path(instance_config).resolve()}): {exc}")
     if os.environ.get("TERMGRID_PROFILE") == "ai":
         from backend.agent_names import remove_launch_prefixes
         try:
             remove_launch_prefixes(DATA / "panes.json")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logging.getLogger(__name__).error("Agent name update was skipped: %s", exc)
+            STARTUP_NOTICES.append(f"Agent name update was skipped ({DATA / 'panes.json'}): {exc}")
     if os.environ.get("TERMGRID_PROFILE") == "ai" and os.environ.get("TERMGRID_CODEX_WORKERS") == "8":
         from backend.worker_setup import configure_workers
         try:
             configure_workers(DATA)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logging.getLogger(__name__).error("Codex worker setup was skipped: %s", exc)
+            STARTUP_NOTICES.append(f"Codex worker setup was skipped (data directory: {DATA}): {exc}")
     for definition in load_panes():
         PANES[definition["id"]] = Pane(definition, loop)
     for pane in PANES.values():
@@ -429,7 +439,7 @@ async def bootstrap():
         "panes": [p.snapshot() for p in PANES.values()],
         "replayBoundary": True,
         "sessionToken": TOKEN,
-        "notice": SETTINGS_NOTICE,
+        "notice": "\n".join(filter(None, [SETTINGS_NOTICE, *STARTUP_NOTICES])),
     }
 
 
@@ -619,6 +629,7 @@ async def pane_action(pane_id: str, action: str):
                     break
                 await asyncio.sleep(0.1)
         if action in ("start", "restart"):
+            pane.start_error = None
             await start_pane(pane)
     except (OSError, RuntimeError, ValueError, ImportError) as exc:
         raise HTTPException(409, f"Pane action failed: {exc}") from exc

@@ -13,7 +13,7 @@ public static class TermGridConsole {
 }
 '@
 $window = [TermGridConsole]::GetConsoleWindow()
-if ($window -ne [IntPtr]::Zero -and [TermGridConsole]::IsWindowVisible($window) -and -not [Console]::IsInputRedirected) {
+if ($env:TERMGRID_INTERACTIVE -eq '1') {
     [Console]::Error.WriteLine()
     [Console]::Error.Write('Press Enter to close. ')
     [void][Console]::ReadLine()
