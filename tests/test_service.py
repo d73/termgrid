@@ -73,8 +73,10 @@ class ServiceSecurityTests(unittest.TestCase):
             self.client.websocket_connect(address + tickets[0], headers=self.origin) as first,
             self.client.websocket_connect(address + tickets[1], headers=self.origin) as second,
         ):
-            first.receive_json()
-            second.receive_json()
+            self.assertEqual(first.receive_json(), {"inputOwner": True})
+            self.assertEqual(first.receive_json(), {"replayEnd": True})
+            self.assertEqual(second.receive_json(), {"inputOwner": False})
+            self.assertEqual(second.receive_json(), {"replayEnd": True})
             first.send_json({"focus": True})
             self.assertTrue(first.receive_json()["inputOwner"])
             self.assertFalse(second.receive_json()["inputOwner"])
@@ -113,6 +115,7 @@ class ServiceSecurityTests(unittest.TestCase):
         ) as ws:
             self.assertEqual(ws.receive_json(), {"inputOwner": False})
             self.assertEqual(ws.receive_bytes(), b"last output")
+            self.assertEqual(ws.receive_json(), {"replayEnd": True})
             self.assertEqual(ws.receive_json(), {"exit": 17})
 
 
