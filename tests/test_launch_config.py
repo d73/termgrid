@@ -7,6 +7,17 @@ from termgrid.launch_entry import apply_config
 
 
 class LaunchConfigTests(unittest.TestCase):
+    def test_worker_option_is_opt_in_and_ai_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'ai.json'
+            path.write_text(json.dumps({'profile': 'ai', 'port': 8791, 'data_dir': 'data', 'codex_workers': 8}))
+            env = {}
+            apply_config(path, env)
+            self.assertEqual(env['TERMGRID_CODEX_WORKERS'], '8')
+            path.write_text(json.dumps({'profile': 'generic', 'port': 8792, 'data_dir': 'data', 'codex_workers': 8}))
+            with self.assertRaises(ValueError):
+                apply_config(path, env)
+
     def test_profile_isolation_and_overrides(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "profile.json"
