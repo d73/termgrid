@@ -10,12 +10,16 @@ from backend.paths import app_root
 def apply_config(path, env):
     config_path = Path(path).resolve()
     config = json.loads(config_path.read_text(encoding="utf-8-sig"))
-    allowed = {"profile", "port", "data_dir", "panes", "pane_templates", "workspaces"}
+    allowed = {"profile", "port", "data_dir", "panes", "pane_templates", "workspaces",
+               "keep_running_without_browser"}
     if not isinstance(config, dict) or set(config) - allowed:
         raise ValueError("Invalid configuration fields")
     profile = config.get("profile")
     if profile not in ("ai", "generic"):
         raise ValueError("Invalid profile")
+    keep_running = config.get("keep_running_without_browser", False)
+    if type(keep_running) is not bool or (keep_running and profile != "ai"):
+        raise ValueError("keep_running_without_browser must be a boolean and can only be enabled for AI")
     defaults = profile_defaults(profile) if "port" not in config or "data_dir" not in config else {}
     port = config.get("port", defaults.get("port"))
     data_dir = config.get("data_dir", defaults.get("data_dir"))
@@ -31,6 +35,7 @@ def apply_config(path, env):
     env["TERMGRID_PROFILE"] = profile
     env["TERMGRID_PORT"] = str(port)
     env["TERMGRID_DATA_DIR"] = resolved_data
+    env["TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER"] = "1" if keep_running else "0"
     env['TERMGRID_INSTANCE_CONFIG'] = str(config_path)
 
 

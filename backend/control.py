@@ -1,5 +1,6 @@
 """start / stop only the instance identified by its private control token. Never kills by port."""
 
+import argparse
 import json
 import os
 import re
@@ -129,18 +130,22 @@ def stop(port: int, force: bool = False) -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("start", "stop"))
+    parser.add_argument("--config", type=Path, help="instance configuration to use without opening a browser")
+    parser.add_argument("--force", action="store_true", help="allow stopping running panes")
+    args = parser.parse_args()
     try:
-        if (
-            len(sys.argv) not in (2, 3)
-            or sys.argv[1] not in {"start", "stop"}
-            or (len(sys.argv) == 3 and (sys.argv[1] != "stop" or sys.argv[2] != "--force"))
-        ):
-            raise ValueError("Use start or stop [--force]")
+        if args.force and args.action == "start":
+            raise ValueError("--force is available for stop")
+        if args.config is not None:
+            from backend.launch_entry import apply_config
+            apply_config(args.config, os.environ)
         port = configured_port()
-        if sys.argv[1] == "start":
+        if args.action == "start":
             start(port)
         else:
-            stop(port, force=len(sys.argv) == 3)
+            stop(port, force=args.force)
         return 0
     except (ValueError, RuntimeError, OSError) as exc:
         print(str(exc), file=sys.stderr)

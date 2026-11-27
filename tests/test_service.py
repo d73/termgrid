@@ -5,6 +5,7 @@ import time
 import unittest
 from collections import deque
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -39,6 +40,20 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(
             self.client.post("/api/ws-ticket", headers=self.auth, json={"purpose": "presence"}).status_code, 200
         )
+
+    def test_presence_shutdown_still_runs_by_default(self):
+        with (patch.dict("os.environ", {"TERMGRID_PROFILE": "ai", "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "0"}),
+              patch.object(service.asyncio, "sleep", new_callable=AsyncMock),
+              patch.object(service.PRESENCE, "expired", return_value=True),
+              patch.object(service, "SHUTDOWN", new_callable=Mock) as shutdown):
+            asyncio.run(service.presence_watch())
+        shutdown.assert_called_once_with()
+
+    def test_opt_in_ai_lifetime_skips_presence_shutdown(self):
+        with (patch.dict("os.environ", {"TERMGRID_PROFILE": "ai", "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "1"}),
+              patch.object(service, "SHUTDOWN", new_callable=Mock) as shutdown):
+            asyncio.run(service.presence_watch())
+        shutdown.assert_not_called()
         self.assertEqual(self.client.get("/api/bootstrap", headers={"Host": "evil:8791"}).status_code, 403)
 
     def test_presence_ticket_is_single_use(self):
