@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addRetiled, removeRetiled, autoRetile, clampRect, clampViewport, fitsDrop, intersects, place, preset, snapEdge, swap } from '../static/grid.js';
+import { addRetiled, removeRetiled, autoRetile, clampRect, clampViewport, fitsDrop, intersects, place, snapEdge, swap } from '../static/grid.js';
 
 test('membership changes retile in reading order and append the new pane', () => {
   const before = { a: {x: 0, y: 0, w: 6, h: 6}, b: {x: 6, y: 0, w: 6, h: 6}, c: {x: 0, y: 6, w: 12, h: 6} };
@@ -36,12 +36,6 @@ test('placing a tile pushes collisions without overlaps', () => {
   assert.equal(after.b.y, 6);
   assert.equal(before.b.y, 0);
 });
-test('presets do not overlap', () => {
-  for (const kind of ['team', 'stack', 'focus']) {
-    const values = Object.values(preset(['a', 'b', 'c', 'd'], kind));
-    values.forEach((a, i) => values.slice(i + 1).forEach(b => assert.equal(intersects(a, b), false)));
-  }
-});
 test('swap exchanges whole slots without mutating the input', () => {
   const layout = { a: { x: 0, y: 0, w: 3, h: 4 }, b: { x: 6, y: 5, w: 6, h: 7 } };
   const result = swap(layout, 'a', 'b');
@@ -49,7 +43,7 @@ test('swap exchanges whole slots without mutating the input', () => {
   assert.equal(layout.a.x, 0);
 });
 test('edge docking fits all sides without overlap and rejects impossible capacity', () => {
-  const layout = preset(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'], 'team');
+  const layout = autoRetile(Object.fromEntries('abcdefghi'.split('').map(id => [id, { x: 0, y: 0 }])));
   for (const edge of ['left', 'right', 'top', 'bottom']) {
     const result = snapEdge(layout, 'a', edge);
     const expected = { left: { x: 0, y: 0, w: 6, h: 12 }, right: { x: 6, y: 0, w: 6, h: 12 },
@@ -67,16 +61,16 @@ test('edge docking fits all sides without overlap and rejects impossible capacit
 test('viewport clamp respects both axes', () => {
   assert.deepEqual(clampViewport({ x: 20, y: 30, w: 6, h: 6 }), { x: 6, y: 6, w: 6, h: 6 });
 });
-test('scrollable presets can swap slots and dock without changing the existing preset', () => {
-  for (const kind of ['stack', 'focus']) {
-    const layout = preset(['a', 'b', 'c', 'd'], kind);
-    const swapped = swap(layout, 'a', 'b');
-    assert.deepEqual(swapped.a, layout.b);
-    assert.deepEqual(swapped.b, layout.a);
-    for (const edge of ['left', 'right', 'top', 'bottom']) {
-      const docked = snapEdge(layout, 'a', edge);
-      assert.ok(fitsDrop(layout, docked));
-    }
+test('a saved scrollable layout can swap slots and dock', () => {
+  const layout = {
+    a: { x: 0, y: 0, w: 12, h: 8 }, b: { x: 0, y: 8, w: 12, h: 8 },
+    c: { x: 0, y: 16, w: 12, h: 8 }, d: { x: 0, y: 24, w: 12, h: 8 },
+  };
+  const swapped = swap(layout, 'a', 'b');
+  assert.deepEqual(swapped.a, layout.b);
+  assert.deepEqual(swapped.b, layout.a);
+  for (const edge of ['left', 'right', 'top', 'bottom']) {
+    assert.ok(fitsDrop(layout, snapEdge(layout, 'a', edge)));
   }
 });
 test('open moves may leave old overflow untouched but may not create new overflow', () => {

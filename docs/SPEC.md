@@ -43,7 +43,7 @@ Browser (PC/laptop)                         termgrid server (Python, 127.0.0.1:8
 - **Resize:** edge and corner handles, minimum tile 20 cols x 6 rows; the grid reflows without overlapping.
 - **Keyboard alternative (template MUST):** header focus + `Alt+Arrow` moves a tile, `Alt+Shift+Arrow` resizes it; `F` toggles maximize.
 - **Maximize** a tile (icon or double-click header); `Esc` restores. Other tiles keep running.
-- **Presets** (icon menu): Team (default), Stack (one column), Focus (one big + strip). A custom layout is saved on every change.
+- **Auto-retile** arranges panes in a grid. Layout changes are saved.
 - **Never clobber a drag:** output streaming and refits are paused for the dragged tile until drop.
 
 ## 4. UI
@@ -52,13 +52,13 @@ Icons over text with instant tooltips and `aria-label`; theme System/Day/Night w
 
 Per-tile header, left to right: role icon + title, status dot (working / idle / needs input from the agentchattr status API when available; otherwise running/exited), then icons: maximize, restart pane, copy output, close. An exited pane shows an inline "Process exited (code N). Restart" (no `alert()`).
 
-Window: Chrome opens the local URL in app mode with a Termgrid-specific profile, without normal browser tabs or address bar. A standalone web manifest makes the site installable; the launcher does not register an installed app. The app's own top bar holds the workspace tabs (with a status dot per tab if any pane there needs input), then layout preset, add pane, theme, settings, health pill.
+Window: Chrome opens the local URL in app mode with a Termgrid-specific profile, without normal browser tabs or address bar. A standalone web manifest makes the site installable; the launcher does not register an installed app. The app's own top bar holds the workspace tabs (with a status dot per tab if any pane there needs input), then auto-retile, add pane, theme, settings, health pill.
 
 Mockup (Approved / Not Approved): `mockups/termgrid-mock.png`, posted in #consolez.
 
 ## 5. Settings and persistence
 
-`data/settings.json` (versioned, migrations, atomic writes, `.bad` backup): theme, font size, scrollback, layout (per pane x, y, w, h, maximized), preset, idle shutdown minutes. Restored at startup, never reset to defaults. Layout is saved on change, debounced 300 ms.
+`data/settings.json` (versioned, migrations, atomic writes, `.bad` backup): theme, font size, scrollback, layout (per pane x, y, w, h, maximized), idle shutdown minutes. Restored at startup, never reset to defaults. Layout is saved on change, debounced 300 ms.
 
 ## 6. Safety (local-only threat model)
 
@@ -92,7 +92,7 @@ Reported as unverified until tried: real agent CLIs, real wrapper injection, GPU
 
 0. **Spike (about 1 day, blocks everything):** run `wrapper.py claude` inside a pywinpty ConPTY, attach xterm.js, and confirm (a) the TUI renders (Claude, Codex, Agy), (b) the wrapper's injected chat messages reach the agent, (c) activity detection (`screen_state`) still reports working/idle. Exit criterion: all three on a real Claude pane. If (b) or (c) fails, phase 2 (PTY-native path, PR to `d73/agentchattr`) becomes part of v1.
 1. Server: pane registry, ConPTY host, WebSocket bridge, ring buffer, guards, tests.
-2. Frontend: grid, drag/resize, xterm tiles, keyboard alternative, presets, persistence.
+2. Frontend: grid, drag/resize, xterm tiles, keyboard alternative, auto-retile, persistence.
 3. Wire-in: `start.bat`, status dots from agentchattr, dashboard registration.
 4. Docs and cutover: README, error catalog; ConsoleZ kept as a fallback for two weeks.
 

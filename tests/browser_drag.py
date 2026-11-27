@@ -46,9 +46,6 @@ try:
         assert {name: slot(name) for name in before} == before
         assert page.locator('[data-pane="claude"].maximized').count() == 1
         page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
-        page.get_by_role("button", name="cmd", exact=True).click()
-        assert page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").is_disabled()
-        page.get_by_role("button", name="Team A").click()
         terminal = page.locator('[data-pane="claude"] .xterm-helper-textarea')
         terminal.focus()
         terminal.evaluate("e => { window.terminalKeys = []; e.addEventListener('keydown', event => window.terminalKeys.push(event.code)); }")
@@ -65,10 +62,30 @@ try:
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.reload(wait_until="networkidle")
 
-        for preset_name in ("stack", "focus"):
-            page.get_by_role("button", name="Layout presets").click()
-            page.get_by_label("Layout preset", exact=True).select_option(preset_name)
-            page.locator(".dialog button[value=confirm]").click()
+        saved_layouts = [
+            [[0, 0, 12, 8], [0, 8, 12, 8], [0, 16, 12, 8], [0, 24, 12, 8]],
+            [[0, 0, 9, 16], [9, 0, 3, 5], [9, 5, 3, 5], [9, 10, 3, 5]],
+        ]
+        for saved_layout in saved_layouts:
+            layout = {
+                name: dict(zip(("x", "y", "w", "h"), rect, strict=True))
+                for name, rect in zip(before, saved_layout, strict=True)
+            }
+            page.evaluate(
+                '''layout => localStorage.setItem('termgrid-mock-settings', JSON.stringify({
+                    preset: 'stack', workspaces: [
+                        {id: 'saved', name: 'Team A', layout},
+                        {id: 'empty', name: 'Empty', layout: {}},
+                    ]
+                }))''',
+                layout,
+            )
+            page.reload(wait_until="networkidle")
+            assert page.get_by_role("button", name="Layout presets").count() == 0
+            assert slot("claude") == [f"1 / span {saved_layout[0][2]}", f"1 / span {saved_layout[0][3]}"]
+            page.get_by_role("button", name="Empty", exact=True).click()
+            assert page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").is_disabled()
+            page.get_by_role("button", name="Team A").click()
             initial = slot("claude"), slot("agy")
             grid = page.locator(".grid").bounding_box()
             dest = page.locator('[data-pane="agy"]').bounding_box()
@@ -78,6 +95,7 @@ try:
             grid = page.locator(".grid").bounding_box()
             drag("claude", grid["x"] + 5, grid["y"] + grid["height"] / 2, ".edge-left")
             assert slot("claude") == ["1 / span 6", "1 / span 12"]
+            page.wait_for_function("!Object.hasOwn(JSON.parse(localStorage.getItem('termgrid-mock-settings')), 'preset')")
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.goto(url, wait_until="networkidle")
         initial = slot("claude"), slot("agy")
