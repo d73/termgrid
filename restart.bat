@@ -21,7 +21,7 @@ call "%~dp0start.bat"
 exit /b %errorlevel%
 :usage
 echo Usage: restart.bat [--config CONFIG_PATH] [--force] 1>&2
-for /f %%I in ('"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\interactive-console.ps1"') do if "%%I"=="1" pause
+for /f %%I in ('""%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\interactive-console.ps1""') do if "%%I"=="1" pause
 exit /b 2
 :configured
 call "%~dp0stop.bat" --config "%config%" %force%

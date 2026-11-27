@@ -30,8 +30,19 @@ class LauncherTests(unittest.TestCase):
         opener = build_opener(NoRedirect())
         window = launcher.StartupWindow('http://127.0.0.1:8791/')
         try:
-            with opener.open(window.url) as response:
-                self.assertIn(b'Starting TermGrid', response.read())
+            send_header = launcher.BaseHTTPRequestHandler.send_header
+
+            def mark_ready_while_sending(handler, name, value):
+                if name == 'Content-Length':
+                    window.state = 'ready'
+                return send_header(handler, name, value)
+
+            with patch.object(launcher.BaseHTTPRequestHandler, 'send_header', mark_ready_while_sending):
+                with opener.open(window.url) as response:
+                    body = response.read()
+            self.assertIn(b'Starting TermGrid', body)
+            self.assertIn(b'http-equiv="refresh"', body)
+            self.assertFalse(window.delivered.wait(0.1))
             window.state = 'failed'
             window.error = '<failure>'
             with opener.open(window.url) as response:

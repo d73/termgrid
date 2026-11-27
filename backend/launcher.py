@@ -10,10 +10,10 @@ import winreg
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from backend.config_defaults import configured_port
 from backend.control import start
 from backend.instance_lock import InstanceLock
 from backend.paths import data_root
-from backend.service import PORT
 
 
 def chrome_path():
@@ -61,13 +61,15 @@ class StartupWindow:
                 if self.path != owner.path:
                     self.send_error(404)
                     return
-                if owner.state == 'ready':
+                state = owner.state
+                if state == 'ready':
                     self.send_response(302)
                     self.send_header('Location', owner.target)
+                    self.send_header('Cache-Control', 'no-store')
                     self.end_headers()
                 else:
-                    message = 'Starting TermGrid...' if owner.state == 'starting' else html.escape(owner.error)
-                    refresh = '<meta http-equiv="refresh" content="0.5">' if owner.state == 'starting' else ''
+                    message = 'Starting TermGrid...' if state == 'starting' else html.escape(owner.error)
+                    refresh = '<meta http-equiv="refresh" content="0.5">' if state == 'starting' else ''
                     body = (f'<!doctype html><meta charset="utf-8">{refresh}'
                             f'<title>TermGrid</title><body style="background:#111622;color:#e2e8f0;'
                             f'font:16px sans-serif;padding:2rem;white-space:pre-wrap;overflow-wrap:anywhere">{message}</body>').encode('utf-8')
@@ -77,7 +79,7 @@ class StartupWindow:
                     self.send_header('Content-Length', str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
-                if owner.state != 'starting':
+                if state != 'starting':
                     owner.delivered.set()
 
             def log_message(self, format, *args):
@@ -111,12 +113,13 @@ def main():
             sys.stdout = stream
         if sys.stderr is None:
             sys.stderr = stream
-        lock = InstanceLock(data / f".termgrid-window-{PORT}.lock")
-        splash = StartupWindow(f"http://127.0.0.1:{PORT}/")
+        port = configured_port()
+        lock = InstanceLock(data / f".termgrid-window-{port}.lock")
+        splash = StartupWindow(f"http://127.0.0.1:{port}/")
         open_app(splash.url, data / "browser-profile")
         window_opened = True
         try:
-            start(PORT)
+            start(port)
         except Exception as exc:
             splash.error = str(exc)
             splash.state = 'failed'

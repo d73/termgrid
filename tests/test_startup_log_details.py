@@ -34,6 +34,11 @@ class StartupDetailsTests(unittest.TestCase):
                         control.start(8792)
                 self.assertIn('new failure', str(raised.exception))
                 self.assertNotIn('previous run', str(raised.exception))
+                if exited:
+                    child.terminate.assert_not_called()
+                else:
+                    child.terminate.assert_called_once_with()
+                    child.wait.assert_called_once_with(timeout=5)
 
     def test_only_new_log_output_is_shown_and_ticket_redacted(self):
         with tempfile.TemporaryDirectory() as directory:

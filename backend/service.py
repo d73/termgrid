@@ -22,7 +22,7 @@ from backend.core import Presence, local_headers, token_matches
 from backend.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
 from backend.panes import Pane, enqueue_client
 from backend.paths import app_root
-from backend.config_defaults import load_defaults, profile_defaults, resolve_app_path
+from backend.config_defaults import configured_port, load_defaults, profile_defaults, resolve_app_path
 from backend.support_services import start_support_services
 from backend.tickets import Tickets
 
@@ -30,7 +30,7 @@ ROOT = app_root()
 PROFILE_DEFAULTS = profile_defaults(os.environ.get("TERMGRID_PROFILE", "ai"))
 DATA = Path(os.environ.get("TERMGRID_DATA_DIR", resolve_app_path(PROFILE_DEFAULTS['data_dir'], ROOT))).resolve()
 WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
-PORT = int(os.environ.get("TERMGRID_PORT", PROFILE_DEFAULTS['port']))
+PORT = configured_port()
 TOKEN = secrets.token_urlsafe(32)
 TICKETS = Tickets()
 PRESENCE = Presence()
@@ -121,8 +121,8 @@ def validate_panes(value):
             or not all(isinstance(x, str) and x for x in pane["command"])
         ):
             raise ValueError("pane command must be a nonempty argument list")
-        if not isinstance(pane.get("cwd"), str) or (not Path(pane["cwd"]).is_dir() and pane.get('deferMissingCwd') is not True):
-            raise ValueError(f"pane {pane['id']} working directory is missing: {pane.get('cwd')}")
+        if not isinstance(pane.get("cwd"), str) or not pane["cwd"]:
+            raise ValueError(f"pane {pane['id']} working directory must be a nonempty path")
         if 'deferMissingCwd' in pane and type(pane['deferMissingCwd']) is not bool:
             raise ValueError('deferMissingCwd must be a boolean')
         if "ptyBridge" in pane and type(pane["ptyBridge"]) is not bool:
@@ -187,8 +187,9 @@ def support_task_done(task):
 
 async def start_pane(pane):
     """Start one pane and its optional authenticated bridge; clean up on failure."""
-    if pane.definition.get('deferMissingCwd') and not Path(pane.definition['cwd']).is_dir():
-        raise RuntimeError(f"Working directory does not exist: {Path(pane.definition['cwd']).resolve()}")
+    cwd = pane.definition.get('cwd')
+    if cwd is not None and not Path(cwd).is_dir():
+        raise RuntimeError(f"Working directory does not exist: {Path(cwd).resolve()}")
     shell_type = pane.definition.get("shellType")
     if pane.definition.get("role") == "shell" and shell_type and not pane.definition.get("configuredShell"):
         shell = next((item for item in available_shells() if item["id"] == shell_type), None)
@@ -427,7 +428,12 @@ def available_shells():
 
 @app.get("/api/bootstrap")
 async def bootstrap():
-    settings = settings_load()
+    try:
+        settings = settings_load()
+        notice = SETTINGS_NOTICE
+    except HTTPException as exc:
+        settings = dict(DEFAULT_SETTINGS)
+        notice = f"{exc.detail}; defaults are in use."
     return {
         "settings": settings,
         "settingsDefaults": load_defaults()["settings"],
@@ -438,7 +444,7 @@ async def bootstrap():
         "panes": [p.snapshot() for p in PANES.values()],
         "replayBoundary": True,
         "sessionToken": TOKEN,
-        "notice": "\n".join(filter(None, [SETTINGS_NOTICE, *STARTUP_NOTICES])),
+        "notice": "\n".join(filter(None, [notice, *STARTUP_NOTICES])),
     }
 
 
@@ -792,6 +798,8 @@ def main():
     if sys.stdout is None or sys.stderr is None:
         stream = (DATA / "termgrid.log").open("a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = stream
+    if not (WEB / "index.html").is_file():
+        raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
     # Windows Proactor can fail to detach a reset socket, leaving wait_closed()
     # stuck forever. TermGrid does not use asyncio subprocesses; the selector
     # loop avoids that broken transport. Bound the drain as a further safeguard.
@@ -823,6 +831,8 @@ def main():
         os.replace(temporary, control_path)
         owns_control_file = True
         server.run()
+        if not server.started:
+            raise RuntimeError(f"TermGrid server failed to start on port {PORT}")
     finally:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)

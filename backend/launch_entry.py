@@ -4,20 +4,21 @@ import os
 import sys
 from pathlib import Path
 from backend.config_defaults import profile_defaults, resolve_app_path
+from backend.paths import app_root
 
 
 def apply_config(path, env):
     config_path = Path(path).resolve()
-    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config = json.loads(config_path.read_text(encoding="utf-8-sig"))
     allowed = {"profile", "port", "data_dir", "panes", "pane_templates", "workspaces"}
     if not isinstance(config, dict) or set(config) - allowed:
         raise ValueError("Invalid configuration fields")
     profile = config.get("profile")
     if profile not in ("ai", "generic"):
         raise ValueError("Invalid profile")
-    defaults = profile_defaults(profile)
-    port = config.get("port", defaults['port'])
-    data_dir = config.get("data_dir", defaults['data_dir'])
+    defaults = profile_defaults(profile) if "port" not in config or "data_dir" not in config else {}
+    port = config.get("port", defaults.get("port"))
+    data_dir = config.get("data_dir", defaults.get("data_dir"))
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("Invalid port")
     if not isinstance(data_dir, str) or not data_dir.strip():
@@ -41,11 +42,10 @@ def main():
             apply_config(config, os.environ)
         from backend.launcher import main as launch
         return launch()
-    except (OSError, ValueError) as exc:
+    except (ImportError, OSError, ValueError) as exc:
         from backend.error_report import report
-        root = Path(__file__).resolve().parent.parent
-        log_dir = root / "data"
-        message = f"TermGrid launch configuration failed ({Path(config).resolve() if config else 'no configuration file'}): {exc}"
+        log_dir = app_root() / "data"
+        message = f"TermGrid launch failed ({config or 'no configuration file'}): {exc}"
         try:
             log_dir.mkdir(exist_ok=True)
             with (log_dir / "launcher.log").open("a", encoding="utf-8") as log:

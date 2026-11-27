@@ -1,5 +1,6 @@
 """Load the app's shared defaults without consulting user data directories."""
 import json
+import os
 from pathlib import Path
 
 from backend.paths import app_root
@@ -33,12 +34,18 @@ def load_defaults():
 def profile_defaults(profile):
     if profile not in ('generic', 'ai'):
         raise ValueError(f'Invalid profile: {profile!r}')
-    path = app_root() / f'{profile}.json'
     try:
-        value = json.loads(path.read_text(encoding='utf-8-sig'))
-        return {'port': value['port'], 'data_dir': value['data_dir']}
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise ValueError(f'Could not load profile configuration {path.resolve()}: {exc}') from exc
+        return load_defaults()['profiles'][profile]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f'Missing defaults for profile {profile!r} in default-configs.json') from exc
+
+
+def configured_port():
+    override = os.environ.get('TERMGRID_PORT')
+    port = int(override) if override is not None else profile_defaults(os.environ.get('TERMGRID_PROFILE', 'ai'))['port']
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError('TermGrid port must be between 1 and 65535')
+    return port
 
 
 def resolve_app_path(value, root=None):

@@ -1,4 +1,14 @@
 {
+  "profiles": {
+    "ai": {
+      "port": 8791,
+      "data_dir": "${APP}/data"
+    },
+    "generic": {
+      "port": 8792,
+      "data_dir": "${APP}/data/generic"
+    }
+  },
   "settings": {
     "theme": "system",
     "fontSize": 14,

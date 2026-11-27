@@ -2,11 +2,26 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from backend import config_defaults
 from backend.launch_entry import apply_config
 
 
 class LaunchConfigTests(unittest.TestCase):
+    def test_default_instance_file_can_omit_port_and_data_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            defaults = config_defaults.app_root() / 'default-configs.json'
+            (root / defaults.name).write_bytes(defaults.read_bytes())
+            path = root / 'generic.json'
+            path.write_text('{"profile":"generic","panes":[],"workspaces":[]}', encoding='utf-8-sig')
+            env = {}
+            with patch.object(config_defaults, 'app_root', return_value=root):
+                apply_config(path, env)
+            self.assertEqual(env['TERMGRID_PORT'], '8792')
+            self.assertEqual(Path(env['TERMGRID_DATA_DIR']), root / 'data' / 'generic')
+
     def test_explicit_instance_values_override_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'ai.json'

@@ -10,10 +10,10 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from backend.config_defaults import configured_port
 from backend.instance_lock import InstanceLock
 from backend.loopback import listening
 from backend.paths import APP_NAME, ENV_PREFIX, app_root, data_root
-from backend.service import PORT as DEFAULT_PORT
 
 OPENER = build_opener(ProxyHandler({}))
 
@@ -51,6 +51,8 @@ def control_request(port: int, action: str, force: bool = False) -> bool:
         )
         with OPENER.open(request, timeout=2) as response:
             result = json.load(response)
+        if not isinstance(result, dict):
+            return False
         return (
             result.get("ok") is True
             if action == "stop"
@@ -94,7 +96,13 @@ def start(port: int) -> None:
         if child.poll() is not None:
             raise startup_failure(f"{APP_NAME} exited during startup.", log_path, log_offset)
         time.sleep(0.2)
-    raise startup_failure(f"{APP_NAME} did not start; check that port {port} is free.", log_path, log_offset)
+    reason = f"{APP_NAME} did not start in time on port {port}."
+    try:
+        child.terminate()
+        child.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        reason += f" Could not stop the startup process (PID {child.pid}): {exc}"
+    raise startup_failure(reason, log_path, log_offset)
 
 
 def stop(port: int, force: bool = False) -> None:
@@ -128,7 +136,7 @@ def main() -> int:
             or (len(sys.argv) == 3 and (sys.argv[1] != "stop" or sys.argv[2] != "--force"))
         ):
             raise ValueError("Use start or stop [--force]")
-        port = int(os.environ.get(f"{ENV_PREFIX}_PORT", DEFAULT_PORT))
+        port = configured_port()
         if sys.argv[1] == "start":
             start(port)
         else:

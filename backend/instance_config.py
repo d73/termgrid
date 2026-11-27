@@ -197,8 +197,8 @@ def expand_config(config):
 
 
 def apply_instance_config(path, data, root, portable=False):
-    config = json.loads(Path(path).read_text(encoding='utf-8'))
-    if not isinstance(config.get('panes'), list) or not isinstance(config.get('workspaces'), list):
+    config = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    if not isinstance(config, dict) or not isinstance(config.get('panes'), list) or not isinstance(config.get('workspaces'), list):
         raise ValueError('Invalid configured panes or workspaces')
     declared, workspaces = expand_config(config)
     agent_root = Path(os.environ.get('TERMGRID_AGENTCHATTR_DIR') or root.parent / 'agentchattr').resolve()
