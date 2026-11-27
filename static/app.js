@@ -770,13 +770,6 @@ function agentSettingsDialog(pane) {
   const agent = paneDialogField(body, 'AI Agent', document.createElement('input'));
   agent.value = agentLabel(pane.role);
   agent.readOnly = true;
-  const cwd = paneDialogField(body, 'Working directory', document.createElement('input'));
-  cwd.required = true;
-  cwd.value = pane.agentConfig.cwd;
-  const autoStart = addAutoStartField(body, pane.agentConfig.autoStart);
-  const hint = document.createElement('small');
-  hint.textContent = 'Working directory changes take effect the next time this pane starts.';
-  body.append(hint);
 
   const form = dialog.querySelector('form');
   const confirm = dialog.querySelector('[value="confirm"]');
@@ -789,11 +782,8 @@ function agentSettingsDialog(pane) {
     body.className = 'dialog-body';
     if (dialog.returnValue !== 'confirm') return;
     try {
-      const updated = await transport.updateAgent(pane.id, {
-        name: name.value.trim(), cwd: cwd.value, autoStart: autoStart.checked,
-      });
+      const updated = await transport.updateAgent(pane.id, { name: name.value.trim() });
       pane.displayName = updated.pane.displayName;
-      pane.agentConfig = updated.pane.agentConfig;
       refreshPaneTitle(pane);
       showNotice('Agent pane settings saved.');
     } catch (error) {

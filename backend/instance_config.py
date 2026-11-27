@@ -253,7 +253,11 @@ def apply_instance_config(path, data, root, portable=False):
             pane['pathPrepend'] = [resolve(value) for value in pane['pathPrepend']]
         saved = saved_panes.get(actual_id, {})
         if pane.get('role') in AGENT_ROLES and pane['role'] == saved.get('role') and 'agentOverrides' in saved:
-            pane['agentOverrides'] = saved['agentOverrides']
+            overrides = saved['agentOverrides']
+            if isinstance(overrides, dict):
+                overrides = {key: value for key, value in overrides.items() if key != 'cwd'}
+            if overrides != {}:
+                pane['agentOverrides'] = overrides
         replacements[actual_id] = pane
     merged = [replacements.pop(p['id'], p) for p in panes] + list(replacements.values())
     from backend.service import validate_panes
