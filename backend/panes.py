@@ -7,10 +7,13 @@ import secrets
 import sys
 import threading
 import time
+import tomllib
 from collections import deque
 from pathlib import Path, PureWindowsPath
 
 from backend.screen_model import ScreenModel
+
+AGENT_ROLES = ("claude", "antigravity", "codex")
 
 
 def injection_delay(base, characters):
@@ -19,7 +22,50 @@ def injection_delay(base, characters):
 
 
 def starts_automatically(definition):
-    return definition.get("autoStart") is True and definition.get("elevated") is not True
+    auto_start = definition.get("agentOverrides", {}).get("autoStart", definition.get("autoStart"))
+    return auto_start is True and definition.get("elevated") is not True
+
+
+def agent_wrapper_index(definition):
+    command = definition["command"]
+    if definition["role"] in AGENT_ROLES:
+        # Direct and bundled wrapper commands place the provider after wrapper.py.
+        for index, (arg, provider) in enumerate(zip(command, command[1:])):
+            if index and provider == definition["role"] and Path(arg).name.lower() == "wrapper.py":
+                return index
+    return None
+
+
+def agent_working_directory(definition):
+    override = definition.get("agentOverrides", {}).get("cwd")
+    if override is not None:
+        return override
+    cwd = definition["cwd"]
+    wrapper_index = agent_wrapper_index(definition)
+    if wrapper_index is None:
+        return cwd
+    wrapper = Path(cwd) / definition["command"][wrapper_index]
+    try:
+        with wrapper.with_name("config.toml").open("rb") as config:
+            agents = tomllib.load(config).get("agents", {})
+        agent = agents.get(definition["role"], {}) if isinstance(agents, dict) else {}
+        if not isinstance(agent, dict):
+            return cwd
+        return str((Path(cwd) / agent.get("cwd", ".")).resolve())
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return cwd
+
+
+def pane_launch_command(definition):
+    command, cwd = definition["command"], definition["cwd"]
+    override = definition.get("agentOverrides", {}).get("cwd")
+    if override is None:
+        return command, cwd
+    wrapper_index = agent_wrapper_index(definition)
+    if wrapper_index is None:
+        return command, override
+    position = wrapper_index + 2
+    return [*command[:position], "--working-directory", override, *command[position:]], cwd
 
 
 def enqueue_client(clients, queue, item):
@@ -72,6 +118,10 @@ class Pane:
                 result["shellType"] = shell_type
         if self.definition.get("role") != "shell" and "--name" in command and command.index("--name") + 1 < len(command):
             result["agentName"] = command[command.index("--name") + 1]
+        if self.definition["role"] in AGENT_ROLES and "cwd" in self.definition:
+            result["agentConfig"] = {"cwd": agent_working_directory(self.definition),
+                                     "autoStart": starts_automatically(self.definition)}
+            result["displayName"] = self.definition.get("agentOverrides", {}).get("displayName")
         if self.definition.get("role") == "shell" and self.definition.get("shellType"):
             result["shellConfig"] = {"shell": self.definition["shellType"], "cwd": self.definition["cwd"],
                                      "command": self.definition.get("startupCommand", ""),
@@ -130,10 +180,11 @@ class Pane:
             if prepend:
                 environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
             environment.update(self.bridge_env)
-            spawn_command = [*bootstrap_command, name, *self.definition["command"]]
+            command, cwd = pane_launch_command(self.definition)
+            spawn_command = [*bootstrap_command, name, *command]
             process = spawn(
                 spawn_command,
-                cwd=self.definition["cwd"],
+                cwd=cwd,
                 dimensions=(30, 100),
                 env=environment,
             )

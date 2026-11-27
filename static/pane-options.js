@@ -5,6 +5,10 @@ const AGENTS = [
   { kind: 'agent', id: 'codex', label: 'Codex' },
 ];
 
+export function agentLabel(role) {
+  return AGENTS.find(agent => agent.id === role)?.label;
+}
+
 export function paneChoices(state) {
   const choices = [];
   const running = new Set((state?.panes || [])

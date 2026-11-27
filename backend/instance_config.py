@@ -10,6 +10,7 @@ from pathlib import Path
 
 from backend.state_io import write_state
 from backend.config_defaults import load_defaults
+from backend.panes import AGENT_ROLES
 
 
 def command_arguments(command):
@@ -223,6 +224,7 @@ def apply_instance_config(path, data, root, portable=False):
     settings = json.loads(settings_file.read_text(encoding='utf-8')) if settings_file.exists() else {'version': 1, 'workspaces': []}
     if not isinstance(panes, list) or not isinstance(settings, dict) or settings.get('version', 1) != 1 or not isinstance(settings.get('workspaces', []), list):
         raise ValueError('Invalid saved panes or settings')
+    saved_panes = {pane['id']: pane for pane in panes}
     id_map, replacements = {}, {}
     for item in declared:
         if not isinstance(item, dict) or not re.fullmatch(r'[A-Za-z0-9_-]{1,48}', item.get('id', '')):
@@ -249,6 +251,9 @@ def apply_instance_config(path, data, root, portable=False):
             if not isinstance(pane['pathPrepend'], list):
                 raise ValueError('pathPrepend must be a list')
             pane['pathPrepend'] = [resolve(value) for value in pane['pathPrepend']]
+        saved = saved_panes.get(actual_id, {})
+        if pane.get('role') in AGENT_ROLES and pane['role'] == saved.get('role') and 'agentOverrides' in saved:
+            pane['agentOverrides'] = saved['agentOverrides']
         replacements[actual_id] = pane
     merged = [replacements.pop(p['id'], p) for p in panes] + list(replacements.values())
     from backend.service import validate_panes

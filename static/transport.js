@@ -51,6 +51,10 @@ export class ServerTransport {
     return this.request(`/api/panes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(options) });
   }
 
+  async updateAgent(id, options) {
+    return this.request(`/api/panes/${encodeURIComponent(id)}/agent-settings`, { method: 'PUT', body: JSON.stringify(options) });
+  }
+
   async heartbeat(clientId) {
     return this.request('/api/heartbeat', { method: 'POST', body: JSON.stringify({ clientId }) });
   }
