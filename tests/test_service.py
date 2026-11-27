@@ -40,6 +40,7 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(
             self.client.post("/api/ws-ticket", headers=self.auth, json={"purpose": "presence"}).status_code, 200
         )
+        self.assertEqual(self.client.get("/api/bootstrap", headers={"Host": "evil:8791"}).status_code, 403)
 
     def test_presence_shutdown_still_runs_by_default(self):
         with (patch.dict("os.environ", {"TERMGRID_PROFILE": "ai", "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "0"}),
@@ -54,7 +55,6 @@ class ServiceSecurityTests(unittest.TestCase):
               patch.object(service, "SHUTDOWN", new_callable=Mock) as shutdown):
             asyncio.run(service.presence_watch())
         shutdown.assert_not_called()
-        self.assertEqual(self.client.get("/api/bootstrap", headers={"Host": "evil:8791"}).status_code, 403)
 
     def test_presence_ticket_is_single_use(self):
         ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"purpose": "presence"}).json()["ticket"]

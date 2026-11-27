@@ -7,6 +7,11 @@ from unittest.mock import patch
 from backend import config_defaults
 from backend.launch_entry import apply_config
 
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 class LaunchConfigTests(unittest.TestCase):
     def test_default_instance_file_can_omit_port_and_data_directory(self):
@@ -41,7 +46,7 @@ class LaunchConfigTests(unittest.TestCase):
                     apply_config(path, {})
 
     def test_background_lifetime_is_opt_in_for_ai(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2]) as directory:
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             path = Path(directory) / "instance.json"
             definition = {"profile": "ai", "panes": [], "workspaces": []}
             env = {"TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "1"}
