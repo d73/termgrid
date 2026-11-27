@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from backend.instance_config import apply_instance_config, auto_tile
+from tests._test_paths import TEMP
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -45,3 +46,35 @@ console.log(JSON.stringify(result));'''
             codex = next(p for p in panes if p['id'] == 'c1')
             self.assertEqual(codex['command'][0], str(ROOT / '_bootstrap' / 'python.exe'))
             self.assertEqual(codex['command'][1], str(ROOT / '_bootstrap' / 'wrapper_runner.py'))
+
+    def test_ai_config_replaces_saved_worker_tabs_and_preserves_custom_panes(self):
+        config = ROOT / 'ai.json'
+        workers = [f'c{i}' for i in range(1, 9)]
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            data = Path(directory)
+            (data / 'panes.json').write_text(json.dumps([
+                {'id': 'custom', 'title': 'Custom', 'role': 'custom', 'command': ['cmd.exe'], 'cwd': str(data)},
+            ]), encoding='utf-8')
+            settings_path = data / 'settings.json'
+            apply_instance_config(config, data, ROOT)
+            fresh = json.loads(settings_path.read_text(encoding='utf-8'))
+            self.assertEqual([s['name'] for s in fresh['workspaces']], ['Consoles', 'Orchestrators', 'Codex'])
+            self.assertEqual(fresh['workspaces'][2]['layout'], auto_tile(workers))
+
+            custom = auto_tile(['custom'])
+            settings_path.write_text(json.dumps({'activeWorkspaceId': 'second', 'workspaces': [
+                {'id': 'first', 'name': 'Codex Workers 1', 'layout': auto_tile(workers[:4])},
+                {'id': 'second', 'name': 'Codex Workers 2', 'layout': {**auto_tile(workers[4:]), **custom}},
+                {'id': 'notes', 'name': 'Notes', 'layout': {}},
+            ]}), encoding='utf-8')
+            apply_instance_config(config, data, ROOT)
+            saved = json.loads(settings_path.read_text(encoding='utf-8'))
+            self.assertEqual([s['name'] for s in saved['workspaces']], [
+                'Consoles', 'Orchestrators', 'Codex', 'Notes', 'Codex Workers 2 (preserved)',
+            ])
+            self.assertEqual(saved['activeWorkspaceId'], 'first')
+            self.assertEqual(saved['workspaces'][2]['layout'], auto_tile(workers))
+            self.assertEqual(saved['workspaces'][4]['layout'], custom)
+
+            apply_instance_config(config, data, ROOT)
+            self.assertEqual(json.loads(settings_path.read_text(encoding='utf-8')), saved)
