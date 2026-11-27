@@ -14,6 +14,31 @@ from tests._test_paths import TEMP
 
 
 class AgentPaneSettingsTests(unittest.TestCase):
+    def test_deleted_stopped_pane_is_removed_on_bootstrap(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            root = Path(directory)
+            definition = {"id": "saved", "title": "Claude", "role": "claude", "cwd": str(root),
+                          "command": ["claude.exe"]}
+            saved = Pane(definition, None)
+            deleted = Pane(definition | {"id": "deleted"}, None)
+            running = Pane(definition | {"id": "running"}, None)
+            running.status = "running"
+            panes = {"saved": saved, "deleted": deleted, "running": running}
+            path = root / "panes.json"
+            with patch.object(service, "DATA", root), patch.object(service, "PANES", panes):
+                path.write_text("[", encoding="utf-8")
+                self.assertEqual(len(asyncio.run(service.bootstrap())["panes"]), 3)
+                path.write_text(json.dumps([definition]), encoding="utf-8")
+                bootstrap = asyncio.run(service.bootstrap())
+                self.assertEqual([pane["id"] for pane in bootstrap["panes"]], ["saved", "running"])
+                self.assertEqual(panes, {"saved": saved, "running": running})
+
+                panes["deleted"] = deleted
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(service.pane_action("deleted", "start"))
+                self.assertEqual(error.exception.status_code, 404)
+                self.assertNotIn("deleted", panes)
+
     def test_agent_edits_survive_reapplying_the_profile(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
