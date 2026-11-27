@@ -116,15 +116,3 @@ export function place(layout, id, proposed) {
   }
   return result;
 }
-
-export function preset(ids, kind) {
-  const result = {};
-  ids.forEach((id, index) => {
-    if (kind === 'stack') result[id] = { x: 0, y: index * 8, w: 12, h: 8 };
-    else if (kind === 'focus') result[id] = index === 0
-      ? { x: 0, y: 0, w: 9, h: 16 }
-      : { x: 9, y: (index - 1) * 5, w: 3, h: 5 };
-    else result[id] = { x: (index % 2) * 6, y: Math.floor(index / 2) * 6, w: 6, h: 6 };
-  });
-  return result;
-}

@@ -2,7 +2,7 @@
 import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
-import { place, preset, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
+import { place, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
 import { MAX_AGENT_NAME, suggestAgentName } from './agent-name.js';
 import { paneChoices } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
@@ -107,10 +107,7 @@ function button(label, glyph, action, destructive = false) {
 
 function workspace() { return state.settings.workspaces[selected]; }
 function addPaneToWorkspace(space, id) {
-  const layout = state.settings.preset;
-  const ids = Object.keys(space.layout);
-  const followsPreset = ['team', 'stack', 'focus'].includes(layout) && JSON.stringify(space.layout) === JSON.stringify(preset(ids, layout));
-  space.layout = followsPreset ? preset([...ids, id], layout) : addRetiled(space.layout, id);
+  space.layout = addRetiled(space.layout, id);
   space.maximized = null;
 }
 function activateNewWorkspace(space) {
@@ -532,29 +529,6 @@ function confirmRestart(pane) {
   dialog.showModal();
 }
 
-function choose(title, choices, action) {
-  dialog.querySelector('.dialog-title').textContent = title;
-  const body = dialog.querySelector('.dialog-body');
-  body.replaceChildren();
-  const select = document.createElement('select');
-  select.setAttribute('aria-label', title);
-  for (const [value, label] of choices) {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    select.append(option);
-  }
-  body.append(select);
-  dialog.returnValue = '';
-  dialog.addEventListener('close', async () => {
-    if (dialog.returnValue === 'confirm') {
-      try { await action(select.value); }
-      catch (error) { showNotice(error.message || 'Action failed. Try again. (E_ACTION)'); }
-    }
-  }, { once: true });
-  dialog.showModal();
-}
-
 function promptName(title, initial, action) {
   dialog.querySelector('.dialog-title').textContent = title;
   const body = dialog.querySelector('.dialog-body');
@@ -961,13 +935,16 @@ function render() {
 
 async function start() {
   state = await transport.bootstrap();
+  // Drop the old preference on the next save while keeping saved pane positions.
+  delete state.settings.preset;
   if (!state.settings.workspaces.length) {
     const ids = state.panes.map(p => p.id);
+    const initialLayout = paneIds => autoRetile(Object.fromEntries(paneIds.map(id => [id, { x: 0, y: 0 }])));
     state.settings.workspaces = state.profile === 'generic' ? [
       { id: crypto.randomUUID(), name: 'Workspace', layout: {} },
     ] : [
-      { id: crypto.randomUUID(), name: 'Team A', layout: preset(ids.slice(0, 4), 'team') },
-      { id: crypto.randomUUID(), name: 'Team B', layout: preset(ids.slice(4, 8), 'team') },
+      { id: crypto.randomUUID(), name: 'Team A', layout: initialLayout(ids.slice(0, 4)) },
+      { id: crypto.randomUUID(), name: 'Team B', layout: initialLayout(ids.slice(4, 8)) },
     ];
   }
   for (const space of state.settings.workspaces) if (!space.id) space.id = crypto.randomUUID();
@@ -1091,15 +1068,6 @@ document.querySelector('[data-action="add-workspace"]').addEventListener('click'
     if (next) openAddPane(next.preselected, next.target);
   }, { once: true });
   dialog.showModal(); name.focus();
-});
-document.querySelector('[data-action="presets"]').addEventListener('click', () => {
-  choose('Layout preset', [['team', 'Team'], ['stack', 'Stack'], ['focus', 'Focus']], value => {
-    workspace().layout = preset(Object.keys(workspace().layout), value);
-    state.settings.preset = value;
-    scheduleSave();
-    renderPositions();
-    requestAnimationFrame(fitAll);
-  });
 });
 document.querySelector('[data-action="theme"]').addEventListener('click', () => {
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[state.settings.theme] || 'system');
@@ -1261,7 +1229,6 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
       <div class="settings-section-head"><strong>Behavior</strong></div>
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any agent pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
-      <div class="settings-row"><label for="settings-layout"><strong>Default layout preset</strong></label><select id="settings-layout" aria-label="Default layout preset"><option value="team">Team</option><option value="stack">Stack</option><option value="focus">Focus</option></select></div>
     </section>
     <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>
       <div class="settings-section-head"><strong>Shortcuts</strong></div>
@@ -1337,7 +1304,6 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   const copyOnSelection = body.querySelector('#settings-copy'); copyOnSelection.checked = state.settings.copyOnSelection === true;
   const pasteGuard = body.querySelector('#settings-paste-guard'); pasteGuard.checked = state.settings.multilinePasteGuard === true;
   const rightClick = body.querySelector('#settings-right-click'); rightClick.value = state.settings.rightClick === 'paste' ? 'paste' : 'menu';
-  const layout = body.querySelector('#settings-layout'); layout.value = ['team', 'stack', 'focus'].includes(state.settings.preset) ? state.settings.preset : 'team';
   let attention = ['mute', 'visual', 'bell'].includes(state.settings.attentionAlert) ? state.settings.attentionAlert : 'mute';
   const alerts = body.querySelector('.settings-alerts');
   for (const value of ['mute', 'visual', 'bell']) {
@@ -1389,7 +1355,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
     state.settings.fontFamily = family.value; state.settings.terminalPalette = palette.value; state.settings.cursorStyle = cursorStyle; state.settings.cursorBlink = blink.checked;
     state.settings.confirmExit = exitConfirm.checked; state.settings.copyOnSelection = copyOnSelection.checked;
-    state.settings.multilinePasteGuard = pasteGuard.checked; state.settings.rightClick = rightClick.value; state.settings.attentionAlert = attention; state.settings.preset = layout.value;
+    state.settings.multilinePasteGuard = pasteGuard.checked; state.settings.rightClick = rightClick.value; state.settings.attentionAlert = attention;
     for (const entry of terminals.values()) entry.term.options.scrollback = state.settings.scrollback;
     applyTheme(selectedTheme); updateTabs(); requestAnimationFrame(fitAll);
   }, { once: true });

@@ -19,7 +19,6 @@
     "multilinePasteGuard": false,
     "rightClick": "menu",
     "attentionAlert": "mute",
-    "preset": "team",
     "scrollback": 5000,
     "confirmExit": true,
     "copyOnSelection": false

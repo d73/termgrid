@@ -11,7 +11,6 @@ const allowed = {
   multilinePasteGuard: v => typeof v === 'boolean',
   rightClick: v => ['menu', 'paste'].includes(v),
   attentionAlert: v => ['mute', 'visual', 'bell'].includes(v),
-  preset: v => ['team', 'stack', 'focus'].includes(v),
 };
 
 export function preferences(settings) {
@@ -20,7 +19,8 @@ export function preferences(settings) {
 
 export function validatePreferences(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 || !value.preferences || typeof value.preferences !== 'object' || Array.isArray(value.preferences)) throw new Error('Invalid settings file.');
-  const entries = Object.entries(value.preferences);
+  // Older exports included a layout preference. Import their remaining settings.
+  const entries = Object.entries(value.preferences).filter(([key]) => key !== 'preset');
   if (!entries.length || entries.some(([key, item]) => !Object.hasOwn(allowed, key) || !allowed[key](item))) throw new Error('Settings file contains an unknown or invalid value.');
   return Object.fromEntries(entries);
 }

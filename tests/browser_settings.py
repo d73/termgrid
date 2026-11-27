@@ -52,7 +52,7 @@ try:
         assert page.get_by_role('button', name='Night theme').get_attribute('aria-pressed') == 'true'
         page.get_by_role('tab', name='Behavior').click()
         page.get_by_role('switch', name='Confirm before closing').uncheck()
-        page.get_by_label('Default layout preset').select_option('stack')
+        assert page.get_by_label('Default layout preset').count() == 0
         page.locator('.dialog button[value="confirm"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         assert 'Night' in page.locator('[data-action="theme"]').get_attribute('data-tooltip')
@@ -91,7 +91,6 @@ try:
         assert page.get_by_label('Terminal scrollback').is_visible()
         page.get_by_role('tab', name='Behavior').click()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
-        assert page.get_by_label('Default layout preset').input_value() == 'stack'
         page.get_by_role('tab', name='Appearance').click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
             page.locator('.dialog').screenshot(path=str(root / 'settings-night.png'))
@@ -122,18 +121,18 @@ try:
         assert not page.get_by_role('switch', name='Cursor blink').is_checked()
         page.get_by_role('button', name='Close settings').click()
         page.get_by_role('button', name='Add workspace').click()
-        page.get_by_label('Workspace name').fill('Preset test')
+        page.get_by_label('Workspace name').fill('Tiling test')
         page.get_by_role('button', name='Add Codex').click()
-        page.get_by_label('Agent name').fill('preset-first')
+        page.get_by_label('Agent name').fill('tiling-first')
         page.get_by_label('Agent name').press('Enter')
-        page.get_by_role('button', name='Preset test').wait_for()
+        page.get_by_role('button', name='Tiling test').wait_for()
         page.get_by_role('button', name='Add pane', exact=True).click()
-        page.get_by_label('Agent name').fill('preset-second')
+        page.get_by_label('Agent name').fill('tiling-second')
         page.get_by_label('Agent name').press('Enter')
         page.wait_for_function("document.querySelectorAll('.tile').length === 2")
         page.wait_for_timeout(500)
-        layout = page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).workspaces.find(w => w.name === 'Preset test').layout")
-        assert sorted((rect['x'], rect['y'], rect['w'], rect['h']) for rect in layout.values()) == [(0, 0, 12, 8), (0, 8, 12, 8)]
+        layout = page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).workspaces.find(w => w.name === 'Tiling test').layout")
+        assert sorted((rect['x'], rect['y'], rect['w'], rect['h']) for rect in layout.values()) == [(0, 0, 6, 12), (6, 0, 6, 12)]
         assert not errors, errors
         print('PASS: settings controls, validation, cancel, save and themes')
         browser.close()
