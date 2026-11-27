@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
 from backend.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
-from backend.panes import Pane, enqueue_client
+from backend.panes import Pane, enqueue_client, starts_automatically
 from backend.paths import app_root
 from backend.config_defaults import configured_port, load_defaults, profile_defaults, resolve_app_path
 from backend.support_services import start_support_services
@@ -286,7 +286,7 @@ async def start_pane(pane):
 async def start_automatic(panes):
     """Start only explicitly enabled panes, in order; keep the app usable on failure."""
     for pane in panes:
-        if pane.definition.get("autoStart") is not True:
+        if not starts_automatically(pane.definition):
             continue
         try:
             pane.start_error = None
@@ -323,10 +323,10 @@ async def lifespan(_app):
             logging.getLogger(__name__).error("Configuration was not applied: %s", exc)
             STARTUP_NOTICES.append(f"Configuration was not applied ({Path(instance_config).resolve()}): {exc}")
     for definition in load_panes():
-        PANES[definition["id"]] = Pane(definition, loop)
-    for pane in PANES.values():
-        if pane.definition.get("autoStart") is True:
+        pane = Pane(definition, loop)
+        if starts_automatically(definition):
             pane.status = "starting"
+        PANES[definition["id"]] = pane
     task = None
     automatic = None
     try:
@@ -502,6 +502,8 @@ async def create_shell_pane(body, pane_id=None):
         raise HTTPException(400, "Invalid startup command")
     if type(auto_start) is not bool:
         raise HTTPException(400, "Invalid auto-start setting")
+    if elevated and auto_start:
+        raise HTTPException(400, "Administrator panes must be started manually")
     shell = next((item for item in available_shells() if item["id"] == shell_id), None)
     if not shell:
         raise HTTPException(400, "Selected shell is not installed")

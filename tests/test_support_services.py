@@ -69,7 +69,7 @@ class SupportServiceTests(unittest.TestCase):
                 support_services.start_dashboard(root, env)
                 spawn.assert_called_once()
                 args, kwargs = spawn.call_args
-                self.assertEqual(args[0], [str(node), str(dashboard / "launch.js")])
+                self.assertEqual(args[0], [str(node), str(dashboard / "launch.js"), "--no-open"])
                 self.assertTrue(kwargs["creationflags"] & support_services.subprocess.CREATE_NO_WINDOW)
                 self.assertTrue(kwargs["creationflags"] & support_services.subprocess.DETACHED_PROCESS)
                 self.assertNotIn("shell", kwargs)
@@ -84,10 +84,15 @@ class SupportServiceTests(unittest.TestCase):
             helper.touch()
             ahk = Path(tmp) / "AutoHotkey64.exe"
             ahk.touch()
-            with patch.object(support_services.subprocess, "Popen") as spawn:
+            with (
+                patch.object(support_services, "data_root", return_value=Path(tmp)),
+                patch.object(support_services.subprocess, "Popen") as spawn,
+            ):
                 support_services.start_gateway_tray(root, {"TERMGRID_AHK_EXE": str(ahk)})
                 args, kwargs = spawn.call_args
-                self.assertEqual(args[0], [str(ahk), str(helper)])
+                handler = root / "scripts" / "launch" / "background-ahk-errors.ahk"
+                self.assertEqual(args[0], [str(ahk), "/ErrorStdOut=UTF-8", "/include", str(handler), str(helper)])
+                self.assertEqual(Path(kwargs["stderr"].name), Path(tmp) / "launcher-support.log")
                 self.assertTrue(kwargs["creationflags"] & support_services.subprocess.CREATE_NO_WINDOW)
                 self.assertTrue(kwargs["creationflags"] & support_services.subprocess.DETACHED_PROCESS)
                 self.assertNotIn("shell", kwargs)
@@ -102,11 +107,13 @@ class SupportServiceTests(unittest.TestCase):
             ahk.touch()
             with (
                 patch.object(support_services.shutil, "which", return_value=str(ahk)) as which,
+                patch.object(support_services, "data_root", return_value=Path(tmp)),
                 patch.object(support_services.subprocess, "Popen") as spawn,
             ):
                 support_services.start_gateway_tray(root, {"PATH": str(tmp), "TERMGRID_GATEWAY_HELPER": str(helper)})
                 which.assert_called_once_with("AutoHotkey64.exe", path=str(tmp))
-                self.assertEqual(spawn.call_args.args[0], [str(ahk), str(helper)])
+                self.assertEqual(spawn.call_args.args[0][0], str(ahk))
+                self.assertEqual(spawn.call_args.args[0][-1], str(helper))
 
     def test_failure_of_one_helper_does_not_prevent_the_other(self):
         with (

@@ -18,6 +18,10 @@ def injection_delay(base, characters):
     return base + min(8, characters / 1000)
 
 
+def starts_automatically(definition):
+    return definition.get("autoStart") is True and definition.get("elevated") is not True
+
+
 def enqueue_client(clients, queue, item):
     """Disconnect a slow client when it cannot receive a complete stream."""
     try:
@@ -71,7 +75,7 @@ class Pane:
         if self.definition.get("role") == "shell" and self.definition.get("shellType"):
             result["shellConfig"] = {"shell": self.definition["shellType"], "cwd": self.definition["cwd"],
                                      "command": self.definition.get("startupCommand", ""),
-                                     "autoStart": self.definition.get("autoStart", False),
+                                     "autoStart": starts_automatically(self.definition),
                                      "elevated": self.definition.get("elevated", False)}
             if self.definition.get("other") is True:
                 result["shellConfig"]["other"] = True

@@ -82,7 +82,11 @@ class IsolatedSupportTests(unittest.TestCase):
             children = []
 
             def capture(*args, **kwargs):
-                child = real_popen(*args, **kwargs)
+                command = args[0]
+                if command[-1].endswith(".ahk"):
+                    # Python stands in for AutoHotkey in the console probe.
+                    command = [command[0], command[-1]]
+                child = real_popen(command, **kwargs)
                 children.append(child)
                 return child
 
@@ -108,3 +112,42 @@ class IsolatedSupportTests(unittest.TestCase):
                         child.kill()
                         child.wait(timeout=5)
                 support_services._dashboard_child = None
+
+    def test_real_autohotkey_logs_load_and_runtime_errors_without_stalling(self):
+        self.assertEqual(desktop_name(), os.environ["TERMGRID_TEST_DESKTOP"])
+        ahk = Path(r"C:\Apps\AutoHotkey\v2\AutoHotkey64.exe")
+        if not ahk.is_file():
+            self.skipTest("AutoHotkey v2 is not installed at the fallback path")
+        root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory(prefix="termgrid-ahk-", dir=TEMP) as tmp:
+            path = Path(tmp)
+            helper = path / "broken.ahk"
+            log = path / "launcher-support.log"
+            env = {"TERMGRID_AHK_EXE": str(ahk), "TERMGRID_GATEWAY_HELPER": str(helper)}
+            spawn = subprocess.Popen
+            child = None
+
+            def capture(*args, **kwargs):
+                nonlocal child
+                child = spawn(*args, **kwargs)
+                return child
+
+            for source, expected, success in (
+                ("if (", 'Missing ")"', False),
+                ('SetTimer(() => Integer("invalid"), -10)\nSetTimer(() => ExitApp(), -500)', "Gateway tray error", True),
+            ):
+                with self.subTest(expected=expected):
+                    log.unlink(missing_ok=True)
+                    helper.write_text(source, encoding="utf-8")
+                    with (
+                        patch.object(support_services, "data_root", return_value=path),
+                        patch.object(support_services.subprocess, "Popen", side_effect=capture),
+                    ):
+                        support_services.start_gateway_tray(root, {**os.environ, **env})
+                    try:
+                        self.assertEqual(child.wait(timeout=5) == 0, success)
+                        self.assertIn(expected, log.read_text(encoding="utf-8-sig"))
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                            child.wait(timeout=5)

@@ -34,6 +34,8 @@ class ShellPaneTests(unittest.TestCase):
                     asyncio.run(service.create_agent_pane({**request, 'elevated': 'true'}))
                 with self.assertRaises(HTTPException):
                     asyncio.run(service.create_agent_pane({**request, 'other': True, 'command': 'echo x'}))
+                with self.assertRaisesRegex(HTTPException, 'Administrator panes must be started manually'):
+                    asyncio.run(service.create_agent_pane({**request, 'autoStart': True}))
             self.assertTrue(json.loads((service.DATA / 'panes.json').read_text())[0]['elevated'])
 
     def test_other_requires_command_and_preserves_type_on_edit(self):

@@ -791,8 +791,14 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
     const elevated = document.createElement('input'); elevated.type = 'checkbox'; elevated.checked = editedPane?.shellConfig?.elevated === true;
     adminLabel.append(elevated, document.createTextNode(' Run as administrator '), svgIcon('shield')); body.append(adminLabel); adminLabel.hidden = other;
     const adminWarning = document.createElement('small'); adminWarning.className = 'admin-warning';
-    adminWarning.textContent = 'Windows may elevate without asking, depending on UAC settings. Only use this if you trust this TermGrid folder and its controllers.';
-    adminWarning.hidden = other || !elevated.checked; elevated.addEventListener('change', () => { adminWarning.hidden = !elevated.checked; }); body.append(adminWarning);
+    adminWarning.textContent = 'Start administrator panes manually. Windows may elevate without asking, depending on UAC settings. Only use this if you trust this TermGrid folder and its controllers.';
+    function updateAdministratorOptions() {
+      autoStart.disabled = elevated.checked;
+      if (elevated.checked) autoStart.checked = false;
+      adminWarning.hidden = other || !elevated.checked;
+    }
+    elevated.addEventListener('change', updateAdministratorOptions);
+    updateAdministratorOptions(); body.append(adminWarning);
     const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = editedPane ? 'Save' : 'Create & start'; confirm.disabled = !shell.options.length;
     if (!shell.options.length) { const error = document.createElement('p'); error.textContent = 'No supported shell was found. Install Command Prompt or PowerShell and restart.'; body.append(error); }
     if (editedPane) { const hint = document.createElement('small'); hint.textContent = 'Changes apply when this pane is next started.'; body.append(hint); }

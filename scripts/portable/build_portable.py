@@ -21,6 +21,9 @@ def write_portable_helpers(bundle):
     shutil.copy2(ROOT / "generic.json", bundle / "generic.json")
     shutil.copy2(ROOT / "ai.json", bundle / "ai.json")
     shutil.copy2(ROOT / "restart.bat", bundle / "restart.bat")
+    launch_scripts = bundle / "scripts" / "launch"
+    launch_scripts.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "scripts" / "launch" / "background-ahk-errors.ahk", launch_scripts)
     select_profile = (
         'set "TERMGRID_LAUNCH_CONFIG=%~dp0generic.json"\n'
         'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'

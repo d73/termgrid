@@ -41,15 +41,17 @@ def start_gateway_tray(root, env):
     if missing:
         LOG.warning("Gateway tray helper was not started; check the missing paths: %s", ", ".join(missing))
         return
-    subprocess.Popen(
-        [str(ahk), str(helper)],
-        cwd=helper.parent,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
-    )
+    error_handler = root / "scripts" / "launch" / "background-ahk-errors.ahk"
+    with (data_root() / "launcher-support.log").open("ab") as log:
+        subprocess.Popen(
+            [str(ahk), "/ErrorStdOut=UTF-8", "/include", str(error_handler), str(helper)],
+            cwd=helper.parent,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
+        )
 
 
 def start_dashboard(root, env):
@@ -88,7 +90,7 @@ def _start_dashboard(root, env):
     log_path = data_root() / "launcher-support.log"
     with log_path.open("ab") as log:
         _dashboard_child = subprocess.Popen(
-            [str(node), str(script)],
+            [str(node), str(script), "--no-open"],
             cwd=dashboard,
             env=env,
             stdin=subprocess.DEVNULL,

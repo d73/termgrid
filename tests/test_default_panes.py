@@ -171,3 +171,19 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
         ):
             await service.start_automatic(panes)
         self.assertEqual([call.args[0].definition["id"] for call in start.await_args_list], ["first", "last"])
+
+    async def test_previously_saved_admin_auto_start_requires_manual_start(self):
+        definition = {"id": "admin", "title": "Admin", "role": "shell", "shellType": "cmd",
+                      "cwd": ".", "command": ["cmd.exe"], "autoStart": True, "elevated": True}
+        with (patch.object(service, "settings_load"), patch.object(service, "ensure_default_panes"),
+              patch.object(service, "load_panes", return_value=[definition]),
+              patch.object(service, "start_pane", new_callable=AsyncMock) as start,
+              patch.dict("os.environ", {"TERMGRID_INSTANCE_CONFIG": ""})):
+            async with service.lifespan(service.app):
+                await asyncio.sleep(0)
+                pane = service.PANES["admin"]
+                self.assertEqual(pane.status, "stopped")
+                self.assertFalse(pane.snapshot()["shellConfig"]["autoStart"])
+                start.assert_not_awaited()
+                await service.pane_action("admin", "start")
+                start.assert_awaited_once_with(pane)
