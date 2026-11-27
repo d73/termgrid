@@ -102,6 +102,24 @@ def load_panes():
     return validate_panes(value)
 
 
+def prune_deleted_panes():
+    inactive = [
+        pane_id for pane_id, pane in PANES.items()
+        if pane.status in ("stopped", "exited", "failed")
+        and not pane.input_gate.locked() and pane.bridge is None
+        and (pane.process is None or not pane.process.isalive())
+    ]
+    if not inactive or not (DATA / "panes.json").is_file():
+        return
+    try:
+        saved_ids = {definition["id"] for definition in load_panes()}
+    except (OSError, ValueError, TypeError):
+        return
+    for pane_id in inactive:
+        if pane_id not in saved_ids:
+            del PANES[pane_id]
+
+
 def valid_pane_name(name):
     return isinstance(name, str) and bool(name.strip()) and len(name) <= 80 and all(ord(c) >= 32 for c in name)
 
@@ -439,6 +457,7 @@ def available_shells():
 
 @app.get("/api/bootstrap")
 async def bootstrap():
+    prune_deleted_panes()
     try:
         settings = settings_load()
         notice = SETTINGS_NOTICE
@@ -666,6 +685,8 @@ async def update_agent_pane(pane_id: str, body: dict):
 
 @app.post("/api/panes/{pane_id}/{action}")
 async def pane_action(pane_id: str, action: str):
+    if action in ("start", "restart"):
+        prune_deleted_panes()
     pane = PANES.get(pane_id)
     if not pane or action not in ("start", "stop", "restart"):
         raise HTTPException(404, "Unknown pane or action")
@@ -687,6 +708,10 @@ async def pane_action(pane_id: str, action: str):
                     break
                 await asyncio.sleep(0.1)
         if action in ("start", "restart"):
+            if action == "restart":
+                prune_deleted_panes()
+                if pane_id not in PANES:
+                    raise HTTPException(404, "Unknown pane or action")
             pane.start_error = None
             await start_pane(pane)
     except (OSError, RuntimeError, ValueError, ImportError) as exc:
