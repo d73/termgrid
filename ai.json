@@ -12,15 +12,12 @@
       "name": "Orchestrators",
       "panes": [
         "claude",
-        "agy"
+        "agy",
+		"codex"
       ]
     },
     {
       "name": "Codex",
-      "replaces": [
-        "Codex Workers 1",
-        "Codex Workers 2"
-      ],
       "panes": [
         "c1",
         "c2",
@@ -103,6 +100,7 @@
     {
       "template": "codex",
       "ids": [
+		"codex",
         "c1",
         "c2",
         "c3",

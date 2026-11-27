@@ -49,7 +49,8 @@ class ConfigDefaultsTests(unittest.TestCase):
             apply_instance_config(config, data, root, portable=True)
             self.assertEqual(first, {p.name: p.read_bytes() for p in data.iterdir()})
             panes = json.loads((data / 'panes.json').read_text())
-            self.assertEqual(len(panes), 12)
+            self.assertEqual(len(panes), 13)
+            self.assertIn('codex', {pane['id'] for pane in panes})
             self.assertEqual(len(json.loads((data / 'settings.json').read_text())['workspaces']), 3)
 
     def test_old_config_fields_are_rejected(self):
