@@ -289,6 +289,13 @@ async def start_automatic(panes):
         try:
             pane.start_error = None
             await start_pane(pane)
+            if pane.definition.get("role") == pane.definition["id"] == "codex" and pane.bridge:
+                # The wrapper registers before it connects to the bridge. Codex
+                # must claim slot 1 before any of its worker aliases can claim it.
+                try:
+                    await asyncio.wait_for(pane.bridge.startup_finished.wait(), 45)
+                except TimeoutError:
+                    logging.getLogger(__name__).warning("Codex did not connect to its bridge; continuing pane startup")
         except Exception as exc:
             pane.status = "failed"
             detail = f"{exc} (pane {pane.definition['id']}; working directory: {pane.definition.get('cwd', 'not specified')})"
@@ -313,10 +320,13 @@ async def lifespan(_app):
         pass  # Preserve newer or unrepairable files; later API calls report the error.
     ensure_default_panes(DATA / "panes.json", ROOT, portable=getattr(sys, "frozen", False))
     instance_config = os.environ.get("TERMGRID_INSTANCE_CONFIG")
+    configured_ids = ()
     if instance_config and (os.environ.get("TERMGRID_PROFILE") == "ai" or fresh_generic):
         from backend.instance_config import apply_instance_config
         try:
-            apply_instance_config(Path(instance_config), DATA, ROOT, portable=getattr(sys, "frozen", False))
+            configured_ids = apply_instance_config(
+                Path(instance_config), DATA, ROOT, portable=getattr(sys, "frozen", False)
+            )
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logging.getLogger(__name__).error("Configuration was not applied: %s", exc)
             STARTUP_NOTICES.append(f"Configuration was not applied ({Path(instance_config).resolve()}): {exc}")
@@ -328,7 +338,10 @@ async def lifespan(_app):
     task = None
     automatic = None
     try:
-        automatic = asyncio.create_task(start_automatic(list(PANES.values())))
+        configured = set(configured_ids)
+        startup_panes = [PANES[pane_id] for pane_id in configured_ids if pane_id in PANES]
+        startup_panes.extend(pane for pane_id, pane in PANES.items() if pane_id not in configured)
+        automatic = asyncio.create_task(start_automatic(startup_panes))
         task = asyncio.create_task(presence_watch())
         yield
     finally:

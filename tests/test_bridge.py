@@ -42,11 +42,13 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
         await write_frame(writer, {"type": "hello", "token": "wrong"})
         self.assertEqual(await reader.read(), b"")
+        self.assertFalse(self.bridge.startup_finished.is_set())
         writer.close()
         await writer.wait_closed()
         reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
         await write_frame(writer, {"type": "hello", "token": self.bridge.token})
         self.assertEqual(await read_frame(reader), {"type": "ready"})
+        self.assertTrue(self.bridge.startup_finished.is_set())
         await write_frame(writer, {"type": "screen"})
         self.assertEqual(await read_frame(reader), {"type": "screen", "valid": True, "rows": ["visible"]})
         message = {"type": "inject", "id": "a" * 32, "text": "test prompt"}

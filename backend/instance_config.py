@@ -315,3 +315,4 @@ def apply_instance_config(path, data, root, portable=False):
     spaces.sort(key=lambda space: order.get(space.get('name'), len(order)))
     write_state(pane_file, merged)
     write_state(settings_file, settings)
+    return tuple(id_map.values())

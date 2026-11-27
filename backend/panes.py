@@ -245,6 +245,8 @@ class Pane:
     def _exited(self, process):
         if self.process is not process:
             return
+        if self.bridge:
+            self.bridge.startup_finished.set()
         self.status = "exited" if self.status == "running" else "stopped"
         code = process.exitstatus
         self.exit_code = code

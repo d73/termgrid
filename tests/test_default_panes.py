@@ -129,6 +129,43 @@ class DefaultPaneTests(unittest.TestCase):
 
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_configured_codex_registers_before_saved_worker_starts(self):
+        config = Path(__file__).resolve().parents[1] / 'ai.json'
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            data = Path(tmp)
+            (data / 'panes.json').write_text(json.dumps([
+                {'id': 'c1', 'title': 'c1', 'role': 'codex', 'command': ['python.exe'], 'cwd': str(data)},
+                {'id': 'custom', 'title': 'Custom', 'role': 'custom', 'command': ['cmd.exe'], 'cwd': str(data)},
+            ]), encoding='utf-8')
+            primary_started, worker_started = asyncio.Event(), asyncio.Event()
+            started = []
+
+            async def start(pane):
+                pane_id = pane.definition['id']
+                started.append(pane_id)
+                if pane_id == 'codex':
+                    pane.bridge = service.PaneBridge(pane)
+                    primary_started.set()
+                elif pane_id == 'c1':
+                    worker_started.set()
+
+            with (
+                patch.object(service, 'DATA', data),
+                patch.object(service, 'PANES', {}),
+                patch.object(service, 'settings_load'),
+                patch.object(service, 'presence_watch', new_callable=AsyncMock),
+                patch.object(service, 'start_pane', side_effect=start),
+                patch('backend.service.asyncio.sleep', new_callable=AsyncMock),
+                patch.dict('os.environ', {'TERMGRID_PROFILE': 'ai', 'TERMGRID_INSTANCE_CONFIG': str(config)}),
+            ):
+                async with service.lifespan(service.app):
+                    await asyncio.wait_for(primary_started.wait(), 2)
+                    self.assertEqual(list(service.PANES)[:2], ['c1', 'custom'])
+                    self.assertNotIn('c1', started)
+                    service.PANES['codex'].bridge.startup_finished.set()
+                    await asyncio.wait_for(worker_started.wait(), 2)
+                    self.assertLess(started.index('codex'), started.index('c1'))
+
     async def test_saved_support_service_flag_does_not_launch_helpers(self):
         definition = {
             "id": "cmd",

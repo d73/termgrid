@@ -38,6 +38,7 @@ class PaneBridge:
         self.lock = asyncio.Lock()
         self.accepted = OrderedDict()
         self.shutdown = asyncio.Event()
+        self.startup_finished = asyncio.Event()
 
     async def start(self):
         self.server = await asyncio.start_server(self._handle, host="127.0.0.1", port=0)
@@ -55,6 +56,7 @@ class PaneBridge:
             if hello.get("type") != "hello" or not isinstance(token, str) or not hmac.compare_digest(token, self.token):
                 return
             await write_frame(writer, {"type": "ready"})
+            self.startup_finished.set()
             while True:
                 message = await read_frame(reader)
                 if message.get("type") == "wait_shutdown":
