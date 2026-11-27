@@ -25,6 +25,13 @@ site installable, but the launcher does not register it as an installed Windows 
 Closing the last Termgrid window ends the server and its
 panes after the presence grace period. If the browser discards the last Termgrid
 tab and closes its connection, the server and panes can stop the same way.
+
+For a dedicated AI instance, set `"keep_running_without_browser": true` in its
+instance configuration to keep the backend and panes running without a window.
+From the checkout, `python -m backend.control start --config <config>` starts
+the configured instance without opening Chrome. Use the same config with
+`python -m backend.control stop --config <config> --force` when you want to stop
+the instance and its running panes.
 Both servers listen only on loopback. The AI instance uses the port and data directory in `ai.json` (initially 8791 and `data/`); the generic instance defaults to port 8792 and `data/generic/`, configured in `generic.json`. A port occupied by another service is never stopped.
 On first launch, the helper searches PATH for Python, falling back to the sibling `agentchattr` Python environment, to
 create its own `.venv` and download pinned dependencies from PyPI over the network.

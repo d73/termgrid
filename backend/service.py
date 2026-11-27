@@ -158,6 +158,9 @@ def validate_panes(value):
 
 
 async def presence_watch():
+    if (os.environ.get("TERMGRID_PROFILE") == "ai"
+            and os.environ.get("TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER") == "1"):
+        return
     while True:
         await asyncio.sleep(1)
         if PRESENCE.expired() and SHUTDOWN:

@@ -7,6 +7,11 @@ from unittest.mock import patch
 from backend import config_defaults
 from backend.launch_entry import apply_config
 
+if __package__:
+    from ._test_paths import TEMP
+else:
+    from _test_paths import TEMP
+
 
 class LaunchConfigTests(unittest.TestCase):
     def test_default_instance_file_can_omit_port_and_data_directory(self):
@@ -39,3 +44,20 @@ class LaunchConfigTests(unittest.TestCase):
                 path.write_text(json.dumps(config))
                 with self.assertRaises(ValueError):
                     apply_config(path, {})
+
+    def test_background_lifetime_is_opt_in_for_ai(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            path = Path(directory) / "instance.json"
+            definition = {"profile": "ai", "panes": [], "workspaces": []}
+            env = {"TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "1"}
+            path.write_text(json.dumps(definition), encoding="utf-8")
+            apply_config(path, env)
+            self.assertEqual("0", env["TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER"])
+            definition["keep_running_without_browser"] = True
+            path.write_text(json.dumps(definition), encoding="utf-8")
+            apply_config(path, env)
+            self.assertEqual("1", env["TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER"])
+            definition["profile"] = "generic"
+            path.write_text(json.dumps(definition), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "can only be enabled for AI"):
+                apply_config(path, env)
