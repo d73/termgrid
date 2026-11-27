@@ -55,7 +55,6 @@ class DefaultPaneTests(unittest.TestCase):
             panes = make_default_panes(root, env)
             self.assertEqual([p["id"] for p in panes], ["cmd", "claude", "agy", "codex-1", "codex-2"])
             self.assertTrue(all(p["autoStart"] for p in panes))
-            self.assertTrue(panes[0]["startSupportServices"])
             self.assertTrue(all(p["ptyBridge"] for p in panes[1:]))
             self.assertEqual(panes[1]["command"][1], str((agent / "wrapper.py").resolve()))
             self.assertEqual(panes[3]["command"][-3:], ["--", "--no-daemon", "--approve-for-me"])
@@ -98,7 +97,6 @@ class DefaultPaneTests(unittest.TestCase):
             base = {"id": "x", "title": "X", "role": "cmd", "command": ["cmd"], "cwd": tmp}
             for extra in (
                 {"autoStart": "yes"},
-                {"startSupportServices": "yes"},
                 {"env": {"TERMGRID_BRIDGE_TOKEN": "override"}},
             ):
                 (service.DATA / "panes.json").write_text(json.dumps([base | extra]), encoding="utf-8")
@@ -131,6 +129,23 @@ class DefaultPaneTests(unittest.TestCase):
 
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_saved_support_service_flag_does_not_launch_helpers(self):
+        definition = {
+            "id": "cmd",
+            "role": "shell",
+            "command": ["cmd.exe"],
+            "startSupportServices": True,
+        }
+        pane = service.Pane(definition, asyncio.get_running_loop())
+        with (
+            patch.object(pane, "start") as start,
+            patch.object(asyncio, "to_thread", new_callable=AsyncMock) as run_in_thread,
+        ):
+            await service.start_pane(pane)
+            await asyncio.sleep(0)
+        start.assert_not_called()
+        run_in_thread.assert_awaited_once_with(start, input_gate_held=True)
+
     async def test_lifespan_yields_before_autostart_and_cancels_it_on_shutdown(self):
         entered = asyncio.Event()
         cancelled = asyncio.Event()
