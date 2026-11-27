@@ -3,13 +3,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 
 from backend import service
 from backend.instance_config import apply_instance_config
-from backend.panes import Pane, pane_launch_command, starts_automatically
+from backend.panes import Pane, starts_automatically
 from tests._test_paths import TEMP
 
 
@@ -19,9 +19,7 @@ class AgentPaneSettingsTests(unittest.TestCase):
             root = Path(directory)
             wrapper_dir = root / "agentchattr"
             wrapper_dir.mkdir()
-            (wrapper_dir / "config.toml").write_text('[agents.codex]\ncwd = ".."\n', encoding="utf-8")
             target = root / "New working directory"
-            target.mkdir()
             config = root / "ai.json"
             definition = {
                 "id": "c1", "title": "Codex", "role": "codex", "cwd": str(wrapper_dir),
@@ -29,7 +27,8 @@ class AgentPaneSettingsTests(unittest.TestCase):
                 "autoStart": True,
             }
             config.write_text(json.dumps({"panes": [definition], "workspaces": []}), encoding="utf-8")
-            (root / "panes.json").write_text("[]", encoding="utf-8")
+            legacy = {**definition, "agentOverrides": {"cwd": str(target), "autoStart": False}}
+            (root / "panes.json").write_text(json.dumps([legacy]), encoding="utf-8")
             apply_instance_config(config, root, root)
             with patch.object(service, "DATA", root), patch.object(service, "PANES", {}):
                 pane = Pane(service.load_panes()[0], None)
@@ -37,8 +36,7 @@ class AgentPaneSettingsTests(unittest.TestCase):
                 process = pane.process
                 pane.status = "running"
                 service.PANES["c1"] = pane
-                self.assertEqual(pane.snapshot()["agentConfig"]["cwd"], str(root))
-                options = {"name": " Release checks ", "cwd": str(target), "autoStart": False, "role": "claude"}
+                options = {"name": " Release checks ", "cwd": str(target), "autoStart": True, "role": "claude"}
                 updated = asyncio.run(service.update_agent_pane("c1", options))["pane"]
                 self.assertEqual(updated["displayName"], "Release checks")
                 self.assertEqual(updated["agentName"], "c1")
@@ -49,35 +47,38 @@ class AgentPaneSettingsTests(unittest.TestCase):
                 apply_instance_config(config, root, root)
                 saved = service.load_panes()[0]
                 self.assertEqual(saved["command"], definition["command"])
-                self.assertEqual(Pane(saved, None).snapshot()["agentConfig"], {"cwd": str(target), "autoStart": False})
+                self.assertEqual(saved["cwd"], str(wrapper_dir))
+                self.assertEqual(saved["agentOverrides"], {"displayName": "Release checks", "autoStart": False})
+                self.assertEqual(Pane(saved, None).snapshot()["agentConfig"], {"autoStart": False})
                 self.assertFalse(starts_automatically(saved))
-                self.assertEqual(pane_launch_command(saved), (
-                    [*definition["command"][:3], "--working-directory", str(target), *definition["command"][3:]],
-                    str(wrapper_dir),
-                ))
 
-                reset = {"name": "c1", "cwd": str(root), "autoStart": True}
+                reset = {"name": "c1"}
                 self.assertIsNone(asyncio.run(service.update_agent_pane("c1", reset))["pane"]["displayName"])
-                self.assertNotIn("agentOverrides", service.load_panes()[0])
+                self.assertEqual(service.load_panes()[0]["agentOverrides"], {"autoStart": False})
+
+            spawn = Mock(side_effect=RuntimeError("stop after recording the launch"))
+            with patch("backend.winjob.Job"), patch("backend.winjob.Gate"):
+                with self.assertRaisesRegex(RuntimeError, "recording the launch"):
+                    Pane(legacy, None, spawn=spawn).start()
+            self.assertEqual(spawn.call_args.kwargs["cwd"], str(wrapper_dir))
+            self.assertEqual(spawn.call_args.args[0][-len(definition["command"]):], definition["command"])
 
     def test_invalid_edits_leave_direct_agent_settings_untouched(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
-            target = root / "work"
-            target.mkdir()
             data = root / "panes.json"
             definition = {"id": "codex", "title": "Codex", "role": "codex", "cwd": str(root), "command": ["codex.exe"]}
             original = json.dumps([definition])
             data.write_text(original, encoding="utf-8")
             pane = Pane(definition, None)
             with patch.object(service, "DATA", root), patch.object(service, "PANES", {"codex": pane}):
-                options = {"name": "Build", "cwd": str(target), "autoStart": True}
-                for invalid in ({"name": "  "}, {"cwd": str(root / "missing")}, {"autoStart": 1}):
+                options = {"name": "Build"}
+                for invalid in ({"name": "  "}, {"name": 1}):
                     with self.assertRaises(HTTPException) as error:
                         asyncio.run(service.update_agent_pane("codex", options | invalid))
                     self.assertEqual(error.exception.status_code, 400)
                     self.assertEqual(data.read_text(encoding="utf-8"), original)
                     self.assertIs(pane.definition, definition)
                 asyncio.run(service.update_agent_pane("codex", options))
-                self.assertEqual(pane_launch_command(pane.definition), (["codex.exe"], str(target)))
-                self.assertTrue(starts_automatically(pane.definition))
+                self.assertEqual(pane.definition["cwd"], str(root))
+                self.assertFalse(starts_automatically(pane.definition))
