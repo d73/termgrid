@@ -4,7 +4,7 @@ import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
 import { MAX_AGENT_NAME, suggestAgentName } from './agent-name.js';
-import { paneChoices } from './pane-options.js';
+import { agentLabel, paneChoices } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
 import { installSelectionCopy } from './selection-copy.js';
 import { preferences, validatePreferences } from './settings-preferences.js';
@@ -117,7 +117,7 @@ function activateNewWorkspace(space) {
   }
 }
 function removePaneFromWorkspace(space, id) { space.layout = removeRetiled(space.layout, id); space.maximized = null; }
-function paneName(pane) { return pane.agentName || pane.title; }
+function paneName(pane) { return pane.displayName || pane.agentName || pane.title; }
 function selectWorkspace(index) {
   revealedWorkspaceId = null; editingWorkspaceId = null;
   selected = index;
@@ -729,14 +729,87 @@ function pointerDrag(event, pane, tile, head) {
   window.addEventListener('blur', cancel);
 }
 
+function paneDialogField(body, labelText, node) {
+  const label = document.createElement('label'); label.textContent = labelText;
+  node.setAttribute('aria-label', labelText); label.append(node); body.append(label); return node;
+}
+
+function addAutoStartField(body, checked) {
+  const label = document.createElement('label'); label.className = 'shell-autostart';
+  const input = document.createElement('input'); input.type = 'checkbox'; input.checked = checked;
+  label.append(input, document.createTextNode(' Start automatically when TermGrid starts')); body.append(label);
+  return input;
+}
+
+function submitPaneDialogOnEnter(form, confirm) {
+  const listener = event => {
+    if (event.key !== 'Enter' || event.isComposing || event.target.tagName === 'BUTTON') return;
+    event.preventDefault();
+    if (!confirm.disabled) form.requestSubmit(confirm);
+  };
+  form.addEventListener('keydown', listener);
+  return () => form.removeEventListener('keydown', listener);
+}
+
+function refreshPaneTitle(pane) {
+  const tile = tiles.get(pane.id);
+  if (!tile) return;
+  tile.querySelector('.tile-title').textContent = paneName(pane);
+  tile.querySelector('.tile-head').setAttribute('aria-label', `${paneName(pane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
+}
+
+function agentSettingsDialog(pane) {
+  dialog.querySelector('.dialog-title').textContent = 'Configure agent pane';
+  const body = dialog.querySelector('.dialog-body');
+  body.replaceChildren();
+  body.className = 'dialog-body agent-fields';
+  const name = paneDialogField(body, 'Pane name', document.createElement('input'));
+  name.required = true;
+  name.maxLength = 80;
+  name.value = paneName(pane);
+  const agent = paneDialogField(body, 'AI Agent', document.createElement('input'));
+  agent.value = agentLabel(pane.role);
+  agent.readOnly = true;
+  const cwd = paneDialogField(body, 'Working directory', document.createElement('input'));
+  cwd.required = true;
+  cwd.value = pane.agentConfig.cwd;
+  const autoStart = addAutoStartField(body, pane.agentConfig.autoStart);
+  const hint = document.createElement('small');
+  hint.textContent = 'Working directory changes take effect the next time this pane starts.';
+  body.append(hint);
+
+  const form = dialog.querySelector('form');
+  const confirm = dialog.querySelector('[value="confirm"]');
+  confirm.textContent = 'Save';
+  const removeEnterListener = submitPaneDialogOnEnter(form, confirm);
+  dialog.returnValue = '';
+  dialog.addEventListener('close', async () => {
+    removeEnterListener();
+    confirm.textContent = 'Confirm';
+    body.className = 'dialog-body';
+    if (dialog.returnValue !== 'confirm') return;
+    try {
+      const updated = await transport.updateAgent(pane.id, {
+        name: name.value.trim(), cwd: cwd.value, autoStart: autoStart.checked,
+      });
+      pane.displayName = updated.pane.displayName;
+      pane.agentConfig = updated.pane.agentConfig;
+      refreshPaneTitle(pane);
+      showNotice('Agent pane settings saved.');
+    } catch (error) {
+      showNotice(error.message || 'Could not save agent pane settings. Try again. (E_PANE_UPDATE)');
+    }
+  }, { once: true });
+  dialog.showModal();
+  name.focus();
+  name.select();
+}
+
 function shellDialog(targetWorkspace, editedPane = null, initialShell = null, other = false) {
     other = other || editedPane?.shellConfig?.other === true;
     dialog.querySelector('.dialog-title').textContent = other ? (editedPane ? 'Configure Other pane' : 'Add Other pane') : (editedPane ? 'Configure terminal pane' : 'Add terminal pane');
     const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
-    const field = (labelText, node) => {
-      const label = document.createElement('label'); label.textContent = labelText;
-      node.setAttribute('aria-label', labelText); label.append(node); body.append(label); return node;
-    };
+    const field = (labelText, node) => paneDialogField(body, labelText, node);
     const name = field(other ? 'Name' : 'Pane name', document.createElement('input')); name.required = true; name.maxLength = 80; name.value = editedPane?.title || '';
     const shell = field('Shell', document.createElement('select')); shell.required = true;
     if (other) shell.parentElement.hidden = true;
@@ -757,10 +830,8 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
     shell.addEventListener('change', () => { if (!nameEdited) suggestName(); });
     const cwd = field('Working directory', document.createElement('input')); cwd.required = true; cwd.value = editedPane?.shellConfig?.cwd || (other ? state.currentCwd : state.defaultCwd) || '';
     const command = field(other ? 'Startup command (required)' : 'Startup command (optional)', document.createElement('input')); command.maxLength = 8192; command.required = other; command.value = editedPane?.shellConfig?.command || '';
-    const autoLabel = document.createElement('label'); autoLabel.className = 'shell-autostart';
-    const autoStart = document.createElement('input'); autoStart.type = 'checkbox'; autoStart.checked = editedPane?.shellConfig?.autoStart === true;
-    autoLabel.append(autoStart, document.createTextNode(' Start automatically when TermGrid starts')); body.append(autoLabel);
-    if (other) autoLabel.hidden = true;
+    const autoStart = addAutoStartField(body, editedPane?.shellConfig?.autoStart === true);
+    if (other) autoStart.parentElement.hidden = true;
     const adminLabel = document.createElement('label'); adminLabel.className = 'shell-autostart';
     const elevated = document.createElement('input'); elevated.type = 'checkbox'; elevated.checked = editedPane?.shellConfig?.elevated === true;
     adminLabel.append(elevated, document.createTextNode(' Run as administrator '), svgIcon('shield')); body.append(adminLabel); adminLabel.hidden = other;
@@ -777,26 +848,17 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
     if (!shell.options.length) { const error = document.createElement('p'); error.textContent = 'No supported shell was found. Install Command Prompt or PowerShell and restart.'; body.append(error); }
     if (editedPane) { const hint = document.createElement('small'); hint.textContent = 'Changes apply when this pane is next started.'; body.append(hint); }
     const form = dialog.querySelector('form');
-    const submitOnEnter = event => {
-      if (event.key !== 'Enter' || event.isComposing || event.target.tagName === 'BUTTON') return;
-      event.preventDefault();
-      if (!confirm.disabled) form.requestSubmit(confirm);
-    };
-    form.addEventListener('keydown', submitOnEnter);
+    const removeEnterListener = submitPaneDialogOnEnter(form, confirm);
     const validate = event => { if (event.submitter?.value === 'confirm' && (!name.value.trim() || !name.reportValidity() || !cwd.reportValidity() || (other && !command.value.trim()) || !command.reportValidity())) event.preventDefault(); };
     form.addEventListener('submit', validate); dialog.returnValue = '';
     dialog.addEventListener('close', async () => {
-      form.removeEventListener('submit', validate); form.removeEventListener('keydown', submitOnEnter); const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
+      form.removeEventListener('submit', validate); removeEnterListener(); const result = dialog.returnValue; confirm.textContent = 'Confirm'; confirm.disabled = false; body.className = 'dialog-body';
       try {
         if (result !== 'confirm') return;
         const options = { name: name.value.trim(), shell: shell.value, cwd: cwd.value, command: command.value, autoStart: autoStart.checked, elevated: !other && elevated.checked, other };
         if (editedPane) {
           const updated = await transport.updateShell(editedPane.id, options); Object.assign(editedPane, updated.pane);
-          const tile = tiles.get(editedPane.id);
-          if (tile) {
-            tile.querySelector('.tile-title').textContent = paneName(editedPane);
-            tile.querySelector('.tile-head').setAttribute('aria-label', `${paneName(editedPane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
-          }
+          refreshPaneTitle(editedPane);
           render(); showNotice('Saved. Changes take effect the next time this pane starts.'); return;
         }
         const created = await transport.createShell(options);
@@ -827,7 +889,7 @@ function tileFor(pane) {
   const icon = role ? agentBadge(role) : document.createElement('span');
   if (role) {
     icon.classList.add('tile-agent-badge');
-    icon.dataset.tooltip = ({ claude: 'Claude', antigravity: 'Agy', codex: 'Codex' })[role];
+    icon.dataset.tooltip = agentLabel(role);
     icon.setAttribute('aria-label', icon.dataset.tooltip);
     icon.setAttribute('role', 'img');
   } else {
@@ -845,6 +907,7 @@ function tileFor(pane) {
   }
   head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
   if (pane.role === 'shell' && pane.shellConfig) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), pane)));
+  else if (pane.agentConfig) head.append(button('Configure pane', 'settings', () => agentSettingsDialog(pane)));
   if (pane.status === 'running') {
     head.append(button('Restart pane', 'restart', () => confirmRestart(pane)));
   } else if (pane.status !== 'starting') {

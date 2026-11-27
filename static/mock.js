@@ -36,7 +36,11 @@ export class MockTransport {
   }
   async action() { return true; }
   async createPane(role, name) {
-    return { pane: { id: `agent-${name}`, title: name, agentName: name, role, status: 'stopped' } };
+    return { pane: { id: `agent-${name}`, title: name, agentName: name, role, status: 'stopped',
+      agentConfig: { cwd: mockBootstrap.defaultCwd, autoStart: true } } };
+  }
+  async updateAgent(id, { name, cwd, autoStart }) {
+    return { pane: { id, displayName: name, agentConfig: { cwd, autoStart } } };
   }
   async createShell(options) {
     return { pane: { id: `shell-${crypto.randomUUID()}`, title: options.name, role: 'shell', status: 'stopped', shellConfig: options } };

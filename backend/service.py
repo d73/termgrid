@@ -20,10 +20,11 @@ from fastapi.staticfiles import StaticFiles
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
 from backend.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
-from backend.panes import Pane, enqueue_client, starts_automatically
+from backend.panes import AGENT_ROLES, Pane, agent_working_directory, enqueue_client, starts_automatically
 from backend.paths import app_root
 from backend.config_defaults import configured_port, load_defaults, profile_defaults, resolve_app_path
 from backend.support_services import start_support_services
+from backend.state_io import write_state
 from backend.tickets import Tickets
 
 ROOT = app_root()
@@ -103,6 +104,14 @@ def load_panes():
     return validate_panes(value)
 
 
+def valid_pane_name(name):
+    return isinstance(name, str) and bool(name.strip()) and len(name) <= 80 and all(ord(c) >= 32 for c in name)
+
+
+def valid_working_directory(cwd):
+    return isinstance(cwd, str) and bool(cwd.strip()) and len(cwd) <= 4096 and "\x00" not in cwd
+
+
 def validate_panes(value):
     if not isinstance(value, list) or len(value) > 32:
         raise ValueError("panes.json must be a list of at most 32 panes")
@@ -129,6 +138,17 @@ def validate_panes(value):
             raise ValueError("ptyBridge must be a boolean")
         if "autoStart" in pane and type(pane["autoStart"]) is not bool:
             raise ValueError("autoStart must be a boolean")
+        if "agentOverrides" in pane:
+            overrides = pane["agentOverrides"]
+            if (
+                pane["role"] not in AGENT_ROLES
+                or not isinstance(overrides, dict)
+                or overrides.keys() - {"displayName", "cwd", "autoStart"}
+                or ("displayName" in overrides and not valid_pane_name(overrides["displayName"]))
+                or ("cwd" in overrides and not valid_working_directory(overrides["cwd"]))
+                or ("autoStart" in overrides and type(overrides["autoStart"]) is not bool)
+            ):
+                raise ValueError("invalid agent pane overrides")
         if "elevated" in pane and (type(pane["elevated"]) is not bool or (pane["elevated"] and (pane.get("role") != "shell" or pane.get("other") is True or pane.get("configuredShell") is True or pane.get("shellType") not in ("cmd", "powershell")))):
             raise ValueError("elevated must be a boolean for a terminal shell")
         if "injectDelay" in pane and (
@@ -193,6 +213,9 @@ async def start_pane(pane):
     cwd = pane.definition.get('cwd')
     if cwd is not None and not Path(cwd).is_dir():
         raise RuntimeError(f"Working directory does not exist: {Path(cwd).resolve()}")
+    override_cwd = pane.definition.get("agentOverrides", {}).get("cwd")
+    if override_cwd is not None and not Path(override_cwd).is_dir():
+        raise RuntimeError(f"Working directory does not exist: {override_cwd}")
     shell_type = pane.definition.get("shellType")
     if pane.definition.get("role") == "shell" and shell_type and not pane.definition.get("configuredShell"):
         shell = next((item for item in available_shells() if item["id"] == shell_type), None)
@@ -497,7 +520,7 @@ async def create_shell_pane(body, pane_id=None):
         raise HTTPException(400, "Invalid administrator setting")
     if other and (shell_id != "cmd" or not isinstance(command, str) or not command.strip()):
         raise HTTPException(400, "Other panes require a startup command and Command Prompt")
-    if not isinstance(name, str) or not name.strip() or len(name) > 80 or any(ord(c) < 32 for c in name):
+    if not valid_pane_name(name):
         raise HTTPException(400, "Enter a pane name of at most 80 characters")
     if not isinstance(cwd, str) or len(cwd) > 4096 or "\x00" in cwd or not Path(cwd).is_dir():
         raise HTTPException(400, "Choose an existing working directory")
@@ -569,7 +592,7 @@ async def create_agent_pane(body: dict):
     if body.get("kind") == "shell":
         return await create_shell_pane(body)
     role, name = body.get("role"), body.get("name")
-    if role not in ("claude", "antigravity", "codex"):
+    if role not in AGENT_ROLES:
         raise HTTPException(400, "Choose Claude, Agy or Codex")
     if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?", name) or name in ("system", "user"):
         raise HTTPException(400, "Name must be 1–40 lowercase letters or digits with internal hyphens")
@@ -617,6 +640,56 @@ async def create_agent_pane(body: dict):
 @app.put("/api/panes/{pane_id}")
 async def update_shell_pane(pane_id: str, body: dict):
     return await create_shell_pane(body, pane_id)
+
+
+@app.put("/api/panes/{pane_id}/agent-settings")
+async def update_agent_pane(pane_id: str, body: dict):
+    pane = PANES.get(pane_id)
+    if pane is None or pane.definition["role"] not in AGENT_ROLES:
+        raise HTTPException(404, "Unknown agent pane")
+    if pane.input_gate.locked():
+        raise HTTPException(409, "Pane is busy; retry after the current operation")
+    name, cwd, auto_start = body.get("name"), body.get("cwd"), body.get("autoStart")
+    if not valid_pane_name(name):
+        raise HTTPException(400, "Enter a pane name of at most 80 characters")
+    if not valid_working_directory(cwd):
+        raise HTTPException(400, "Choose an existing working directory")
+    if type(auto_start) is not bool:
+        raise HTTPException(400, "Invalid auto-start setting")
+    current = pane.snapshot()
+    if cwd != current["agentConfig"]["cwd"]:
+        try:
+            if not Path(cwd).is_dir():
+                raise HTTPException(400, "Choose an existing working directory")
+            cwd = str(Path(cwd).resolve())
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(400, "Choose an existing working directory") from exc
+
+    path = DATA / "panes.json"
+    try:
+        definitions = json.loads(path.read_text(encoding="utf-8"))
+        load_panes()
+        definition = next((item for item in definitions if item["id"] == pane_id), None)
+        if definition is None or definition["role"] != pane.definition["role"]:
+            raise HTTPException(404, "Unknown agent pane")
+        runtime = {**pane.definition}
+        runtime.pop("agentOverrides", None)
+        defaults = {
+            "displayName": current.get("agentName") or current["title"],
+            "cwd": agent_working_directory(runtime),
+            "autoStart": starts_automatically(runtime),
+        }
+        changes = {"displayName": name.strip(), "cwd": cwd, "autoStart": auto_start}
+        overrides = {key: value for key, value in changes.items() if value != defaults[key]}
+        if overrides:
+            definition["agentOverrides"] = runtime["agentOverrides"] = overrides
+        else:
+            definition.pop("agentOverrides", None)
+        write_state(path, definitions)
+        pane.definition = runtime
+        return {"pane": pane.snapshot()}
+    except (OSError, ValueError) as exc:
+        raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
 
 
 @app.post("/api/panes/{pane_id}/{action}")

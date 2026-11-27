@@ -19,9 +19,12 @@ try:
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
-        assert page.get_by_label('Shell').locator('option').count() == 2
+        page.get_by_role('button', name='Create PowerShell pane').click()
+        shell = page.get_by_label('Shell')
+        shell.wait_for()
+        assert shell.locator('option').count() == 2
         page.get_by_label('Pane name').fill('Build console')
-        page.get_by_label('Shell').select_option('powershell')
+        assert shell.input_value() == 'powershell'
         page.get_by_label('Startup command (optional)').fill('Get-Location')
         assert not page.get_by_label('Start automatically when TermGrid starts').is_checked()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
