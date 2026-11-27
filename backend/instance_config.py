@@ -85,7 +85,7 @@ def expand_config(config):
                 spec = {'title': 'cmd' if shell == 'cmd' else 'PowerShell',
                         'role': 'shell', 'shellType': shell, 'startupCommand': '',
                         'executable': selected['executable'], 'args': selected['args'],
-                        'configuredShell': True, 'startSupportServices': shell == 'cmd' and config.get('profile') == 'ai', **spec}
+                        'configuredShell': True, **spec}
             installed = spec.pop('installed_agent', None)
             if installed is not None:
                 if installed not in defaults['installed_agents']:

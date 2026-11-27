@@ -23,7 +23,6 @@ from backend.default_panes import ensure_default_panes, resolve_portable_panes, 
 from backend.panes import AGENT_ROLES, Pane, agent_working_directory, enqueue_client, starts_automatically
 from backend.paths import app_root
 from backend.config_defaults import configured_port, load_defaults, profile_defaults, resolve_app_path
-from backend.support_services import start_support_services
 from backend.state_io import write_state
 from backend.tickets import Tickets
 
@@ -40,7 +39,6 @@ SHUTDOWN = None
 CONTROL_TOKEN = None
 SETTINGS_NOTICE = None
 STARTUP_NOTICES = []
-SUPPORT_TASKS = set()
 DEFAULT_SETTINGS = {"version": 1, "workspaces": [], "activeWorkspaceId": None, **load_defaults()["settings"]}
 
 
@@ -155,8 +153,6 @@ def validate_panes(value):
             type(pane["injectDelay"]) not in (int, float) or not 0.5 <= pane["injectDelay"] <= 10
         ):
             raise ValueError("injectDelay must be a number between 0.5 and 10 seconds")
-        if "startSupportServices" in pane and type(pane["startSupportServices"]) is not bool:
-            raise ValueError("startSupportServices must be a boolean")
         prepend = pane.get("pathPrepend", [])
         if not isinstance(prepend, list) or any(
             not isinstance(item, str) or not item or "\x00" in item or os.pathsep in item for item in prepend
@@ -197,15 +193,6 @@ async def cleanup_completed_start(pane, process, bridge):
                 await pane.bridge.close()
                 pane.bridge = None
                 pane.bridge_env = {}
-
-
-def support_task_done(task):
-    SUPPORT_TASKS.discard(task)
-    if not task.cancelled():
-        try:
-            task.result()
-        except Exception:
-            logging.getLogger(__name__).exception("Launcher support services could not be started")
 
 
 async def start_pane(pane):
@@ -289,13 +276,6 @@ async def start_pane(pane):
     worker.add_done_callback(lambda task: None if task.cancelled() else task.exception())
     try:
         await asyncio.shield(worker)
-        if (
-            started
-            and pane.definition.get("startSupportServices", False) is True
-        ):
-            task = asyncio.create_task(asyncio.to_thread(start_support_services))
-            SUPPORT_TASKS.add(task)
-            task.add_done_callback(support_task_done)
     except asyncio.CancelledError:
         cancelled.set()
         if worker.done() and started:

@@ -42,15 +42,6 @@ window focus. If setup fails, inspect `data/setup.log`; a missing bootstrap Pyth
 is recorded in `data/launcher.log`. An existing incomplete environment is never
 replaced automatically. Agent panes require the updated sibling agentchattr bridge
 files and its running server.
-When a pane with `startSupportServices` enabled starts, it also starts the existing localhost dashboard
-and IB Gateway tray helper if available. It does not open a browser, start Gateway,
-or sign in. These independent services stay running after termgrid closes. The
-dashboard keeps its own network configuration. The configured AI cmd pane enables these
-startup tasks by default. The helper looks for
-`AutoHotkey64.exe` on PATH, then falls back to `C:\Apps\AutoHotkey\v2\AutoHotkey64.exe`.
-Set `TERMGRID_AHK_EXE` to choose another executable. Missing components or
-an unrecognized dashboard port are reported in `data/termgrid.log`. Dashboard
-startup output and Gateway tray script errors go to `data/launcher-support.log`.
 `stop.bat` and `stop.bat --config ai.json` control their respective instances and refuse to stop running panes; add `--force` to stop them. The control
 scripts stop only a server that proves ownership using its per-instance control file.
 

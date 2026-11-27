@@ -14,7 +14,6 @@ class PortableHelpersTest(unittest.TestCase):
             self.assertFalse((bundle / "restart-ai.bat").exists())
             for name in ('generic.json', 'ai.json', 'default-configs.json'):
                 self.assertTrue((bundle / name).exists())
-            self.assertTrue((bundle / "scripts" / "launch" / "background-ahk-errors.ahk").is_file())
             for name in ("start.bat", "stop.bat"):
                 script = (bundle / name).read_text()
                 self.assertIn("--config", script)

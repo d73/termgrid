@@ -28,7 +28,6 @@ def make_default_panes(project_root, env=None):
             "command": [console, "/d", "/q", "/k"],
             "cwd": str(project_root.parent),
             "autoStart": True,
-            "startSupportServices": True,
         }
     ]
     for pane_id, title, role, name in [
@@ -68,7 +67,6 @@ def portable_default_panes():
             "command": ["${SYSTEMROOT}/System32/cmd.exe", "/d", "/q", "/k"],
             "cwd": "${WORKSPACE}",
             "autoStart": True,
-            "startSupportServices": True,
         }
     ]
     for pane_id, title, role, name in [
