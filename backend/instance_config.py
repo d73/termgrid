@@ -259,6 +259,7 @@ def apply_instance_config(path, data, root, portable=False):
         validate_panes(merged)
     spaces = settings.setdefault('workspaces', [])
     declared_names = set()
+    replaced_names = set()
     for spec in workspaces:
         if not isinstance(spec, dict) or not isinstance(spec.get('name'), str) or not spec['name'].strip() or not isinstance(spec.get('layout'), dict):
             raise ValueError('Invalid configured workspace')
@@ -266,9 +267,19 @@ def apply_instance_config(path, data, root, portable=False):
         if name in declared_names:
             raise ValueError(f'Duplicate configured workspace: {name}')
         declared_names.add(name)
-        matches = [s for s in spaces if s.get('name') == name]
-        if len(matches) > 1:
-            raise ValueError(f'Ambiguous existing workspace: {name}')
+        replaces = spec.get('replaces', [])
+        if not isinstance(replaces, list) or not all(isinstance(old, str) and old.strip() for old in replaces):
+            raise ValueError(f'Invalid replaced workspace names for {name}')
+        for old in replaces:
+            if old in replaced_names:
+                raise ValueError(f'Workspace replaced more than once: {old}')
+            replaced_names.add(old)
+        matches = []
+        for saved_name in [name, *replaces]:
+            saved = [s for s in spaces if s.get('name') == saved_name]
+            if len(saved) > 1:
+                raise ValueError(f'Ambiguous existing workspace: {saved_name}')
+            matches.extend(saved)
         space = matches[0] if matches else {'id': str(uuid.uuid4()), 'name': name, 'layout': {}}
         layout = {}
         for key, rect in spec['layout'].items():
@@ -277,12 +288,19 @@ def apply_instance_config(path, data, root, portable=False):
             if rect['x'] < 0 or rect['y'] < 0 or rect['w'] <= 0 or rect['h'] <= 0 or rect['x'] + rect['w'] > 12:
                 raise ValueError(f'Out-of-bounds layout for {key}')
             layout[id_map[key]] = rect
-        extras = {key: rect for key, rect in space.get('layout', {}).items() if key not in id_map.values()}
-        if extras:
-            spaces.append({'id': str(uuid.uuid4()), 'name': f'{name} (preserved)', 'layout': extras})
+        for saved in matches:
+            extras = {key: rect for key, rect in saved.get('layout', {}).items() if key not in id_map.values()}
+            if extras:
+                spaces.append({'id': str(uuid.uuid4()), 'name': f"{saved['name']} (preserved)", 'layout': extras})
+        for retired in matches[1:]:
+            spaces.remove(retired)
+            if settings.get('activeWorkspaceId') == retired['id']:
+                settings['activeWorkspaceId'] = space['id']
         space.update(name=name, layout=layout, maximized=None)
         if not matches:
             spaces.append(space)
+    if declared_names & replaced_names:
+        raise ValueError('A configured workspace cannot also be replaced')
     # Configured workspaces are ordered as declared; retain unrelated tabs afterwards.
     order = {spec['name']: index for index, spec in enumerate(workspaces)}
     spaces.sort(key=lambda space: order.get(space.get('name'), len(order)))

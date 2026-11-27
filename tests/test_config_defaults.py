@@ -50,7 +50,7 @@ class ConfigDefaultsTests(unittest.TestCase):
             self.assertEqual(first, {p.name: p.read_bytes() for p in data.iterdir()})
             panes = json.loads((data / 'panes.json').read_text())
             self.assertEqual(len(panes), 12)
-            self.assertEqual(len(json.loads((data / 'settings.json').read_text())['workspaces']), 4)
+            self.assertEqual(len(json.loads((data / 'settings.json').read_text())['workspaces']), 3)
 
     def test_old_config_fields_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

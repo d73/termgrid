@@ -37,7 +37,7 @@ Browser (PC/laptop)                         termgrid server (Python, 127.0.0.1:8
 
 ## 3. Grid behavior (same feel as stocks-dashboard)
 
-- **Workspace tabs** (inside the app; the browser itself shows none): each tab is its own grid. The generic profile starts with an empty workspace; the AI profile declares Consoles, Orchestrators and worker workspaces in `ai.json`. Tabs can be renamed, added, reordered by drag, and removed (a tab with running panes asks first). Moving a tile between tabs: drag it onto a tab header. Each tab has its own saved layout. Terminals in hidden tabs keep running and keep buffering output.
+- **Workspace tabs** (inside the app; the browser itself shows none): each tab is its own grid. The generic profile starts with an empty workspace; `ai.json` starts with Consoles, Orchestrators and Codex. The Codex tab holds c1–c8 in a four-column, two-row grid and replaces the two former Codex Workers tabs. Tabs can be renamed, added, reordered by drag, and removed (a tab with running panes asks first). Moving a tile between tabs: drag it onto a tab header. Each tab has its own saved layout. Terminals in hidden tabs keep running and keep buffering output.
 - Default 2x2 layout matches ConsoleZ's approved order (Claude and Agy on top, Codex below).
 - **Drag:** the whole header is the handle. The drop target highlights; tiles swap or insert (snap to a 12-column grid, row height 40 px). Dragging past the window edge does **not** close a pane (unlike chart removal: closing a live agent is destructive); closing is an explicit ✕ with a confirm.
 - **Resize:** edge and corner handles, minimum tile 20 cols x 6 rows; the grid reflows without overlapping.
