@@ -47,7 +47,7 @@ console.log(JSON.stringify(result));'''
             self.assertEqual(codex['command'][0], str(ROOT / '_bootstrap' / 'python.exe'))
             self.assertEqual(codex['command'][1], str(ROOT / '_bootstrap' / 'wrapper_runner.py'))
 
-    def test_ai_config_replaces_saved_worker_tabs_and_preserves_custom_panes(self):
+    def test_ai_config_preserves_existing_worker_tabs_and_custom_panes(self):
         config = ROOT / 'ai.json'
         workers = [f'c{i}' for i in range(1, 9)]
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
@@ -59,22 +59,25 @@ console.log(JSON.stringify(result));'''
             apply_instance_config(config, data, ROOT)
             fresh = json.loads(settings_path.read_text(encoding='utf-8'))
             self.assertEqual([s['name'] for s in fresh['workspaces']], ['Consoles', 'Orchestrators', 'Codex'])
+            self.assertEqual(fresh['workspaces'][1]['layout'], auto_tile(['claude', 'agy', 'codex']))
             self.assertEqual(fresh['workspaces'][2]['layout'], auto_tile(workers))
 
             custom = auto_tile(['custom'])
-            settings_path.write_text(json.dumps({'activeWorkspaceId': 'second', 'workspaces': [
+            existing_tabs = [
                 {'id': 'first', 'name': 'Codex Workers 1', 'layout': auto_tile(workers[:4])},
                 {'id': 'second', 'name': 'Codex Workers 2', 'layout': {**auto_tile(workers[4:]), **custom}},
                 {'id': 'notes', 'name': 'Notes', 'layout': {}},
-            ]}), encoding='utf-8')
+            ]
+            settings_path.write_text(json.dumps({'activeWorkspaceId': 'second', 'workspaces': existing_tabs}),
+                                     encoding='utf-8')
             apply_instance_config(config, data, ROOT)
             saved = json.loads(settings_path.read_text(encoding='utf-8'))
             self.assertEqual([s['name'] for s in saved['workspaces']], [
-                'Consoles', 'Orchestrators', 'Codex', 'Notes', 'Codex Workers 2 (preserved)',
+                'Consoles', 'Orchestrators', 'Codex', 'Codex Workers 1', 'Codex Workers 2', 'Notes',
             ])
-            self.assertEqual(saved['activeWorkspaceId'], 'first')
+            self.assertEqual(saved['activeWorkspaceId'], 'second')
             self.assertEqual(saved['workspaces'][2]['layout'], auto_tile(workers))
-            self.assertEqual(saved['workspaces'][4]['layout'], custom)
+            self.assertEqual(saved['workspaces'][3:], existing_tabs)
 
             apply_instance_config(config, data, ROOT)
             self.assertEqual(json.loads(settings_path.read_text(encoding='utf-8')), saved)
