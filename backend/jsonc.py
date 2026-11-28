@@ -130,15 +130,11 @@ def child(node, key):
     return node
 
 
-def identity(value):
-    if isinstance(value, dict):
-        for field in ("id", "workspace", "name", "template"):
-            if isinstance(value.get(field), str):
-                return field, value[field]
+def identity(_, value):
     return type(value).__name__, json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def patch(document, updated):
+def patch(document, updated, *, array_identity=identity):
     """Edit only changed tokens. Keep comments and spacing around retained entries."""
     source = document.source
     newline = "\r\n" if "\r\n" in source else "\n"
@@ -175,24 +171,27 @@ def patch(document, updated):
         else:
             edits.append((closing, closing, " " + separator.join(values) + " "))
 
-    def visit(node, value):
+    def visit(node, value, field=None):
         original = node.children
         if isinstance(original, dict) and isinstance(value, dict):
             retained = []
             for key, entry in original.items():
                 if key in value:
                     retained.append(entry)
-                    visit(entry.node, value[key])
+                    visit(entry.node, value[key], key)
                 else:
                     remove(entry)
             added = [f"{dump(key)}: {dump(item)}" for key, item in value.items() if key not in original]
             if added:
                 insert(node, list(original.values()), added, last=retained[-1] if retained else None)
         elif isinstance(original, list) and isinstance(value, list):
-            matcher = SequenceMatcher(a=[identity(entry.node.value) for entry in original],
-                                      b=[identity(item) for item in value], autojunk=False)
+            matcher = SequenceMatcher(a=[array_identity(field, entry.node.value) for entry in original],
+                                      b=[array_identity(field, item) for item in value], autojunk=False)
+            operations = matcher.get_opcodes()
+            moved = {identity(field, entry.node.value): source[entry.node.start:entry.node.end]
+                     for op, left, right, _, _ in operations if op != "equal" for entry in original[left:right]}
             last = None
-            for op, left, right, first, stop in matcher.get_opcodes():
+            for op, left, right, first, stop in operations:
                 if op == "equal":
                     for entry, item in zip(original[left:right], value[first:stop], strict=True):
                         visit(entry.node, item)
@@ -202,7 +201,8 @@ def patch(document, updated):
                     remove(entry)
                 if first != stop:
                     anchor = original[right] if right < len(original) else None
-                    insert(node, original, [dump(item) for item in value[first:stop]], anchor=anchor, last=last)
+                    inserted = [moved.pop(identity(field, item), None) or dump(item) for item in value[first:stop]]
+                    insert(node, original, inserted, anchor=anchor, last=last)
         elif type(value) is not type(node.value) or value != node.value:
             edits.append((node.start, node.end, dump(value)))
 

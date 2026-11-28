@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from backend.jsonc import Document, Node, child, patch
+from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
@@ -107,9 +107,26 @@ def auto_tile(ids):
     return result
 
 
+def layout_identity(field, value):
+    # A rename can turn a derived ID into an explicit one. Both forms represent the same source entry.
+    if field == "workspaces" and isinstance(value, dict) and isinstance(value.get("workspace"), str):
+        entry_id = value.get("id")
+        return "workspace", entry_id if isinstance(entry_id, str) else make_id(value["workspace"], "workspace")
+    if field == "panes":
+        if isinstance(value, str):
+            return "pane", make_id(value, "pane")
+        if isinstance(value, dict):
+            if isinstance(value.get("name"), str):
+                entry_id = value.get("id")
+                return "pane", entry_id if isinstance(entry_id, str) else make_id(value["name"], "pane")
+            if isinstance(value.get("template"), str) and isinstance(value.get("names"), list):
+                return "group", value["template"]
+    return identity(field, value)
+
+
 def serialize_layout(config, updated_raw):
     """Patch the selected layout's source and validate the complete candidate before return."""
-    source = patch(config._document, updated_raw)
+    source = patch(config._document, updated_raw, array_identity=layout_identity)
     load_layout(config.path, config._catalog_override, root=config.catalog.root,
                 environ=config.catalog.environ, defaults=config._defaults, source=source)
     return source
