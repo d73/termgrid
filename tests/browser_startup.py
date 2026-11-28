@@ -23,8 +23,8 @@ const original = MockTransport.prototype.bootstrap;
 MockTransport.prototype.bootstrap = async function() {
   const data = await original.call(this);
   calls++;
-  data.panes.find(p => p.id === 'claude').status = calls < 4 ? 'starting' : 'running';
-  data.panes.find(p => p.id === 'agy').status = calls < 4 ? 'starting' : 'failed';
+  data.panes.find(p => p.id === 'planner').status = calls < 4 ? 'starting' : 'running';
+  data.panes.find(p => p.id === 'writer').status = calls < 4 ? 'starting' : 'failed';
   return data;
 };
 """
@@ -32,10 +32,10 @@ MockTransport.prototype.bootstrap = async function() {
         page.route('**/static/mock.js', mock)
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1')
         page.get_by_role('button', name='Team A').click()
-        page.locator('[data-pane="claude"] .tile-status[data-status="starting"]').wait_for()
-        page.locator('[data-pane="claude"] .tile-status[data-status="running"]').wait_for()
-        page.locator('[data-pane="agy"] .tile-status[data-status="failed"]').wait_for()
-        assert page.locator('[data-pane="agy"]').get_by_label('Start pane').count() == 1
+        page.locator('[data-pane="planner"] .tile-status[data-status="starting"]').wait_for()
+        page.locator('[data-pane="planner"] .tile-status[data-status="running"]').wait_for()
+        page.locator('[data-pane="writer"] .tile-status[data-status="failed"]').wait_for()
+        assert page.locator('[data-pane="writer"]').get_by_label('Start pane').count() == 1
         assert not errors, errors
         browser.close()
 finally:

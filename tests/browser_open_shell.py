@@ -20,26 +20,26 @@ try:
         page.get_by_role('button', name='Add pane', exact=True).click()
         assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
         assert page.get_by_role('button', name='Create Other pane').count() == 1
-        assert page.locator('.shell-picker button').all_text_contents() == ['Command Prompt']
-        assert page.get_by_role('button', name='Create PowerShell pane').count() == 0
-        assert page.get_by_role('radio', name='Codex').count() == 1
+        assert page.locator('.shell-picker button').all_text_contents() == ['Command Prompt', 'PowerShell']
+        assert page.get_by_role('button', name='Create PowerShell pane').count() == 1
+        assert page.get_by_role('radio', name='Builder').count() == 1
         page.get_by_role('button', name='Create Other pane').click()
         assert page.get_by_label('Working directory').input_value() == r'C:\Projects'
         assert page.get_by_label('Startup command (required)').get_attribute('required') is not None
         page.get_by_label('Name', exact=True).fill('Build')
-        page.get_by_role('button', name='Create & start').click()
+        page.get_by_role('button', name='Create', exact=True).click()
         assert page.locator('.dialog').evaluate('(el) => el.open')
         page.get_by_label('Startup command (required)').fill('echo hello')
-        page.get_by_role('button', name='Create & start').click()
+        page.get_by_role('button', name='Create', exact=True).click()
         page.locator('.tile-title').get_by_text('Build', exact=True).wait_for()
-        page.locator('.tile', has=page.locator('.tile-title', has_text='Build')).get_by_label('Configure pane').click()
+        page.locator('.tile', has=page.get_by_text('Build', exact=True)).get_by_label('Configure pane').click()
         assert page.get_by_label('Startup command (required)').input_value() == 'echo hello'
         page.locator('.dialog button[value=cancel]').click()
         page.get_by_role('button', name='Add pane', exact=True).click()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         page.get_by_role('button', name='Create Command Prompt pane').click()
-        assert page.get_by_label('Shell').input_value() == 'cmd'
+        assert page.get_by_label('Shell', exact=True).input_value() == 'cmd'
         assert not page.get_by_label('Run as administrator').is_checked()
         assert page.locator('.admin-warning').is_hidden()
         assert page.get_by_label('Pane name').evaluate('el => document.activeElement === el')
@@ -58,18 +58,18 @@ try:
         page.locator('.dialog button[value=cancel]').click()
         page.wait_for_timeout(100)
         assert page.get_by_role('button', name='cmd', exact=True).count() == 0
-        page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'shell', shell: 'cmd'}}))")
-        assert page.get_by_label('Shell').input_value() == 'cmd'
+        page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: 'cmd'}))")
+        assert page.get_by_label('Shell', exact=True).input_value() == 'cmd'
         suggested = page.get_by_label('Pane name').input_value()
         assert suggested
         page.get_by_label('Pane name').press('Enter')
         page.locator('.tile-title').get_by_text(suggested, exact=True).wait_for()
-        page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'agent', role: 'codex'}}))")
-        assert page.get_by_role('radio', name='Codex').get_attribute('aria-checked') == 'true'
+        page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: 'builder'}))")
+        assert page.get_by_role('radio', name='Builder').get_attribute('aria-checked') == 'true'
         page.locator('.dialog button[value=cancel]').click()
         page.wait_for_timeout(100)
         page.evaluate("async () => { const {MockTransport} = await import('/static/mock.js'); MockTransport.prototype.action = async () => { throw new Error('Administrator permission was declined'); }; }")
-        page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: {kind: 'shell', shell: 'cmd'}}))")
+        page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: 'cmd'}))")
         page.get_by_label('Pane name').fill('Denied admin')
         page.get_by_label('Run as administrator').check()
         page.get_by_label('Pane name').press('Enter')
@@ -77,16 +77,17 @@ try:
         denied.wait_for()
         assert denied.locator('.tile-status').get_attribute('data-status') == 'stopped'
         assert denied.locator('.admin-badge').count() == 0
+        denied.get_by_role('button', name='Start pane').click()
         assert page.get_by_text('Administrator permission was declined').is_visible()
         assert not errors, errors
-        # A real transport gets a fresh server snapshot each time the picker opens.
+        # An available catalog recipe is selectable regardless of a running instance.
         page.close()
         page = browser.new_page(viewport={'width': 1280, 'height': 760})
         state = {'status': 'running'}
         def handle(route):
             if route.request.url.endswith('/api/bootstrap'):
                 route.fulfill(json={'sessionToken': 'test', 'profile': 'ai', 'defaultCwd': str(root),
-                                    'shells': [{'id': 'cmd', 'label': 'Command Prompt'}],
+                                    'revision': 'one', 'catalog': [{'id': 'cmd', 'label': 'Command Prompt', 'kind': 'shell', 'configurable': True}],
                                     'panes': [{'id': 'cmd', 'title': 'cmd', 'role': 'shell', 'shellType': 'cmd', 'status': state['status']}],
                                     'settings': {'workspaces': [{'id': 'one', 'name': 'Workspace', 'layout': {}}]}})
             elif route.request.url.endswith('/api/ws-ticket'):
@@ -99,7 +100,7 @@ try:
         state['status'] = 'stopped'
         page.get_by_role('button', name='Add pane', exact=True).click()
         page.locator('.dialog[open]').wait_for()
-        assert page.get_by_role('button', name='Create Command Prompt pane').count() == 0
+        assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
         page.locator('.dialog button[value=cancel]').click()
         state['status'] = 'running'
         page.get_by_role('button', name='Add pane', exact=True).click()
@@ -113,6 +114,6 @@ try:
         page.get_by_role('button', name='Create Other pane').click()
         page.get_by_label('Startup command (required)').wait_for()
         browser.close()
-        print('PASS: running shell choice, independent pane and launchpad preselection')
+        print('PASS: catalog shell choice, independent pane and launchpad preselection')
 finally:
     server.shutdown()
