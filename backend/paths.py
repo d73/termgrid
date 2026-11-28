@@ -10,6 +10,7 @@ from pathlib import Path
 
 APP_NAME = "termgrid"
 ENV_PREFIX = APP_NAME.upper()  # TERMGRID_PORT, TERMGRID_DATA_DIR, ...
+DATA_LOCK_NAME = f".{APP_NAME}-instance.lock"
 
 
 def app_root() -> Path:

@@ -3,6 +3,11 @@
 import sys
 import os
 
+if sys.argv[1:] == ["--validate"]:
+    from backend.launch_entry import main
+
+    raise SystemExit(main(["--validate"]))
+
 if len(sys.argv) > 1 and sys.argv[1] == "--elevated-helper":
     from backend.elevated_helper import main
     main(sys.argv[2:])
