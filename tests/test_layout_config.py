@@ -119,8 +119,10 @@ class LayoutConfigTests(unittest.TestCase):
 {
   "profile": "generic", // Startup profile.
   "workspaces": [
-    { "workspace": "Tools", "id": "stable", "panes": [
+    { "workspace": "Tools", // Inside the workspace.
+      "panes": [
       "fixture", // A retained pane.
+      { "name": "Individual", /* Inside the pane. */ "template": "fixture" },
       { "template": "fixture", "names": ["Old", /* Keep the group note. */ "Keep"] },
     ] },
     /* Unrelated workspace. */
@@ -134,21 +136,30 @@ class LayoutConfigTests(unittest.TestCase):
         edited = copy.deepcopy(cfg.raw)
         workspace = edited["workspaces"][0]
         workspace["workspace"] = "Renamed Tools"
-        workspace["panes"][1]["names"].remove("Old")
+        workspace["id"] = cfg.workspaces[0]["id"]
+        workspace["panes"][1].update(name="Renamed Individual", id=cfg.panes[1]["id"])
+        workspace["panes"][2]["names"].remove("Old")
         command = 'Write-Output "${env:USERNAME}"'
         workspace["panes"].append({"name": "New Name", "template": "fixture", "startupCommand": command})
         edited["settings"] = {"fontSize": 16}
         text = serialize_layout(cfg, edited)
-        for comment in ("file header", "Startup profile", "retained pane", "group note", "Unrelated workspace"):
+        for comment in ("file header", "Startup profile", "retained pane", "group note", "Unrelated workspace",
+                        "Inside the workspace", "Inside the pane"):
             self.assertIn(comment, text)
         self.assertTrue(text.startswith('\ufeff'))
         self.assertNotIn("\n", text.replace("\r\n", ""))
         reopened = self.load(source=text)
         self.assertEqual(edited, reopened.raw)
-        self.assertEqual("stable", reopened.workspaces[0]["id"])
+        self.assertEqual(cfg.workspaces[0]["id"], reopened.workspaces[0]["id"])
+        self.assertEqual(cfg.panes[1]["id"], reopened.panes[1]["id"])
         self.assertEqual(command, reopened.panes[-1]["startupCommand"])
         self.assertEqual("New Name", reopened.panes[-1]["command"][2])
         self.assertEqual(source.encode("utf-8"), self.layout.read_bytes())
+        edited["workspaces"].reverse()
+        reordered = serialize_layout(reopened, edited)
+        self.assertIn("Inside the workspace", reordered)
+        self.assertIn("Inside the pane", reordered)
+        self.assertEqual(edited, self.load(source=reordered).raw)
         workspace["panes"].append("not-a-template")
         with self.assertRaisesRegex(LayoutConfigError, "unknown pane template"):
             serialize_layout(cfg, edited)
