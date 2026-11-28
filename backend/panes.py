@@ -12,6 +12,8 @@ from pathlib import Path
 
 from backend.screen_model import ScreenModel
 
+SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
+
 def injection_delay(base, characters):
     """Allow more paste-processing time for longer prompts, with a bounded wait."""
     return base + min(8, characters / 1000)
@@ -37,9 +39,11 @@ def enqueue_client(clients, queue, item):
 class Pane:
     LIMIT = 2 * 1024 * 1024
 
-    def __init__(self, definition, loop, spawn=None):
+    def __init__(self, definition, loop, spawn=None, *, instance_id=None):
         self.definition, self.loop = definition, loop
         self.spawn = spawn
+        self.instance_id = instance_id
+        self.session_generation = None
         self.process = None
         self.status = "stopped"
         self.exit_code = None
@@ -76,12 +80,15 @@ class Pane:
                 result["shellConfig"]["other"] = True
         return result
 
-    def terminal_launch(self):
-        reserved = {"TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN", "TERMGRID_CMD_RAW"}
+    def terminal_launch(self, generation=None):
+        reserved = SESSION_ENV | {"TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN", "TERMGRID_CMD_RAW"}
         environment = {(key.upper() if os.name == "nt" else key): value
                        for key, value in (os.environ | self.definition.get("env", {})).items()
                        if key.upper() not in reserved}
         environment["TERM"] = "xterm-256color"
+        if self.instance_id and generation:
+            environment.update(TERMGRID_INSTANCE_ID=self.instance_id, TERMGRID_PANE_ID=self.definition["id"],
+                               TERMGRID_SESSION_GENERATION=generation)
         prepend = self.definition.get("pathPrepend", [])
         if prepend:
             environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
@@ -99,12 +106,13 @@ class Pane:
             raise RuntimeError("pane input is still in progress")
         if self.process and self.process.isalive():
             raise RuntimeError("pane is still running or stopping")
+        generation = secrets.token_hex(16)
         if self.definition.get('elevated') is True:
             if (self.definition.get('role') != 'shell' or self.definition.get('other') is True
                     or self.definition.get('configuredShell') is True
                     or self.definition.get('shellType') not in ('cmd', 'powershell')):
                 raise ValueError('Administrator mode is only available for terminal shells')
-            self._start_elevated()
+            self._start_elevated(generation)
             return
         if self.spawn is None:
             from winpty import PtyProcess
@@ -131,7 +139,7 @@ class Pane:
                 if python.name.lower() == "pythonw.exe":
                     python = python.with_name("python.exe")
                 bootstrap_command = [str(python), str(Path(__file__).with_name("pane_bootstrap.py"))]
-            command, environment = self.terminal_launch()
+            command, environment = self.terminal_launch(generation)
             environment.update(self.bridge_env)
             cwd = self.definition["cwd"]
             spawn_command = [*bootstrap_command, name, *command]
@@ -151,7 +159,7 @@ class Pane:
             if gate:
                 gate.close()
             raise
-        self.process, self.job = process, job
+        self.process, self.job, self.session_generation = process, job, generation
         self.running_elevated = False
         self.status = "running"
         self.screen = ScreenModel()
@@ -163,13 +171,13 @@ class Pane:
         self.monitor = threading.Thread(target=self._monitor, args=(self.process, job), daemon=True)
         self.monitor.start()
 
-    def _start_elevated(self):
+    def _start_elevated(self, generation):
         from backend.elevated_process import ElevatedProcess, HelperJob, NoGate
 
-        command, environment = self.terminal_launch()
+        command, environment = self.terminal_launch(generation)
         process = ElevatedProcess(self.definition | {"command": command}, environment)
         job, gate = HelperJob(process), NoGate()
-        self.process, self.job = process, job
+        self.process, self.job, self.session_generation = process, job, generation
         self.status = 'running'
         self.running_elevated = True
         self.screen = ScreenModel()
