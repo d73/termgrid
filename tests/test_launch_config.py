@@ -52,6 +52,30 @@ class LaunchConfigTests(unittest.TestCase):
             self.assertEqual(1, launch_entry.main(["--config", str(self.path), "--validate"]))
         self.assertIn(f"{self.catalog}:2:", diagnostic.read_text(encoding="utf-16"))
 
+    def test_unavailable_pane_requirements_prevent_the_whole_layout_from_starting(self):
+        executable = self.root / "fixture.exe"
+        executable.touch()
+        self.definition["workspaces"][0]["panes"] = ["available", "unavailable"]
+        self.write_layout()
+        recipes = {
+            "available": {"executable": str(executable), "cwd": str(self.root)},
+            "unavailable": {"executable": str(executable), "cwd": str(self.root / "absent directory")},
+        }
+        for changes, diagnostic in (
+            ({}, "working directory does not exist"),
+            ({"cwd": str(self.root), "executable": {"findOnPath": ["absent-termgrid-shell.exe"]}},
+             "executable not found"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                recipes["unavailable"].update(changes)
+                self.catalog.write_text(json.dumps({"pane_templates": recipes}, indent=2), encoding="utf-8")
+                with (patch("backend.error_report.report") as report,
+                      patch.dict("sys.modules", {"backend.launcher": None})):
+                    self.assertEqual(1, launch_entry.main(["--config", str(self.path)]))
+                message = report.call_args.args[0]
+                self.assertIn(diagnostic, message)
+                self.assertIn(str(self.catalog), message)
+
     def test_invalid_port_leaves_environment_unchanged(self):
         self.definition["port"] = True
         self.write_layout()
