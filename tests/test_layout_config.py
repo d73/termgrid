@@ -1,0 +1,172 @@
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.layout_config import LayoutConfigError, auto_tile, load_layout, serialize_layout
+
+
+class LayoutConfigTests(unittest.TestCase):
+    def setUp(self):
+        parent = Path(__file__).resolve().parents[2]
+        scratch = parent if parent.name.casefold() == "temp" else parent / "Temp"
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="termgrid-jsonc-", dir=scratch)))
+        self.layout = self.root / "layout.jsonc"
+        self.catalog = self.root / "templates.jsonc"
+        self.python = Path(sys.executable).resolve()
+        self.environ = {"PATH": str(self.python.parent), "FIXTURE_PYTHON": str(self.python)}
+        self.defaults = {"profiles": {"generic": {"port": 8792, "data_dir": "${APP}/runtime"}},
+                         "settings": {"fontSize": 14, "theme": "system"}}
+        self.catalog.write_text('''{
+  // The spare recipe may refer to software absent from the machine.
+  "variables": {"BASE": "${APP}", "EXE": "${FIXTURE_PYTHON}"},
+  "template_types": {
+    "base": {"executable": "${EXE}", "cwd": "${BASE}", "ptyBridge": true, "autoStart": true},
+    "child": {"template_type": "base", "env": {"ONE": "child"}}
+  },
+  "pane_templates": {
+    "fixture": {"template_type": "child", "configurable": true,
+                "args": ["--name", "${name}", "literal // comment", ""]},
+    "spare": {"executable": "${APP}/missing.exe", "requires": ["${APP}/missing.txt"]}
+  },
+}''', encoding="utf-8")
+
+    def load(self, raw=None, *, source=None):
+        if raw is not None:
+            self.layout.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+        return load_layout(self.layout, root=self.root, environ=self.environ, defaults=self.defaults, source=source)
+
+    def test_inherited_recipe_groups_preserve_argv_and_defaults(self):
+        cfg = self.load({"profile": "generic", "settings": {"fontSize": 18}, "keep_running_without_browser": True,
+                         "workspaces": [{"workspace": "Tools", "panes": [
+                             "fixture", {"template": "fixture", "names": ["Big Bird 1", "Unit 2"], "autoStart": False},
+                         ]}, {"workspace": "Empty", "panes": []}]})
+        self.assertEqual(8792, cfg.port)
+        self.assertEqual(self.root / "runtime", cfg.data_dir)
+        self.assertTrue(cfg.keep_running_without_browser)
+        self.assertTrue(cfg.settings["saveLayoutOnEdit"])
+        self.assertEqual({"fontSize": 18, "theme": "system"},
+                         {key: cfg.settings[key] for key in ("fontSize", "theme")})
+        self.assertEqual(["fixture", "Big Bird 1", "Unit 2"], [pane["title"] for pane in cfg.panes])
+        grouped = cfg.panes[1]
+        self.assertEqual([str(self.python), "--name", "Big Bird 1", "literal // comment", ""], grouped["command"])
+        self.assertEqual({"ONE": "child"}, grouped["env"])
+        self.assertFalse(grouped["autoStart"])
+        self.assertTrue(grouped["ptyBridge"])
+        self.assertEqual(auto_tile([pane["id"] for pane in cfg.panes]), cfg.workspaces[0]["layout"])
+        self.assertEqual({}, cfg.workspaces[1]["layout"])
+        self.assertTrue(cfg.catalog.metadata[0]["usesPaneName"])
+        self.assertTrue(cfg.catalog.metadata[0]["configurable"])
+        self.assertFalse(cfg.catalog.metadata[0]["other"])
+        self.assertEqual("${name}", cfg.catalog.templates["fixture"]["args"][1])
+
+    def test_source_errors_include_file_line_and_column(self):
+        checks = (
+            ('{\n  "workspaces": [{"workspace":"Tools","panes":["missing"]}]\n}', 2, "unknown pane template"),
+            ('{\n  "workspaces": [{"workspace":"Tools","panes":["fixture","fixture"]}]\n}', 2, "duplicate pane"),
+            ('{\n  "workspaces": [],\n  "workspaces": []\n}', 3, "duplicate property"),
+            ('{\n  "workspaces" []\n}', 2, "expected ':'"),
+            ('{\n  "workspaces": [{"workspace":"Empty","panes":[]}],\n'
+             '  "settings": {"saveLayoutOnEdit": "no"}\n}', 3, "saveLayoutOnEdit must be a boolean"),
+        )
+        for source, line, problem in checks:
+            with self.subTest(problem=problem), self.assertRaisesRegex(LayoutConfigError, problem) as raised:
+                self.load(source=source)
+            self.assertEqual(self.layout, raised.exception.path)
+            self.assertEqual(line, raised.exception.line)
+            self.assertGreater(raised.exception.column, 1)
+
+        self.catalog.write_text('{\n  "pane_templates": {"fixture": {"template_type": "missing"}}\n}', encoding="utf-8")
+        with self.assertRaisesRegex(LayoutConfigError, "unknown template type") as raised:
+            self.load(source='{"workspaces":[{"workspace":"Empty","panes":[]}]}')
+        self.assertEqual((self.catalog, 2), (raised.exception.path, raised.exception.line))
+
+    def test_catalog_selection_lookup_and_instantiated_path_validation(self):
+        other = self.root / "alternate.jsonc"
+        other.write_text(json.dumps({"pane_templates": {
+            "fixture": {"executable": {"findOnPath": ["not-present.exe", self.python.name]},
+                        "requires": ["${APP}/also-missing.txt"]},
+        }}), encoding="utf-8")
+        raw = {"templates": other.name, "workspaces": [{"workspace": "Tools", "panes": []}]}
+        cfg = self.load(raw)
+        self.assertEqual(other, cfg.catalog.path)
+        self.assertFalse(cfg.panes)
+        raw["workspaces"][0]["panes"] = ["fixture"]
+        with self.assertRaisesRegex(LayoutConfigError, "required path does not exist") as raised:
+            self.load(raw)
+        self.assertEqual(other, raised.exception.path)
+        (self.root / "also-missing.txt").touch()
+        self.assertEqual([str(self.python)], self.load(raw).panes[0]["command"])
+
+    def test_readiness_dependencies_use_internal_ids_and_reject_cycles(self):
+        raw = {"workspaces": [{"workspace": "Tools", "panes": [
+            {"name": "Primary Name", "id": "fixed", "template": "fixture"},
+            {"name": "Follower", "template": "fixture", "readyAfter": ["Primary Name"]},
+        ]}]}
+        self.assertEqual(["fixed"], self.load(raw).panes[1]["readyAfter"])
+        raw["workspaces"][0]["panes"][0]["readyAfter"] = ["Follower"]
+        with self.assertRaisesRegex(LayoutConfigError, "circular readyAfter"):
+            self.load(raw)
+        raw["workspaces"][0]["panes"][0]["readyAfter"] = ["unknown"]
+        with self.assertRaisesRegex(LayoutConfigError, "unknown pane"):
+            self.load(raw)
+
+    def test_comment_preserving_layout_edit_and_round_trip(self):
+        source = '\ufeff' + '''/* Keep the file header. */
+{
+  "profile": "generic", // Startup profile.
+  "workspaces": [
+    { "workspace": "Tools", // Inside the workspace.
+      "panes": [
+      "fixture", // A retained pane.
+      { "name": "Individual", /* Inside the pane. */ "template": "fixture" },
+      { "template": "fixture", "names": ["Old", /* Keep the group note. */ "Keep"] },
+    ] },
+    /* Unrelated workspace. */
+    { "workspace": "Empty", "panes": [] },
+  ],
+}'''.replace("\n", "\r\n")
+        self.layout.write_bytes(source.encode("utf-8"))
+        cfg = self.load()
+        self.assertEqual(source, cfg.source)
+        self.assertEqual(source, serialize_layout(cfg, cfg.raw))
+        edited = copy.deepcopy(cfg.raw)
+        workspace = edited["workspaces"][0]
+        workspace["workspace"] = "Renamed Tools"
+        workspace["id"] = cfg.workspaces[0]["id"]
+        workspace["panes"][1].update(name="Renamed Individual", id=cfg.panes[1]["id"])
+        workspace["panes"][2]["names"].remove("Old")
+        command = 'Write-Output "${env:USERNAME}"'
+        workspace["panes"].append({"name": "New Name", "template": "fixture", "startupCommand": command})
+        edited["settings"] = {"fontSize": 16}
+        text = serialize_layout(cfg, edited)
+        for comment in ("file header", "Startup profile", "retained pane", "group note", "Unrelated workspace",
+                        "Inside the workspace", "Inside the pane"):
+            self.assertIn(comment, text)
+        self.assertTrue(text.startswith('\ufeff'))
+        self.assertNotIn("\n", text.replace("\r\n", ""))
+        reopened = self.load(source=text)
+        self.assertEqual(edited, reopened.raw)
+        self.assertEqual(cfg.workspaces[0]["id"], reopened.workspaces[0]["id"])
+        self.assertEqual(cfg.panes[1]["id"], reopened.panes[1]["id"])
+        self.assertEqual(command, reopened.panes[-1]["startupCommand"])
+        self.assertEqual("New Name", reopened.panes[-1]["command"][2])
+        self.assertEqual(source.encode("utf-8"), self.layout.read_bytes())
+        edited["workspaces"].reverse()
+        reordered = serialize_layout(reopened, edited)
+        self.assertIn("Inside the workspace", reordered)
+        self.assertIn("Inside the pane", reordered)
+        self.assertEqual(edited, self.load(source=reordered).raw)
+        workspace["panes"].append("not-a-template")
+        with self.assertRaisesRegex(LayoutConfigError, "unknown pane template"):
+            serialize_layout(cfg, edited)
+
+    @unittest.skipUnless(os.name == "nt", "Windows shell environment")
+    def test_catalog_environment_lookup_is_case_insensitive_on_windows(self):
+        self.environ["fixture_python"] = self.environ.pop("FIXTURE_PYTHON")
+        self.assertEqual(str(self.python), self.load({"workspaces": [
+            {"workspace": "Tools", "panes": ["fixture"]},
+        ]}).panes[0]["command"][0])
