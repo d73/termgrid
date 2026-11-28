@@ -13,7 +13,8 @@
       "panes": [
         "claude",
         "agy",
-		"codex"
+        "codex",
+        "orch"
       ]
     },
     {
@@ -84,6 +85,13 @@
     {
       "id": "powershell",
       "shell": "powershell"
+    },
+    {
+      "id": "orch",
+      "cwd": "${APP}/../orch-workflow",
+      "autoStart": false,
+      "executable": "${COMSPEC}",
+      "args": ["/d", "/c", ".\\start.bat"]
     },
     {
       "template": "claude",
