@@ -8,12 +8,9 @@ import sys
 import threading
 import time
 from collections import deque
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from backend.screen_model import ScreenModel
-
-AGENT_ROLES = ("claude", "antigravity", "codex")
-
 
 def injection_delay(base, characters):
     """Allow more paste-processing time for longer prompts, with a bounded wait."""
@@ -21,8 +18,7 @@ def injection_delay(base, characters):
 
 
 def starts_automatically(definition):
-    auto_start = definition.get("agentOverrides", {}).get("autoStart", definition.get("autoStart"))
-    return auto_start is True and definition.get("elevated") is not True
+    return definition.get("autoStart") is True and definition.get("elevated") is not True
 
 
 def enqueue_client(clients, queue, item):
@@ -68,18 +64,10 @@ class Pane:
         result["administrator"] = self.status == "running" and self.running_elevated
         if self.start_error:
             result["startError"] = self.start_error
-        command = self.definition.get("command", [])
-        if self.definition.get("role") in ("cmd", "shell", "custom") and command:
-            executable = PureWindowsPath(command[0]).stem.lower()
-            shell_type = {"cmd": "cmd", "powershell": "powershell", "pwsh": "powershell"}.get(executable)
-            if shell_type:
-                result["shellType"] = shell_type
-        if self.definition.get("role") != "shell" and "--name" in command and command.index("--name") + 1 < len(command):
-            result["agentName"] = command[command.index("--name") + 1]
-        if self.definition["role"] in AGENT_ROLES and "cwd" in self.definition:
-            result["agentConfig"] = {"autoStart": starts_automatically(self.definition)}
-            result["displayName"] = self.definition.get("agentOverrides", {}).get("displayName")
+        result["template"] = self.definition.get("template")
+        result["autoStart"] = starts_automatically(self.definition)
         if self.definition.get("role") == "shell" and self.definition.get("shellType"):
+            result["shellType"] = self.definition["shellType"]
             result["shellConfig"] = {"shell": self.definition["shellType"], "cwd": self.definition["cwd"],
                                      "command": self.definition.get("startupCommand", ""),
                                      "autoStart": starts_automatically(self.definition),
@@ -87,6 +75,24 @@ class Pane:
             if self.definition.get("other") is True:
                 result["shellConfig"]["other"] = True
         return result
+
+    def terminal_launch(self):
+        reserved = {"TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN", "TERMGRID_CMD_RAW"}
+        environment = {(key.upper() if os.name == "nt" else key): value
+                       for key, value in (os.environ | self.definition.get("env", {})).items()
+                       if key.upper() not in reserved}
+        environment["TERM"] = "xterm-256color"
+        prepend = self.definition.get("pathPrepend", [])
+        if prepend:
+            environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
+        argv = self.definition["command"]
+        startup = self.definition.get("startupCommand")
+        if self.definition.get("role") == "shell" and startup:
+            if self.definition.get("shellType") == "cmd":
+                environment["TERMGRID_CMD_RAW"] = startup
+            elif self.definition.get("shellType") == "powershell":
+                argv = [*argv, "-Command", startup]
+        return argv, environment
 
     def start(self, *, input_gate_held=False):
         if self.input_gate.locked() and not input_gate_held:
@@ -107,7 +113,7 @@ class Pane:
         else:
             spawn = self.spawn
         # Gate the bootstrap until it is in its kill-on-close job: otherwise a
-        # fast wrapper can create descendants before assignment.
+        # fast child can create descendants before assignment.
         from backend.winjob import Gate, Job
 
         name = "Local\\termgrid-" + secrets.token_hex(16)
@@ -125,19 +131,9 @@ class Pane:
                 if python.name.lower() == "pythonw.exe":
                     python = python.with_name("python.exe")
                 bootstrap_command = [str(python), str(Path(__file__).with_name("pane_bootstrap.py"))]
-            environment = os.environ.copy()
-            environment.pop("TERMGRID_BRIDGE_PORT", None)
-            environment.pop("TERMGRID_BRIDGE_TOKEN", None)
-            environment.pop("TERMGRID_CMD_RAW", None)
-            environment.update(self.definition.get("env", {}))
-            if self.definition.get("role") != "shell" or self.definition.get("shellType") != "cmd":
-                environment.pop("TERMGRID_CMD_RAW", None)
-            environment["TERM"] = "xterm-256color"
-            prepend = self.definition.get("pathPrepend", [])
-            if prepend:
-                environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
+            command, environment = self.terminal_launch()
             environment.update(self.bridge_env)
-            command, cwd = self.definition["command"], self.definition["cwd"]
+            cwd = self.definition["cwd"]
             spawn_command = [*bootstrap_command, name, *command]
             process = spawn(
                 spawn_command,
@@ -170,18 +166,8 @@ class Pane:
     def _start_elevated(self):
         from backend.elevated_process import ElevatedProcess, HelperJob, NoGate
 
-        environment = os.environ.copy()
-        environment.pop('TERMGRID_BRIDGE_PORT', None)
-        environment.pop('TERMGRID_BRIDGE_TOKEN', None)
-        environment.pop('TERMGRID_CMD_RAW', None)
-        environment.update(self.definition.get('env', {}))
-        if self.definition.get('shellType') != 'cmd':
-            environment.pop('TERMGRID_CMD_RAW', None)
-        environment['TERM'] = 'xterm-256color'
-        prepend = self.definition.get('pathPrepend', [])
-        if prepend:
-            environment['PATH'] = os.pathsep.join([*prepend, environment.get('PATH', '')])
-        process = ElevatedProcess(self.definition, environment)
+        command, environment = self.terminal_launch()
+        process = ElevatedProcess(self.definition | {"command": command}, environment)
         job, gate = HelperJob(process), NoGate()
         self.process, self.job = process, job
         self.status = 'running'

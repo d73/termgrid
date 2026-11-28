@@ -7,10 +7,10 @@ import logging
 import os
 import re
 import secrets
-import shutil
 import sys
 import tempfile
 from contextlib import asynccontextmanager
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -19,16 +19,17 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
-from backend.default_panes import ensure_default_panes, resolve_portable_panes, make_default_panes, portable_default_panes
-from backend.panes import AGENT_ROLES, Pane, enqueue_client, starts_automatically
+from backend.layout_runtime import LayoutConflict, LayoutRuntime
+from backend.panes import Pane, enqueue_client, starts_automatically
 from backend.paths import app_root
-from backend.config_defaults import configured_port, load_defaults, profile_defaults, resolve_app_path
-from backend.state_io import write_state
+from backend.config_defaults import configured_port, load_defaults, resolve_app_path
 from backend.tickets import Tickets
 
 ROOT = app_root()
-PROFILE_DEFAULTS = profile_defaults(os.environ.get("TERMGRID_PROFILE", "ai"))
-DATA = Path(os.environ.get("TERMGRID_DATA_DIR", resolve_app_path(PROFILE_DEFAULTS['data_dir'], ROOT))).resolve()
+DEFAULTS = load_defaults()
+PROFILE = os.environ.get("TERMGRID_PROFILE", "ai")
+DEFAULT_PROFILE = DEFAULTS['profiles'].get(PROFILE, DEFAULTS['profiles']['generic'])
+DATA = Path(os.environ.get("TERMGRID_DATA_DIR") or resolve_app_path(DEFAULT_PROFILE['data_dir'], ROOT)).resolve()
 WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
 PORT = configured_port()
 TOKEN = secrets.token_urlsafe(32)
@@ -37,158 +38,29 @@ PRESENCE = Presence()
 PANES = {}
 SHUTDOWN = None
 CONTROL_TOKEN = None
-SETTINGS_NOTICE = None
-STARTUP_NOTICES = []
-DEFAULT_SETTINGS = {"version": 1, "workspaces": [], "activeWorkspaceId": None, **load_defaults()["settings"]}
+LAYOUT = None
 
 
-def settings_load(repair=False):
-    global SETTINGS_NOTICE
-    path = DATA / "settings.json"
-    if not path.exists():
-        return dict(DEFAULT_SETTINGS)
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(value, dict):
-            raise ValueError("settings must be an object")
-    except (ValueError, UnicodeError) as exc:
-        backup = path.with_name(path.name + ".bad")
-        SETTINGS_NOTICE = f"Invalid settings in {path}; defaults are in use."
-        if repair:
-            if backup.exists():
-                raise HTTPException(409, f"Invalid settings at {path}; backup already exists at {backup}") from exc
-            try:
-                os.rename(path, backup)
-                SETTINGS_NOTICE = f"Invalid settings were backed up to {backup}; defaults are in use."
-            except OSError as move_error:
-                raise HTTPException(409, f"Could not back up invalid settings: {move_error}") from move_error
-        return dict(DEFAULT_SETTINGS)
-    except OSError as exc:
-        raise HTTPException(409, f"Settings could not be read: {path} ({exc})") from exc
-    if value.get("version", 1) != 1:
-        raise HTTPException(409, f"Unsupported settings version in {path}")
-    return DEFAULT_SETTINGS | value
+def configured_layout_path():
+    return Path(os.environ.get("TERMGRID_INSTANCE_CONFIG") or ROOT / f"{PROFILE}.json").resolve()
 
 
-def settings_save(value):
-    if not isinstance(value, dict) or value.get("version", 1) != 1:
-        raise HTTPException(400, "Invalid settings version")
-    if len(json.dumps(value)) > 1024 * 1024:
-        raise HTTPException(413, "Settings exceed 1 MiB")
-    settings_load(repair=True)
-    name = None
-    try:
-        DATA.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
-            name = file.name
-            json.dump(value, file)
-        os.replace(name, DATA / "settings.json")
-    except OSError as exc:
-        raise HTTPException(409, f"Could not save settings to {DATA / 'settings.json'}: {exc}") from exc
-    finally:
-        if name and os.path.exists(name):
-            os.unlink(name)
-
-
-def load_panes():
-    path = DATA / "panes.json"
-    if not path.is_file():
-        return []
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, list) or len(value) > 32:
-        raise ValueError("panes.json must be a list of at most 32 panes")
-    if getattr(sys, "frozen", False):
-        value = resolve_portable_panes(value, ROOT)
-    return validate_panes(value)
-
-
-def prune_deleted_panes():
-    inactive = [
-        pane_id for pane_id, pane in PANES.items()
-        if pane.status in ("stopped", "exited", "failed")
-        and not pane.input_gate.locked() and pane.bridge is None
-        and (pane.process is None or not pane.process.isalive())
-    ]
-    if not inactive or not (DATA / "panes.json").is_file():
-        return
-    try:
-        saved_ids = {definition["id"] for definition in load_panes()}
-    except (OSError, ValueError, TypeError):
-        return
-    for pane_id in inactive:
-        if pane_id not in saved_ids:
-            del PANES[pane_id]
+def layout_runtime():
+    if LAYOUT is None:
+        raise HTTPException(503, "The selected layout is not loaded")
+    return LAYOUT
 
 
 def valid_pane_name(name):
     return isinstance(name, str) and bool(name.strip()) and len(name) <= 80 and all(ord(c) >= 32 for c in name)
 
 
-def validate_panes(value):
-    if not isinstance(value, list) or len(value) > 32:
-        raise ValueError("panes.json must be a list of at most 32 panes")
-    ids = set()
-    for pane in value:
-        if not isinstance(pane, dict) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", pane.get("id", "")):
-            raise ValueError("invalid pane id")
-        if pane["id"] in ids:
-            raise ValueError("duplicate pane id")
-        ids.add(pane["id"])
-        if not isinstance(pane.get("title"), str) or not isinstance(pane.get("role"), str):
-            raise ValueError("pane title and role must be strings")
-        if (
-            not isinstance(pane.get("command"), list)
-            or not pane["command"]
-            or not all(isinstance(x, str) and x for x in pane["command"])
-        ):
-            raise ValueError("pane command must be a nonempty argument list")
-        if not isinstance(pane.get("cwd"), str) or not pane["cwd"]:
-            raise ValueError(f"pane {pane['id']} working directory must be a nonempty path")
-        if 'deferMissingCwd' in pane and type(pane['deferMissingCwd']) is not bool:
-            raise ValueError('deferMissingCwd must be a boolean')
-        if "ptyBridge" in pane and type(pane["ptyBridge"]) is not bool:
-            raise ValueError("ptyBridge must be a boolean")
-        if "autoStart" in pane and type(pane["autoStart"]) is not bool:
-            raise ValueError("autoStart must be a boolean")
-        if "agentOverrides" in pane:
-            overrides = pane["agentOverrides"]
-            if (
-                pane["role"] not in AGENT_ROLES
-                or not isinstance(overrides, dict)
-                or overrides.keys() - {"displayName", "cwd", "autoStart"}
-                or ("displayName" in overrides and not valid_pane_name(overrides["displayName"]))
-                or ("autoStart" in overrides and type(overrides["autoStart"]) is not bool)
-            ):
-                raise ValueError("invalid agent pane overrides")
-        if "elevated" in pane and (type(pane["elevated"]) is not bool or (pane["elevated"] and (pane.get("role") != "shell" or pane.get("other") is True or pane.get("configuredShell") is True or pane.get("shellType") not in ("cmd", "powershell")))):
-            raise ValueError("elevated must be a boolean for a terminal shell")
-        if "injectDelay" in pane and (
-            type(pane["injectDelay"]) not in (int, float) or not 0.5 <= pane["injectDelay"] <= 10
-        ):
-            raise ValueError("injectDelay must be a number between 0.5 and 10 seconds")
-        prepend = pane.get("pathPrepend", [])
-        if not isinstance(prepend, list) or any(
-            not isinstance(item, str) or not item or "\x00" in item or os.pathsep in item for item in prepend
-        ):
-            raise ValueError("pathPrepend must be a list of valid paths")
-        env = pane.get("env", {})
-        if not isinstance(env, dict) or any(
-            not isinstance(k, str)
-            or not k
-            or "=" in k
-            or "\x00" in k
-            or not isinstance(v, str)
-            or "\x00" in v
-            or k.upper() in ("TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN")
-            for k, v in env.items()
-        ):
-            raise ValueError("invalid pane environment")
-    return value
+def valid_workspace_id(workspace_id):
+    return isinstance(workspace_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,48}", workspace_id)
 
 
 async def presence_watch():
-    if (os.environ.get("TERMGRID_PROFILE") == "ai"
-            and os.environ.get("TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER") == "1"):
+    if LAYOUT and LAYOUT.config.keep_running_without_browser:
         return
     while True:
         await asyncio.sleep(1)
@@ -213,31 +85,11 @@ async def start_pane(pane):
     cwd = pane.definition.get('cwd')
     if cwd is not None and not Path(cwd).is_dir():
         raise RuntimeError(f"Working directory does not exist: {Path(cwd).resolve()}")
-    shell_type = pane.definition.get("shellType")
-    if pane.definition.get("role") == "shell" and shell_type and not pane.definition.get("configuredShell"):
-        shell = next((item for item in available_shells() if item["id"] == shell_type), None)
-        if not shell:
-            raise RuntimeError("Selected shell is not installed; install it and retry")
-        pane.definition["command"][0] = shell["executable"]
     if pane.process and pane.process.isalive():
         raise RuntimeError("pane is still running or stopping")
-    command = pane.definition["command"]
-    if pane.definition.get('deferMissingCwd') and Path(command[0]).is_absolute() and not Path(command[0]).is_file():
-        raise RuntimeError(f"Executable does not exist: {Path(command[0]).resolve()}")
-    if pane.definition.get("ptyBridge") and len(command) > 1 and Path(command[1]).name.lower() == "wrapper.py":
-        wrapper = Path(command[1])
-        for required in (
-            Path(command[0]),
-            wrapper,
-            wrapper.with_name("wrapper_pty.py"),
-            wrapper.with_name("pty_bridge.py"),
-            wrapper.with_name("pty_activity.py"),
-        ):
-            if not required.is_file():
-                raise RuntimeError(
-                    f"Agentchattr bridge prerequisite is missing: {required}. "
-                    "Update agentchattr and restart its server."
-                )
+    executable = Path(pane.definition["command"][0])
+    if executable.is_absolute() and not executable.is_file():
+        raise RuntimeError(f"Executable does not exist: {executable}")
     cancelled = asyncio.Event()
     started = False
     started_process = None
@@ -300,20 +152,28 @@ async def start_pane(pane):
 
 
 async def start_automatic(panes):
-    """Start only explicitly enabled panes, in order; keep the app usable on failure."""
-    for pane in panes:
-        if not starts_automatically(pane.definition):
-            continue
+    """Start enabled panes after their configured prerequisites where possible."""
+    automatic = {pane.definition["id"]: pane for pane in panes if starts_automatically(pane.definition)}
+    dependencies = {pane_id: [value for value in pane.definition.get("readyAfter", []) if value in automatic]
+                    for pane_id, pane in automatic.items()}
+    waited = set()
+    for pane_id in TopologicalSorter(dependencies).static_order():
+        pane = automatic[pane_id]
+        for prerequisite in dependencies[pane_id]:
+            if prerequisite in waited:
+                continue
+            waited.add(prerequisite)
+            prior = automatic[prerequisite]
+            if prior.bridge:
+                try:
+                    timeout = prior.definition.get("readyTimeout", 45)
+                    await asyncio.wait_for(prior.bridge.startup_finished.wait(), timeout)
+                except TimeoutError:
+                    logging.getLogger(__name__).warning("Pane %s did not connect to its bridge; continuing startup",
+                                                        prerequisite)
         try:
             pane.start_error = None
             await start_pane(pane)
-            if pane.definition.get("role") == pane.definition["id"] == "codex" and pane.bridge:
-                # The wrapper registers before it connects to the bridge. Codex
-                # must claim slot 1 before any of its worker aliases can claim it.
-                try:
-                    await asyncio.wait_for(pane.bridge.startup_finished.wait(), 45)
-                except TimeoutError:
-                    logging.getLogger(__name__).warning("Codex did not connect to its bridge; continuing pane startup")
         except Exception as exc:
             pane.status = "failed"
             detail = f"{exc} (pane {pane.definition['id']}; working directory: {pane.definition.get('cwd', 'not specified')})"
@@ -324,31 +184,14 @@ async def start_automatic(panes):
 
 @asynccontextmanager
 async def lifespan(_app):
-    global PRESENCE
+    global LAYOUT, PRESENCE
+    selected = getattr(_app.state, "selected_layout", None)
+    LAYOUT = selected or LayoutRuntime(configured_layout_path(), ROOT)
+    LAYOUT.check_disk()
     PRESENCE = Presence()
     PANES.clear()
-    STARTUP_NOTICES.clear()
     loop = asyncio.get_running_loop()
-    fresh_generic = (os.environ.get("TERMGRID_PROFILE") == "generic"
-                     and not (DATA / "panes.json").exists()
-                     and not (DATA / "settings.json").exists())
-    try:  # noqa: SIM105 -- preserve the explanation of recovery behavior
-        settings_load(repair=True)
-    except HTTPException:
-        pass  # Preserve newer or unrepairable files; later API calls report the error.
-    ensure_default_panes(DATA / "panes.json", ROOT, portable=getattr(sys, "frozen", False))
-    instance_config = os.environ.get("TERMGRID_INSTANCE_CONFIG")
-    configured_ids = ()
-    if instance_config and (os.environ.get("TERMGRID_PROFILE") == "ai" or fresh_generic):
-        from backend.instance_config import apply_instance_config
-        try:
-            configured_ids = apply_instance_config(
-                Path(instance_config), DATA, ROOT, portable=getattr(sys, "frozen", False)
-            )
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            logging.getLogger(__name__).error("Configuration was not applied: %s", exc)
-            STARTUP_NOTICES.append(f"Configuration was not applied ({Path(instance_config).resolve()}): {exc}")
-    for definition in load_panes():
+    for definition in LAYOUT.config.panes:
         pane = Pane(definition, loop)
         if starts_automatically(definition):
             pane.status = "starting"
@@ -356,10 +199,7 @@ async def lifespan(_app):
     task = None
     automatic = None
     try:
-        configured = set(configured_ids)
-        startup_panes = [PANES[pane_id] for pane_id in configured_ids if pane_id in PANES]
-        startup_panes.extend(pane for pane_id, pane in PANES.items() if pane_id not in configured)
-        automatic = asyncio.create_task(start_automatic(startup_panes))
+        automatic = asyncio.create_task(start_automatic(list(PANES.values())))
         task = asyncio.create_task(presence_watch())
         yield
     finally:
@@ -369,8 +209,7 @@ async def lifespan(_app):
                 await automatic
         if task:
             task.cancel()
-        # Notify wrapped agents before interrupting or closing their jobs, so
-        # they can exit their agent loop and deregister their identities.
+        # Let bridge clients exit gracefully before closing their owned process trees.
         for pane in PANES.values():
             if pane.bridge:
                 pane.bridge.request_shutdown()
@@ -389,6 +228,7 @@ async def lifespan(_app):
         for pane in PANES.values():
             if pane.reader:
                 await asyncio.to_thread(pane.reader.join, 2)
+        LAYOUT = None
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -443,38 +283,25 @@ async def index():
     return FileResponse(WEB / "index.html")
 
 
-def available_shells():
-    """Resolve installed shells at runtime; keep executable paths on the server."""
-    shells = []
-    cmd = os.environ.get("COMSPEC") or shutil.which("cmd.exe")
-    if cmd and Path(cmd).is_file():
-        shells.append({"id": "cmd", "label": "Command Prompt", "executable": cmd})
-    powershell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
-    if powershell and Path(powershell).is_file():
-        shells.append({"id": "powershell", "label": "PowerShell", "executable": powershell})
-    return shells
-
-
 @app.get("/api/bootstrap")
 async def bootstrap():
-    prune_deleted_panes()
-    try:
-        settings = settings_load()
-        notice = SETTINGS_NOTICE
-    except HTTPException as exc:
-        settings = dict(DEFAULT_SETTINGS)
-        notice = f"{exc.detail}; defaults are in use."
+    runtime = layout_runtime()
+    await prune_unplaced_panes(runtime)
+    catalog = runtime.config.catalog.metadata
     return {
-        "settings": settings,
-        "settingsDefaults": load_defaults()["settings"],
-        "profile": os.environ.get("TERMGRID_PROFILE", "ai"),
-        "shells": [{"id": x["id"], "label": x["label"]} for x in available_shells()],
+        "settings": runtime.settings(),
+        "settingsDefaults": DEFAULTS["settings"],
+        "profile": runtime.config.profile,
+        "catalog": catalog,
+        "catalogName": runtime.catalog_path.name,
+        "revision": runtime.revision,
+        "shells": [{"id": recipe["id"], "label": recipe["label"]} for recipe in catalog if recipe["kind"] == "shell"],
         "defaultCwd": str(ROOT.parent),
         "currentCwd": os.getcwd(),
-        "panes": [p.snapshot() for p in PANES.values()],
+        "panes": [PANES[definition["id"]].snapshot() for definition in runtime.config.panes],
         "replayBoundary": True,
         "sessionToken": TOKEN,
-        "notice": "\n".join(filter(None, [notice, *STARTUP_NOTICES])),
+        "notice": "",
     }
 
 
@@ -483,11 +310,105 @@ async def health():
     return {"ok": True, "app": "termgrid"}
 
 
+def validate_settings(settings):
+    if not isinstance(settings, dict) or settings.get("version", 1) != 1:
+        raise ValueError("Invalid settings version")
+    if len(json.dumps(settings)) > 1024 * 1024:
+        raise HTTPException(413, "Settings exceed 1 MiB")
+    if "saveLayoutOnEdit" in settings and type(settings["saveLayoutOnEdit"]) is not bool:
+        raise ValueError("Save layout on edit must be a boolean")
+    workspaces = settings.get("workspaces")
+    if not isinstance(workspaces, list):
+        raise ValueError("Workspaces must be a list")
+    workspace_ids, placed = set(), set()
+    for space in workspaces:
+        if (not isinstance(space, dict) or not valid_workspace_id(space.get("id"))
+                or not valid_pane_name(space.get("name")) or not isinstance(space.get("layout"), dict)):
+            raise ValueError("Invalid workspace settings")
+        space_id, layout = space["id"], space["layout"]
+        if space_id in workspace_ids or placed.intersection(layout):
+            raise ValueError("Workspace IDs and pane placements must be unique")
+        if space.get("maximized") is not None and space["maximized"] not in layout:
+            raise ValueError("Maximized pane must belong to its workspace")
+        workspace_ids.add(space_id)
+        placed.update(layout)
+    if settings.get("activeWorkspaceId") is not None and settings["activeWorkspaceId"] not in workspace_ids:
+        raise ValueError("Active workspace must belong to this layout")
+
+
+def pane_busy(pane):
+    return pane.status == "starting" or pane.action_gate.locked() or pane.input_gate.locked()
+
+
+def pane_running(pane):
+    return pane.process is not None and pane.process.isalive()
+
+
+async def prune_unplaced_panes(runtime):
+    placed = {definition["id"] for definition in runtime.config.panes}
+    for pane_id in PANES.keys() - placed:
+        pane = PANES.get(pane_id)
+        if pane is None or pane_busy(pane) or pane_running(pane):
+            continue
+        async with pane.action_gate:
+            if pane.bridge:
+                await pane.bridge.close()
+                pane.bridge = None
+                pane.bridge_env = {}
+            PANES.pop(pane_id, None)
+
+
+def check_process_changes(candidate):
+    definitions = {definition["id"]: definition for definition in candidate.panes}
+    unplaced = 0
+    for pane_id, pane in PANES.items():
+        definition = definitions.get(pane_id)
+        if definition is None:
+            unplaced += pane_running(pane) or pane_busy(pane)
+        elif definition != pane.definition and pane_busy(pane):
+            raise LayoutConflict(f"Wait until {pane.definition['title']} finishes its current action before editing it.")
+    if len(definitions) + unplaced > 32:
+        raise ValueError("The 32-pane limit includes running panes in closed workspaces")
+
+
+def sync_panes(runtime):
+    definitions = {definition["id"]: definition for definition in runtime.config.panes}
+    for pane_id in PANES.keys() - definitions.keys():
+        pane = PANES[pane_id]
+        if not pane_busy(pane) and not pane_running(pane) and pane.bridge is None:
+            del PANES[pane_id]
+    for pane_id, definition in definitions.items():
+        pane = PANES.get(pane_id)
+        if pane is None:
+            PANES[pane_id] = Pane(definition, asyncio.get_running_loop())
+        else:
+            pane.definition = definition
+
+
+def commit_layout(revision, edit):
+    runtime = layout_runtime()
+    try:
+        runtime.check_revision(revision)
+        runtime.commit(edit(runtime), validate=check_process_changes)
+    except LayoutConflict as exc:
+        raise HTTPException(409, {"code": "layout_conflict", "message": str(exc), "revision": runtime.revision}) from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(409, f"Could not save the layout: {exc}") from exc
+    sync_panes(runtime)
+    return {"settings": runtime.settings(), "revision": runtime.revision}
+
+
 @app.put("/api/settings")
 async def put_settings(body: dict):
-    value = body.get("settings")
-    settings_save(value)
-    return {"settings": value}
+    settings = body.get("settings")
+
+    def edit(runtime):
+        validate_settings(settings)
+        return runtime.settings_update(settings)
+
+    return commit_layout(body.get("revision"), edit)
 
 
 @app.post("/api/heartbeat")
@@ -511,186 +432,61 @@ async def ticket(body: dict):
     return {"ticket": TICKETS.issue(scope)}
 
 
-async def create_shell_pane(body, pane_id=None):
-    name, shell_id, cwd, command = (body.get("name"), body.get("shell"), body.get("cwd"), body.get("command", ""))
-    auto_start = body.get("autoStart", False)
-    other = body.get("other", False)
-    elevated = body.get("elevated", False)
-    if type(other) is not bool:
-        raise HTTPException(400, "Invalid pane type")
-    if pane_id is not None and PANES.get(pane_id):
-        other = PANES[pane_id].definition.get("other", False)
-    if type(elevated) is not bool or (other and elevated):
-        raise HTTPException(400, "Invalid administrator setting")
-    if other and (shell_id != "cmd" or not isinstance(command, str) or not command.strip()):
-        raise HTTPException(400, "Other panes require a startup command and Command Prompt")
+def pane_fields(runtime, body, *, current=None):
+    name = body.get("name", current["title"] if current else None)
     if not valid_pane_name(name):
-        raise HTTPException(400, "Enter a pane name of at most 80 characters")
-    if not isinstance(cwd, str) or len(cwd) > 4096 or "\x00" in cwd or not Path(cwd).is_dir():
-        raise HTTPException(400, "Choose an existing working directory")
-    if not isinstance(command, str) or len(command) > 8192 or "\x00" in command:
-        raise HTTPException(400, "Invalid startup command")
-    if type(auto_start) is not bool:
-        raise HTTPException(400, "Invalid auto-start setting")
-    if elevated and auto_start:
-        raise HTTPException(400, "Administrator panes must be started manually")
-    shell = next((item for item in available_shells() if item["id"] == shell_id), None)
-    if not shell:
-        raise HTTPException(400, "Selected shell is not installed")
-    args = [shell["executable"]]
-    if shell_id == "cmd":
-        # The bootstrap passes the raw command after /s /k so cmd, rather than
-        # Python's argv quoting, interprets embedded quotes and shell syntax.
-        args += ["/d", "/s", "/q", "/k"]
-    else:
-        args += ["-NoExit"] + (["-Command", command] if command else [])
-    path = DATA / "panes.json"
-    try:
-        definitions = json.loads(path.read_text(encoding="utf-8"))
-        load_panes()
-        if pane_id is None and len(definitions) >= 32:
-            raise HTTPException(409, "The 32-pane limit has been reached")
-        if pane_id is None:
-            pane_id = "shell-" + secrets.token_hex(8)
-            definition = {"id": pane_id, "role": "shell"}
-            definitions.append(definition)
-            pane = None
-        else:
-            pane = PANES.get(pane_id)
-            definition = next((item for item in definitions if item.get("id") == pane_id), None)
-            if not pane or not definition or definition.get("role") != "shell":
-                raise HTTPException(404, "Unknown shell pane")
-            if pane.input_gate.locked():
-                raise HTTPException(409, "Pane is busy; retry after the current operation")
-        definition.update({"title": name.strip(), "command": args, "shellType": shell_id, "elevated": elevated,
-                           "startupCommand": command, "cwd": str(Path(cwd).resolve()), "autoStart": auto_start})
-        if other:
-            definition["other"] = True
-        environment = dict(definition.get("env", {}))
-        environment.pop("TERMGRID_CMD_RAW", None)
-        if shell_id == "cmd" and command:
-            environment["TERMGRID_CMD_RAW"] = command
-        definition["env"] = environment
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
-                temporary = file.name
-                json.dump(definitions, file, indent=2)
-                file.write("\n")
-            os.replace(temporary, path)
-        finally:
-            if temporary and os.path.exists(temporary):
-                os.unlink(temporary)
-        if pane is None:
-            pane = Pane(definition, asyncio.get_running_loop())
-            PANES[pane_id] = pane
-        else:
-            pane.definition = definition
-        return {"pane": pane.snapshot()}
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
+        raise ValueError("Enter a pane name of at most 80 characters")
+    template = body.get("template", current["template"] if current else None)
+    catalog = {recipe["id"]: recipe for recipe in runtime.config.catalog.metadata}
+    if not isinstance(template, str) or template not in catalog:
+        raise ValueError("Choose a pane recipe from the template catalog")
+    recipe = catalog[template]
+    if current and template != current["template"] and (
+        recipe["kind"] != "shell" or catalog[current["template"]]["kind"] != "shell"
+    ):
+        raise ValueError("An existing pane can only switch between shell recipes")
+    fields = {"name": name, "template": template}
+    if "autoStart" in body:
+        if type(body["autoStart"]) is not bool:
+            raise ValueError("Invalid auto-start setting")
+        fields["autoStart"] = body["autoStart"]
+    if recipe["kind"] == "shell" and recipe.get("configurable", False):
+        for api_field, config_field, expected_type in (
+            ("cwd", "cwd", str), ("command", "startupCommand", str), ("elevated", "elevated", bool),
+        ):
+            if api_field in body:
+                value = body[api_field]
+                if type(value) is not expected_type or (isinstance(value, str) and "\x00" in value):
+                    raise ValueError(f"Invalid pane {api_field}")
+                fields[config_field] = value
+    return fields
 
 
 @app.post("/api/panes")
-async def create_agent_pane(body: dict):
-    if body.get("kind") == "shell":
-        return await create_shell_pane(body)
-    role, display_name = body.get("role"), body.get("name")
-    if role not in AGENT_ROLES:
-        raise HTTPException(400, "Choose Claude, Agy or Codex")
-    if not isinstance(display_name, str) or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?", display_name):
-        raise HTTPException(400, "Name must be 1–40 letters or digits with internal hyphens")
-    name = display_name.lower()
-    if name in ("system", "user"):
-        raise HTTPException(400, "That pane name is reserved")
-    family = name.rsplit("-", 1)[0] if name.rsplit("-", 1)[-1].isdigit() and "-" in name else name
-    own_family = {"claude": "claude", "antigravity": "agy", "codex": "codex"}[role]
-    if family in ("claude", "agy", "codex", "gemini", "qwen", "kilo") and family != own_family:
-        raise HTTPException(400, "That name belongs to another agent family")
-    path = DATA / "panes.json"
-    try:
-        definitions = json.loads(path.read_text(encoding="utf-8"))
-        load_panes()  # Refuse to overwrite an invalid existing configuration.
-        if len(definitions) >= 32:
-            raise HTTPException(409, "The 32-pane limit has been reached")
-        pane_id = "agent-" + name
-        for item in definitions:
-            command = item.get("command", [])
-            if item["id"].lower() == pane_id or (
-                "--name" in command and command.index("--name") + 1 < len(command)
-                and command[command.index("--name") + 1].lower() == name
-            ):
-                raise HTTPException(409, "That pane name is already in use")
-        templates = portable_default_panes() if getattr(sys, "frozen", False) else make_default_panes(ROOT)
-        definition = next(dict(item) for item in templates if item.get("role") == role)
-        definition["id"] = pane_id
-        definition["title"] = name
-        if display_name != name:
-            definition["agentOverrides"] = {
-                **definition.get("agentOverrides", {}), "displayName": display_name
-            }
-        command = definition["command"] = list(definition["command"])
-        command[command.index("--name") + 1] = name
-        command[command.index("--label") + 1] = name
-        definitions.append(definition)
-        temp_name = None
-        try:
-            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
-                temp_name = file.name
-                json.dump(definitions, file, indent=2)
-                file.write("\n")
-            os.replace(temp_name, path)
-        finally:
-            if temp_name and os.path.exists(temp_name):
-                os.unlink(temp_name)
-        resolved = resolve_portable_panes([definition], ROOT)[0] if getattr(sys, "frozen", False) else definition
-        pane = Pane(resolved, asyncio.get_running_loop())
-        PANES[pane_id] = pane
-        return {"pane": pane.snapshot()}
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
+async def create_pane(body: dict):
+    workspace_id = body.get("workspaceId")
+    if not valid_workspace_id(workspace_id):
+        raise HTTPException(400, "Choose a valid workspace")
+    pane_id = "pane-" + secrets.token_hex(12)
+
+    def edit(runtime):
+        definition = pane_fields(runtime, body) | {"id": pane_id}
+        return runtime.pane_add(workspace_id, body.get("workspaceName"), definition)
+
+    updated = commit_layout(body.get("revision"), edit)
+    return updated | {"pane": PANES[pane_id].snapshot()}
 
 
 @app.put("/api/panes/{pane_id}")
-async def update_shell_pane(pane_id: str, body: dict):
-    return await create_shell_pane(body, pane_id)
+async def update_pane(pane_id: str, body: dict):
+    def edit(runtime):
+        pane = PANES.get(pane_id)
+        if pane is None:
+            raise HTTPException(404, "Unknown pane")
+        return runtime.pane_update(pane.definition, pane_fields(runtime, body, current=pane.definition))
 
-
-@app.put("/api/panes/{pane_id}/agent-settings")
-async def update_agent_pane(pane_id: str, body: dict):
-    pane = PANES.get(pane_id)
-    if pane is None or pane.definition["role"] not in AGENT_ROLES:
-        raise HTTPException(404, "Unknown agent pane")
-    if pane.input_gate.locked():
-        raise HTTPException(409, "Pane is busy; retry after the current operation")
-    name = body.get("name")
-    if not valid_pane_name(name):
-        raise HTTPException(400, "Enter a pane name of at most 80 characters")
-    current = pane.snapshot()
-
-    path = DATA / "panes.json"
-    try:
-        definitions = json.loads(path.read_text(encoding="utf-8"))
-        load_panes()
-        definition = next((item for item in definitions if item["id"] == pane_id), None)
-        if definition is None or definition["role"] != pane.definition["role"]:
-            raise HTTPException(404, "Unknown agent pane")
-        runtime = {**pane.definition}
-        runtime.pop("agentOverrides", None)
-        overrides = dict(definition.get("agentOverrides", {}))
-        overrides.pop("cwd", None)
-        overrides.pop("displayName", None)
-        if name.strip() != (current.get("agentName") or current["title"]):
-            overrides["displayName"] = name.strip()
-        if overrides:
-            definition["agentOverrides"] = runtime["agentOverrides"] = overrides
-        else:
-            definition.pop("agentOverrides", None)
-        write_state(path, definitions)
-        pane.definition = runtime
-        return {"pane": pane.snapshot()}
-    except (OSError, ValueError) as exc:
-        raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
+    updated = commit_layout(body.get("revision"), edit)
+    return updated | {"pane": PANES[pane_id].snapshot()}
 
 
 async def wait_for_pane_exit(pane, attempts):
@@ -702,11 +498,11 @@ async def wait_for_pane_exit(pane, attempts):
 
 @app.post("/api/panes/{pane_id}/{action}")
 async def pane_action(pane_id: str, action: str):
-    if action in ("start", "restart"):
-        prune_deleted_panes()
     pane = PANES.get(pane_id)
     if not pane or action not in ("start", "stop", "restart"):
         raise HTTPException(404, "Unknown pane or action")
+    if action != "stop" and LAYOUT and not any(definition["id"] == pane_id for definition in LAYOUT.config.panes):
+        raise HTTPException(404, "This pane is no longer in the layout")
     if pane.status == "starting":
         raise HTTPException(409, "Pane is starting; try again when startup finishes")
     if pane.action_gate.locked():
@@ -730,7 +526,6 @@ async def pane_action(pane_id: str, action: str):
                         await bridge.close()
             if action == "restart":
                 await wait_for_pane_exit(pane, 60)
-                prune_deleted_panes()
                 if PANES.get(pane_id) is not pane:
                     raise HTTPException(404, "Unknown pane or action")
             if action in ("start", "restart"):
@@ -889,8 +684,12 @@ def main():
     import uvicorn
 
     from backend.instance_lock import InstanceLock
+    from backend.paths import DATA_LOCK_NAME
 
     global SHUTDOWN, CONTROL_TOKEN
+    selected = LayoutRuntime(configured_layout_path(), ROOT)
+    if selected.config.port != PORT or selected.config.data_dir != DATA:
+        raise RuntimeError(f"Port or data directory changed after selecting {selected.path}; launch it again.")
     DATA.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
         stream = (DATA / "termgrid.log").open("a", encoding="utf-8", buffering=1)
@@ -913,7 +712,7 @@ def main():
     control_path = DATA / f".termgrid-control-{PORT}.json"
     owns_control_file = False
     temporary = None
-    lock = InstanceLock(DATA / f".termgrid-instance-{PORT}.lock")
+    lock = InstanceLock(DATA / DATA_LOCK_NAME)
     try:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -924,9 +723,10 @@ def main():
             raise RuntimeError(f"Port {PORT} is already in use; no process was stopped") from exc
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
             temporary = file.name
-            json.dump({"token": CONTROL_TOKEN}, file)
+            json.dump({"token": CONTROL_TOKEN, "layoutPath": str(selected.path)}, file)
         os.replace(temporary, control_path)
         owns_control_file = True
+        app.state.selected_layout = selected
         server.run()
         if not server.started:
             raise RuntimeError(f"TermGrid server failed to start on port {PORT}")
@@ -938,6 +738,7 @@ def main():
                 control_path.unlink()
         except (OSError, ValueError):
             pass
+        app.state.selected_layout = None
         lock.close()
         CONTROL_TOKEN = None
 

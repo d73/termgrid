@@ -19,34 +19,28 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
+    from .layout_fixture import write_pane_layout
 else:
     from _test_paths import TEMP
+    from layout_fixture import write_pane_layout
 
 SERVER_ROOT = Path(os.environ["TERMGRID_SERVER_ROOT"])
 SERVER_PYTHON = os.environ["TERMGRID_SERVER_PYTHON"]
 
 with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
     data = Path(tmp)
-    (data / "panes.json").write_text(
-        json.dumps(
-            [
-                {
-                    "id": "test",
-                    "title": "Test",
-                    "role": "cmd",
-                    "command": [os.environ.get("COMSPEC") or shutil.which("cmd.exe"), "/Q", "/K"],
-                    "cwd": tmp,
-                }
-            ]
-        ),
-        encoding="utf-8",
-    )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
+    layout = write_pane_layout(data, [{
+        "id": "test", "title": "Test", "role": "shell", "shellType": "cmd",
+        "command": [os.environ.get("COMSPEC") or shutil.which("cmd.exe"), "/Q", "/K"],
+        "cwd": tmp, "autoStart": True,
+    }], port=port)
     base = f"http://127.0.0.1:{port}"
     env = os.environ | {
         "TERMGRID_DATA_DIR": tmp,
+        "TERMGRID_INSTANCE_CONFIG": str(layout),
         "TERMGRID_PORT": str(port),
         "TERMGRID_STATIC_DIR": str(ROOT / "static"),
         "PYTHONPATH": os.environ.get("TERMGRID_SERVER_PYTHONPATH", ""),

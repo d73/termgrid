@@ -1,0 +1,174 @@
+"""Keep one selected layout and its browser revision consistent with disk."""
+
+from copy import deepcopy
+from pathlib import Path
+import secrets
+
+from backend.layout_config import auto_tile, load_layout, serialize_layout
+from backend.state_io import write_text
+
+
+class LayoutConflict(ValueError):
+    pass
+
+
+class LayoutRuntime:
+    def __init__(self, path, root):
+        self.path = Path(path).resolve()
+        self.root = root
+        self.config = load_layout(self.path, root=self.root)
+        self.disk_config = self.config
+        self.layout_bytes = self.config.source.encode('utf-8')
+        self.catalog_path = self.config.catalog.path
+        self.catalog_bytes = self.config.catalog.source.encode('utf-8')
+        self.check_disk()
+        self.revision = secrets.token_urlsafe(18)
+
+    def load(self, source):
+        candidate = load_layout(self.path, root=self.root, source=source)
+        if candidate.catalog.path != self.catalog_path or candidate.catalog.source.encode('utf-8') != self.catalog_bytes:
+            raise LayoutConflict('The template catalog changed. Restart TermGrid to load it.')
+        return candidate
+
+    def check_disk(self):
+        try:
+            unchanged = (self.path.read_bytes() == self.layout_bytes
+                         and self.catalog_path.read_bytes() == self.catalog_bytes)
+        except OSError as exc:
+            raise LayoutConflict('The layout or catalog became unreadable. Restart TermGrid after restoring it.') from exc
+        if not unchanged:
+            raise LayoutConflict('The layout or catalog was edited on disk. Restart TermGrid to load the changes.')
+
+    def check_revision(self, revision):
+        if revision != self.revision:
+            raise LayoutConflict('The layout changed in another tab. Reload the latest layout and retry.')
+        self.check_disk()
+
+    def settings(self):
+        return deepcopy({'saveLayoutOnEdit': True, **self.config.settings})
+
+    def commit(self, raw, *, validate=None):
+        if raw == self.config.raw:
+            return
+        preferences = raw.get('settings', {})
+        persisted = raw
+        if preferences.get('saveLayoutOnEdit') is False:
+            persisted = deepcopy(self.disk_config.raw)
+            persisted['settings'] = deepcopy(preferences)
+        base = self.disk_config if persisted == raw else self.config
+        candidate = self.load(serialize_layout(base, raw))
+        if validate is not None:
+            validate(candidate)
+        if persisted != self.disk_config.raw:
+            disk_config = candidate if persisted == raw else self.load(serialize_layout(self.disk_config, persisted))
+            write_text(self.path, disk_config.source, before_replace=self.check_disk)
+            self.disk_config = disk_config
+            self.layout_bytes = disk_config.source.encode('utf-8')
+        else:
+            self.check_disk()
+        self.config = candidate
+        self.revision = secrets.token_urlsafe(18)
+
+    def raw_workspaces(self):
+        return {space['id']: raw for space, raw in zip(self.config.workspaces, self.config.raw['workspaces'], strict=True)}
+
+    def pane_entries(self, entries):
+        by_name = {pane['title']: pane['id'] for pane in self.config.panes}
+        for entry in entries:
+            if isinstance(entry, str):
+                yield entry, [by_name[entry]]
+            elif 'names' in entry:
+                yield entry, [by_name[name] for name in entry['names']]
+            else:
+                yield entry, [by_name[entry['name']]]
+
+    def settings_update(self, settings):
+        raw = deepcopy(self.config.raw)
+        before = self.settings()
+        original = self.raw_workspaces()
+        by_id = {space['id']: space for space in before['workspaces']}
+        original_panes = [group for space in original.values() for group in self.pane_entries(space['panes'])]
+        groups = {pane_id: (entry, members) for entry, members in original_panes for pane_id in members}
+        declarations = {pane['id']: pane for pane in self.config.panes}
+        raw['workspaces'] = []
+        for space in settings['workspaces']:
+            workspace_id, name, layout = space['id'], space['name'], space['layout']
+            old = original.get(workspace_id)
+            previous = by_id.get(workspace_id)
+            edited = deepcopy(old) if old is not None else {'workspace': name, 'id': workspace_id, 'panes': []}
+            if (previous is None or name != previous['name']):
+                edited.update(workspace=name, id=workspace_id)
+            placed = set(layout)
+            if previous is None or placed != set(previous['layout']):
+                entries, emitted = [], set()
+                for pane_id in layout:
+                    if pane_id in emitted:
+                        continue
+                    if pane_id not in groups:
+                        raise ValueError(f'Unknown pane {pane_id!r} in workspace')
+                    entry, members = groups[pane_id]
+                    if placed.issuperset(members):
+                        entries.append(entry)
+                        emitted.update(members)
+                    else:
+                        pane = declarations[pane_id]
+                        entries.append(self.single_entry(entry, pane))
+                        emitted.add(pane_id)
+                edited['panes'] = entries
+            if previous is None or layout != previous['layout']:
+                edited['layout'] = layout
+            maximized = space.get('maximized')
+            if maximized != (previous or {}).get('maximized'):
+                edited['maximized'] = maximized
+            raw['workspaces'].append(edited)
+        if settings.get('activeWorkspaceId') != before.get('activeWorkspaceId'):
+            if settings.get('activeWorkspaceId') is None:
+                raw.pop('activeWorkspace', None)
+            else:
+                raw['activeWorkspace'] = settings['activeWorkspaceId']
+        for key, value in settings.items():
+            if key not in {'workspaces', 'activeWorkspaceId', 'version'} and value != before.get(key):
+                raw.setdefault('settings', {})[key] = value
+        return raw
+
+    @staticmethod
+    def single_entry(entry, pane):
+        fields = {} if isinstance(entry, str) else {key: val for key, val in entry.items() if key != 'names'}
+        return {**fields, 'id': pane['id'], 'name': pane['title'], 'template': pane['template']}
+
+    def pane_add(self, workspace_id, workspace_name, pane):
+        raw = deepcopy(self.config.raw)
+        workspaces = self.raw_workspaces()
+        if workspace_id in workspaces:
+            index = list(workspaces).index(workspace_id)
+            edited = raw['workspaces'][index]
+            layout = self.config.workspaces[index]['layout']
+        else:
+            if not isinstance(workspace_name, str) or not workspace_name.strip():
+                raise ValueError('Choose an existing workspace or enter a new workspace name')
+            edited = {'workspace': workspace_name, 'id': workspace_id, 'panes': []}
+            raw['workspaces'].append(edited)
+            raw['activeWorkspace'] = workspace_id
+            layout = {}
+        ordered = sorted(layout, key=lambda pane_id: (layout[pane_id]['y'], layout[pane_id]['x']))
+        edited['panes'].append(pane)
+        edited['layout'] = auto_tile([*ordered, pane['id']])
+        if 'maximized' in edited:
+            edited['maximized'] = None
+        return raw
+
+    def pane_update(self, pane, changes):
+        raw = deepcopy(self.config.raw)
+        for space in raw['workspaces']:
+            for index, (entry, members) in enumerate(self.pane_entries(space['panes'])):
+                if pane['id'] not in members:
+                    continue
+                if len(members) == 1:
+                    space['panes'][index] = self.single_entry(entry, pane) | changes
+                    return raw
+                by_id = {item['id']: item for item in self.config.panes}
+                entries = [self.single_entry(entry, by_id[pane_id]) for pane_id in members]
+                entries[members.index(pane['id'])].update(changes)
+                space['panes'][index:index + 1] = entries
+                return raw
+        raise ValueError('Pane is no longer in the selected layout')
