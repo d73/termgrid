@@ -444,9 +444,7 @@ function setupTerminal(pane, element) {
       } catch { /* audio may be unavailable or blocked by the browser */ }
     }
   });
-  // Historical color queries have already been answered; replying again sends
-  // unsolicited escape sequences into the currently running program.
-  for (const code of [10, 11]) term.parser.registerOscHandler(code, data => entry.replaying && data === '?');
+  // Keep replies muted until xterm has parsed the last historical write.
   entry.endReplay = epoch => term.write('', () => {
     if (entry.replayEpoch === epoch) entry.replaying = false;
   });
@@ -502,7 +500,9 @@ function setupTerminal(pane, element) {
   else if (pane.status === 'failed') term.write(`Startup failed: ${pane.startError || 'Unknown error.'}\r\nUse Start in the header to retry.`);
   else if (pane.status !== 'running' && pane.status !== 'exited') term.write('Pane is not running. Use Start in the header.');
   term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
-  term.onData(data => { if (entry.owner) entry.socket.send(new TextEncoder().encode(data)); });
+  term.onData(data => {
+    if (entry.owner && !entry.replaying) entry.socket.send(new TextEncoder().encode(data));
+  });
   terminals.set(pane.id, entry);
 }
 
