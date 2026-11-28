@@ -1,7 +1,5 @@
 import asyncio
-import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -12,25 +10,13 @@ from backend import service
 from backend.layout_config import load_layout
 from backend.state_io import write_text
 from tests._test_paths import TEMP
-
-
-def make_layout(directory, workspaces, *, settings=None, keep_running=False):
-    catalog = directory / 'templates.jsonc'
-    catalog.write_text(json.dumps({'pane_templates': {'terminal': {
-        'executable': sys.executable, 'args': ['${name}'], 'cwd': str(directory), 'autoStart': False,
-    }}}), encoding='utf-8')
-    layout = directory / 'test.jsonc'
-    raw = {'profile': 'generic', 'workspaces': workspaces, 'keep_running_without_browser': keep_running}
-    if settings is not None:
-        raw['settings'] = settings
-    layout.write_text('// Keep this layout note.\n' + json.dumps(raw, indent=2), encoding='utf-8')
-    return layout
+from tests.layout_fixture import write_layout
 
 
 class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP)))
-        self.layout = make_layout(self.directory, [
+        self.layout = write_layout(self.directory, [
             {'workspace': 'Workers', 'panes': [{'template': 'terminal', 'names': ['Alpha', 'Beta']}]},
             {'workspace': 'Notes', 'panes': []},
         ])

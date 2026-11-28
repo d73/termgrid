@@ -185,7 +185,9 @@ async def start_automatic(panes):
 @asynccontextmanager
 async def lifespan(_app):
     global LAYOUT, PRESENCE
-    LAYOUT = LayoutRuntime(configured_layout_path(), ROOT)
+    selected = getattr(_app.state, "selected_layout", None)
+    LAYOUT = selected or LayoutRuntime(configured_layout_path(), ROOT)
+    LAYOUT.check_disk()
     PRESENCE = Presence()
     PANES.clear()
     loop = asyncio.get_running_loop()
@@ -685,6 +687,9 @@ def main():
     from backend.paths import DATA_LOCK_NAME
 
     global SHUTDOWN, CONTROL_TOKEN
+    selected = LayoutRuntime(configured_layout_path(), ROOT)
+    if selected.config.port != PORT or selected.config.data_dir != DATA:
+        raise RuntimeError(f"Port or data directory changed after selecting {selected.path}; launch it again.")
     DATA.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
         stream = (DATA / "termgrid.log").open("a", encoding="utf-8", buffering=1)
@@ -718,9 +723,10 @@ def main():
             raise RuntimeError(f"Port {PORT} is already in use; no process was stopped") from exc
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
             temporary = file.name
-            json.dump({"token": CONTROL_TOKEN, "layoutPath": str(configured_layout_path())}, file)
+            json.dump({"token": CONTROL_TOKEN, "layoutPath": str(selected.path)}, file)
         os.replace(temporary, control_path)
         owns_control_file = True
+        app.state.selected_layout = selected
         server.run()
         if not server.started:
             raise RuntimeError(f"TermGrid server failed to start on port {PORT}")
@@ -732,6 +738,7 @@ def main():
                 control_path.unlink()
         except (OSError, ValueError):
             pass
+        app.state.selected_layout = None
         lock.close()
         CONTROL_TOKEN = None
 
