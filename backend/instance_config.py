@@ -259,6 +259,14 @@ def apply_instance_config(path, data, root, portable=False):
             if overrides != {}:
                 pane['agentOverrides'] = overrides
         replacements[actual_id] = pane
+    spaces = settings.setdefault('workspaces', [])
+    if spaces and all(isinstance(space, dict) and isinstance(space.get('layout'), dict) for space in spaces):
+        placed_ids = {pane_id for space in spaces for pane_id in space['layout']}
+        # Closing a UI-added agent removes its tile, but older versions leave its definition behind.
+        panes = [pane for pane in panes if not (
+            pane['id'].startswith('agent-') and pane.get('role') in AGENT_ROLES
+            and pane['id'] not in placed_ids and pane['id'] not in replacements
+        )]
     merged = [replacements.pop(p['id'], p) for p in panes] + list(replacements.values())
     from backend.service import validate_panes
     if portable:
@@ -266,7 +274,6 @@ def apply_instance_config(path, data, root, portable=False):
         validate_panes(resolve_portable_panes(copy.deepcopy(merged), root))
     else:
         validate_panes(merged)
-    spaces = settings.setdefault('workspaces', [])
     declared_names = set()
     replaced_names = set()
     for spec in workspaces:

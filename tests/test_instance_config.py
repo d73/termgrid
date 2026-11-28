@@ -48,6 +48,37 @@ console.log(JSON.stringify(result));'''
             self.assertEqual(codex['command'][0], str(ROOT / '_bootstrap' / 'python.exe'))
             self.assertEqual(codex['command'][1], str(ROOT / '_bootstrap' / 'wrapper_runner.py'))
 
+    def test_saved_ui_agents_without_a_workspace_are_pruned(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            data = Path(directory)
+            pane_file = data / 'panes.json'
+            definitions = [
+                {'id': pane_id, 'title': pane_id, 'role': role, 'command': ['cmd.exe'],
+                 'cwd': str(data), 'autoStart': True}
+                for pane_id, role in [('agent-closed', 'codex'), ('agent-placed', 'codex'),
+                                      ('agent-configured', 'codex'), ('agent-shell', 'custom')]
+            ]
+            pane_file.write_text(json.dumps(definitions), encoding='utf-8')
+            config = json.loads((ROOT / 'ai.json').read_text(encoding='utf-8'))
+            config['panes'].append({'id': 'agent-configured', 'template': 'codex'})
+            config_path = data / 'ai.json'
+            config_path.write_text(json.dumps(config), encoding='utf-8')
+
+            apply_instance_config(config_path, data, ROOT)
+            self.assertIn('agent-closed', {p['id'] for p in json.loads(pane_file.read_text(encoding='utf-8'))})
+
+            settings_path = data / 'settings.json'
+            settings = json.loads(settings_path.read_text(encoding='utf-8'))
+            settings['workspaces'][-1]['layout'].update(auto_tile(['agent-placed']))
+            settings_path.write_text(json.dumps(settings), encoding='utf-8')
+            apply_instance_config(config_path, data, ROOT)
+
+            saved = {p['id'] for p in json.loads(pane_file.read_text(encoding='utf-8'))}
+            self.assertNotIn('agent-closed', saved)
+            self.assertTrue({'agent-placed', 'agent-configured', 'agent-shell'} <= saved)
+            spaces = json.loads(settings_path.read_text(encoding='utf-8'))['workspaces']
+            self.assertEqual(spaces[-1]['layout'], auto_tile(['agent-placed']))
+
     def test_ai_config_preserves_existing_worker_tabs_and_custom_panes(self):
         config = ROOT / 'ai.json'
         workers = [f'c{i}' for i in range(1, 9)]
