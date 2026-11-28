@@ -1169,14 +1169,15 @@ async function openAddPane(preselected = null, newWorkspace = null) {
     const preview = document.createElement('small'); preview.className = 'agent-preview';
     const error = document.createElement('small'); error.className = 'agent-error'; error.setAttribute('role', 'status');
     const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = 'Create & start';
-    const existingNames = new Set(state.panes.map(p => p.agentName).filter(Boolean));
+    const existingNames = new Set(state.panes.map(p => p.agentName?.toLowerCase()).filter(Boolean));
     function validate() {
       const value = name.value;
-      preview.textContent = value ? `Chat identity: @${value}` : 'Chat identity: —';
+      const identity = value.toLowerCase();
+      preview.textContent = value ? `Chat identity: @${identity}` : 'Chat identity: —';
       let message = '';
       if (!value) message = 'Enter a name.';
-      else if (value.length > MAX_AGENT_NAME || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(value)) message = 'Use lowercase letters, digits and internal hyphens.';
-      else if (['system', 'user'].includes(value) || existingNames.has(value) || state.panes.some(p => p.id === `agent-${value}`)) message = 'That name is unavailable.';
+      else if (value.length > MAX_AGENT_NAME || !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(value)) message = 'Use letters, digits and internal hyphens.';
+      else if (['system', 'user'].includes(identity) || existingNames.has(identity) || state.panes.some(p => p.id.toLowerCase() === `agent-${identity}`)) message = 'That name is unavailable.';
       error.textContent = message; confirm.disabled = Boolean(message);
     }
     function suggest() {

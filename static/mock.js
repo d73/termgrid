@@ -36,7 +36,9 @@ export class MockTransport {
   }
   async action() { return true; }
   async createPane(role, name) {
-    return { pane: { id: `agent-${name}`, title: name, agentName: name, role, status: 'stopped',
+    const identity = name.toLowerCase();
+    return { pane: { id: `agent-${identity}`, title: identity, agentName: identity,
+      displayName: name === identity ? null : name, role, status: 'stopped',
       agentConfig: { autoStart: true } } };
   }
   async updateAgent(id, { name }) {
