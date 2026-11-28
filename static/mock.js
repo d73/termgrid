@@ -79,8 +79,10 @@ export class MockTransport {
   connectPresence() { return { close() {} }; }
   connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {
     const encoder = new TextEncoder();
-    const testFlood = new URLSearchParams(location.search).get('testFlood') === '1';
-    const testReplay = new URLSearchParams(location.search).get('testReplay') === '1';
+    const params = new URLSearchParams(location.search);
+    const testFlood = params.get('testFlood') === '1';
+    const replayMode = id === 'planner' && params.get('testReplay');
+    const terminalQueries = '\x1b]10;?\x07\x1b]11;?\x07\x1b[c';
     let listener;
     if (testFlood) {
       window.__termgridMockConnections ||= {};
@@ -90,21 +92,31 @@ export class MockTransport {
       };
       window.addEventListener('termgrid-mock-output', listener);
     }
+    const replayListener = ({ detail }) => {
+      if (typeof detail.owner === 'boolean') onOwnership(detail.owner);
+      if (detail.end) onReplayEnd();
+      if (detail.queries) onData(encoder.encode(terminalQueries));
+    };
     const timer = setTimeout(() => {
       onOpen();
-      if (testReplay && id === 'planner') onData(encoder.encode('\x1b]10;?\x07\x1b]11;?\x07'));
-      onReplayEnd();
-      if (testReplay && id === 'planner') onData(encoder.encode('\x1b]10;?\x07\x1b]11;?\x07'));
+      if (replayMode === 'manual') {
+        window.addEventListener('termgrid-mock-replay', replayListener);
+      } else {
+        if (replayMode === '1') onData(encoder.encode(terminalQueries));
+        onReplayEnd();
+        if (replayMode === '1') onData(encoder.encode(terminalQueries));
+      }
       onData(encoder.encode(`\x1b[36m${id}\x1b[0m · mock terminal\r\n> `));
     }, 50);
     return { send(data) {
-      if (testReplay && id === 'planner' && data instanceof Uint8Array) {
+      if (replayMode && data instanceof Uint8Array) {
         window.__termgridReplayReplies ||= [];
         window.__termgridReplayReplies.push(new TextDecoder().decode(data));
       }
     }, close() {
       clearTimeout(timer);
       if (listener) window.removeEventListener('termgrid-mock-output', listener);
+      if (replayMode === 'manual') window.removeEventListener('termgrid-mock-replay', replayListener);
     } };
   }
 }
