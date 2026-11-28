@@ -16,7 +16,7 @@ try:
   replies=page.evaluate('window.__termgridReplayReplies')
   assert len(replies)==2,repr(replies)
   assert replies[0].startswith('\x1b]10;rgb:') and replies[1].startswith('\x1b]11;rgb:'),repr(replies)
-  page.locator('[data-pane="claude"] .xterm-helper-textarea').focus()
+  page.locator('[data-pane="planner"] .xterm-helper-textarea').focus()
   page.keyboard.type('hello')
   page.wait_for_function("window.__termgridReplayReplies.includes('h')")
   print('PASS: historical queries suppressed, live queries and keyboard input forwarded')

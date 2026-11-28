@@ -1,18 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { paneChoices } from '../static/pane-options.js';
+import { paneChoices, suggestPaneName } from '../static/pane-options.js';
 
-const shells = [{ id: 'cmd', label: 'Command Prompt' }, { id: 'powershell', label: 'PowerShell' }];
-test('AI choices order running shells before alphabetized agents and Other', () => {
-  const panes = [{ status: 'running', shellType: 'cmd' }, { status: 'running', shellType: 'cmd' },
-    { status: 'stopped', shellConfig: { shell: 'powershell' } }];
-  assert.deepEqual(paneChoices({ panes, shells }).map(choice => choice.id), ['cmd', 'antigravity', 'claude', 'codex', 'other']);
-  panes[2].status = 'running';
-  assert.deepEqual(paneChoices({ panes, shells: [...shells].reverse() }).map(choice => choice.id), ['cmd', 'powershell', 'antigravity', 'claude', 'codex', 'other']);
-  assert.equal(paneChoices({ panes, shells: [] }).length, 3);
-  assert.deepEqual(paneChoices({ panes: [], shells }).map(choice => choice.id), ['antigravity', 'claude', 'codex', 'other']);
+test('pane choices preserve the active catalog metadata and order', () => {
+  const catalog = [
+    { id: 'manual-tool', label: 'Manual tool', kind: 'pane', autoStart: false },
+    { id: 'alternate-shell', label: 'Shell', kind: 'shell', configurable: true },
+  ];
+  assert.deepEqual(paneChoices({ catalog }), catalog);
+  assert.deepEqual(paneChoices({}), []);
 });
-test('generic choices use available shells and no AI roles', () => {
-  assert.deepEqual(paneChoices({ profile: 'generic', panes: [], shells: [...shells].reverse() }).map(choice => choice.id), ['cmd', 'powershell', 'other']);
-  assert.deepEqual(paneChoices({ profile: 'generic', panes: [], shells: [] }), []);
+
+test('suggested pane names use only the catalog label and existing titles', () => {
+  assert.equal(suggestPaneName([{ title: 'big bird' }, { title: 'Big Bird 2' }], 'Big Bird'), 'Big Bird 3');
+  const longLabel = 'A'.repeat(80);
+  assert.equal(suggestPaneName([{ title: longLabel }], longLabel), `${'A'.repeat(78)} 2`);
 });

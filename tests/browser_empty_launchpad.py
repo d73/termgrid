@@ -20,7 +20,11 @@ try:
         page.locator('[data-action="add-workspace"]').click()
         page.locator('.dialog-body input').fill('New team')
         page.locator('.dialog-body input').press('Enter')
-        assert not page.locator('.dialog').evaluate('(el) => el.open')
+        page.get_by_role('button', name='Add Builder').click()
+        page.get_by_role('textbox', name='Pane name').fill('Temporary pane')
+        page.get_by_role('button', name='Create & start').click()
+        page.locator('.tile').filter(has=page.get_by_text('Temporary pane', exact=True)).get_by_role('button', name='Close pane').click()
+        page.locator('.dialog button[value="confirm"]').click()
         page.get_by_role('heading', name='Add a pane to "New team"').wait_for()
         cancel = page.locator('.empty-cancel')
         assert cancel.is_visible()
@@ -32,14 +36,14 @@ try:
         assert page.locator('.empty-cancel').is_visible()
         for theme in ('day', 'night'):
             page.locator('html').evaluate('(el, theme) => el.dataset.theme = theme', theme)
-            assert page.locator('.empty-choices').get_by_role('button', name='Codex').is_visible()
-        page.locator('.empty-choices').get_by_role('button', name='Codex').click()
-        assert page.get_by_role('radio', name='Codex').get_attribute('aria-checked') == 'true'
+            assert page.locator('.empty-choices').get_by_role('button', name='Builder').is_visible()
+        page.locator('.empty-choices').get_by_role('button', name='Builder').click()
+        assert page.get_by_role('radio', name='Builder').get_attribute('aria-checked') == 'true'
         page.locator('.dialog button[value="cancel"]').click()
         assert page.get_by_role('heading', name='Add a pane to "New team"').is_visible()
         # Drag a pane to the empty tab, then close that tab to make its pane unassigned.
         page.get_by_role('button', name='Team A').click()
-        source = page.locator('[data-pane="claude"] .tile-head').bounding_box()
+        source = page.locator('[data-pane="planner"] .tile-head').bounding_box()
         page.mouse.move(source['x'] + 50, source['y'] + 15)
         page.mouse.down()
         page.mouse.move(source['x'] + 60, source['y'] + 15, steps=2)
@@ -48,7 +52,7 @@ try:
         assert page.locator('.tab.drop-target').count() == 1, 'Dragging did not target the new tab'
         page.mouse.up()
         page.get_by_role('button', name='New team').click()
-        page.locator('[data-pane="claude"]').wait_for()
+        page.locator('[data-pane="planner"]').wait_for()
         page.locator('.tab[aria-selected="true"]').focus()
         page.keyboard.press('Enter')
         page.get_by_label('Close tab', exact=True).click()
@@ -57,7 +61,7 @@ try:
         page.locator('.dialog-body input').fill('Reopen')
         page.locator('.dialog-body input').press('Enter')
         assert page.locator('.empty-reopen').count() == 0
-        page.locator('.empty-choices').get_by_role('button', name='Codex').click()
+        page.locator('.empty-choices').get_by_role('button', name='Builder').click()
         assert page.locator('.agent-reopen').count() == 0
         page.locator('.dialog button[value="cancel"]').click()
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
@@ -65,7 +69,7 @@ try:
         page.get_by_role('button', name='Workspace', exact=True).click()
         assert page.locator('.empty-cancel').count() == 0
         page.locator('.empty-choices').get_by_role('button', name='PowerShell').click()
-        assert page.get_by_label('Shell').input_value() == 'powershell'
+        assert page.get_by_label('Shell', exact=True).input_value() == 'powershell'
         assert page.locator('.agent-reopen').count() == 0
         assert not errors, errors
         browser.close()

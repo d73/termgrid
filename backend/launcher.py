@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from backend.config_defaults import configured_port
-from backend.control import start
+from backend.control import instance_available, start
 from backend.instance_lock import InstanceLock
 from backend.paths import data_root
 
@@ -114,7 +114,8 @@ def main():
         if sys.stderr is None:
             sys.stderr = stream
         port = configured_port()
-        lock = InstanceLock(data / f".termgrid-window-{port}.lock")
+        lock = InstanceLock(data / ".termgrid-window.lock")
+        instance_available(port)
         splash = StartupWindow(f"http://127.0.0.1:{port}/")
         open_app(splash.url, data / "browser-profile")
         window_opened = True

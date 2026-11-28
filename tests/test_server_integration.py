@@ -19,8 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
+    from .layout_fixture import write_pane_layout
 else:
     from _test_paths import TEMP
+    from layout_fixture import write_pane_layout
 
 SERVER_PYTHON = (
     str(Path(sys.executable).with_name("pythonw.exe"))
@@ -42,10 +44,10 @@ class ServerIntegrationTest(unittest.TestCase):
         # Proactor transport can fail before detaching from asyncio.Server.
         with tempfile.TemporaryDirectory(prefix='termgrid-reset-', dir=TEMP) as tmp:
             data = Path(tmp)
-            (data / 'panes.json').write_text('[]', encoding='utf-8')
             with socket.socket() as listener:
                 listener.bind(('127.0.0.1', 0))
                 port = listener.getsockname()[1]
+            layout = write_pane_layout(data, port=port)
             marker = data / 'reset-injected'
             code = '''
 import os, socket
@@ -74,7 +76,8 @@ from backend.service import main
 main()
 '''
             env = os.environ | {'TERMGRID_DATA_DIR': tmp, 'TERMGRID_PORT': str(port),
-                                'TERMGRID_PROFILE': 'generic', 'TERMGRID_RESET_MARKER': str(marker),
+                                'TERMGRID_PROFILE': 'generic', 'TERMGRID_INSTANCE_CONFIG': str(layout),
+                                'TERMGRID_RESET_MARKER': str(marker),
                                 'TERMGRID_FORCE_PROACTOR': '1' if force_proactor else '0'}
             process = subprocess.Popen([SERVER_PYTHON, '-c', code], cwd=ROOT, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -107,7 +110,8 @@ main()
                 urllib.request.urlopen(request, timeout=2).close()
                 self.assertEqual(process.wait(timeout=12), 0, 'server did not finish shutdown after reset')
                 from backend.instance_lock import InstanceLock
-                lock = InstanceLock(data / f'.termgrid-instance-{port}.lock')
+                from backend.paths import DATA_LOCK_NAME
+                lock = InstanceLock(data / DATA_LOCK_NAME)
                 lock.close()
                 with socket.socket() as probe:
                     if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
@@ -143,25 +147,22 @@ main()
                     process.kill()
                     process.wait(timeout=5)
 
-    def test_failed_hidden_start_is_written_to_log(self):
+    def test_invalid_config_stops_before_starting_the_hidden_server(self):
         with tempfile.TemporaryDirectory(prefix="termgrid-start-fail-", dir=TEMP) as tmp:
-            with socket.socket() as listener:
-                listener.bind(("127.0.0.1", 0))
-                port = listener.getsockname()[1]
-            (Path(tmp) / "panes.json").write_text("{invalid", encoding="utf-8")
-            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
+            directory = Path(tmp)
+            config = directory / "broken.jsonc"
+            config.write_text("{invalid", encoding="utf-8")
             result = subprocess.run(
-                [sys.executable, "-m", "backend.control", "start"],
+                [sys.executable, "-m", "backend.control_entry", str(config), "start"],
                 cwd=ROOT,
-                env=env,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 creationflags=subprocess.CREATE_NO_WINDOW,
                 timeout=25,
             )
-            self.assertNotEqual(result.returncode, 0)
-            log = (Path(tmp) / "termgrid.log").read_text(encoding="utf-8")
-            self.assertIn("JSONDecodeError", log)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(str(config), result.stderr.decode(errors="replace"))
+            self.assertFalse(list(directory.glob(".termgrid-control-*.json")))
 
     def test_crash_releases_lock_and_replaces_stale_control_file(self):
         with tempfile.TemporaryDirectory(prefix="termgrid-restart-test-", dir=TEMP) as tmp:
@@ -174,24 +175,15 @@ main()
                 "time.sleep(60)\n",
                 encoding="utf-8",
             )
-            (Path(tmp) / "panes.json").write_text(
-                json.dumps(
-                    [
-                        {
-                            "id": "tree",
-                            "title": "Tree",
-                            "role": "cmd",
-                            "command": [sys.executable, str(script), str(marker)],
-                            "cwd": tmp,
-                        }
-                    ]
-                ),
-                encoding="utf-8",
-            )
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
-            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
+            layout = write_pane_layout(Path(tmp), [{
+                "id": "tree", "title": "Tree", "role": "custom",
+                "command": [sys.executable, str(script), str(marker)], "cwd": tmp,
+            }], port=port)
+            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port),
+                                "TERMGRID_INSTANCE_CONFIG": str(layout)}
             base = f"http://127.0.0.1:{port}"
             path = Path(tmp) / f".termgrid-control-{port}.json"
             children = []
@@ -275,41 +267,16 @@ main()
                 port = listener.getsockname()[1]
             data = Path(tmp)
             frozen = os.environ.get("TERMGRID_TEST_FROZEN_EXE")
-            launcher_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/K"]
-            if frozen:
-                from backend.default_panes import portable_default_panes, resolve_portable_panes
-
-                launcher_command = resolve_portable_panes(portable_default_panes(), Path(frozen).parent)[0]["command"]
-            short_command = [r"C:\Windows\System32\cmd.exe", "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"]
-            if frozen:
-                bootstrap = Path(frozen).parent / "_bootstrap"
-                wrapper = data / "fake_wrapper.py"
-                wrapper.write_text("import regex\nprint('TERMGRID_SHORT_REPLAY', flush=True)\n", encoding="utf-8")
-                short_command = [str(bootstrap / "python.exe"), str(bootstrap / "wrapper_runner.py"), str(wrapper)]
-            (data / "panes.json").write_text(
-                json.dumps(
-                    [
-                        {
-                            "id": "test",
-                            "title": "Test",
-                            "role": "cmd",
-                            "command": launcher_command,
-                            "cwd": tmp,
-                        },
-                        {
-                            "id": "short",
-                            "title": "Short",
-                            "role": "cmd",
-                            "command": short_command,
-                            "cwd": tmp,
-                        },
-                    ]
-                ),
-                encoding="utf-8",
-            )
-            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port)}
+            cmd = os.environ['COMSPEC']
+            layout = write_pane_layout(data, [
+                {"id": "test", "title": "Test", "command": [cmd, "/Q", "/K"], "cwd": tmp},
+                {"id": "short", "title": "Short", "command": [cmd, "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"],
+                 "cwd": tmp},
+            ], port=port)
+            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port),
+                                "TERMGRID_INSTANCE_CONFIG": str(layout)}
             process = subprocess.Popen(
-                [frozen] if frozen else [SERVER_PYTHON, "-m", "backend.service"],
+                [frozen, "--config", str(layout)] if frozen else [SERVER_PYTHON, "-m", "backend.service"],
                 cwd=ROOT,
                 env=env,
                 stdin=subprocess.DEVNULL,

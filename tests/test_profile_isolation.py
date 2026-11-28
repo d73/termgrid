@@ -9,6 +9,10 @@ import unittest
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
+from backend.layout_config import load_layout
+from tests.layout_fixture import write_layout, write_pane_layout
+from tests.test_shell_panes import shell_recipes
+
 if __package__:
     from ._test_paths import TEMP
 else:
@@ -37,7 +41,10 @@ class ProfileIsolationTests(unittest.TestCase):
     def test_fresh_generic_server_starts_empty(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             port = free_port()
-            env = {**os.environ, 'TERMGRID_PROFILE': 'generic', 'TERMGRID_PORT': str(port), 'TERMGRID_DATA_DIR': tmp}
+            layout = write_layout(Path(tmp), [{'workspace': 'Workspace', 'id': 'workspace', 'panes': []}],
+                                  recipes=shell_recipes(), port=port)
+            env = {**os.environ, 'TERMGRID_PROFILE': 'generic', 'TERMGRID_PORT': str(port),
+                   'TERMGRID_DATA_DIR': tmp, 'TERMGRID_INSTANCE_CONFIG': str(layout)}
             process = subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=ROOT, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        creationflags=subprocess.CREATE_NO_WINDOW)
@@ -49,12 +56,12 @@ class ProfileIsolationTests(unittest.TestCase):
                     boot = json.load(response)
                 self.assertEqual(boot['profile'], 'generic')
                 self.assertEqual(boot['panes'], [])
-                self.assertTrue(any(shell['id'] == 'cmd' for shell in boot['shells']))
-                saved = json.loads((Path(tmp) / 'panes.json').read_text(encoding='utf-8'))
-                self.assertEqual(saved, [])
+                self.assertTrue(any(shell['id'] == 'prompt' for shell in boot['shells']))
+                self.assertEqual(load_layout(layout, root=ROOT).panes, [])
                 base = f'http://127.0.0.1:{port}'
                 headers = {'Origin': base, 'Content-Type': 'application/json', 'X-Termgrid-Token': boot['sessionToken']}
-                payload = {'kind': 'shell', 'name': 'New cmd', 'shell': 'cmd', 'cwd': tmp, 'command': '', 'autoStart': False}
+                payload = {'name': 'New cmd', 'template': 'prompt', 'cwd': tmp, 'command': '', 'autoStart': False,
+                           'workspaceId': boot['settings']['activeWorkspaceId'], 'revision': boot['revision']}
                 req = Request(base + '/api/panes', data=json.dumps(payload).encode(), method='POST', headers=headers)
                 with OPENER.open(req, timeout=10) as response:
                     created = json.load(response)['pane']
@@ -77,8 +84,10 @@ class ProfileIsolationTests(unittest.TestCase):
     def test_generic_shell_api_creates_starts_and_edits_without_restart(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             port = free_port()
-            Path(tmp, 'panes.json').write_text('[]', encoding='utf-8')
-            env = {**os.environ, 'TERMGRID_PROFILE': 'generic', 'TERMGRID_PORT': str(port), 'TERMGRID_DATA_DIR': tmp}
+            layout = write_layout(Path(tmp), [{'workspace': 'Workspace', 'id': 'workspace', 'panes': []}],
+                                  recipes=shell_recipes(), port=port)
+            env = {**os.environ, 'TERMGRID_PROFILE': 'generic', 'TERMGRID_PORT': str(port),
+                   'TERMGRID_DATA_DIR': tmp, 'TERMGRID_INSTANCE_CONFIG': str(layout)}
             process = subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=ROOT, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        creationflags=subprocess.CREATE_NO_WINDOW)
@@ -88,25 +97,30 @@ class ProfileIsolationTests(unittest.TestCase):
                 while not ready(port) and time.monotonic() < deadline: time.sleep(.1)
                 self.assertTrue(ready(port))
                 with OPENER.open(base + '/api/bootstrap') as response: boot = json.load(response)
-                self.assertTrue(any(shell['id'] == 'cmd' for shell in boot['shells']))
+                self.assertTrue(any(shell['id'] == 'prompt' for shell in boot['shells']))
                 headers = {'Origin': base, 'Content-Type': 'application/json', 'X-Termgrid-Token': boot['sessionToken']}
                 def request(method, route, value):
                     req = Request(base + route, data=json.dumps(value).encode(), method=method, headers=headers)
                     with OPENER.open(req, timeout=15) as response: return json.load(response)
-                options = {'kind': 'shell', 'name': 'Test shell', 'shell': 'cmd', 'cwd': tmp,
+                options = {'name': 'Test shell', 'template': 'prompt', 'cwd': tmp,
                            'command': 'echo TERMGRID_API_PROBE', 'autoStart': True}
-                created = request('POST', '/api/panes', options)['pane']
+                created_response = request('POST', '/api/panes', options | {
+                    'workspaceId': boot['settings']['activeWorkspaceId'], 'revision': boot['revision'],
+                })
+                created = created_response['pane']
                 pane_id = created['id']
                 self.assertEqual(created['status'], 'stopped')
                 started = request('POST', f'/api/panes/{pane_id}/start', {})['pane']
                 self.assertEqual(started['status'], 'running')
-                updated = request('PUT', f'/api/panes/{pane_id}', {**options, 'name': 'Updated shell'})['pane']
+                updated_response = request('PUT', f'/api/panes/{pane_id}',
+                                           options | {'name': 'Updated shell', 'revision': created_response['revision']})
+                updated = updated_response['pane']
                 self.assertEqual(updated['status'], 'running')
                 self.assertEqual(updated['title'], 'Updated shell')
-                saved = json.loads(Path(tmp, 'panes.json').read_text(encoding='utf-8'))
-                self.assertEqual(saved[0]['title'], 'Updated shell')
-                settings = {'version': 1, 'workspaces': [{'id': 'workspace', 'name': 'Test', 'layout': {pane_id: {'x': 0, 'y': 0, 'w': 12, 'h': 12}}}]}
-                request('PUT', '/api/settings', {'settings': settings})
+                self.assertEqual(load_layout(layout, root=ROOT).panes[0]['title'], 'Updated shell')
+                settings = updated_response['settings']
+                settings['workspaces'][0]['name'] = 'Renamed workspace'
+                request('PUT', '/api/settings', {'settings': settings, 'revision': updated_response['revision']})
                 stopped = subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--force'], cwd=ROOT, env=env,
                                          capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
                 self.assertEqual(stopped.returncode, 0, stopped.stderr.decode(errors='replace'))
@@ -140,8 +154,9 @@ class ProfileIsolationTests(unittest.TestCase):
                 for profile, port in zip(('ai', 'generic'), ports):
                     data = Path(tmp) / profile
                     data.mkdir()
-                    (data / 'panes.json').write_text('[]', encoding='utf-8')
-                    env = {**os.environ, 'TERMGRID_PROFILE': profile, 'TERMGRID_PORT': str(port), 'TERMGRID_DATA_DIR': str(data)}
+                    layout = write_pane_layout(data, profile=profile, port=port)
+                    env = {**os.environ, 'TERMGRID_PROFILE': profile, 'TERMGRID_PORT': str(port),
+                           'TERMGRID_DATA_DIR': str(data), 'TERMGRID_INSTANCE_CONFIG': str(layout)}
                     environments.append(env)
                     processes.append(subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=ROOT, env=env,
                                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

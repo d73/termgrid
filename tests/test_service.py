@@ -5,6 +5,7 @@ import time
 import unittest
 from collections import deque
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi.testclient import TestClient
@@ -13,8 +14,10 @@ from backend import service
 
 if __package__:
     from ._test_paths import TEMP
+    from .layout_fixture import write_pane_layout
 else:
     from _test_paths import TEMP
+    from layout_fixture import write_pane_layout
 
 
 class ServiceSecurityTests(unittest.TestCase):
@@ -24,7 +27,8 @@ class ServiceSecurityTests(unittest.TestCase):
         old_data = service.DATA
         service.DATA = Path(temporary.name)
         self.addCleanup(setattr, service, "DATA", old_data)
-        (service.DATA / "panes.json").write_text("[]", encoding="utf-8")
+        layout = write_pane_layout(service.DATA, port=8791)
+        self.enterContext(patch.dict("os.environ", {"TERMGRID_INSTANCE_CONFIG": str(layout)}))
         self.client = TestClient(service.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345))
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
@@ -51,7 +55,7 @@ class ServiceSecurityTests(unittest.TestCase):
         shutdown.assert_called_once_with()
 
     def test_opt_in_ai_lifetime_skips_presence_shutdown(self):
-        with (patch.dict("os.environ", {"TERMGRID_PROFILE": "ai", "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "1"}),
+        with (patch.object(service, "LAYOUT", SimpleNamespace(config=SimpleNamespace(keep_running_without_browser=True))),
               patch.object(service, "SHUTDOWN", new_callable=Mock) as shutdown):
             asyncio.run(service.presence_watch())
         shutdown.assert_not_called()
@@ -139,17 +143,48 @@ class ServiceSecurityTests(unittest.TestCase):
             self.assertEqual(ws.receive_json(), {"exit": 17})
 
 
-class SettingsRecoveryTests(unittest.TestCase):
-    def test_read_does_not_move_corrupt_file(self):
-        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
-            old = service.DATA
-            service.DATA = Path(tmp)
-            self.addCleanup(setattr, service, "DATA", old)
-            path = service.DATA / "settings.json"
-            path.write_text("{broken", encoding="utf-8")
-            self.assertEqual(service.settings_load()["version"], 1)
-            self.assertTrue(path.exists())
-            self.assertFalse((service.DATA / "settings.json.bad").exists())
-            service.settings_save({"version": 1, "workspaces": []})
-            self.assertEqual((service.DATA / "settings.json.bad").read_text(encoding="utf-8"), "{broken")
-            self.assertTrue(path.exists())
+    def test_bootstrap_ignores_corrupt_sidecar(self):
+        path = service.DATA / "settings.json"
+        path.write_text("{broken", encoding="utf-8")
+        self.assertEqual(self.client.get("/api/bootstrap").json()["settings"]["version"], 1)
+        self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
+        self.assertFalse(path.with_suffix(".json.bad").exists())
+
+    def test_reordering_workspaces_without_selection_preserves_it_after_relaunch(self):
+        boot = self.client.get("/api/bootstrap").json()
+        original = boot["settings"]["activeWorkspaceId"]
+        other = {"id": "second", "name": "Second", "layout": {}, "maximized": None}
+        settings = boot["settings"]
+        settings["workspaces"].append(other)
+        del settings["activeWorkspaceId"]
+        added = self.client.put("/api/settings", headers=self.auth, json={
+            "settings": settings, "revision": boot["revision"],
+        })
+        self.assertEqual(added.status_code, 200, added.text)
+        self.assertNotIn('"activeWorkspace"', (service.DATA / "test.jsonc").read_text(encoding="utf-8"))
+        settings["workspaces"].reverse()
+        reordered = self.client.put("/api/settings", headers=self.auth, json={
+            "settings": settings, "revision": added.json()["revision"],
+        })
+        self.assertEqual(reordered.status_code, 200, reordered.text)
+        self.assertEqual(reordered.json()["settings"]["activeWorkspaceId"], original)
+
+        self.client.__exit__(None, None, None)
+        with TestClient(service.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345)) as relaunched:
+            restored = relaunched.get("/api/bootstrap").json()
+            self.assertEqual(restored["settings"]["activeWorkspaceId"], original)
+            self.assertEqual(restored["settings"]["workspaces"][0]["id"], "second")
+            selected = relaunched.put("/api/settings", headers=self.auth, json={
+                "settings": restored["settings"] | {"activeWorkspaceId": "second"},
+                "revision": restored["revision"],
+            })
+            self.assertEqual(selected.status_code, 200, selected.text)
+            self.assertEqual(selected.json()["settings"]["activeWorkspaceId"], "second")
+            remaining = selected.json()["settings"]
+            remaining["workspaces"].pop(0)
+            del remaining["activeWorkspaceId"]
+            removed = relaunched.put("/api/settings", headers=self.auth, json={
+                "settings": remaining, "revision": selected.json()["revision"],
+            })
+            self.assertEqual(removed.status_code, 200, removed.text)
+            self.assertEqual(removed.json()["settings"]["activeWorkspaceId"], original)

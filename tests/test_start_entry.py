@@ -42,17 +42,27 @@ class StartEntryTests(unittest.TestCase):
             self.assertIn(str(missing), result.stderr.decode(errors="replace"))
             self.assertNotIn("Press Enter", result.stderr.decode(errors="replace"))
 
-    def run_entry(self, mode, ai=False, inherited_generic=False):
+    def run_entry(self, mode, ai=False, inherited_generic=False, invalid=None):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
-            app = Path(directory)
-            for name in ("start.bat", "ai.json", "generic.json", "default-configs.json"):
+            app = Path(directory) / "termgrid"
+            app.mkdir()
+            for name in ("start.bat", "ai.json", "generic.json", "default-configs.json", "templates.jsonc"):
                 shutil.copy2(ROOT / name, app / name)
             shutil.copytree(ROOT / "scripts", app / "scripts")
             package = app / "backend"
-            package.mkdir()
-            (package / "__init__.py").write_text("", encoding="utf-8")
-            for name in ("launch_entry.py", "config_defaults.py", "paths.py"):
-                shutil.copy2(ROOT / "backend" / name, package / name)
+            shutil.copytree(ROOT / "backend", package, ignore=shutil.ignore_patterns("__pycache__"))
+            if ai:
+                agent = app.parent / "agentchattr"
+                bundled_python = agent / ".venv" / "Scripts" / "python.exe"
+                bundled_python.parent.mkdir(parents=True)
+                bundled_python.touch()
+                for required in ("wrapper.py", "wrapper_pty.py", "pty_bridge.py", "pty_activity.py"):
+                    (agent / required).touch()
+                orch = app.parent / "orch-workflow"
+                orch.mkdir()
+                (orch / "start.bat").touch()
+            if invalid:
+                (app / invalid).write_text("{\n \"damaged\": ,\n}", encoding="utf-8")
             (package / "launcher.py").write_text("from pathlib import Path\nimport os, json\ndef main():\n root=Path.cwd()\n os.chdir(root.parent)\n tmp=root/'normal.tmp'\n tmp.write_text(json.dumps({k: os.environ.get(k) for k in ('TERMGRID_PROFILE', 'TERMGRID_PORT', 'TERMGRID_DATA_DIR')}))\n tmp.replace(root/'normal')\n return 0\n", encoding="utf-8")
             (app / "scripts" / "setup" / "setup-termgrid.pyw").write_text("from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n", encoding="utf-8")
             pythonw = str(Path(sys.executable).with_name("pythonw.exe"))
@@ -71,6 +81,12 @@ class StartEntryTests(unittest.TestCase):
                 [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"), *(["--config", str(app / "ai.json")] if ai else [])],
                 cwd=app, env=env, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
             )
+            if invalid:
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"{app / invalid}:2:".encode(), result.stderr)
+                self.assertFalse((app / "normal").exists())
+                self.assertFalse((app / "setup").exists())
+                return
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
             expected = app / ("normal" if mode == "normal" else "setup")
             deadline = time.monotonic() + 10
@@ -103,3 +119,9 @@ class StartEntryTests(unittest.TestCase):
 
     def test_pending_setup_resumes_setup(self):
         self.run_entry("pending")
+
+    def test_invalid_layout_stops_before_launch(self):
+        self.run_entry("normal", invalid="generic.json")
+
+    def test_invalid_catalog_stops_before_first_run_setup(self):
+        self.run_entry("fresh", invalid="templates.jsonc")

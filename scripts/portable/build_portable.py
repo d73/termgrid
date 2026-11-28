@@ -2,8 +2,6 @@
 
 import argparse
 import hashlib
-import importlib.metadata
-import importlib.util
 import shutil
 import subprocess
 import sys
@@ -17,10 +15,8 @@ PORTABLE = Path(__file__).resolve().parent
 
 
 def write_portable_helpers(bundle):
-    shutil.copy2(ROOT / "default-configs.json", bundle / "default-configs.json")
-    shutil.copy2(ROOT / "generic.json", bundle / "generic.json")
-    shutil.copy2(ROOT / "ai.json", bundle / "ai.json")
-    shutil.copy2(ROOT / "restart.bat", bundle / "restart.bat")
+    for filename in ("default-configs.json", "generic.json", "ai.json", "derek.jsonc", "templates.jsonc", "restart.bat"):
+        shutil.copy2(ROOT / filename, bundle / filename)
     select_profile = (
         'set "TERMGRID_LAUNCH_CONFIG=%~dp0generic.json"\n'
         'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'
@@ -30,7 +26,10 @@ def write_portable_helpers(bundle):
     )
     (bundle / "start.bat").write_text(
         '@echo off\nsetlocal\n' + select_profile +
-        'if not "%~1"=="" exit /b 2\nstart "" "%~dp0termgrid.exe"\n', encoding="ascii")
+        'if not "%~1"=="" exit /b 2\n'
+        '"%~dp0termgrid-service.exe" --validate\n'
+        'if errorlevel 1 exit /b 1\n'
+        'start "" "%~dp0termgrid.exe"\nexit /b %errorlevel%\n', encoding="ascii")
     (bundle / "stop.bat").write_text(
         '@echo off\nsetlocal\n' + select_profile +
         'set "force="\nif not "%~1"=="" if /i not "%~1"=="--force" exit /b 2\nif /i "%~1"=="--force" (\n'
@@ -49,8 +48,6 @@ def main():
     digest = hashlib.sha256(args.python_embed.read_bytes()).hexdigest()
     if digest != "8766a8775746235e23cf5aee5027ab1060bb981d93110577adcf3508aa0cbd55":
         raise ValueError("Embedded Python archive does not match the expected SHA-256")
-    if importlib.metadata.version("regex") != "2026.11.15":
-        raise ValueError("The build environment must contain regex==2026.11.15")
     with tempfile.TemporaryDirectory(prefix="termgrid-build-", dir=args.output) as temporary:
         build = Path(temporary)
         subprocess.run(
@@ -74,23 +71,14 @@ def main():
         with ZipFile(args.python_embed) as source:
             source.extractall(bootstrap)
         shutil.copy2(ROOT / "backend" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
-        shutil.copy2(PORTABLE / "wrapper_runner.py", bootstrap / "wrapper_runner.py")
         write_portable_helpers(bundle)
-        regex_path = Path(importlib.util.find_spec("regex").origin).parent
-        shutil.copytree(regex_path, bootstrap / "regex", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        regex_dist = importlib.metadata.distribution("regex")
-        for item in regex_dist.files or []:
-            if "license" in str(item).lower() and str(item).startswith("regex-"):
-                license_path = Path(regex_dist.locate_file(item))
-                if license_path.is_file():
-                    shutil.copy2(license_path, bootstrap / "regex-LICENSE.txt")
-                    break
         for required in (
             "termgrid.exe",
             "termgrid-service.exe",
             "_bootstrap/python.exe",
             "_bootstrap/LICENSE.txt",
-            "_bootstrap/regex-LICENSE.txt",
+            "templates.jsonc",
+            "derek.jsonc",
             "_internal/pyte/__init__.py",
             "_internal/pyte-0.8.2.dist-info/LICENSE",
         ):

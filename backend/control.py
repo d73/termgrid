@@ -14,7 +14,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 from backend.config_defaults import configured_port
 from backend.instance_lock import InstanceLock
 from backend.loopback import listening
-from backend.paths import APP_NAME, ENV_PREFIX, app_root, data_root
+from backend.paths import APP_NAME, DATA_LOCK_NAME, ENV_PREFIX, app_root, data_root
 
 OPENER = build_opener(ProxyHandler({}))
 
@@ -44,7 +44,14 @@ def startup_failure(reason: str, path: Path, offset: int) -> RuntimeError:
 def control_request(port: int, action: str, force: bool = False) -> bool:
     """True when the listener on `port` is our own managed instance (status) or accepted the stop."""
     try:
-        token = json.loads((data_root() / f".{APP_NAME}-control-{port}.json").read_text(encoding="utf-8"))["token"]
+        record = json.loads((data_root() / f".{APP_NAME}-control-{port}.json").read_text(encoding="utf-8"))
+        token = record["token"]
+        selected = os.environ.get("TERMGRID_INSTANCE_CONFIG")
+        if selected:
+            owned_layout = record.get("layoutPath")
+            if (not isinstance(owned_layout, str)
+                    or Path(owned_layout).resolve() != Path(selected).resolve()):
+                return False
         request = Request(
             f"http://127.0.0.1:{port}/api/control/{action}" + ("?force=true" if force else ""),
             headers={"X-Control-Token": token},
@@ -63,12 +70,24 @@ def control_request(port: int, action: str, force: bool = False) -> bool:
         return False
 
 
-def start(port: int) -> None:
+def instance_available(port: int) -> bool:
+    """Reject port or data ownership conflicts before opening an application window."""
     if listening(port):
         if control_request(port, "status"):
-            print(f"{APP_NAME} is already running.")
-            return
+            return False
         raise RuntimeError(f"Port {port} is in use by an unrecognized service; nothing was stopped.")
+    try:
+        lock = InstanceLock(data_root() / DATA_LOCK_NAME)
+    except RuntimeError as exc:
+        raise RuntimeError(f"TermGrid data directory is already in use: {data_root()}. {exc}") from exc
+    lock.close()
+    return True
+
+
+def start(port: int) -> None:
+    if not instance_available(port):
+        print(f"{APP_NAME} is already running.")
+        return
     pythonw = Path(sys.executable).with_name("termgrid-service.exe" if getattr(sys, "frozen", False) else "pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
         raise RuntimeError(
@@ -118,7 +137,7 @@ def stop(port: int, force: bool = False) -> None:
     while time.monotonic() < deadline:
         if not listening(port):
             try:
-                lock = InstanceLock(data_root() / f".{APP_NAME}-instance-{port}.lock")
+                lock = InstanceLock(data_root() / DATA_LOCK_NAME)
             except RuntimeError:
                 pass  # The old server is still finishing its cleanup.
             else:

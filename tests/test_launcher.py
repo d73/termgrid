@@ -15,13 +15,25 @@ class LauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]) as directory:
             with (patch.object(launcher, 'data_root', return_value=Path(directory)),
                   patch.object(launcher, 'InstanceLock'),
+                  patch.object(launcher, 'instance_available', side_effect=lambda *args: events.append('preflight')),
                   patch.object(launcher, 'StartupWindow', return_value=splash),
                   patch.object(launcher, 'open_app', side_effect=lambda *args: events.append('window')),
                   patch.object(launcher, 'start', side_effect=lambda *args: events.append('server'))):
                 self.assertEqual(launcher.main(), 0)
-        self.assertEqual(events, ['window', 'server'])
+        self.assertEqual(events, ['preflight', 'window', 'server'])
         self.assertEqual(splash.state, 'ready')
         splash.close.assert_called_once()
+
+    def test_does_not_open_browser_on_instance_conflict(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (patch.object(launcher, 'data_root', return_value=Path(directory)),
+                  patch.object(launcher, 'InstanceLock'),
+                  patch.object(launcher, 'instance_available', side_effect=RuntimeError("profile collision")),
+                  patch("backend.error_report.report") as report,
+                  patch.object(launcher, 'open_app') as open_app):
+                self.assertEqual(launcher.main(), 1)
+        open_app.assert_not_called()
+        report.assert_called_once_with("TermGrid launch failed: profile collision")
 
     def test_startup_window_only_redirects_after_ready_and_displays_failures(self):
         class NoRedirect(HTTPRedirectHandler):

@@ -15,7 +15,15 @@ export class ServerTransport {
     if (!response.ok) {
       let detail = {};
       try { detail = await response.json(); } catch { /* use an actionable generic error */ }
-      throw new Error(`${detail.detail || detail.error || `Request failed (HTTP ${response.status}).`} ${detail.action || 'Retry the action.'} (${detail.code || 'E_REQUEST'})`);
+      const body = detail?.detail;
+      const code = body?.code || detail?.code || 'E_REQUEST';
+      const message = (typeof body === 'string' ? body : body?.message) || detail?.error || `Request failed (HTTP ${response.status}).`;
+      const action = body?.action || detail?.action || (code === 'layout_conflict'
+        ? 'Reload this page to get the current layout.' : 'Retry the action.');
+      const error = new Error(`${message} ${action} (${code})`);
+      error.status = response.status;
+      error.code = code;
+      throw error;
     }
     return response.json();
   }
@@ -28,8 +36,8 @@ export class ServerTransport {
     return data;
   }
 
-  async saveSettings(settings) {
-    return this.request('/api/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+  async saveSettings(settings, revision) {
+    return this.request('/api/settings', { method: 'PUT', body: JSON.stringify({ settings, revision }) });
   }
 
   async action(id, action) {
@@ -39,20 +47,12 @@ export class ServerTransport {
     });
   }
 
-  async createPane(role, name) {
-    return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ role, name }) });
+  async createLayoutPane(options, revision) {
+    return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ ...options, revision }) });
   }
 
-  async createShell(options) {
-    return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ kind: 'shell', ...options }) });
-  }
-
-  async updateShell(id, options) {
-    return this.request(`/api/panes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(options) });
-  }
-
-  async updateAgent(id, options) {
-    return this.request(`/api/panes/${encodeURIComponent(id)}/agent-settings`, { method: 'PUT', body: JSON.stringify(options) });
+  async updateLayoutPane(id, options, revision) {
+    return this.request(`/api/panes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...options, revision }) });
   }
 
   async heartbeat(clientId) {

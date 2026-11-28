@@ -37,16 +37,16 @@ try:
         def slot(name):
             return page.locator(f'[data-pane="{name}"]').evaluate("e => [e.style.gridColumn,e.style.gridRow]")
 
-        before = {name: slot(name) for name in ("claude", "agy", "codex1", "codex2")}
-        page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
+        before = {name: slot(name) for name in ("planner", "writer", "builder1", "builder2")}
+        page.locator('[data-pane="planner"] .tile-head button[aria-label="Maximize or restore"]').click()
         page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").click()
         assert page.locator(".tile.maximized").count() == 0
         assert page.locator(".notice-text").inner_text() == "Retiled 4 panes"
         page.get_by_role("button", name="Undo", exact=True).click()
         assert {name: slot(name) for name in before} == before
-        assert page.locator('[data-pane="claude"].maximized').count() == 1
-        page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
-        terminal = page.locator('[data-pane="claude"] .xterm-helper-textarea')
+        assert page.locator('[data-pane="planner"].maximized').count() == 1
+        page.locator('[data-pane="planner"] .tile-head button[aria-label="Maximize or restore"]').click()
+        terminal = page.locator('[data-pane="planner"] .xterm-helper-textarea')
         terminal.focus()
         terminal.evaluate("e => { window.terminalKeys = []; e.addEventListener('keydown', event => window.terminalKeys.push(event.code)); }")
         page.keyboard.press("Alt+Shift+R")
@@ -55,9 +55,9 @@ try:
         terminal.focus()
         page.keyboard.press("A")
         assert "KeyA" in page.evaluate("window.terminalKeys")
-        page.locator('[data-pane="claude"] .tile-head button[aria-label="Maximize or restore"]').click()
+        page.locator('[data-pane="planner"] .tile-head button[aria-label="Maximize or restore"]').click()
         page.get_by_role("button", name="Undo", exact=True).click()
-        assert page.locator('[data-pane="claude"].maximized').count() == 1
+        assert page.locator('[data-pane="planner"].maximized').count() == 1
         assert page.locator(".notice-text").inner_text() == "Layout changed; undo is no longer available."
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.reload(wait_until="networkidle")
@@ -82,29 +82,29 @@ try:
             )
             page.reload(wait_until="networkidle")
             assert page.get_by_role("button", name="Layout presets").count() == 0
-            assert slot("claude") == [f"1 / span {saved_layout[0][2]}", f"1 / span {saved_layout[0][3]}"]
+            assert slot("planner") == [f"1 / span {saved_layout[0][2]}", f"1 / span {saved_layout[0][3]}"]
             page.get_by_role("button", name="Empty", exact=True).click()
             assert page.get_by_role("button", name="Auto-retile panes (Alt+Shift+R)").is_disabled()
             page.get_by_role("button", name="Team A").click()
-            initial = slot("claude"), slot("agy")
+            initial = slot("planner"), slot("writer")
             grid = page.locator(".grid").bounding_box()
-            dest = page.locator('[data-pane="agy"]').bounding_box()
+            dest = page.locator('[data-pane="writer"]').bounding_box()
             y = max(dest["y"] + 45, min(dest["y"] + dest["height"] / 2, grid["y"] + grid["height"] - 45))
-            drag("claude", dest["x"] + dest["width"] / 2, y, ".swap-target")
-            assert (slot("claude"), slot("agy")) == initial[::-1]
+            drag("planner", dest["x"] + dest["width"] / 2, y, ".swap-target")
+            assert (slot("planner"), slot("writer")) == initial[::-1]
             grid = page.locator(".grid").bounding_box()
-            drag("claude", grid["x"] + 5, grid["y"] + grid["height"] / 2, ".edge-left")
-            assert slot("claude") == ["1 / span 6", "1 / span 12"]
+            drag("planner", grid["x"] + 5, grid["y"] + grid["height"] / 2, ".edge-left")
+            assert slot("planner") == ["1 / span 6", "1 / span 12"]
             page.wait_for_function("!Object.hasOwn(JSON.parse(localStorage.getItem('termgrid-mock-settings')), 'preset')")
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.goto(url, wait_until="networkidle")
-        initial = slot("claude"), slot("agy")
-        dest = page.locator('[data-pane="agy"]').bounding_box()
-        drag("claude", dest["x"] + dest["width"] / 2, dest["y"] + dest["height"] / 2, ".swap-target")
-        assert (slot("claude"), slot("agy")) == initial[::-1]
+        initial = slot("planner"), slot("writer")
+        dest = page.locator('[data-pane="writer"]').bounding_box()
+        drag("planner", dest["x"] + dest["width"] / 2, dest["y"] + dest["height"] / 2, ".swap-target")
+        assert (slot("planner"), slot("writer")) == initial[::-1]
         page.wait_for_timeout(450)
         page.reload(wait_until="networkidle")
-        assert (slot("claude"), slot("agy")) == initial[::-1]
+        assert (slot("planner"), slot("writer")) == initial[::-1]
         expected = {
             "left": ["1 / span 6", "1 / span 12"],
             "right": ["7 / span 6", "1 / span 12"],
@@ -115,20 +115,20 @@ try:
             grid = page.locator(".grid").bounding_box()
             x = grid["x"] + (5 if edge == "left" else grid["width"] - 5 if edge == "right" else grid["width"] / 2)
             y = grid["y"] + (5 if edge == "top" else grid["height"] - 5 if edge == "bottom" else grid["height"] / 2)
-            drag("claude", x, y, f".edge-{edge}")
-            assert slot("claude") == expected[edge]
+            drag("planner", x, y, f".edge-{edge}")
+            assert slot("planner") == expected[edge]
             assert page.evaluate("""() => [...document.querySelectorAll('.tile')].every(el => {
                 const a=el.getBoundingClientRect(), g=document.querySelector('.grid').getBoundingClientRect();
                 return a.left >= g.left && a.right <= g.right && a.top >= g.top && a.bottom <= g.bottom;
             })""")
         tab = page.get_by_role("button", name="Team B").bounding_box()
-        drag("claude", tab["x"] + tab["width"] / 2, tab["y"] + tab["height"] / 2, ".tab.drop-target")
-        assert page.locator('[data-pane="claude"]').count() == 0
+        drag("planner", tab["x"] + tab["width"] / 2, tab["y"] + tab["height"] / 2, ".tab.drop-target")
+        assert page.locator('[data-pane="planner"]').count() == 0
         page.get_by_role("button", name="Team B").click()
-        assert page.locator('[data-pane="claude"]').count() == 1
+        assert page.locator('[data-pane="planner"]').count() == 1
         page.wait_for_timeout(450)
         page.reload(wait_until="networkidle")
-        assert page.locator('[data-pane="claude"]').count() == 1
+        assert page.locator('[data-pane="planner"]').count() == 1
         assert not errors, errors
         print("PASS: pointer swap, persistence, four edge docks, viewport fit and cross-workspace move")
         browser.close()

@@ -29,7 +29,7 @@ try:
         page.get_by_role('tab', name='Terminal').click()
         assert page.get_by_role('switch', name='Copy on selection').is_checked()
         page.get_by_role('button', name='Close settings').click()
-        screen = page.locator('.tile[data-pane="claude"] .xterm-screen')
+        screen = page.locator('.tile[data-pane="planner"] .xterm-screen')
         box = screen.bounding_box()
         page.mouse.move(box['x'] + 3, box['y'] + 8)
         page.mouse.down()
