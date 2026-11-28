@@ -38,6 +38,9 @@ def check_layout_writes(browser, url):
                     "code": "layout_conflict", "message": "The layout changed.", "action": "Reload this tab.",
                 }})
                 return
+            if body["settings"]["workspaces"][0]["name"] == "Rejected by validation":
+                route.fulfill(status=400, json={"detail": "Invalid layout."})
+                return
             settings = body["settings"]
             revision += 1
             route.fulfill(json={"settings": settings, "revision": str(revision)})
@@ -76,6 +79,13 @@ def check_layout_writes(browser, url):
     assert settings["workspaces"][0]["name"] == "Saved again"
     stale.reload()
     expect(stale.get_by_role("button", name="Saved again")).to_be_visible()
+    rename(stale, "Rejected by validation")
+    expect(stale.get_by_role("status")).to_contain_text("Invalid layout.")
+    expect(stale.get_by_role("button", name="Saved again")).to_be_visible()
+    with stale.expect_response(lambda response: response.url.endswith("/api/settings") and response.ok):
+        rename(stale, "Saved after rejection")
+    assert [write["revision"] for write in writes[-2:]] == ["3", "3"]
+    assert settings["workspaces"][0]["name"] == "Saved after rejection"
     context.close()
 
 
@@ -91,4 +101,4 @@ if __name__ == "__main__":
                     browser.close()
             finally:
                 server.shutdown()
-    print("PASS: serialized layout writes, stale-tab rollback and reload")
+    print("PASS: serialized layout writes, stale-tab rollback, reload, and validation recovery")
