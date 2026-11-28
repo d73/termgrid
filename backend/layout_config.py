@@ -141,7 +141,9 @@ class Catalog:
                           for name, recipe in self._recipes.items()}
         self.metadata = [{"id": name, "label": recipe.get("label", name), "icon": recipe.get("icon"),
                           "kind": recipe.get("kind", "shell" if recipe.get("role") == "shell" else "pane"),
-                          "autoStart": recipe.get("autoStart", True), "usesPaneName": uses_pane_name(recipe),
+                          "autoStart": recipe.get("autoStart", True),
+                          "usesPaneName": any(uses_pane_name(value) for key, value in recipe.items()
+                                              if key != "startupCommand"),
                           "configurable": recipe.get("configurable", False), "other": recipe.get("other", False)}
                          for name, recipe in self.templates.items()]
 
@@ -192,7 +194,9 @@ class Catalog:
                 raise location.error("readyTimeout must be a positive number of seconds")
             if key in TEXT:
                 command = key == "startupCommand"
-                self.expand(location.text(allow_empty=command, multiline=command), location, "name")
+                text = location.text(allow_empty=command, multiline=command)
+                if not command:
+                    self.expand(text, location, "name")
             elif key in {"args", "pathPrepend", "readyAfter", "requires"}:
                 entries = [location] if key == "readyAfter" and isinstance(location.value, str) else location.elements()
                 for entry in entries:
@@ -236,9 +240,11 @@ class Catalog:
 
         def value(key, default):
             item = recipe.get(key)
-            return self.expand(item.value, item, name) if item and isinstance(item.value, str) else (
-                item.value if item else default
-            )
+            if item is None:
+                return default
+            if key != "startupCommand" and isinstance(item.value, str):
+                return self.expand(item.value, item, name)
+            return item.value
 
         def items(key):
             item = recipe.get(key)
@@ -455,6 +461,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     for reserved in {"version", "workspaces", "activeWorkspaceId"} & raw_settings.keys():
         raise raw_settings[reserved].error(f"settings cannot override derived field {reserved!r}")
     settings = defaults.get("settings", {}) | {key: item.value for key, item in raw_settings.items()}
+    settings.setdefault("saveLayoutOnEdit", True)
+    if type(settings["saveLayoutOnEdit"]) is not bool:
+        raise raw_settings.get("saveLayoutOnEdit", location).error("saveLayoutOnEdit must be a boolean")
     settings.update(version=1, workspaces=workspaces, activeWorkspaceId=active)
     return LayoutConfig(path, document.source, document.root.value, profile, port, data_dir, keep_running,
                         panes, workspaces, settings, catalog, document, defaults, override)

@@ -47,6 +47,7 @@ class LayoutConfigTests(unittest.TestCase):
         self.assertEqual(8792, cfg.port)
         self.assertEqual(self.root / "runtime", cfg.data_dir)
         self.assertTrue(cfg.keep_running_without_browser)
+        self.assertTrue(cfg.settings["saveLayoutOnEdit"])
         self.assertEqual({"fontSize": 18, "theme": "system"},
                          {key: cfg.settings[key] for key in ("fontSize", "theme")})
         self.assertEqual(["fixture", "Big Bird 1", "Unit 2"], [pane["title"] for pane in cfg.panes])
@@ -68,6 +69,8 @@ class LayoutConfigTests(unittest.TestCase):
             ('{\n  "workspaces": [{"workspace":"Tools","panes":["fixture","fixture"]}]\n}', 2, "duplicate pane"),
             ('{\n  "workspaces": [],\n  "workspaces": []\n}', 3, "duplicate property"),
             ('{\n  "workspaces" []\n}', 2, "expected ':'"),
+            ('{\n  "workspaces": [{"workspace":"Empty","panes":[]}],\n'
+             '  "settings": {"saveLayoutOnEdit": "no"}\n}', 3, "saveLayoutOnEdit must be a boolean"),
         )
         for source, line, problem in checks:
             with self.subTest(problem=problem), self.assertRaisesRegex(LayoutConfigError, problem) as raised:
@@ -132,7 +135,8 @@ class LayoutConfigTests(unittest.TestCase):
         workspace = edited["workspaces"][0]
         workspace["workspace"] = "Renamed Tools"
         workspace["panes"][1]["names"].remove("Old")
-        workspace["panes"].append({"name": "New Name", "template": "fixture", "startupCommand": "echo hello"})
+        command = 'Write-Output "${env:USERNAME}"'
+        workspace["panes"].append({"name": "New Name", "template": "fixture", "startupCommand": command})
         edited["settings"] = {"fontSize": 16}
         text = serialize_layout(cfg, edited)
         for comment in ("file header", "Startup profile", "retained pane", "group note", "Unrelated workspace"):
@@ -142,7 +146,7 @@ class LayoutConfigTests(unittest.TestCase):
         reopened = self.load(source=text)
         self.assertEqual(edited, reopened.raw)
         self.assertEqual("stable", reopened.workspaces[0]["id"])
-        self.assertEqual("echo hello", reopened.panes[-1]["startupCommand"])
+        self.assertEqual(command, reopened.panes[-1]["startupCommand"])
         self.assertEqual("New Name", reopened.panes[-1]["command"][2])
         self.assertEqual(source.encode("utf-8"), self.layout.read_bytes())
         workspace["panes"].append("not-a-template")
