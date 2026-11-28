@@ -15,7 +15,7 @@ ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
 VARIABLE = re.compile(r"\$\{([^{}]*)\}")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable"}
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
-RECIPE_FIELDS = BOOLEANS | TEXT | {"executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires"}
+RECIPE_FIELDS = BOOLEANS | TEXT | {"executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "badge"}
 
 
 @dataclass(frozen=True)
@@ -157,10 +157,11 @@ class Catalog:
         self.templates = {name: {key: location.value for key, location in recipe.items()}
                           for name, recipe in self._recipes.items()}
         self.metadata = [{"id": name, "label": recipe.get("label", name), "icon": recipe.get("icon"),
+                          **({"badge": recipe["badge"]} if "badge" in recipe else {}),
                           "kind": recipe.get("kind", "shell" if recipe.get("role") == "shell" else "pane"),
                           "autoStart": recipe.get("autoStart", True),
                           "usesPaneName": any(uses_pane_name(value) for key, value in recipe.items()
-                                              if key != "startupCommand"),
+                                              if key not in {"badge", "startupCommand"}),
                           "configurable": recipe.get("configurable", False), "other": recipe.get("other", False)}
                          for name, recipe in self.templates.items()]
 
@@ -225,6 +226,16 @@ class Catalog:
                     self.expand(entry.text(allow_empty=True, multiline=True), entry, "name")
             elif key == "executable":
                 self.executable_candidates(location, "name")
+            elif key == "badge":
+                badge = location.members()
+                check_keys(badge, {"colors", "fillPath", "strokePath"})
+                colors = require(badge, "colors", location).elements()
+                if not 1 <= len(colors) <= 2 or any(not re.fullmatch(r"#[0-9a-fA-F]{6}", color.text()) for color in colors):
+                    raise location.error("badge colors must contain one or two six-digit hex colors")
+                if not badge.keys() & {"fillPath", "strokePath"}:
+                    raise location.error("badge requires a fillPath or strokePath")
+                for path in badge.keys() & {"fillPath", "strokePath"}:
+                    badge[path].text()
 
     def executable_candidates(self, location, name):
         value = location.value

@@ -147,16 +147,22 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .agent-fields label { display:grid; gap:5px; }
 .agent-fields .shell-autostart { display:flex; align-items:center; gap:6px; }
 .agent-workspace { justify-self:start; border:1px solid var(--border); border-radius:20px; padding:3px 10px; color:var(--muted); }
-.pane-picker { display:flex; gap:8px; }
-.pane-picker > .agent-card { flex:1; min-width:0; }
-.agent-picker { flex:3; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
-.shell-picker { flex:1; display:flex; gap:8px; }
-.shell-picker:has(> :nth-child(2)) { flex:2; }
-.shell-picker .agent-card { flex:1; min-width:0; }
+.add-pane-dialog { box-sizing:border-box; width:min(410px, 90vw); min-width:0; }
+.add-pane-dialog .agent-fields { min-width:0; }
+.add-pane-dialog h3 { margin:0 0 7px; font-size:13px; color:var(--muted); }
+.agent-picker { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(82px, 100%), 1fr)); gap:8px; max-height:176px; overflow-y:auto; padding:2px; }
+.agent-picker .agent-card { min-width:0; padding:8px 4px; overflow-wrap:anywhere; }
+.shell-section:not(:first-of-type) { padding-top:10px; border-top:1px solid var(--border); }
+.shell-picker { display:flex; flex-wrap:wrap; gap:6px; }
+.shell-picker .agent-card { display:flex; align-items:center; padding:4px 7px; }
+.shell-picker .agent-badge { width:20px; height:20px; flex:none; }
+.shell-picker .agent-badge svg { width:13px; height:13px; }
 .agent-card { display:grid; place-items:center; gap:5px; padding:12px; background:var(--control); border:1px solid var(--border); border-radius:8px; }
 .agent-card[aria-checked=true] { border-color:var(--accent); outline:1px solid var(--accent); }
 .agent-badge { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; color:#fff; background:var(--accent); }
 .agent-badge svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.agent-badge .badge-fill { fill:currentColor; stroke:none; }
+.agent-badge .badge-stroke { stroke-width:2; }
 .tile-agent-badge { width:22px; height:22px; flex:none; }
 .tile-agent-badge svg { width:14px; height:14px; }
 .agent-preview { color:var(--muted); }
