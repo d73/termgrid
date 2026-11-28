@@ -38,7 +38,7 @@
   "pane_templates": {
     "cmd": {
       "template_type": "command_shell",
-      "label": "Command Prompt",
+      "label": "cmd",
       "icon": "terminal"
     },
     "powershell": {

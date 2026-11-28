@@ -11,7 +11,7 @@ export const mockBootstrap = {
     { id: 'cmd', template: 'cmd', title: 'cmd', status: 'running' },
   ],
   catalog: [
-    { id: 'cmd', label: 'Command Prompt', kind: 'shell', configurable: true },
+    { id: 'cmd', label: 'cmd', kind: 'shell', configurable: true },
     { id: 'powershell', label: 'PowerShell', kind: 'shell', configurable: true },
     { id: 'writer', label: 'Writer', kind: 'pane' },
     { id: 'planner', label: 'Planner', kind: 'pane' },

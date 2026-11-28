@@ -18,11 +18,37 @@ try:
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
         page.get_by_role('button', name='Team A', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
-        assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
+        assert page.get_by_role('button', name='Create cmd pane').count() == 1
         assert page.get_by_role('button', name='Create Other pane').count() == 1
-        assert page.locator('.shell-picker button').all_text_contents() == ['Command Prompt', 'PowerShell']
+        shell_row = page.locator('.shell-picker')
+        assert shell_row.locator('button').all_text_contents() == ['cmd', 'PowerShell', 'Other']
         assert page.get_by_role('button', name='Create PowerShell pane').count() == 1
         assert page.get_by_role('radio', name='Builder').count() == 1
+        dialog = page.locator('.add-pane-dialog')
+        assert dialog.bounding_box()['width'] == 410
+        assert shell_row.evaluate("""row => {
+            const chips = [...row.children];
+            return chips.every(chip => chip.offsetTop === chips[0].offsetTop &&
+                Math.abs(chip.getBoundingClientRect().width - chips[0].getBoundingClientRect().width) < 1) &&
+                row.scrollWidth === row.clientWidth &&
+                chips[0].getBoundingClientRect().left === row.getBoundingClientRect().left &&
+                chips.at(-1).getBoundingClientRect().right === row.getBoundingClientRect().right;
+        }""")
+        services = page.get_by_role('radiogroup', name='Services')
+        columns = "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
+        assert services.evaluate(columns) == 4
+        dialog.evaluate("dialog => dialog.style.width = '220px'")
+        assert shell_row.evaluate("""row => [...row.children].every(chip =>
+            chip.offsetTop === row.firstElementChild.offsetTop) && row.scrollWidth > row.clientWidth &&
+            row.getBoundingClientRect().right < row.closest('dialog').getBoundingClientRect().right""")
+        other = shell_row.get_by_role('button', name='Create Other pane')
+        other.focus()
+        assert shell_row.evaluate('row => row.scrollLeft > 0')
+        assert services.evaluate(columns) == 2
+        dialog.evaluate("dialog => dialog.style.removeProperty('width')")
+        cmd = shell_row.get_by_role('button', name='Create cmd pane')
+        cmd.hover()
+        assert dialog.locator('.floating-tooltip').inner_text() == 'Start a new cmd session'
         page.get_by_role('button', name='Create Other pane').click()
         assert page.get_by_label('Working directory').input_value() == r'C:\Projects'
         assert page.get_by_label('Startup command (required)').get_attribute('required') is not None
@@ -38,7 +64,7 @@ try:
         page.get_by_role('button', name='Add pane', exact=True).click()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
-        page.get_by_role('button', name='Create Command Prompt pane').click()
+        page.get_by_role('button', name='Create cmd pane').click()
         assert page.get_by_label('Shell', exact=True).input_value() == 'cmd'
         assert not page.get_by_label('Run as administrator').is_checked()
         assert page.locator('.admin-warning').is_hidden()
@@ -46,7 +72,7 @@ try:
         page.keyboard.press('Escape')
         assert not page.locator('.dialog').evaluate('(el) => el.open')
         page.get_by_role('button', name='Add pane', exact=True).click()
-        page.get_by_role('button', name='Create Command Prompt pane').click()
+        page.get_by_role('button', name='Create cmd pane').click()
         page.get_by_label('Pane name').fill('New cmd')
         page.get_by_label('Run as administrator').check()
         assert page.locator('.admin-warning').is_visible()
@@ -87,7 +113,7 @@ try:
         def handle(route):
             if route.request.url.endswith('/api/bootstrap'):
                 route.fulfill(json={'sessionToken': 'test', 'profile': 'ai', 'defaultCwd': str(root),
-                                    'revision': 'one', 'catalog': [{'id': 'cmd', 'label': 'Command Prompt', 'kind': 'shell', 'configurable': True}],
+                                    'revision': 'one', 'catalog': [{'id': 'cmd', 'label': 'cmd', 'kind': 'shell', 'configurable': True}],
                                     'panes': [{'id': 'cmd', 'title': 'cmd', 'role': 'shell', 'shellType': 'cmd', 'status': state['status']}],
                                     'settings': {'workspaces': [{'id': 'one', 'name': 'Workspace', 'layout': {}}]}})
             elif route.request.url.endswith('/api/ws-ticket'):
@@ -100,12 +126,12 @@ try:
         state['status'] = 'stopped'
         page.get_by_role('button', name='Add pane', exact=True).click()
         page.locator('.dialog[open]').wait_for()
-        assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
+        assert page.get_by_role('button', name='Create cmd pane').count() == 1
         page.locator('.dialog button[value=cancel]').click()
         state['status'] = 'running'
         page.get_by_role('button', name='Add pane', exact=True).click()
         page.locator('.dialog[open]').wait_for()
-        assert page.get_by_role('button', name='Create Command Prompt pane').count() == 1
+        assert page.get_by_role('button', name='Create cmd pane').count() == 1
         page.close()
         page = browser.new_page()
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')

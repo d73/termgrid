@@ -83,7 +83,7 @@ try:
         assert page.locator(".dialog").is_visible()
         page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Add workspace").click()
-        assert page.get_by_role("button", name="Add Command Prompt").count() == 1
+        assert page.get_by_role("button", name="Add cmd").count() == 1
         assert page.locator(".dialog-body button[aria-label='Cancel']").count() == 0
         page.get_by_label("Workspace name").fill("Empty")
         page.get_by_label("Workspace name").press("Enter")
