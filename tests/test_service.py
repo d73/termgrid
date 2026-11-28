@@ -149,3 +149,42 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/bootstrap").json()["settings"]["version"], 1)
         self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
         self.assertFalse(path.with_suffix(".json.bad").exists())
+
+    def test_reordering_workspaces_without_selection_preserves_it_after_relaunch(self):
+        boot = self.client.get("/api/bootstrap").json()
+        original = boot["settings"]["activeWorkspaceId"]
+        other = {"id": "second", "name": "Second", "layout": {}, "maximized": None}
+        settings = boot["settings"]
+        settings["workspaces"].append(other)
+        del settings["activeWorkspaceId"]
+        added = self.client.put("/api/settings", headers=self.auth, json={
+            "settings": settings, "revision": boot["revision"],
+        })
+        self.assertEqual(added.status_code, 200, added.text)
+        self.assertNotIn('"activeWorkspace"', (service.DATA / "test.jsonc").read_text(encoding="utf-8"))
+        settings["workspaces"].reverse()
+        reordered = self.client.put("/api/settings", headers=self.auth, json={
+            "settings": settings, "revision": added.json()["revision"],
+        })
+        self.assertEqual(reordered.status_code, 200, reordered.text)
+        self.assertEqual(reordered.json()["settings"]["activeWorkspaceId"], original)
+
+        self.client.__exit__(None, None, None)
+        with TestClient(service.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345)) as relaunched:
+            restored = relaunched.get("/api/bootstrap").json()
+            self.assertEqual(restored["settings"]["activeWorkspaceId"], original)
+            self.assertEqual(restored["settings"]["workspaces"][0]["id"], "second")
+            selected = relaunched.put("/api/settings", headers=self.auth, json={
+                "settings": restored["settings"] | {"activeWorkspaceId": "second"},
+                "revision": restored["revision"],
+            })
+            self.assertEqual(selected.status_code, 200, selected.text)
+            self.assertEqual(selected.json()["settings"]["activeWorkspaceId"], "second")
+            remaining = selected.json()["settings"]
+            remaining["workspaces"].pop(0)
+            del remaining["activeWorkspaceId"]
+            removed = relaunched.put("/api/settings", headers=self.auth, json={
+                "settings": remaining, "revision": selected.json()["revision"],
+            })
+            self.assertEqual(removed.status_code, 200, removed.text)
+            self.assertEqual(removed.json()["settings"]["activeWorkspaceId"], original)
