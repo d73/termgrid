@@ -54,6 +54,7 @@ try:
         page.get_by_label('Close tab', exact=True).click()
         page.keyboard.press('Enter')
         page.get_by_text('Renamed', exact=True).wait_for(state='detached')
+        page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.reload(wait_until='networkidle')  # Restore the mock workspaces for the remaining checks.
         page.locator('.tab-label').nth(1).click()
         assert page.get_by_label('Close tab', exact=True).count() == 0
@@ -63,7 +64,7 @@ try:
         page.locator('.dialog button[value="cancel"]').click()
         page.locator('[data-action="add-workspace"]').click()
         page.locator('.dialog-body input').fill('Empty')
-        assert page.get_by_label('Cancel', exact=True).is_visible()
+        assert page.get_by_role('button', name='Add Codex').is_visible()
         if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
             page.screenshot(path=str(root / 'workspace-order-day.png'))
         page.get_by_role('button', name='Add Codex').click()

@@ -1,4 +1,4 @@
-// Workspace UI; the transport is deliberately mocked until the server contract is settled.
+// Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
@@ -19,7 +19,11 @@ const terminals = new Map();
 const tiles = new Map();
 let state;
 let selected = 0;
-let saveTimer;
+let layoutWrites = Promise.resolve();
+let layoutConflict;
+let savedSettings;
+let settingsGeneration = 0;
+let paneLayoutPending = false;
 let dragging = null;
 let noticeTimer;
 let revealedWorkspaceId = null;
@@ -126,11 +130,67 @@ function selectWorkspace(index) {
   render();
 }
 function scheduleSave() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    try { await transport.saveSettings(state.settings); }
-    catch (error) { showNotice(`Settings could not be saved: ${error.message} (E_SETTINGS_SAVE)`); }
-  }, 300);
+  const settings = structuredClone(state.settings);
+  const generation = settingsGeneration;
+  writeLayout(revision => generation === settingsGeneration ? transport.saveSettings(settings, revision) : null, settings).catch(error => {
+    if (generation !== settingsGeneration) return;
+    settingsGeneration += 1;
+    applySavedSettings(savedSettings);
+    showNotice(`Settings could not be saved. ${error.message} (E_SETTINGS_SAVE)`);
+  });
+}
+
+function applySavedSettings(settings, workspaceId = settings.activeWorkspaceId) {
+  state.settings = structuredClone(settings);
+  selected = Math.max(0, state.settings.workspaces.findIndex(space => space.id === workspaceId));
+  revealedWorkspaceId = null;
+  editingWorkspaceId = null;
+  applyTheme(state.settings.theme || 'system');
+  render();
+}
+
+function writeLayout(write, settings) {
+  const operation = layoutWrites.then(async () => {
+    if (layoutConflict) throw layoutConflict;
+    try {
+      const result = await write(state.revision);
+      if (result?.revision !== undefined) state.revision = result.revision;
+      if (result && (result.settings || settings)) savedSettings = structuredClone(result.settings || settings);
+      return result;
+    } catch (error) {
+      if (error.code === 'layout_conflict') layoutConflict = error;
+      throw error;
+    }
+  });
+  layoutWrites = operation.catch(() => {});
+  return operation;
+}
+
+async function writePaneLayout(write, apply) {
+  const header = document.querySelector('.topbar');
+  const generation = settingsGeneration;
+  paneLayoutPending = header.inert = grid.inert = true;
+  try {
+    await writeLayout(async revision => {
+      if (generation !== settingsGeneration) throw new Error('The previous layout edit could not be saved. Try again. (E_SETTINGS_SAVE)');
+      return write(revision);
+    }).then(apply);
+  } finally {
+    paneLayoutPending = header.inert = grid.inert = false;
+  }
+}
+
+async function addCatalogPane(target, options) {
+  const isNewWorkspace = !state.settings.workspaces.some(space => space.id === target.id);
+  const request = { ...options, workspaceId: target.id };
+  if (isNewWorkspace) request.workspaceName = target.name;
+  let pane;
+  await writePaneLayout(revision => transport.createLayoutPane(request, revision), created => {
+    pane = created.pane;
+    state.panes.push(pane);
+    applySavedSettings(created.settings, target.id);
+  });
+  await paneAction(pane, 'start');
 }
 
 function applyTheme(mode) {
@@ -144,7 +204,6 @@ function applyTheme(mode) {
   control.dataset.tooltip = `Theme: ${names[mode]}; switch to ${names[next[mode]]}`;
   control.setAttribute('aria-label', control.dataset.tooltip);
   for (const entry of terminals.values()) applyTerminalAppearance(entry.term);
-  scheduleSave();
 }
 
 const terminalPalettes = {
@@ -613,8 +672,10 @@ async function paneAction(pane, action) {
   if (entry) { entry.stop(); entry.term.dispose(); terminals.delete(pane.id); }
   tiles.get(pane.id)?.remove();
   tiles.delete(pane.id);
-  if (action === 'stop') removePaneFromWorkspace(space, pane.id);
-  scheduleSave();
+  if (action === 'stop' && state.settings.workspaces.includes(space)) {
+    removePaneFromWorkspace(space, pane.id);
+    scheduleSave();
+  }
   render();
 }
 
@@ -782,6 +843,15 @@ function agentSettingsDialog(pane) {
     body.className = 'dialog-body';
     if (dialog.returnValue !== 'confirm') return;
     try {
+      if (state.revision !== undefined) {
+        await writePaneLayout(revision => transport.updateLayoutPane(pane.id, { name: name.value.trim() }, revision), updated => {
+          Object.assign(pane, updated.pane);
+          refreshPaneTitle(pane);
+          applySavedSettings(updated.settings, workspace().id);
+        });
+        showNotice('Pane settings saved.');
+        return;
+      }
       const updated = await transport.updateAgent(pane.id, { name: name.value.trim() });
       pane.displayName = updated.pane.displayName;
       refreshPaneTitle(pane);
@@ -846,6 +916,21 @@ function shellDialog(targetWorkspace, editedPane = null, initialShell = null, ot
       try {
         if (result !== 'confirm') return;
         const options = { name: name.value.trim(), shell: shell.value, cwd: cwd.value, command: command.value, autoStart: autoStart.checked, elevated: !other && elevated.checked, other };
+        if (state.revision !== undefined) {
+          const { name, cwd, command, autoStart, elevated } = options;
+          const overrides = { name, cwd, command, autoStart, elevated, template: options.shell };
+          if (editedPane) {
+            await writePaneLayout(revision => transport.updateLayoutPane(editedPane.id, overrides, revision), updated => {
+              Object.assign(editedPane, updated.pane);
+              refreshPaneTitle(editedPane);
+              applySavedSettings(updated.settings, workspace().id);
+            });
+            showNotice('Saved. Changes take effect the next time this pane starts.');
+          } else {
+            await addCatalogPane(targetWorkspace, overrides);
+          }
+          return;
+        }
         if (editedPane) {
           const updated = await transport.updateShell(editedPane.id, options); Object.assign(editedPane, updated.pane);
           refreshPaneTitle(editedPane);
@@ -1003,6 +1088,7 @@ async function start() {
   for (const space of state.settings.workspaces) if (!space.id) space.id = crypto.randomUUID();
   const savedIndex = state.settings.workspaces.findIndex(space => space.id === state.settings.activeWorkspaceId);
   selected = Math.max(0, savedIndex);
+  savedSettings = structuredClone(state.settings);
   const mode = state.settings.theme || 'system';
   applyTheme(mode);
   const clientId = crypto.randomUUID();
@@ -1069,7 +1155,7 @@ function retile() {
 }
 document.querySelector('[data-action="retile"]').addEventListener('click', retile);
 document.addEventListener('keydown', event => {
-  if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !dialog.open) {
+  if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !dialog.open && !paneLayoutPending) {
     event.preventDefault(); event.stopPropagation();
     if (!event.repeat) retile();
   }
@@ -1124,6 +1210,7 @@ document.querySelector('[data-action="add-workspace"]').addEventListener('click'
 });
 document.querySelector('[data-action="theme"]').addEventListener('click', () => {
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[state.settings.theme] || 'system');
+  scheduleSave();
 });
 async function openAddPane(preselected = null, newWorkspace = null) {
   if (dialog.open) return;
@@ -1234,6 +1321,10 @@ async function openAddPane(preselected = null, newWorkspace = null) {
         if (result === 'other') { shellDialog(targetWorkspace, null, 'cmd', true); return; }
         if (result.startsWith('shell:')) { shellDialog(targetWorkspace, null, result.slice(6)); return; }
         if (result !== 'confirm') return;
+        if (state.revision !== undefined) {
+          await addCatalogPane(targetWorkspace, { template: selectedRole[0], name: name.value });
+          return;
+        }
         const created = await transport.createPane(selectedRole[0], name.value);
         const pane = created.pane; state.panes.push(pane);
         const started = await transport.action(pane.id, 'start');
@@ -1308,7 +1399,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   function applyPreferences(values) {
     Object.assign(state.settings, values);
     for (const entry of terminals.values()) { entry.term.options.scrollback = state.settings.scrollback || 5000; }
-    applyTheme(state.settings.theme || 'system'); updateTabs(); requestAnimationFrame(fitAll);
+    applyTheme(state.settings.theme || 'system'); scheduleSave(); updateTabs(); requestAnimationFrame(fitAll);
     dialog.close('cancel');
   }
   body.querySelector('.settings-reset-cancel').addEventListener('click', () => { resetConfirm.hidden = true; reset.focus(); });
@@ -1411,12 +1502,12 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     state.settings.confirmExit = exitConfirm.checked; state.settings.copyOnSelection = copyOnSelection.checked;
     state.settings.multilinePasteGuard = pasteGuard.checked; state.settings.rightClick = rightClick.value; state.settings.attentionAlert = attention;
     for (const entry of terminals.values()) entry.term.options.scrollback = state.settings.scrollback;
-    applyTheme(selectedTheme); updateTabs(); requestAnimationFrame(fitAll);
+    applyTheme(selectedTheme); scheduleSave(); updateTabs(); requestAnimationFrame(fitAll);
   }, { once: true });
   dialog.showModal();
 });
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && !paneLayoutPending) {
     if (workspace().maximized) toggleMaximize(workspace().maximized);
   }
 });

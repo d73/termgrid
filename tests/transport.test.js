@@ -79,3 +79,25 @@ test('presence retries stop after repeated ticket failures and show one actionab
     globalThis.setTimeout = originalTimer;
   }
 });
+
+test('layout requests send the supplied revision and decode structured conflicts', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (path, { method, body }) => {
+    requests.push({ path, method, body: JSON.parse(body) });
+    if (requests.length === 1) return { ok: true, json: async () => ({ revision: 'next' }) };
+    return { ok: false, status: 409, json: async () => ({ detail: {
+      code: 'layout_conflict', message: 'The layout changed.', action: 'Reload this tab.', revision: 'current',
+    } }) };
+  });
+  const transport = new ServerTransport();
+  const settings = { workspaces: [] };
+  assert.deepEqual(await transport.saveSettings(settings, 'old'), { revision: 'next' });
+  const pane = { workspaceId: 'workspace', template: 'test-template', name: 'Big Bird 1' };
+  await assert.rejects(transport.createLayoutPane(pane, 'next'), {
+    status: 409, code: 'layout_conflict', message: 'The layout changed. Reload this tab. (layout_conflict)',
+  });
+  assert.deepEqual(requests, [
+    { path: '/api/settings', method: 'PUT', body: { settings, revision: 'old' } },
+    { path: '/api/panes', method: 'POST', body: { ...pane, revision: 'next' } },
+  ]);
+});
