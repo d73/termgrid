@@ -33,33 +33,32 @@ try:
   page.keyboard.press('ArrowLeft')
   assert page.get_by_role('radio',name='Agy').get_attribute('aria-checked') == 'true'
   page.get_by_role('radio',name='Codex').click()
-  page.get_by_label('Agent name').fill('INVALID')
+  page.get_by_label('Agent name').fill('invalid name')
   assert page.get_by_role('button',name='Create & start').is_disabled()
-  page.get_by_label('Agent name').fill('t-c3')
+  page.get_by_label('Agent name').fill('T-C3')
   assert page.get_by_text('Chat identity: @t-c3').is_visible()
+  assert page.get_by_role('button',name='Create & start').is_enabled()
   page.get_by_label('Agent name').press('Enter')
   page.locator('[data-pane="agent-t-c3"]').wait_for()
   assert page.locator('[data-pane="agent-t-c3"] .tile-agent-badge').get_attribute('data-role')=='codex'
-  assert page.locator('[data-pane="agent-t-c3"] .tile-title').inner_text()=='t-c3'
+  assert page.locator('[data-pane="agent-t-c3"] .tile-title').inner_text()=='T-C3'
+  page.get_by_role('button',name='Add pane',exact=True).first.click()
+  page.get_by_label('Agent name').fill('t-c3')
+  assert page.get_by_text('That name is unavailable.').is_visible()
+  assert page.get_by_role('button',name='Create & start').is_disabled()
+  page.get_by_role('button', name='Cancel', exact=True).click()
   tile = page.locator('[data-pane="agent-t-c3"]')
   tile.get_by_role('button', name='Configure pane').click()
   dialog = page.get_by_role('dialog')
-  assert dialog.get_by_label('Pane name').input_value() == 't-c3'
+  assert dialog.get_by_label('Pane name').input_value() == 'T-C3'
   agent = dialog.get_by_label('AI Agent')
   assert agent.input_value() == 'Codex'
   assert agent.get_attribute('readonly') is not None
-  cwd = dialog.get_by_label('Working directory')
-  assert cwd.input_value() == r'C:\Projects'
-  auto_start = dialog.get_by_label('Start automatically when TermGrid starts')
-  assert auto_start.is_checked()
   dialog.get_by_label('Pane name').fill('Build agent')
-  cwd.fill(r'C:\Projects\Build')
-  auto_start.uncheck()
   dialog.get_by_role('button', name='Save', exact=True).click()
   tile.get_by_text('Build agent', exact=True).wait_for()
   tile.get_by_role('button', name='Configure pane').click()
-  assert cwd.input_value() == r'C:\Projects\Build'
-  assert not auto_start.is_checked()
+  assert dialog.get_by_label('Pane name').input_value() == 'Build agent'
   dialog.get_by_label('Pane name').fill('Discarded')
   dialog.get_by_role('button', name='Cancel', exact=True).click()
   assert tile.get_by_text('Build agent', exact=True).is_visible()

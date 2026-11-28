@@ -595,11 +595,14 @@ async def create_shell_pane(body, pane_id=None):
 async def create_agent_pane(body: dict):
     if body.get("kind") == "shell":
         return await create_shell_pane(body)
-    role, name = body.get("role"), body.get("name")
+    role, display_name = body.get("role"), body.get("name")
     if role not in AGENT_ROLES:
         raise HTTPException(400, "Choose Claude, Agy or Codex")
-    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?", name) or name in ("system", "user"):
-        raise HTTPException(400, "Name must be 1–40 lowercase letters or digits with internal hyphens")
+    if not isinstance(display_name, str) or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?", display_name):
+        raise HTTPException(400, "Name must be 1–40 letters or digits with internal hyphens")
+    name = display_name.lower()
+    if name in ("system", "user"):
+        raise HTTPException(400, "That pane name is reserved")
     family = name.rsplit("-", 1)[0] if name.rsplit("-", 1)[-1].isdigit() and "-" in name else name
     own_family = {"claude": "claude", "antigravity": "agy", "codex": "codex"}[role]
     if family in ("claude", "agy", "codex", "gemini", "qwen", "kilo") and family != own_family:
@@ -613,12 +616,19 @@ async def create_agent_pane(body: dict):
         pane_id = "agent-" + name
         for item in definitions:
             command = item.get("command", [])
-            if item.get("id") == pane_id or ("--name" in command and command.index("--name") + 1 < len(command) and command[command.index("--name") + 1] == name):
+            if item["id"].lower() == pane_id or (
+                "--name" in command and command.index("--name") + 1 < len(command)
+                and command[command.index("--name") + 1].lower() == name
+            ):
                 raise HTTPException(409, "That pane name is already in use")
         templates = portable_default_panes() if getattr(sys, "frozen", False) else make_default_panes(ROOT)
         definition = next(dict(item) for item in templates if item.get("role") == role)
         definition["id"] = pane_id
         definition["title"] = name
+        if display_name != name:
+            definition["agentOverrides"] = {
+                **definition.get("agentOverrides", {}), "displayName": display_name
+            }
         command = definition["command"] = list(definition["command"])
         command[command.index("--name") + 1] = name
         command[command.index("--label") + 1] = name
