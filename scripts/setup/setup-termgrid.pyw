@@ -37,7 +37,7 @@ def main():
         with (DATA / 'setup.log').open('a', encoding='utf-8', buffering=1) as log:
             try:
                 if sys.version_info < (3, 12):
-                    raise RuntimeError('Setup requires Python 3.12 or newer in the agentchattr environment.')
+                    raise RuntimeError('Setup requires Python 3.12 or newer.')
                 if VENV.exists() and not MARKER.is_file():
                     raise RuntimeError(f'Existing environment is incomplete; inspect {VENV} before retrying.')
                 if not VENV.exists():

@@ -1,50 +1,41 @@
-"""Portable defaults are resolved at runtime without persisting machine paths."""
+"""Portable recipes resolve relative to the current program directory."""
 
 import json
-import os
-import tempfile
-import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
 from unittest.mock import patch
 
 from backend import control
-from backend.default_panes import ensure_default_panes, resolve_portable_panes
-
-if __package__:
-    from ._test_paths import TEMP
-else:
-    from _test_paths import TEMP
+from backend.layout_config import load_layout
+from tests._test_paths import TEMP
 
 
 class PortablePathsTests(unittest.TestCase):
-    def test_defaults_move_and_use_bundled_python(self):
-        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
-            path = Path(tmp) / "panes.json"
-            old_root = Path(tmp) / "old" / "termgrid"
-            new_root = Path(tmp) / "new" / "termgrid"
-            ensure_default_panes(path, old_root, portable=True)
-            saved = path.read_text(encoding="utf-8")
-            self.assertNotIn(tmp, saved)
-            self.assertEqual(json.loads(saved), [])
-            definitions = [
-                {'command': ['${SYSTEMROOT}/System32/cmd.exe'], 'cwd': '${WORKSPACE}'},
-                {'command': ['${APP}/_bootstrap/python.exe'], 'cwd': '${APP}/chat'},
-            ]
-            panes = resolve_portable_panes(definitions, new_root)
-            self.assertEqual(panes[1]["command"][0], str(new_root.resolve() / "_bootstrap" / "python.exe"))
-            agent_root = (new_root / "chat").resolve()
-            self.assertEqual(panes[1]["cwd"], str(agent_root))
-            self.assertEqual((Path(panes[1]["cwd"]) / "relative-project").resolve(), agent_root / "relative-project")
-            self.assertEqual(panes[0]["cwd"], str(new_root.parent.resolve()))
-            self.assertEqual(panes[0]["command"][0], os.path.normpath(panes[0]["command"][0]))
-            self.assertEqual(path.read_text(encoding="utf-8"), saved)
-
-    def test_invalid_records_remain_for_normal_validation(self):
-        self.assertEqual(resolve_portable_panes([None], Path.cwd()), [None])
+    def test_portable_layout_relocates_recipe_without_writing_absolute_paths(self):
+        with TemporaryDirectory(dir=TEMP) as directory:
+            original = Path(directory) / "old"
+            moved = Path(directory) / "new"
+            (original / "bin").mkdir(parents=True)
+            (original / "bin" / "child.exe").touch()
+            (original / "working").mkdir()
+            path = original / "generic.json"
+            layout = json.dumps({"profile": "generic", "workspaces": [{"workspace": "One", "panes": ["child"]}]})
+            path.write_text(layout, encoding="utf-8")
+            (original / "templates.jsonc").write_text(json.dumps({
+                "pane_templates": {"child": {"executable": "${APP}/bin/child.exe", "cwd": "${APP}/working"}}
+            }), encoding="utf-8")
+            original.rename(moved)
+            result = load_layout(moved / path.name, root=moved, defaults={
+                "profiles": {"generic": {"port": 8792}}, "settings": {},
+            })
+            self.assertEqual([str(moved / "bin" / "child.exe")], result.panes[0]["command"])
+            self.assertEqual(str(moved / "working"), result.panes[0]["cwd"])
+            self.assertEqual(layout, (moved / path.name).read_text(encoding="utf-8"))
 
     def test_missing_frozen_service_error_names_the_executable(self):
         with (
-            patch.object(control, "listening", return_value=False),
+            patch.object(control, "instance_available", return_value=True),
             patch.object(control.sys, "frozen", True, create=True),
             patch.object(Path, "is_file", return_value=False),
             self.assertRaises(RuntimeError) as error,

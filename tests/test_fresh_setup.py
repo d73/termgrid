@@ -33,14 +33,14 @@ class FreshSetupTests(unittest.TestCase):
             shutil.copytree(ROOT / "backend", app / "backend", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copytree(ROOT / "scripts", app / "scripts")
             shutil.copytree(ROOT / "static", app / "static")
-            for filename in ("start.bat", "default-configs.json", "requirements.lock"):
+            for filename in ("start.bat", "default-configs.json", "requirements.lock", "templates.jsonc"):
                 shutil.copy2(ROOT / filename, app / filename)
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             config = app / "generic.json"
             config.write_text(json.dumps({"profile": "generic", "port": port, "data_dir": "data/generic",
-                                          "panes": [], "workspaces": [{"name": "Workspace", "panes": []}]}),
+                                          "workspaces": [{"workspace": "Workspace", "panes": []}]}),
                               encoding="utf-8")
             # Verify that setup invokes the launcher with the expected profile.
             (app / "backend" / "launcher.py").write_text(

@@ -22,29 +22,5 @@
     "scrollback": 5000,
     "confirmExit": true,
     "copyOnSelection": false
-  },
-  "shells": {
-    "cmd": {
-      "executable": "${COMSPEC}",
-      "args": "/d /s /q /k"
-    },
-    "powershell": {
-      "executable": "${POWERSHELL}",
-      "args": "-NoExit"
-    }
-  },
-  "installed_agents": {
-    "claude": {
-      "executable": "${USERPROFILE}/.local/bin/claude.exe",
-      "args": ""
-    },
-    "antigravity": {
-      "executable": "${LOCALAPPDATA}/agy/bin/agy.exe",
-      "args": ""
-    },
-    "codex": {
-      "executable": "${LOCALAPPDATA}/Programs/OpenAI/Codex/bin/codex.exe",
-      "args": ""
-    }
   }
 }

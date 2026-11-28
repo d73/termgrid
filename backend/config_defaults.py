@@ -13,27 +13,15 @@ def load_defaults():
             value = json.load(stream)
         if not isinstance(value, dict):
             raise ValueError('expected a JSON object')
-        for key in ('settings', 'shells', 'installed_agents'):
+        for key in ('profiles', 'settings'):
             if not isinstance(value.get(key), dict):
                 raise ValueError(f'{key} must be an object')
-        for name in ('cmd', 'powershell'):
-            shell = value['shells'].get(name)
-            if (not isinstance(shell, dict) or not isinstance(shell.get('executable'), str)
-                    or not isinstance(shell.get('args'), (str, list))):
-                raise ValueError(f'invalid {name} shell defaults')
-        for name in ('claude', 'antigravity', 'codex'):
-            agent = value['installed_agents'].get(name)
-            if (not isinstance(agent, dict) or not isinstance(agent.get('executable'), str)
-                    or not isinstance(agent.get('args'), (str, list))):
-                raise ValueError(f'invalid {name} installed-agent defaults')
         return value
     except (OSError, ValueError) as exc:
         raise ValueError(f'Could not load default configuration {path.resolve()}: {exc}') from exc
 
 
 def profile_defaults(profile):
-    if profile not in ('generic', 'ai'):
-        raise ValueError(f'Invalid profile: {profile!r}')
     try:
         return load_defaults()['profiles'][profile]
     except (KeyError, TypeError) as exc:

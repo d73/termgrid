@@ -14,7 +14,9 @@ class ControlEntryTests(unittest.TestCase):
     def test_config_applied_before_control_and_force_forwarded(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "ai.json"
-            path.write_text(json.dumps({"profile": "ai", "port": 18888, "data_dir": "custom", "panes": [], "workspaces": []}))
+            path.write_text(json.dumps({"profile": "ai", "port": 18888, "data_dir": "custom",
+                                        "workspaces": [{"workspace": "Console", "panes": []}]}))
+            (path.parent / "templates.jsonc").write_text('{"pane_templates": {}}', encoding="utf-8")
             observed = {}
 
             def control():

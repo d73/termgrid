@@ -1,122 +1,25 @@
 {
   "profile": "ai",
-  "workspaces": [
-    {
-      "name": "Consoles",
-      "panes": [
-        "cmd",
-        "powershell"
-      ]
-    },
-    {
-      "name": "Orchestrators",
-      "panes": [
-        "claude",
-        "agy",
-        "codex",
-        "orch"
-      ]
-    },
-    {
-      "name": "Codex",
-      "panes": [
-        "c1",
-        "c2",
-        "c3",
-        "c4",
-        "c5",
-        "c6",
-        "c7",
-        "c8"
-      ]
-    }
-  ],
   "port": 8791,
   "data_dir": "${APP}/data",
-  "pane_templates": {
-    "claude": {
-      "cwd": "${APP}/../agentchattr",
-      "autoStart": true,
-      "pathPrepend": [
-        "${USERPROFILE}/.local/bin",
-        "${LOCALAPPDATA}/agy/bin"
-      ],
-      "env": {
-        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
-      },
-      "executable": "${APP}/../agentchattr/.venv/Scripts/python.exe",
-      "args": "\"${APP}/../agentchattr/wrapper.py\" claude --label \"${title}\" --name \"${id}\"",
-      "ptyBridge": true
-    },
-    "antigravity": {
-      "cwd": "${APP}/../agentchattr",
-      "autoStart": true,
-      "pathPrepend": [
-        "${USERPROFILE}/.local/bin",
-        "${LOCALAPPDATA}/agy/bin"
-      ],
-      "env": {
-        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
-      },
-      "executable": "${APP}/../agentchattr/.venv/Scripts/python.exe",
-      "args": "\"${APP}/../agentchattr/wrapper.py\" antigravity --label \"${title}\" --name \"${id}\"",
-      "ptyBridge": true
-    },
-    "codex": {
-      "cwd": "${APP}/../agentchattr",
-      "autoStart": true,
-      "pathPrepend": [
-        "${USERPROFILE}/.local/bin",
-        "${LOCALAPPDATA}/agy/bin"
-      ],
-      "env": {
-        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
-      },
-      "executable": "${APP}/../agentchattr/.venv/Scripts/python.exe",
-      "args": "\"${APP}/../agentchattr/wrapper.py\" codex --label \"${title}\" --name \"${id}\" -- --no-daemon --approve-for-me",
-      "ptyBridge": true
-    }
-  },
-  "panes": [
+  "workspaces": [
     {
-      "id": "cmd",
-      "shell": "cmd"
+      "workspace": "Consoles",
+      "panes": ["cmd", "powershell"]
     },
     {
-      "id": "powershell",
-      "shell": "powershell"
-    },
-    {
-      "id": "orch",
-      "cwd": "${APP}/../orch-workflow",
-      "autoStart": false,
-      "executable": "${COMSPEC}",
-      "args": ["/d", "/c", ".\\start.bat"]
-    },
-    {
-      "template": "claude",
-      "ids": [
-        "claude"
+      "workspace": "Orchestrators",
+      "panes": [
+        "claude",
+        {"name": "agy", "template": "antigravity"},
+        "codex",
+        {"name": "orch", "template": "orch", "autoStart": false}
       ]
     },
     {
-      "template": "antigravity",
-      "ids": [
-        "agy"
-      ]
-    },
-    {
-      "template": "codex",
-      "ids": [
-		"codex",
-        "c1",
-        "c2",
-        "c3",
-        "c4",
-        "c5",
-        "c6",
-        "c7",
-        "c8"
+      "workspace": "Codex",
+      "panes": [
+        {"template": "codex", "names": ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"], "readyAfter": ["codex"]}
       ]
     }
   ]

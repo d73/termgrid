@@ -1,0 +1,122 @@
+/*
+	TEMPLATE: Agentchattr AI agents
+
+	${APP} is the TermGrid application directory.
+	${AGENTCHATTR_DIR} is declared in variables below. It can point anywhere.
+	${name} is the pane's display name. For a group, it is one entry from names.
+	${name} is substituted as one argument, preserving capitals and spaces.
+	${COMSPEC}, ${USERPROFILE}, and ${LOCALAPPDATA} are Windows environment variables.
+	findOnPath searches the listed executables in order. An explicit executable path also works.
+	A template base supplies shared fields. Each recipe supplies the full argument array.
+*/
+
+{
+  "variables": {
+    "AGENTCHATTR_DIR": "${APP}/../agentchattr"
+  },
+  "template_types": {
+    "command_shell": {
+      "kind": "shell",
+      "shellType": "cmd",
+      "configurable": true,
+      "executable": "${COMSPEC}",
+      "args": ["/d", "/s", "/q", "/k"]
+    },
+    "ai_wrapper": {
+      "executable": "${AGENTCHATTR_DIR}/.venv/Scripts/python.exe",
+      "cwd": "${AGENTCHATTR_DIR}",
+      "autoStart": true,
+      "ptyBridge": true,
+      "requires": [
+        "${AGENTCHATTR_DIR}/wrapper.py",
+        "${AGENTCHATTR_DIR}/wrapper_pty.py",
+        "${AGENTCHATTR_DIR}/pty_bridge.py",
+        "${AGENTCHATTR_DIR}/pty_activity.py"
+      ]
+    }
+  },
+  "pane_templates": {
+    "cmd": {
+      "template_type": "command_shell",
+      "label": "Command Prompt",
+      "icon": "terminal"
+    },
+    "powershell": {
+      "label": "PowerShell",
+      "icon": "terminal",
+      "kind": "shell",
+      "shellType": "powershell",
+      "configurable": true,
+      "executable": {
+        "findOnPath": [
+          "pwsh.exe",
+          "powershell.exe"
+        ]
+      },
+      "args": [
+        "-NoExit"
+      ]
+    },
+    "claude": {
+      "label": "Claude",
+      "template_type": "ai_wrapper",
+      "args": [
+        "${AGENTCHATTR_DIR}/wrapper.py",
+        "claude",
+        "--name",
+        "${name}"
+      ],
+      "pathPrepend": [
+        "${USERPROFILE}/.local/bin"
+      ]
+    },
+    "antigravity": {
+      "label": "Agy",
+      "template_type": "ai_wrapper",
+      "args": [
+        "${AGENTCHATTR_DIR}/wrapper.py",
+        "antigravity",
+        "--name",
+        "${name}"
+      ],
+      "pathPrepend": [
+        "${LOCALAPPDATA}/agy/bin"
+      ],
+      "env": { // Adds these variables to the process' environment
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
+      }
+    },
+    "codex": {
+      "label": "Codex",
+      "template_type": "ai_wrapper",
+      "args": [
+        "${AGENTCHATTR_DIR}/wrapper.py",
+        "codex",
+        "--name",
+        "${name}",
+        "--",
+        "--no-daemon",
+        "--approve-for-me"
+      ]
+    },
+    "orch": {
+      "label": "Orch",
+      "executable": "${COMSPEC}",
+      "args": [
+        "/d",
+        "/c",
+        ".\\start.bat"
+      ],
+      "cwd": "${APP}/../orch-workflow",
+      "autoStart": true,
+      "requires": ["${APP}/../orch-workflow/start.bat"]
+    },
+    "other": {
+      "template_type": "command_shell",
+      "label": "Other",
+      "icon": "terminal",
+      "other": true,
+      "autoStart": false
+    }
+  }
+}
