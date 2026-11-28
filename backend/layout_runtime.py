@@ -121,8 +121,13 @@ class LayoutRuntime:
             if maximized != (previous or {}).get('maximized'):
                 edited['maximized'] = maximized
             raw['workspaces'].append(edited)
-        active = settings.get('activeWorkspaceId')
         first_workspace = next(iter(settings['workspaces']), {})
+        if 'activeWorkspaceId' in settings:
+            active = settings['activeWorkspaceId']
+        else:
+            active = before['activeWorkspaceId']
+            if not any(space['id'] == active for space in settings['workspaces']):
+                active = first_workspace.get('id')
         if active is None:
             raw.pop('activeWorkspace', None)
         elif active != raw.get('activeWorkspace', first_workspace.get('id')):
