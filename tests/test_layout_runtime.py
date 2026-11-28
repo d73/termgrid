@@ -79,6 +79,33 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(restarted.definition['title'], 'Big Bird 1')
             self.assertEqual(restarted.definition['command'][1:], ['Big Bird 1'])
 
+    async def test_rename_preserves_a_startup_dependency_written_as_the_old_name(self):
+        write_layout(self.directory, [{'workspace': 'Workers', 'panes': [
+            {'name': 'Primary Worker', 'template': 'terminal'},
+            {'name': 'Follower', 'template': 'terminal', 'readyAfter': ['Primary Worker']},
+        ]}])
+        async with service.lifespan(service.app):
+            boot = await service.bootstrap()
+            primary = boot['panes'][0]['id']
+            result = await service.update_pane(primary, {'name': 'Renamed worker', 'revision': boot['revision']})
+            self.assertEqual(result['pane']['id'], primary)
+            self.assertEqual(service.PANES['Follower'].definition['readyAfter'], [primary])
+        saved = self.persisted()
+        self.assertEqual(saved.raw['workspaces'][0]['panes'][1]['readyAfter'], [primary])
+        self.assertEqual(saved.panes[0]['title'], 'Renamed worker')
+
+    async def test_reordered_tabs_preserve_the_current_tab_when_selection_was_implicit(self):
+        self.assertNotIn('activeWorkspace', self.persisted().raw)
+        async with service.lifespan(service.app):
+            boot = await service.bootstrap()
+            settings = boot['settings']
+            active = settings['activeWorkspaceId']
+            settings['workspaces'].reverse()
+            updated = await service.put_settings({'settings': settings, 'revision': boot['revision']})
+            self.assertEqual(updated['settings']['activeWorkspaceId'], active)
+            self.assertEqual(updated['settings']['workspaces'][0]['name'], 'Notes')
+        self.assertEqual(self.persisted().raw['activeWorkspace'], active)
+
     async def test_save_on_edit_off_persists_preferences_without_saving_the_draft(self):
         async with service.lifespan(service.app):
             boot = await service.bootstrap()

@@ -121,11 +121,12 @@ class LayoutRuntime:
             if maximized != (previous or {}).get('maximized'):
                 edited['maximized'] = maximized
             raw['workspaces'].append(edited)
-        if settings.get('activeWorkspaceId') != before.get('activeWorkspaceId'):
-            if settings.get('activeWorkspaceId') is None:
-                raw.pop('activeWorkspace', None)
-            else:
-                raw['activeWorkspace'] = settings['activeWorkspaceId']
+        active = settings.get('activeWorkspaceId')
+        first_workspace = next(iter(settings['workspaces']), {})
+        if active is None:
+            raw.pop('activeWorkspace', None)
+        elif active != raw.get('activeWorkspace', first_workspace.get('id')):
+            raw['activeWorkspace'] = active
         for key, value in settings.items():
             if key not in {'workspaces', 'activeWorkspaceId', 'version'} and value != before.get(key):
                 raw.setdefault('settings', {})[key] = value
@@ -159,16 +160,23 @@ class LayoutRuntime:
 
     def pane_update(self, pane, changes):
         raw = deepcopy(self.config.raw)
+        by_id = {item['id']: item for item in self.config.panes}
+        target = pane['id']
+        if target not in by_id:
+            raise ValueError('Pane is no longer in the selected layout')
+        edits = {target: changes}
+        if changes['name'] != pane['title'] and pane['title'] != target:
+            for item in by_id.values():
+                dependencies = item.get('readyAfter', [])
+                if target in dependencies:
+                    edits[item['id']] = {'readyAfter': dependencies}
         for space in raw['workspaces']:
-            for index, (entry, members) in enumerate(self.pane_entries(space['panes'])):
-                if pane['id'] not in members:
-                    continue
-                if len(members) == 1:
-                    space['panes'][index] = self.single_entry(entry, pane) | changes
-                    return raw
-                by_id = {item['id']: item for item in self.config.panes}
-                entries = [self.single_entry(entry, by_id[pane_id]) for pane_id in members]
-                entries[members.index(pane['id'])].update(changes)
-                space['panes'][index:index + 1] = entries
-                return raw
-        raise ValueError('Pane is no longer in the selected layout')
+            entries = []
+            for entry, members in self.pane_entries(space['panes']):
+                if edits.keys().isdisjoint(members):
+                    entries.append(entry)
+                else:
+                    entries.extend(self.single_entry(entry, by_id[pane_id]) | edits.get(pane_id, {})
+                                   for pane_id in members)
+            space['panes'] = entries
+        return raw
