@@ -30,7 +30,8 @@ class LayoutConfigTests(unittest.TestCase):
   "pane_templates": {
     "fixture": {"template_type": "child", "configurable": true,
                 "args": ["--name", "${name}", "literal // comment", ""]},
-    "spare": {"executable": "${APP}/missing.exe", "requires": ["${APP}/missing.txt"]}
+    "spare": {"executable": "${APP}/missing.exe", "requires": ["${APP}/missing.txt"],
+              "icon": "example", "badge": {"colors": ["#334155"], "strokePath": "M0 0L1 1"}}
   },
 }''', encoding="utf-8")
 
@@ -61,6 +62,8 @@ class LayoutConfigTests(unittest.TestCase):
         self.assertTrue(cfg.catalog.metadata[0]["usesPaneName"])
         self.assertTrue(cfg.catalog.metadata[0]["configurable"])
         self.assertFalse(cfg.catalog.metadata[0]["other"])
+        self.assertEqual("example", cfg.catalog.metadata[1]["icon"])
+        self.assertEqual({"colors": ["#334155"], "strokePath": "M0 0L1 1"}, cfg.catalog.metadata[1]["badge"])
         self.assertEqual("${name}", cfg.catalog.templates["fixture"]["args"][1])
 
     def test_source_errors_include_file_line_and_column(self):

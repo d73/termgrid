@@ -17,8 +17,15 @@ try:
   page.goto(f'http://127.0.0.1:{s.server_port}/static/index.html?mock=1',wait_until='networkidle')
   page.get_by_role('button',name='Team B').click()
   page.get_by_role('button',name='Add pane',exact=True).first.click()
-  page.get_by_role('radio', name='Planner').click()
   name = page.get_by_label('Pane name')
+  assert name.is_disabled() and name.input_value() == ''
+  assert page.get_by_role('button', name='Create', exact=True).is_disabled()
+  assert page.locator('[role=radio][aria-checked=false]').count() == page.get_by_role('radio').count()
+  planner = page.get_by_role('radio', name='Planner')
+  assert planner.locator('.agent-badge path').get_attribute('d') == 'M4 5h16v14H4z M7 9l3 3-3 3 M12 16h4'
+  planner.hover()
+  assert page.get_by_role('dialog').get_by_role('tooltip').inner_text() == 'Create a Planner pane'
+  planner.click()
   assert name.input_value() == 'Planner 2'
   assert page.get_by_role('button',name='Create & start').is_enabled()
   name.fill(''); name.press_sequentially('a' * 81)
@@ -38,6 +45,7 @@ try:
   assert tile.locator('.tile-agent-badge').get_attribute('data-template') == 'builder'
   pane_id = tile.get_attribute('data-pane')
   page.get_by_role('button',name='Add pane',exact=True).first.click()
+  page.get_by_role('radio', name='Planner').click()
   page.get_by_label('Pane name').fill('big bird 1')
   assert page.get_by_text('That name is unavailable.').is_visible()
   assert page.get_by_role('button',name='Create & start').is_disabled()

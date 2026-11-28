@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { paneChoices, suggestPaneName } from '../static/pane-options.js';
+import { paneBadge, paneChoiceIndex, paneChoices, suggestPaneName } from '../static/pane-options.js';
+
+test('pane selection starts empty unless a matching recipe is requested', () => {
+  const choices = [{ id: 'worker-a' }, { id: 'worker-b' }];
+  assert.equal(paneChoiceIndex(choices, null), -1);
+  assert.equal(paneChoiceIndex(choices, 'unknown'), -1);
+  assert.equal(paneChoiceIndex(choices, 'worker-b'), 1);
+});
+
+test('pane badges use supplied artwork and fall back for unknown services', () => {
+  assert.deepEqual(paneBadge({ icon: 'unknown', kind: 'pane' }), { icon: 'custom' });
+  assert.deepEqual(paneBadge({ kind: 'shell' }), { icon: 'terminal', background: '#334155' });
+  assert.deepEqual(paneBadge({ badge: { colors: ['#4285f4', '#00bfa5'], fillPath: 'M0 0Z' } }), {
+    background: 'linear-gradient(135deg, #4285f4, #00bfa5)', fillPath: 'M0 0Z', strokePath: undefined,
+  });
+});
 
 test('pane choices preserve the active catalog metadata and order', () => {
   const catalog = [

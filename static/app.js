@@ -3,7 +3,7 @@ import { MockTransport } from './mock.js';
 import { ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
-import { paneChoices, suggestPaneName } from './pane-options.js';
+import { paneBadge, paneChoiceIndex, paneChoices, suggestPaneName } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
 import { installSelectionCopy } from './selection-copy.js';
 import { preferences, validatePreferences } from './settings-preferences.js';
@@ -64,7 +64,19 @@ function svgIcon(name) {
 function recipeBadge(recipe) {
   const badge = document.createElement('span');
   badge.className = 'agent-badge';
-  const glyph = svgIcon(Object.hasOwn(icons, recipe.icon) ? recipe.icon : recipe.kind === 'shell' ? 'terminal' : 'custom');
+  const { icon, background, fillPath, strokePath } = paneBadge(recipe);
+  const glyph = svgIcon(Object.hasOwn(icons, recipe.icon) ? recipe.icon : icon || 'custom');
+  if (fillPath || strokePath) {
+    glyph.replaceChildren();
+    for (const [mode, shape] of [['fill', fillPath], ['stroke', strokePath]]) {
+      if (!shape) continue;
+      const path = document.createElementNS(glyph.namespaceURI, 'path');
+      path.setAttribute('d', shape);
+      path.classList.add(`badge-${mode}`);
+      glyph.append(path);
+    }
+  }
+  if (background) badge.style.background = background;
   badge.dataset.template = recipe.id;
   badge.append(glyph);
   return badge;
@@ -1162,19 +1174,22 @@ function openAddPane(preselected = null, newWorkspace = null) {
   if (direct) { shellDialog(target, direct); return; }
 
   dialog.querySelector('.dialog-title').textContent = 'Add pane';
+  dialog.classList.add('add-pane-dialog');
   const body = dialog.querySelector('.dialog-body'); body.replaceChildren(); body.className = 'dialog-body agent-fields';
   const workspaceLabel = document.createElement('span'); workspaceLabel.className = 'agent-workspace'; workspaceLabel.textContent = target.name;
-  const choicesRow = document.createElement('div'); choicesRow.className = 'pane-picker';
+  const serviceSection = document.createElement('section');
+  const serviceHeading = document.createElement('h3'); serviceHeading.textContent = 'Services';
   const picker = document.createElement('div'); picker.className = 'agent-picker';
-  picker.setAttribute('role', 'radiogroup'); picker.setAttribute('aria-label', 'Pane type');
+  picker.setAttribute('role', 'radiogroup'); picker.setAttribute('aria-label', 'Services');
   const shells = choices.filter(choice => choice.kind === 'shell' && choice.configurable);
   const options = choices.filter(choice => !shells.includes(choice));
   let selectedRecipe, edited = false;
   const nameLabel = document.createElement('label'); nameLabel.textContent = 'Name';
   const name = document.createElement('input'); name.setAttribute('aria-label', 'Pane name'); name.required = true; name.maxLength = 80;
+  name.disabled = true; name.placeholder = 'Select a service above...';
   const preview = document.createElement('small'); preview.className = 'agent-preview';
   const error = document.createElement('small'); error.className = 'agent-error'; error.setAttribute('role', 'status');
-  const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = 'Create & start';
+  const confirm = dialog.querySelector('[value="confirm"]'); confirm.textContent = 'Create'; confirm.disabled = true;
   const existing = new Set(state.panes.map(pane => paneName(pane).trim().toLowerCase()));
   function validate() {
     const value = name.value.trim();
@@ -1190,6 +1205,7 @@ function openAddPane(preselected = null, newWorkspace = null) {
   }
   function select(index, focus = false) {
     selectedRecipe = options[index];
+    name.disabled = false;
     [...picker.children].forEach((card, i) => {
       card.setAttribute('aria-checked', String(i === index)); card.tabIndex = i === index ? 0 : -1;
     });
@@ -1199,6 +1215,7 @@ function openAddPane(preselected = null, newWorkspace = null) {
   }
   options.forEach((choice, index) => {
     const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card'; card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', 'false'); card.tabIndex = index === 0 ? 0 : -1;
     card.setAttribute('aria-label', choice.label); card.dataset.tooltip = 'Create a ' + choice.label + ' pane';
     card.append(recipeBadge(choice), document.createTextNode(choice.label));
     card.addEventListener('click', () => select(index));
@@ -1211,7 +1228,6 @@ function openAddPane(preselected = null, newWorkspace = null) {
     picker.append(card);
   });
   const shellPicker = document.createElement('div'); shellPicker.className = 'shell-picker';
-  const otherCards = [];
   let shellChoice;
   for (const choice of shells) {
     const card = document.createElement('button'); card.type = 'button'; card.className = 'agent-card';
@@ -1219,19 +1235,26 @@ function openAddPane(preselected = null, newWorkspace = null) {
     card.dataset.tooltip = choice.other ? 'Start a custom command' : 'Start a new ' + choice.label + ' session';
     card.append(recipeBadge(choice), document.createTextNode(choice.label));
     card.addEventListener('click', () => { shellChoice = choice; dialog.close('shell'); });
-    if (choice.other) otherCards.push(card);
-    else shellPicker.append(card);
+    shellPicker.append(card);
   }
-  if (shellPicker.childElementCount) choicesRow.append(shellPicker);
-  if (picker.childElementCount) choicesRow.append(picker);
-  choicesRow.append(...otherCards);
+  body.append(workspaceLabel);
+  if (options.length) {
+    serviceSection.append(serviceHeading, picker);
+    body.append(serviceSection);
+  }
+  if (shells.length) {
+    const section = document.createElement('section'); section.className = 'shell-section';
+    const heading = document.createElement('h3'); heading.textContent = 'Shells & Custom';
+    section.append(heading, shellPicker); body.append(section);
+  }
   const form = dialog.querySelector('form');
   const removeEnterListener = submitPaneDialogOnEnter(form, confirm);
   name.addEventListener('input', () => { edited = true; validate(); });
-  nameLabel.append(name); body.append(workspaceLabel, choicesRow, nameLabel, preview, error);
-  const initial = options.findIndex(option => option.id === preselected);
-  if (options.length) select(Math.max(0, initial));
-  else { nameLabel.hidden = true; preview.hidden = true; error.hidden = true; confirm.hidden = true; }
+  if (options.length) {
+    nameLabel.append(name); body.append(nameLabel, preview, error);
+    const initial = paneChoiceIndex(options, preselected);
+    if (initial !== -1) select(initial);
+  } else confirm.hidden = true;
   if (!choices.length) {
     const unavailable = document.createElement('p'); unavailable.textContent = 'No pane recipes are available in this layout.'; body.append(unavailable);
   }
@@ -1240,6 +1263,7 @@ function openAddPane(preselected = null, newWorkspace = null) {
     removeEnterListener();
     const result = dialog.returnValue;
     confirm.textContent = 'Confirm'; confirm.disabled = false; confirm.hidden = false; body.className = 'dialog-body';
+    dialog.classList.remove('add-pane-dialog');
     if (result === 'shell') { shellDialog(target, shellChoice); return; }
     if (result !== 'confirm' || !selectedRecipe) return;
     try { await addCatalogPane(target, { template: selectedRecipe.id, name: name.value.trim() }, selectedRecipe.autoStart !== false); }
@@ -1438,6 +1462,8 @@ const tooltip = document.createElement('div'); tooltip.className = 'floating-too
 document.body.append(tooltip);
 let tooltipTarget = null;
 function showTooltip(target) {
+  const container = target.closest('dialog[open]') || document.body;
+  if (tooltip.parentElement !== container) container.append(tooltip);
   tooltipTarget = target; tooltip.textContent = target.dataset.tooltip; tooltip.hidden = false;
   const anchor = target.getBoundingClientRect(); const box = tooltip.getBoundingClientRect();
   tooltip.style.left = `${Math.max(4, Math.min(innerWidth - box.width - 4, anchor.left + (anchor.width - box.width) / 2))}px`;
