@@ -25,6 +25,15 @@ try:
         page.get_by_role('button', name='Team A').click()
         settings.click()
         assert page.get_by_role('button', name='System theme').get_attribute('aria-pressed') == 'true'
+        header = page.locator('.settings-dialog .dialog-title').bounding_box()
+        for section in ('Terminal', 'Behavior', 'Shortcuts', 'Appearance'):
+            page.get_by_role('tab', name=section).click()
+            assert page.locator('.settings-dialog .dialog-title').bounding_box()['y'] == header['y']
+        utilities = page.locator('.settings-utilities button')
+        assert utilities.count() == 3
+        bounds = [item.bounding_box() for item in utilities.all()]
+        assert all(box['width'] == box['height'] == 32 and box['y'] == bounds[0]['y'] for box in bounds)
+        assert all(item.get_attribute('data-tooltip') for item in utilities.all())
         page.get_by_role('button', name='Increase font size').click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         assert '15px preview' in page.locator('.settings-preview').inner_text()
@@ -36,7 +45,6 @@ try:
         page.get_by_role('tab', name='Terminal').click()
         page.get_by_role('switch', name='Multi-line paste guard').check()
         page.get_by_label('Right-click').select_option('paste')
-        page.get_by_role('button', name='visual attention alert').click()
         assert page.get_by_label('Terminal scrollback').is_hidden()
         assert page.get_by_role('button', name='5000 lines of scrollback', exact=True).get_attribute('aria-pressed') == 'true'
         page.get_by_role('button', name='10000 lines of scrollback').click()
@@ -51,13 +59,17 @@ try:
         page.keyboard.press('Space')
         assert page.get_by_role('button', name='Night theme').get_attribute('aria-pressed') == 'true'
         page.get_by_role('tab', name='Behavior').click()
+        page.get_by_role('button', name='visual attention alert').click()
+        save_layout = page.get_by_role('switch', name='Save layout on edit')
+        assert save_layout.is_checked()
+        save_layout.uncheck()
         page.get_by_role('switch', name='Confirm before closing').uncheck()
         assert page.get_by_label('Default layout preset').count() == 0
         page.locator('.dialog button[value="confirm"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         assert 'Night' in page.locator('[data-action="theme"]').get_attribute('data-tooltip')
         page.evaluate('''() => { const original = Terminal.prototype.paste; Terminal.prototype.paste = function(text) { window.__pasted = text; return original.call(this, text); }; }''')
-        page.locator('.tile[data-pane="claude"] textarea').evaluate('''el => {
+        page.locator('.tile[data-pane="planner"] textarea').evaluate('''el => {
             const data = new DataTransfer(); data.setData('text/plain', 'one\\ntwo');
             el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
         }''')
@@ -65,7 +77,7 @@ try:
         page.locator('.dialog button[value="cancel"]').click()
         assert not page.evaluate("(window.__termgridReplayReplies || []).includes('one\\rtwo')")
         page.wait_for_timeout(100)
-        page.locator('.tile[data-pane="claude"] textarea').evaluate('''el => {
+        page.locator('.tile[data-pane="planner"] textarea').evaluate('''el => {
             const data = new DataTransfer(); data.setData('text/plain', 'one\\ntwo');
             el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
         }''')
@@ -86,10 +98,11 @@ try:
         page.get_by_role('tab', name='Terminal').click()
         assert page.get_by_role('switch', name='Multi-line paste guard').is_checked()
         assert page.get_by_label('Right-click').input_value() == 'paste'
-        assert page.get_by_role('button', name='visual attention alert').get_attribute('aria-pressed') == 'true'
         assert page.get_by_label('Terminal scrollback').input_value() == '12345'
         assert page.get_by_label('Terminal scrollback').is_visible()
         page.get_by_role('tab', name='Behavior').click()
+        assert page.get_by_role('button', name='visual attention alert').get_attribute('aria-pressed') == 'true'
+        assert not save_layout.is_checked()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
         page.get_by_role('tab', name='Appearance').click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
@@ -122,13 +135,13 @@ try:
         page.get_by_role('button', name='Close settings').click()
         page.get_by_role('button', name='Add workspace').click()
         page.get_by_label('Workspace name').fill('Tiling test')
-        page.get_by_role('button', name='Add Codex').click()
-        page.get_by_label('Agent name').fill('tiling-first')
-        page.get_by_label('Agent name').press('Enter')
+        page.get_by_role('button', name='Add Builder').click()
+        page.get_by_label('Pane name').fill('tiling-first')
+        page.get_by_label('Pane name').press('Enter')
         page.get_by_role('button', name='Tiling test').wait_for()
         page.get_by_role('button', name='Add pane', exact=True).click()
-        page.get_by_label('Agent name').fill('tiling-second')
-        page.get_by_label('Agent name').press('Enter')
+        page.get_by_label('Pane name').fill('tiling-second')
+        page.get_by_label('Pane name').press('Enter')
         page.wait_for_function("document.querySelectorAll('.tile').length === 2")
         page.wait_for_timeout(500)
         layout = page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).workspaces.find(w => w.name === 'Tiling test').layout")

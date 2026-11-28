@@ -64,10 +64,10 @@ try:
         page.locator('.dialog button[value="cancel"]').click()
         page.locator('[data-action="add-workspace"]').click()
         page.locator('.dialog-body input').fill('Empty')
-        assert page.get_by_role('button', name='Add Codex').is_visible()
+        assert page.get_by_role('button', name='Add Builder').is_visible()
         if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
             page.screenshot(path=str(root / 'workspace-order-day.png'))
-        page.get_by_role('button', name='Add Codex').click()
+        page.get_by_role('button', name='Add Builder').click()
         page.locator('.dialog button[value="confirm"]').click()
         page.locator('.tab-label').get_by_text('Empty', exact=True).wait_for(state='visible')
         page.locator('.tab-label').get_by_text('Empty', exact=True).click()

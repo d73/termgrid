@@ -20,20 +20,20 @@ try:
         page.get_by_role('button', name='Workspace', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
         page.get_by_role('button', name='Create PowerShell pane').click()
-        shell = page.get_by_label('Shell')
+        shell = page.get_by_label('Shell', exact=True)
         shell.wait_for()
         assert shell.locator('option').count() == 2
         page.get_by_label('Pane name').fill('Build console')
         assert shell.input_value() == 'powershell'
         page.get_by_label('Startup command (optional)').fill('Get-Location')
-        assert not page.get_by_label('Start automatically when TermGrid starts').is_checked()
+        assert page.get_by_label('Start automatically when TermGrid starts').is_checked()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         page.get_by_role('button', name='Create & start').click()
         page.get_by_text('Build console', exact=True).wait_for()
         page.get_by_role('button', name='Configure pane').click()
         assert page.get_by_label('Pane name').input_value() == 'Build console'
-        assert page.get_by_label('Shell').input_value() == 'powershell'
+        assert shell.input_value() == 'powershell'
         page.get_by_label('Pane name').fill('Renamed console')
         page.get_by_role('button', name='Save', exact=True).click()
         page.get_by_text('Renamed console', exact=True).wait_for()

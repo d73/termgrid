@@ -8,6 +8,7 @@ const allowed = {
   scrollback: v => Number.isInteger(v) && v >= 100 && v <= 100000,
   copyOnSelection: v => typeof v === 'boolean',
   confirmExit: v => typeof v === 'boolean',
+  saveLayoutOnEdit: v => typeof v === 'boolean',
   multilinePasteGuard: v => typeof v === 'boolean',
   rightClick: v => ['menu', 'paste'].includes(v),
   attentionAlert: v => ['mute', 'visual', 'bell'].includes(v),

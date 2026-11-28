@@ -29,17 +29,17 @@ try:
         assert page.locator(".tile").count() == 4
         assert page.locator(".health").count() == 0
         assert page.locator(".tab-status[data-status=running]").count() == 2
-        assert page.locator(".tile-agent-badge[data-role=claude][data-tooltip=Claude]").count() == 1
-        assert page.locator(".tile-agent-badge[data-role=antigravity][data-tooltip=Agy]").count() == 1
-        assert page.locator(".tile-agent-badge[data-role=codex][data-tooltip=Codex]").count() == 2
-        page.locator(".tile-agent-badge[data-role=claude]").hover()
-        assert page.locator(".floating-tooltip").inner_text() == "Claude"
+        assert page.locator(".tile-agent-badge[data-template=planner][data-tooltip=Planner]").count() == 1
+        assert page.locator(".tile-agent-badge[data-template=writer][data-tooltip=Writer]").count() == 1
+        assert page.locator(".tile-agent-badge[data-template=builder][data-tooltip=Builder]").count() == 2
+        page.locator(".tile-agent-badge[data-template=planner]").hover()
+        assert page.locator(".floating-tooltip").inner_text() == "Planner"
         head = page.locator(".tile-head").first
         box = head.bounding_box()
         page.mouse.move(box['x'] + 70, box['y'] + 15)
         page.mouse.down()
         page.mouse.move(box['x'] + 85, box['y'] + 15)
-        assert page.locator(".drag-pill .tile-agent-badge[data-role=claude]").count() == 1
+        assert page.locator(".drag-pill .tile-agent-badge[data-template=planner]").count() == 1
         page.mouse.move(0, 0)
         page.mouse.up()
         assert page.locator(".terminal").first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(17, 22, 34)"
@@ -83,7 +83,7 @@ try:
         assert page.locator(".dialog").is_visible()
         page.locator(".dialog button[value=cancel]").click()
         page.get_by_role("button", name="Add workspace").click()
-        assert page.get_by_role("button", name="Add Cmd").count() == 1
+        assert page.get_by_role("button", name="Add Command Prompt").count() == 1
         assert page.locator(".dialog-body button[aria-label='Cancel']").count() == 0
         page.get_by_label("Workspace name").fill("Empty")
         page.get_by_label("Workspace name").press("Enter")
@@ -93,17 +93,17 @@ try:
         assert page.locator(".empty-choices button").nth(1).evaluate("el => document.activeElement === el")
         page.keyboard.press("ArrowLeft")
         assert page.locator(".empty-choices button").first.evaluate("el => document.activeElement === el")
-        page.get_by_role("button", name="Add Codex").click()
+        page.get_by_role("button", name="Add Builder").click()
         page.locator(".dialog button[value=cancel]").click()
         assert page.get_by_role("button", name="Empty").count() == 0
         page.get_by_role("button", name="Add workspace").click()
         page.get_by_label("Workspace name").fill("Empty")
-        page.get_by_role("button", name="Add Codex").click()
-        page.get_by_label("Agent name").fill("invalid name")
-        page.get_by_label("Agent name").press("Enter")
+        page.get_by_role("button", name="Add Builder").click()
+        page.get_by_label("Pane name").fill("Planner")
+        page.get_by_label("Pane name").press("Enter")
         assert page.locator(".dialog").is_visible()
-        page.get_by_label("Agent name").fill("test-agent")
-        page.get_by_label("Agent name").press("Enter")
+        page.get_by_label("Pane name").fill("test-agent")
+        page.get_by_label("Pane name").press("Enter")
         page.get_by_role("button", name="Empty").wait_for(state="visible")
         page.get_by_role("button", name="Empty").click()
         page.get_by_label("Close tab", exact=True).click()
@@ -177,11 +177,11 @@ try:
         page.mouse.down()
         page.evaluate("""() => {
             for (let i = 0; i < 9; i++) window.dispatchEvent(new CustomEvent('termgrid-mock-output', {
-                detail: { id: 'claude', size: 262144 }
+                detail: { id: 'planner', size: 262144 }
             }));
         }""")
         page.mouse.up()
-        page.wait_for_function("() => window.__termgridMockConnections.claude === 2")
+        page.wait_for_function("() => window.__termgridMockConnections.planner === 2")
         assert not errors, errors
         print("PASS: tabs, resize, replay after drag overflow, movement, maximize, reload; no page errors")
         browser.close()

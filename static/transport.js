@@ -47,28 +47,12 @@ export class ServerTransport {
     });
   }
 
-  async createPane(role, name) {
-    return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ role, name }) });
-  }
-
   async createLayoutPane(options, revision) {
     return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ ...options, revision }) });
   }
 
   async updateLayoutPane(id, options, revision) {
     return this.request(`/api/panes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...options, revision }) });
-  }
-
-  async createShell(options) {
-    return this.request('/api/panes', { method: 'POST', body: JSON.stringify({ kind: 'shell', ...options }) });
-  }
-
-  async updateShell(id, options) {
-    return this.request(`/api/panes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(options) });
-  }
-
-  async updateAgent(id, options) {
-    return this.request(`/api/panes/${encodeURIComponent(id)}/agent-settings`, { method: 'PUT', body: JSON.stringify(options) });
   }
 
   async heartbeat(clientId) {

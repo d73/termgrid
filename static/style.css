@@ -92,7 +92,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .empty-choices .agent-card > svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .empty-cancel { margin-top:20px; padding:5px 14px; font-size:13px; color:var(--muted); background:transparent; border:1px solid var(--border); border-radius:7px; }
 .empty-cancel:hover { color:var(--text); border-color:var(--accent); background:var(--control); }
-.settings-dialog { width:min(440px, 90vw); max-height:90vh; overflow:auto; box-sizing:border-box; }
+.settings-dialog { width:min(440px, 90vw); margin:10vh auto 0; max-height:85vh; overflow:auto; box-sizing:border-box; }
 .settings-dialog .dialog-title { display:flex; align-items:center; gap:8px; padding-right:36px; }
 .settings-dialog .dialog-title svg { width:18px; height:18px; fill:none; stroke:var(--accent); stroke-width:1.7; }
 .settings-dialog .settings-close { position:absolute; top:17px; right:17px; padding:6px; }
@@ -103,7 +103,9 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-reset-confirm { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .settings-utility-status:empty { display:none; }
 .settings-utility-status { color:var(--muted); font-size:12px; }
-.settings-utilities { display:flex; gap:4px; margin-right:auto; }
+.settings-utilities { display:flex; align-items:center; gap:4px; margin-right:auto; }
+.settings-dialog .settings-utilities .icon-button { display:grid; place-items:center; flex:none; width:32px; height:32px; padding:0; }
+.settings-dialog .dialog-actions { align-items:center; }
 .settings-utilities svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .settings-shortcuts { display:grid; grid-template-columns:auto 1fr; gap:10px 14px; margin:0; align-items:center; font-size:12px; }
 .settings-shortcuts dd { margin:0; }
@@ -153,13 +155,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .shell-picker .agent-card { flex:1; min-width:0; }
 .agent-card { display:grid; place-items:center; gap:5px; padding:12px; background:var(--control); border:1px solid var(--border); border-radius:8px; }
 .agent-card[aria-checked=true] { border-color:var(--accent); outline:1px solid var(--accent); }
-.agent-badge { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; color:#fff; }
-.agent-badge[data-role=claude] { background:#da7756; }
-.agent-badge[data-role=codex] { background:#10a37f; }
-.agent-badge[data-role=antigravity] { background:linear-gradient(135deg, #4285f4 0%, #00bfa5 100%); }
-.agent-badge[data-role=shell] { background:var(--accent); }
-.agent-badge[data-role=shell] svg { fill:none; stroke:currentColor; stroke-width:1.7; }
-.agent-badge svg { width:19px; height:19px; }
+.agent-badge { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; color:#fff; background:var(--accent); }
+.agent-badge svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .tile-agent-badge { width:22px; height:22px; flex:none; }
 .tile-agent-badge svg { width:14px; height:14px; }
 .agent-preview { color:var(--muted); }

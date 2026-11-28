@@ -24,12 +24,20 @@ def check_layout_writes(browser, url):
         "workspaces": [{"id": "one", "name": "Original", "layout": {}}],
     }
     writes = []
+    panes = []
+    starts = []
+    catalog = [
+        {"id": "manual", "label": "Manual fixture", "kind": "pane", "autoStart": False},
+        {"id": "ready", "label": "Automatic fixture", "kind": "pane", "autoStart": True, "usesPaneName": True},
+        {"id": "shell-fixture", "label": "Fixture shell", "kind": "shell", "configurable": True},
+        {"id": "custom-fixture", "label": "Other", "kind": "shell", "configurable": True, "other": True},
+    ]
 
     def handle_api(route):
         nonlocal revision, settings
         path = route.request.url.rsplit("/api/", 1)[-1]
         if path == "bootstrap":
-            route.fulfill(json={"sessionToken": "test", "settings": settings, "panes": [], "catalog": [], "revision": str(revision)})
+            route.fulfill(json={"sessionToken": "test", "settings": settings, "panes": panes, "catalog": catalog, "revision": str(revision)})
         elif path == "settings":
             body = route.request.post_data_json
             writes.append(body)
@@ -44,6 +52,21 @@ def check_layout_writes(browser, url):
             settings = body["settings"]
             revision += 1
             route.fulfill(json={"settings": settings, "revision": str(revision)})
+        elif path == "panes":
+            body = route.request.post_data_json
+            assert body["revision"] == str(revision)
+            assert body["workspaceId"] == "one"
+            pane = {"id": body["template"], "template": body["template"], "title": body["name"], "status": "stopped"}
+            panes.append(pane)
+            settings["workspaces"][0]["layout"][pane["id"]] = {"x": 0, "y": len(panes) - 1, "w": 12, "h": 1}
+            revision += 1
+            route.fulfill(json={"pane": pane, "settings": settings, "revision": str(revision)})
+        elif path.endswith("/start"):
+            pane_id = path.split("/")[1]
+            starts.append(pane_id)
+            pane = next(item for item in panes if item["id"] == pane_id)
+            pane["status"] = "running"
+            route.fulfill(json={"pane": pane})
         else:
             route.fulfill(json={"ticket": "test"})
 
@@ -86,6 +109,28 @@ def check_layout_writes(browser, url):
         rename(stale, "Saved after rejection")
     assert [write["revision"] for write in writes[-2:]] == ["3", "3"]
     assert settings["workspaces"][0]["name"] == "Saved after rejection"
+
+    stale.get_by_role("button", name="Add pane", exact=True).click()
+    assert stale.locator(".pane-picker > *").evaluate_all("items => items.map(item => item.className)") == [
+        "shell-picker", "agent-picker", "agent-card",
+    ]
+    expect(stale.locator(".agent-preview")).to_have_text("manual · Manual start")
+    expect(stale.get_by_role("button", name="Create", exact=True)).to_be_enabled()
+    stale.get_by_role("textbox", name="Pane name").fill("Big Bird 1")
+    stale.get_by_role("textbox", name="Pane name").press("Enter")
+    expect(stale.locator('[data-pane="manual"] .tile-title')).to_have_text("Big Bird 1")
+    expect(stale.locator('[data-pane="manual"] .tile-status')).to_have_attribute("data-status", "stopped")
+    assert starts == []
+
+    stale.get_by_role("button", name="Add pane", exact=True).click()
+    stale.get_by_role("radio", name="Automatic fixture").click()
+    expect(stale.locator(".agent-preview")).to_have_text("ready · Auto-start · Passes pane name")
+    stale.get_by_role("textbox", name="Pane name").fill("big bird 1")
+    expect(stale.get_by_role("button", name="Create & start")).to_be_disabled()
+    stale.get_by_role("textbox", name="Pane name").fill("Automatic Pane 2")
+    stale.get_by_role("button", name="Create & start").click()
+    expect(stale.locator('[data-pane="ready"] .tile-status')).to_have_attribute("data-status", "running")
+    assert starts == ["ready"]
     context.close()
 
 
@@ -101,4 +146,4 @@ if __name__ == "__main__":
                     browser.close()
             finally:
                 server.shutdown()
-    print("PASS: serialized layout writes, stale-tab rollback, reload, and validation recovery")
+    print("PASS: revision checks, validation recovery, catalog choices, and manual/automatic pane creation")
