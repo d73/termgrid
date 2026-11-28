@@ -683,6 +683,13 @@ async def update_agent_pane(pane_id: str, body: dict):
         raise HTTPException(409, f"Could not save pane definition: {exc}") from exc
 
 
+async def wait_for_pane_exit(pane, attempts):
+    for _ in range(attempts):
+        if not pane.process or not pane.process.isalive():
+            break
+        await asyncio.sleep(0.1)
+
+
 @app.post("/api/panes/{pane_id}/{action}")
 async def pane_action(pane_id: str, action: str):
     if action in ("start", "restart"):
@@ -692,30 +699,35 @@ async def pane_action(pane_id: str, action: str):
         raise HTTPException(404, "Unknown pane or action")
     if pane.status == "starting":
         raise HTTPException(409, "Pane is starting; try again when startup finishes")
-    try:
-        if action == "start" and pane.process and pane.process.isalive():
-            raise RuntimeError("pane is still running or stopping")
-        if action in ("stop", "restart"):
-            pane.stop()
-            if pane.bridge:
-                await pane.bridge.close()
-                pane.bridge = None
-                pane.bridge_env = {}
-        if action == "restart":
-            # Wait for graceful shutdown, then avoid overlapping children.
-            for _ in range(60):
-                if not pane.process or not pane.process.isalive():
-                    break
-                await asyncio.sleep(0.1)
-        if action in ("start", "restart"):
+    if pane.action_gate.locked():
+        raise HTTPException(409, "Another action is in progress for this pane")
+    async with pane.action_gate:
+        try:
+            if action == "start" and pane.process and pane.process.isalive():
+                raise RuntimeError("pane is still running or stopping")
+            if action in ("stop", "restart"):
+                bridge = pane.bridge
+                try:
+                    if bridge and pane.process and pane.process.isalive():
+                        bridge.request_shutdown()
+                        await wait_for_pane_exit(pane, 20)
+                finally:
+                    # Keep the existing five-second budget for forcing process-tree cleanup.
+                    pane.stop(grace=3 if bridge else 5)
+                    if bridge:
+                        pane.bridge = None
+                        pane.bridge_env = {}
+                        await bridge.close()
             if action == "restart":
+                await wait_for_pane_exit(pane, 60)
                 prune_deleted_panes()
-                if pane_id not in PANES:
+                if PANES.get(pane_id) is not pane:
                     raise HTTPException(404, "Unknown pane or action")
-            pane.start_error = None
-            await start_pane(pane)
-    except (OSError, RuntimeError, ValueError, ImportError) as exc:
-        raise HTTPException(409, f"Pane action failed: {exc}") from exc
+            if action in ("start", "restart"):
+                pane.start_error = None
+                await start_pane(pane)
+        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+            raise HTTPException(409, f"Pane action failed: {exc}") from exc
     return {"pane": pane.snapshot()}
 
 
