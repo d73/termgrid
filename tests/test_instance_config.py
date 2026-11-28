@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -59,8 +60,15 @@ console.log(JSON.stringify(result));'''
             apply_instance_config(config, data, ROOT)
             fresh = json.loads(settings_path.read_text(encoding='utf-8'))
             self.assertEqual([s['name'] for s in fresh['workspaces']], ['Consoles', 'Orchestrators', 'Codex'])
-            self.assertEqual(fresh['workspaces'][1]['layout'], auto_tile(['claude', 'agy', 'codex']))
+            self.assertEqual(fresh['workspaces'][1]['layout'], auto_tile(['claude', 'agy', 'codex', 'orch']))
             self.assertEqual(fresh['workspaces'][2]['layout'], auto_tile(workers))
+            panes = json.loads((data / 'panes.json').read_text(encoding='utf-8'))
+            orch = next(pane for pane in panes if pane['id'] == 'orch')
+            self.assertEqual(Path(orch['cwd']), ROOT.parent / 'orch-workflow')
+            system_root = Path(os.environ.get('SystemRoot', r'C:\Windows'))
+            cmd = os.environ.get('COMSPEC') or str(system_root / 'System32' / 'cmd.exe')
+            self.assertEqual(orch['command'], [cmd, '/d', '/c', '.\\start.bat'])
+            self.assertFalse(orch['autoStart'])
 
             custom = auto_tile(['custom'])
             existing_tabs = [
