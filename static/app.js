@@ -93,7 +93,7 @@ function showNotice(message) {
   notice.querySelector('.notice-undo').hidden = true;
   notice.querySelector('.notice-text').textContent = message;
   notice.hidden = false;
-  if (!/\(E_[A-Z_]+\)/.test(message)) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
+  if (!/\((E_[A-Z_]+|layout_conflict)\)/.test(message)) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
 }
 notice.querySelector('.notice-close').addEventListener('click', () => { clearTimeout(noticeTimer); notice.hidden = true; });
 

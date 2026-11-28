@@ -18,7 +18,8 @@ export class ServerTransport {
       const body = detail?.detail;
       const code = body?.code || detail?.code || 'E_REQUEST';
       const message = (typeof body === 'string' ? body : body?.message) || detail?.error || `Request failed (HTTP ${response.status}).`;
-      const action = body?.action || detail?.action || 'Retry the action.';
+      const action = body?.action || detail?.action || (code === 'layout_conflict'
+        ? 'Reload this page to get the current layout.' : 'Retry the action.');
       const error = new Error(`${message} ${action} (${code})`);
       error.status = response.status;
       error.code = code;

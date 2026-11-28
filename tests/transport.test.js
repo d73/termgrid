@@ -86,7 +86,7 @@ test('layout requests send the supplied revision and decode structured conflicts
     requests.push({ path, method, body: JSON.parse(body) });
     if (requests.length === 1) return { ok: true, json: async () => ({ revision: 'next' }) };
     return { ok: false, status: 409, json: async () => ({ detail: {
-      code: 'layout_conflict', message: 'The layout changed.', action: 'Reload this tab.', revision: 'current',
+      code: 'layout_conflict', message: 'The layout changed.', revision: 'current',
     } }) };
   });
   const transport = new ServerTransport();
@@ -94,7 +94,7 @@ test('layout requests send the supplied revision and decode structured conflicts
   assert.deepEqual(await transport.saveSettings(settings, 'old'), { revision: 'next' });
   const pane = { workspaceId: 'workspace', template: 'test-template', name: 'Big Bird 1' };
   await assert.rejects(transport.createLayoutPane(pane, 'next'), {
-    status: 409, code: 'layout_conflict', message: 'The layout changed. Reload this tab. (layout_conflict)',
+    status: 409, code: 'layout_conflict', message: 'The layout changed. Reload this page to get the current layout. (layout_conflict)',
   });
   assert.deepEqual(requests, [
     { path: '/api/settings', method: 'PUT', body: { settings, revision: 'old' } },

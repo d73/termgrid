@@ -35,7 +35,7 @@ def check_layout_writes(browser, url):
             writes.append(body)
             if body["revision"] != str(revision):
                 route.fulfill(status=409, json={"detail": {
-                    "code": "layout_conflict", "message": "The layout changed.", "action": "Reload this tab.",
+                    "code": "layout_conflict", "message": "The layout changed.",
                 }})
                 return
             if body["settings"]["workspaces"][0]["name"] == "Rejected by validation":
@@ -71,7 +71,7 @@ def check_layout_writes(browser, url):
     assert settings["workspaces"][0]["name"] == "Saved again"
 
     rename(stale, "Rejected stale edit")
-    expect(stale.get_by_role("status")).to_contain_text("The layout changed.")
+    expect(stale.get_by_role("status")).to_contain_text("The layout changed. Reload this page to get the current layout.")
     expect(stale.get_by_role("button", name="Original")).to_be_visible()
     rename(stale, "Still stale")
     expect(stale.get_by_role("button", name="Original")).to_be_visible()
