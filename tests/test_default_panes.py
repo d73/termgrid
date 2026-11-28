@@ -4,9 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
+
+from fastapi import HTTPException
 
 from backend import service
+from backend.bridge import read_frame, write_frame
 from backend.default_panes import ensure_default_panes, make_default_panes, portable_default_panes
 
 if __package__:
@@ -126,6 +129,65 @@ class DefaultPaneTests(unittest.TestCase):
                 (service.DATA / "panes.json").write_text(json.dumps([base | {"injectDelay": delay}]))
                 with self.subTest(delay=delay), self.assertRaises(ValueError):
                     service.load_panes()
+
+
+class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_restart_lets_wrapper_exit_before_closing_bridge(self):
+        pane = service.Pane({"id": "codex", "title": "Codex", "role": "codex"}, asyncio.get_running_loop())
+        pane.status = "running"
+        pane.process = Mock(exitstatus=0)
+        pane.process.isalive.return_value = True
+        bridge = pane.bridge = service.PaneBridge(pane)
+        pane.bridge_env = await bridge.start()
+        reader, writer = await asyncio.open_connection("127.0.0.1", int(pane.bridge_env["TERMGRID_BRIDGE_PORT"]))
+        try:
+            await write_frame(writer, {"type": "hello", "token": bridge.token})
+            self.assertEqual(await read_frame(reader), {"type": "ready"})
+            await write_frame(writer, {"type": "wait_shutdown"})
+            with (
+                patch.object(service, "PANES", {"codex": pane}),
+                patch.object(service, "prune_deleted_panes"),
+                patch.object(service, "start_pane", new_callable=AsyncMock) as start,
+            ):
+                restart = asyncio.create_task(service.pane_action("codex", "restart"))
+                try:
+                    self.assertEqual(await asyncio.wait_for(read_frame(reader), 1), {"type": "shutdown"})
+                    self.assertIs(pane.bridge, bridge)
+                    start.assert_not_awaited()
+                    with self.assertRaises(HTTPException) as error:
+                        await service.pane_action("codex", "stop")
+                    self.assertEqual(error.exception.status_code, 409)
+                    pane.process.isalive.return_value = False
+                    pane._exited(pane.process)
+                    await asyncio.wait_for(restart, 1)
+                finally:
+                    if not restart.done():
+                        restart.cancel()
+                        await asyncio.gather(restart, return_exceptions=True)
+            pane.process.sendintr.assert_not_called()
+            start.assert_awaited_once_with(pane)
+            self.assertIsNone(pane.bridge)
+        finally:
+            writer.close()
+            await writer.wait_closed()
+            await bridge.close()
+
+    async def test_stop_falls_back_when_wrapper_stays_alive(self):
+        pane = service.Pane({"id": "codex", "title": "Codex", "role": "codex"}, asyncio.get_running_loop())
+        pane.status = "running"
+        pane.process = Mock()
+        pane.process.isalive.return_value = True
+        bridge = pane.bridge = service.PaneBridge(pane)
+        with (
+            patch.object(service, "PANES", {"codex": pane}),
+            patch.object(pane, "stop") as stop,
+            patch.object(service.asyncio, "sleep", new_callable=AsyncMock) as sleep,
+        ):
+            await service.pane_action("codex", "stop")
+        self.assertTrue(bridge.shutdown.is_set())
+        self.assertEqual(sleep.await_count, 20)
+        stop.assert_called_once_with(grace=3)
+        self.assertIsNone(pane.bridge)
 
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):

@@ -54,6 +54,7 @@ class Pane:
         self.buffer_size = 0
         self.lock = threading.Lock()
         self.input_gate = asyncio.Lock()
+        self.action_gate = asyncio.Lock()
         self.job = None
         self.reader = None
         self.monitor = None
