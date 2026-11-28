@@ -30,6 +30,22 @@ the selected layout. Logs and the Chrome user-data directory live beneath that
 profile's data directory. TermGrid checks the selected layout and the
 instance's private control token before stopping it.
 
+### Exact pane recovery
+
+TermGrid exports `TERMGRID_INSTANCE_ID`, `TERMGRID_PANE_ID`, and
+`TERMGRID_SESSION_GENERATION` to each pane's command. Capture all three at launch.
+The instance ID changes when TermGrid restarts, and the generation changes on
+every pane start.
+
+Read the private token and confirm the `instanceId` in the instance data
+directory's `.termgrid-control-<port>.json`. On that loopback port, use `X-Control-Token` with
+`GET /api/control/panes/{paneId}` to preview the session and its live process
+state. After confirmation, send the captured `instanceId` and
+`sessionGeneration` in the JSON body of `POST /api/control/panes/{paneId}/stop`.
+The pane stays in the layout. The outcome is `stopped` or `already_exited`.
+A mismatched target returns HTTP 409. A stop that times out returns HTTP 504.
+Allow at least 15 seconds for the stop request. Keep the control token private.
+
 A source checkout creates a private `.venv` on first launch. It searches PATH
 for Python 3.12 or newer, or uses the explicit `TERMGRID_SETUP_PYTHONW` path.
 Setup installs the pinned dependencies and writes progress to `data/setup.log`.

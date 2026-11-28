@@ -46,6 +46,63 @@ class ServiceSecurityTests(unittest.TestCase):
         )
         self.assertEqual(self.client.get("/api/bootstrap", headers={"Host": "evil:8791"}).status_code, 403)
 
+    def exact_pane(self):
+        pane = service.Pane({"id": "exact"}, None, instance_id=service.INSTANCE_ID)
+        pane.session_generation = "first-session"
+        pane.process = Mock()
+        pane.process.isalive.return_value = True
+        pane.job = Mock()
+        service.PANES["exact"] = pane
+        self.addCleanup(service.PANES.pop, "exact", None)
+        self.enterContext(patch.object(service, "CONTROL_TOKEN", "fixture-control-token"))
+        headers = {"X-Control-Token": "fixture-control-token"}
+        expected = {"instanceId": service.INSTANCE_ID, "sessionGeneration": pane.session_generation}
+        return pane, headers, expected
+
+    def test_exact_pane_stop_requires_control_auth_and_matching_session(self):
+        pane, headers, expected = self.exact_pane()
+        path = "/api/control/panes/exact"
+        self.assertEqual(self.client.get(path, headers=self.auth).status_code, 403)
+        self.assertEqual(self.client.post(path + "/stop", headers=self.auth, json=expected).status_code, 403)
+        self.assertEqual(self.client.get(path, headers=headers).json(),
+                         expected | {"paneId": "exact", "running": True})
+        for wrong in (expected | {"instanceId": "another-instance"},
+                      expected | {"sessionGeneration": "old-session"},
+                      {"instanceId": service.INSTANCE_ID}):
+            self.assertEqual(self.client.post(path + "/stop", headers=headers, json=wrong).status_code, 409)
+        pane.job.close.assert_not_called()
+
+    def test_exact_pane_stop_checks_process_even_when_pane_reports_stopped(self):
+        pane, headers, expected = self.exact_pane()
+        self.assertEqual(pane.status, "stopped")
+
+        def exit_process():
+            self.assertTrue(pane.action_gate.locked())
+            pane.process.isalive.return_value = False
+
+        pane.job.close.side_effect = exit_process
+        path = "/api/control/panes/exact"
+        response = self.client.post(path + "/stop", headers=headers, json=expected)
+        self.assertEqual(response.json(), {"outcome": "stopped"})
+        self.assertIs(service.PANES["exact"], pane)
+        self.assertFalse(self.client.get(path, headers=headers).json()["running"])
+        response = self.client.post(path + "/stop", headers=headers, json=expected)
+        self.assertEqual(response.json(), {"outcome": "already_exited"})
+        pane.job.close.assert_called_once_with()
+
+    def test_exact_pane_stop_refuses_unowned_process_and_reports_timeout(self):
+        pane, headers, expected = self.exact_pane()
+        job, pane.job = pane.job, None
+        path = "/api/control/panes/exact/stop"
+        denied = self.client.post(path, headers=headers, json=expected)
+        self.assertEqual(denied.status_code, 409)
+        pane.job = job
+        with patch.object(service, "wait_for_session_exit", new=AsyncMock(return_value=False)):
+            response = self.client.post(path, headers=headers, json=expected)
+        self.assertEqual(response.status_code, 504)
+        self.assertTrue(pane.process.isalive())
+        job.close.assert_called_once_with()
+
     def test_presence_shutdown_still_runs_by_default(self):
         with (patch.dict("os.environ", {"TERMGRID_PROFILE": "ai", "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "0"}),
               patch.object(service.asyncio, "sleep", new_callable=AsyncMock),

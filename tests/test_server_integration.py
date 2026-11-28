@@ -270,6 +270,7 @@ main()
             cmd = os.environ['COMSPEC']
             layout = write_pane_layout(data, [
                 {"id": "test", "title": "Test", "command": [cmd, "/Q", "/K"], "cwd": tmp},
+                {"id": "adjacent", "title": "Adjacent", "command": [cmd, "/Q", "/K"], "cwd": tmp},
                 {"id": "short", "title": "Short", "command": [cmd, "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"],
                  "cwd": tmp},
             ], port=port)
@@ -288,7 +289,7 @@ main()
             base = f"http://127.0.0.1:{port}"
             origin = {"Origin": base}
 
-            def request(path, payload=None, headers=None, method=None):
+            def request(path, payload=None, headers=None, method=None, timeout=2):
                 body = None if payload is None else json.dumps(payload).encode()
                 req = urllib.request.Request(
                     base + path,
@@ -296,7 +297,7 @@ main()
                     method=method,
                     headers={"Content-Type": "application/json"} | (headers or {}),
                 )
-                return json.load(urllib.request.urlopen(req, timeout=2))
+                return json.load(urllib.request.urlopen(req, timeout=timeout))
 
             try:
                 deadline = time.monotonic() + 15
@@ -310,6 +311,15 @@ main()
                         time.sleep(0.1)
                 auth = origin | {"X-Termgrid-Token": bootstrap["sessionToken"]}
                 request("/api/panes/test/start", {}, auth)
+                request("/api/panes/adjacent/start", {}, auth)
+                control = json.loads((data / f".termgrid-control-{port}.json").read_text())
+                control_headers = {"X-Control-Token": control["token"]}
+                session_path = "/api/control/panes/test"
+                adjacent_path = "/api/control/panes/adjacent"
+                original = request(session_path, headers=control_headers)
+                adjacent = request(adjacent_path, headers=control_headers)
+                self.assertEqual(original["instanceId"], control["instanceId"])
+                self.assertTrue(original["running"] and adjacent["running"])
                 ticket = request("/api/ws-ticket", {"paneId": "test"}, auth)["ticket"]
                 second_ticket = request("/api/ws-ticket", {"paneId": "test"}, auth)["ticket"]
 
@@ -326,9 +336,12 @@ main()
                         ) as other:
                             self.assertEqual(json.loads(await asyncio.wait_for(other.recv(), 10)), {"inputOwner": False})
                         await ws.send(json.dumps({"resize": [90, 25]}))
-                        await ws.send(b"echo TERMGRID_SERVER_CHECK\r")
+                        await ws.send(
+                            b"echo session=%TERMGRID_INSTANCE_ID%/%TERMGRID_PANE_ID%/%TERMGRID_SESSION_GENERATION%\r"
+                        )
+                        identity = f"session={original['instanceId']}/test/{original['sessionGeneration']}".encode()
                         output = b""
-                        while b"TERMGRID_SERVER_CHECK" not in output:
+                        while identity not in output:
                             message = await asyncio.wait_for(ws.recv(), 10)
                             if isinstance(message, bytes):
                                 output += message
@@ -361,11 +374,24 @@ main()
                                 return output
 
                 self.assertIn(b"TERMGRID_SHORT_REPLAY", asyncio.run(replay_after_exit()))
-                token = json.loads((data / f".termgrid-control-{port}.json").read_text())["token"]
+                expected = {key: original[key] for key in ("instanceId", "sessionGeneration")}
+                self.assertEqual(request(session_path + "/stop", expected, control_headers, timeout=15),
+                                 {"outcome": "stopped"})
+                self.assertFalse(request(session_path, headers=control_headers)["running"])
+                self.assertEqual(request(session_path + "/stop", expected, control_headers),
+                                 {"outcome": "already_exited"})
+                self.assertEqual(request(adjacent_path, headers=control_headers), adjacent)
+                request("/api/panes/test/start", {}, auth)
+                replacement = request(session_path, headers=control_headers)
+                self.assertNotEqual(replacement["sessionGeneration"], original["sessionGeneration"])
+                with self.assertRaises(urllib.error.HTTPError) as stale:
+                    request(session_path + "/stop", expected, control_headers)
+                self.assertEqual(stale.exception.code, 409)
+                self.assertEqual(request(session_path, headers=control_headers), replacement)
                 with self.assertRaises(urllib.error.HTTPError) as refused:
-                    request("/api/control/stop", {}, {"X-Control-Token": token})
+                    request("/api/control/stop", {}, control_headers)
                 self.assertEqual(refused.exception.code, 409)
-                result = request("/api/control/stop?force=true", {}, {"X-Control-Token": token})
+                result = request("/api/control/stop?force=true", {}, control_headers)
                 self.assertTrue(result["ok"])
                 self.assertEqual(process.wait(timeout=15), 0)
             finally:

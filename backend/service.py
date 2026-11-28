@@ -33,6 +33,7 @@ DATA = Path(os.environ.get("TERMGRID_DATA_DIR") or resolve_app_path(DEFAULT_PROF
 WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
 PORT = configured_port()
 TOKEN = secrets.token_urlsafe(32)
+INSTANCE_ID = secrets.token_hex(16)
 TICKETS = Tickets()
 PRESENCE = Presence()
 PANES = {}
@@ -192,7 +193,7 @@ async def lifespan(_app):
     PANES.clear()
     loop = asyncio.get_running_loop()
     for definition in LAYOUT.config.panes:
-        pane = Pane(definition, loop)
+        pane = Pane(definition, loop, instance_id=INSTANCE_ID)
         if starts_automatically(definition):
             pane.status = "starting"
         PANES[definition["id"]] = pane
@@ -263,7 +264,7 @@ async def guard(request, call_next):
 
 @app.get("/api/control/status")
 async def control_status():
-    return {"service": "termgrid", "managed": SHUTDOWN is not None}
+    return {"service": "termgrid", "managed": SHUTDOWN is not None, "instanceId": INSTANCE_ID}
 
 
 @app.post("/api/control/stop")
@@ -274,6 +275,78 @@ async def control_stop(force: bool = False):
         raise HTTPException(409, "Running panes require --force")
     SHUTDOWN()
     return {"ok": True}
+
+
+def control_pane(pane_id):
+    pane = PANES.get(pane_id)
+    if pane is None:
+        raise HTTPException(404, "Unknown pane")
+    if pane.status == "starting" or pane.action_gate.locked():
+        raise HTTPException(409, "Another action is in progress for this pane")
+    return pane
+
+
+def session_running(process):
+    try:
+        return process is not None and process.isalive()
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(409, "Cannot verify the pane process") from exc
+
+
+@app.get("/api/control/panes/{pane_id}")
+async def control_pane_session(pane_id: str):
+    pane = control_pane(pane_id)
+    return {"instanceId": INSTANCE_ID, "paneId": pane_id,
+            "sessionGeneration": pane.session_generation, "running": session_running(pane.process)}
+
+
+async def wait_for_session_exit(process, timeout):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while session_running(process):
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return False
+        await asyncio.sleep(min(remaining, 0.1))
+    return True
+
+
+@app.post("/api/control/panes/{pane_id}/stop")
+async def control_stop_pane_session(pane_id: str, expected: dict):
+    if expected.get("instanceId") != INSTANCE_ID:
+        raise HTTPException(409, "TermGrid instance changed")
+    pane = control_pane(pane_id)
+    async with pane.action_gate:
+        generation = expected.get("sessionGeneration")
+        process, job, bridge = pane.process, pane.job, pane.bridge
+        if (PANES.get(pane_id) is not pane or pane.status == "starting" or pane.instance_id != INSTANCE_ID
+                or not generation or generation != pane.session_generation or process is None):
+            raise HTTPException(409, "Pane session changed or could not be verified")
+        if not session_running(process):
+            return {"outcome": "already_exited"}
+        if job is None:
+            raise HTTPException(409, "The pane has no verified process ownership")
+
+        try:
+            if bridge:
+                bridge.request_shutdown()
+                await wait_for_session_exit(process, 2)
+            if PANES.get(pane_id) is not pane or pane.process is not process or pane.session_generation != generation:
+                raise HTTPException(409, "Pane session changed during stop")
+            if session_running(process):
+                await asyncio.wait_for(asyncio.to_thread(job.close), timeout=5)
+                if not await wait_for_session_exit(process, 5):
+                    raise HTTPException(504, "Pane process exit could not be confirmed")
+            pane.status = "stopped"
+            if bridge:
+                await asyncio.wait_for(bridge.close(), timeout=2)
+                pane.bridge = None
+                pane.bridge_env = {}
+        except TimeoutError as exc:
+            raise HTTPException(504, "Pane session stop timed out") from exc
+        except (OSError, RuntimeError) as exc:
+            raise HTTPException(409, "The verified pane session could not be stopped") from exc
+        return {"outcome": "stopped"}
 
 
 @app.get("/")
@@ -380,7 +453,7 @@ def sync_panes(runtime):
     for pane_id, definition in definitions.items():
         pane = PANES.get(pane_id)
         if pane is None:
-            PANES[pane_id] = Pane(definition, asyncio.get_running_loop())
+            PANES[pane_id] = Pane(definition, asyncio.get_running_loop(), instance_id=INSTANCE_ID)
         else:
             pane.definition = definition
 
@@ -723,7 +796,7 @@ def main():
             raise RuntimeError(f"Port {PORT} is already in use; no process was stopped") from exc
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
             temporary = file.name
-            json.dump({"token": CONTROL_TOKEN, "layoutPath": str(selected.path)}, file)
+            json.dump({"token": CONTROL_TOKEN, "layoutPath": str(selected.path), "instanceId": INSTANCE_ID}, file)
         os.replace(temporary, control_path)
         owns_control_file = True
         app.state.selected_layout = selected
