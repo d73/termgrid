@@ -1,11 +1,9 @@
 """UAC-launched terminal helper. Only the verified TermGrid process can connect."""
 import ctypes
-import os
 import secrets
 import sys
 import threading
 from ctypes import wintypes
-from pathlib import Path
 
 from backend.elevated_ipc import connect_to_parent, receive, send
 

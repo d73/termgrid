@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import secrets
-import sys
 import tempfile
 from contextlib import asynccontextmanager
 from graphlib import TopologicalSorter

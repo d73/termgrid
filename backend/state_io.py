@@ -1,11 +1,6 @@
-"""Atomically write JSON state files."""
-import json
+"""Atomically write text files."""
 import os
 import tempfile
-
-
-def write_state(path, value):
-    write_text(path, json.dumps(value, indent=2))
 
 
 def write_text(path, text, *, before_replace=None):
