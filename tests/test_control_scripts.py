@@ -28,7 +28,6 @@ class ControlScriptsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP, prefix='control scripts ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'stop.bat', app)
-            shutil.copytree(ROOT / 'scripts' / 'launch', app / 'scripts' / 'launch')
             python = app / '.venv' / 'Scripts' / 'python.exe'
             python.parent.mkdir(parents=True)
             shutil.copy2(sys.executable, python)
