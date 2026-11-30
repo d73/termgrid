@@ -102,6 +102,22 @@ test('layout requests send the supplied revision and decode structured conflicts
   ]);
 });
 
+test('layout errors preserve indented details and wrap long paths and retry text', async t => {
+  const path = ['C:', 'TermGrid layouts', 'x'.repeat(180), 'layout.jsonc'].join('\\');
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: false, status: 400, json: async () => ({ detail: `Invalid layout:\n\t${path}` }),
+  }));
+  const transport = new ServerTransport();
+  await assert.rejects(transport.saveSettings({}, 'old'), error => {
+    const [headline, ...details] = error.message.split('\n');
+    assert.equal(headline, 'Invalid layout:');
+    assert.ok(details.every(line => line.startsWith('\t') && line.length < 120));
+    assert.equal(details.pop(), '\tRetry the action. (E_REQUEST)');
+    assert.equal(details.map(line => line.slice(1)).join(''), path);
+    return true;
+  });
+});
+
 test('terminal reconnects with a fresh ticket, loses ownership, and stops retrying after exit', async t => {
   const tickets = [];
   const sockets = [];

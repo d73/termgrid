@@ -1,3 +1,26 @@
+const maxErrorLine = 119;
+
+export function formatError(headline, ...details) {
+  const lines = [];
+  for (const part of [headline, ...details]) {
+    for (let line of String(part).split(/\r\n?|\n/)) {
+      line = line.replace(/^\t+/, '');
+      while (line.length) {
+        const indent = lines.length ? '\t' : '';
+        let end = maxErrorLine - indent.length;
+        if (line.length > end) {
+          const lastSpace = line.lastIndexOf(' ', end - 1);
+          if (lastSpace > 0) end = lastSpace + 1;
+          else if (/^[\uDC00-\uDFFF]$/.test(line[end])) end -= 1;
+        }
+        lines.push(indent + line.slice(0, end));
+        line = line.slice(end);
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
 // Same-origin transport; the session token stays in memory and never enters a URL.
 export class ServerTransport {
   constructor(onError) {
@@ -17,10 +40,13 @@ export class ServerTransport {
       try { detail = await response.json(); } catch { /* use an actionable generic error */ }
       const body = detail?.detail;
       const code = body?.code || detail?.code || 'E_REQUEST';
-      const message = (typeof body === 'string' ? body : body?.message) || detail?.error || `Request failed (HTTP ${response.status}).`;
+      const message = String((typeof body === 'string' ? body : body?.message)
+        || detail?.error || `Request failed (HTTP ${response.status}).`);
       const action = body?.action || detail?.action || (code === 'layout_conflict'
         ? 'Reload this page to get the current layout.' : 'Retry the action.');
-      const error = new Error(`${message} ${action} (${code})`);
+      const nextStep = `${action} (${code})`;
+      const error = new Error(message.includes('\n') || message.length + nextStep.length >= maxErrorLine
+        ? formatError(message, nextStep) : `${message} ${nextStep}`);
       error.status = response.status;
       error.code = code;
       throw error;

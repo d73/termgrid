@@ -1,6 +1,6 @@
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
-import { ServerTransport } from './transport.js';
+import { formatError, ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
 import { paneBadge, paneChoiceIndex, paneChoices, suggestPaneName } from './pane-options.js';
@@ -99,7 +99,7 @@ function recipeBadge(recipe) {
 function showNotice(message) {
   clearTimeout(noticeTimer);
   notice.querySelector('.notice-undo').hidden = true;
-  notice.querySelector('.notice-text').textContent = message;
+  notice.querySelector('.notice-text').textContent = formatError(message);
   notice.hidden = false;
   if (!/\((E_[A-Z_]+|layout_conflict)\)/.test(message)) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
 }
@@ -138,7 +138,7 @@ function scheduleSave() {
     if (generation !== settingsGeneration) return;
     settingsGeneration += 1;
     applySavedSettings(savedSettings);
-    showNotice(`Settings could not be saved. ${error.message} (E_SETTINGS_SAVE)`);
+    showNotice(formatError('Settings could not be saved:', error.message, '(E_SETTINGS_SAVE)'));
   });
 }
 
@@ -520,7 +520,10 @@ function setupTerminal(pane, element) {
   if (pane.status === 'running' || pane.status === 'exited') entry.reconnect();
   else entry.socket = { send() {}, close() {} };
   if (pane.status === 'starting') term.write('Starting...');
-  else if (pane.status === 'failed') term.write(`Startup failed: ${pane.startError || 'Unknown error.'}\r\nUse Start in the header to retry.`);
+  else if (pane.status === 'failed') {
+    const message = pane.startError || 'Startup failed:\n\tUnknown error.';
+    term.write(`${formatError(message).replaceAll('\n', '\r\n')}\r\nUse Start in the header to retry.`);
+  }
   else if (pane.status !== 'running' && pane.status !== 'exited') term.write('Pane is not running. Use Start in the header.');
   term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
   term.onData(data => {
@@ -1302,7 +1305,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   body.querySelector('.settings-reset-cancel').addEventListener('click', () => { resetConfirm.hidden = true; reset.focus(); });
   body.querySelector('.settings-reset-accept').addEventListener('click', () => {
     try { applyPreferences(validatePreferences({ version: 1, preferences: preferences(state.settingsDefaults || {}) })); }
-    catch (error) { utilityStatus.textContent = error.message; }
+    catch (error) { utilityStatus.textContent = formatError(error.message); }
   });
   file.addEventListener('change', async () => {
     const selected = file.files[0]; if (!selected) return;
@@ -1311,7 +1314,9 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
       const values = validatePreferences(JSON.parse(await selected.text()));
       if (!settingsActive) return;
       applyPreferences(values);
-    } catch (error) { utilityStatus.textContent = error instanceof SyntaxError ? 'Settings file is not valid JSON.' : error.message; }
+    } catch (error) {
+      utilityStatus.textContent = error instanceof SyntaxError ? 'Settings file is not valid JSON.' : formatError(error.message);
+    }
     finally { file.value = ''; }
   });
   const tabs = body.querySelector('.settings-tabs');
@@ -1417,7 +1422,7 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
-start().catch(error => showNotice(`Workspace could not load: ${error.message} (E_BOOTSTRAP)`));
+start().catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
 
 const tooltip = document.createElement('div'); tooltip.className = 'floating-tooltip'; tooltip.hidden = true; tooltip.setAttribute('role', 'tooltip');
 document.body.append(tooltip);

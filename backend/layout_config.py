@@ -572,13 +572,13 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
     except LayoutConfigError as exc:
         field_name = f"{selector_name!r} field" if selector is not None else "catalog override"
         if isinstance(exc.__cause__, (OSError, UnicodeError)):
-            raise (selector or location).error(f"cannot read template catalog {path} from {field_name}: "
+            raise (selector or location).error(f"cannot read template catalog {path} from {field_name}:\n"
                                                f"{exc.message}") from exc
         if selector is None:
             raise
         origin = selector.error("")
-        raise LayoutConfigError(exc.path, exc.line, exc.column, f"{exc.message} "
-                                f"(selected by {field_name} at {origin.path}:{origin.line}:{origin.column})") from exc
+        raise LayoutConfigError(exc.path, exc.line, exc.column, f"{exc.message}\n"
+                                f"selected by {field_name} at {origin.path}:{origin.line}:{origin.column}") from exc
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None):

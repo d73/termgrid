@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import Diagnostics
+from backend.error_report import format_error
 from backend.instance import START_TIMEOUT, Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
@@ -154,8 +155,9 @@ def record_start_failure(pane, exc):
     pane.status = "failed"
     pane_id = pane.definition["id"]
     cwd = pane.definition.get("cwd", "not specified")
-    detail = f"{exc} (pane {pane_id}; working directory: {cwd})"
-    pane.start_error = "".join(c if c.isprintable() else " " for c in detail)
+    reason = "".join(c if c.isprintable() else " " for c in str(exc))
+    context = "".join(c if c.isprintable() else " " for c in f"Pane {pane_id}. Working directory: {cwd}")
+    pane.start_error = format_error("Startup failed:", reason, context)
 
 
 async def wait_for_pane_bridge(pane):
@@ -503,11 +505,13 @@ def commit_layout(revision, edit):
         runtime.check_revision(revision)
         runtime.commit(edit(runtime), validate=check_process_changes)
     except LayoutConflict as exc:
-        raise HTTPException(409, {"code": "layout_conflict", "message": str(exc), "revision": runtime.revision}) from exc
+        raise HTTPException(409, {
+            "code": "layout_conflict", "message": format_error(exc), "revision": runtime.revision,
+        }) from exc
     except (ValueError, TypeError) as exc:
-        raise HTTPException(400, str(exc)) from exc
+        raise HTTPException(400, format_error("Invalid layout:", exc)) from exc
     except OSError as exc:
-        raise HTTPException(409, f"Could not save the layout: {exc}") from exc
+        raise HTTPException(409, format_error("Could not save the layout:", exc)) from exc
     sync_panes(runtime)
     return {"settings": runtime.settings(), "revision": runtime.revision}
 
@@ -651,9 +655,9 @@ async def pane_action(pane_id: str, action: str):
                 await start_pane(pane)
         except ServiceUnavailable as exc:
             record_start_failure(pane, exc)
-            raise HTTPException(409, f"Pane action failed: {exc}") from exc
+            raise HTTPException(409, format_error("Pane action failed:", exc)) from exc
         except (OSError, RuntimeError, ValueError, ImportError) as exc:
-            raise HTTPException(409, f"Pane action failed: {exc}") from exc
+            raise HTTPException(409, format_error("Pane action failed:", exc)) from exc
     return {"pane": pane.snapshot()}
 
 
