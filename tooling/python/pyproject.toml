@@ -19,3 +19,4 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [project.optional-dependencies]
 activity = ["pyte==0.8.2"]
+process-sampler = ["psutil>=6"]

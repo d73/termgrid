@@ -1,6 +1,8 @@
 """Measure Windows process costs for one live TermGrid profile or a disposable benchmark.
 
-Install psutil >= 6 in the interpreter used to run this tool. Run from the checkout:
+In the checkout, use the TermGrid Python interpreter to install the optional extra:
+  python -m pip install "./tooling/python[process-sampler]"
+Then run:
   python -m tooling.process_sampler --app-root PATH --profile NAME --agentchattr-port PORT
   python -m tooling.process_sampler --app-root PATH --profile NAME --synthetic
 The synthetic mode also needs the existing benchmark's Playwright dependencies.
@@ -369,7 +371,7 @@ def synthetic(recording, browser, interval):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--app-root", type=Path, required=True, help="TermGrid install containing the profile data")
     parser.add_argument("--profile", required=True)
     parser.add_argument("--agentchattr-port", type=int)
