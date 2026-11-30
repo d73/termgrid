@@ -1,7 +1,6 @@
 """Keep one selected layout and its browser revision consistent with disk."""
 
 from copy import deepcopy
-from pathlib import Path
 import secrets
 
 from backend.layout_config import auto_tile, load_layout, serialize_layout
@@ -14,9 +13,9 @@ class LayoutConflict(ValueError):
 
 class LayoutRuntime:
     def __init__(self, path, root):
-        self.path = Path(path).resolve()
         self.root = root
-        self.config = load_layout(self.path, root=self.root)
+        self.config = load_layout(path, root=self.root)
+        self.path = self.config.path
         self.disk_config = self.config
         self.layout_bytes = self.config.source.encode('utf-8')
         self.catalog_path = self.config.catalog.path

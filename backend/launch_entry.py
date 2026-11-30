@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from backend.paths import app_root
+from backend.paths import app_root, bundled_config_path
 
 
 def apply_config(path, env):
@@ -27,7 +27,7 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, help="layout to select")
     parser.add_argument("--validate", action="store_true", help="validate without starting TermGrid")
     args = parser.parse_args(argv)
-    config = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None) or app_root() / "generic.json"
+    config = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None) or bundled_config_path(app_root(), "generic")
     try:
         apply_config(config, os.environ)
         if args.validate:

@@ -1,3 +1,4 @@
+// Shared defaults for values omitted by a TermGrid layout.
 {
   "profiles": {
     "ai": {

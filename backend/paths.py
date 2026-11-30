@@ -20,6 +20,13 @@ def app_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def bundled_config_path(root: Path, stem: str) -> Path:
+    """Prefer the shipped JSONC file, with JSON fallback for older installs."""
+    current = root / f"{stem}.jsonc"
+    legacy = root / f"{stem}.json"
+    return legacy if not current.exists() and legacy.is_file() else current
+
+
 def data_root() -> Path:
     """Writable data (settings, cache, .env, logs, control file): `<app folder>/data` unless overridden."""
     override = os.environ.get(f"{ENV_PREFIX}_DATA_DIR")

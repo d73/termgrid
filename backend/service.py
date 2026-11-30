@@ -21,7 +21,7 @@ from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import Diagnostics
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
-from backend.paths import app_root
+from backend.paths import app_root, bundled_config_path
 from backend.config_defaults import configured_port, load_defaults, resolve_app_path
 from backend.tickets import Tickets
 
@@ -44,7 +44,7 @@ LAYOUT = None
 
 
 def configured_layout_path():
-    return Path(os.environ.get("TERMGRID_INSTANCE_CONFIG") or ROOT / f"{PROFILE}.json").resolve()
+    return Path(os.environ.get("TERMGRID_INSTANCE_CONFIG") or bundled_config_path(ROOT, PROFILE)).resolve()
 
 
 def layout_runtime():
