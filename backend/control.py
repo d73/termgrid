@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+from backend.error_report import format_error
 from backend.instance import START_TIMEOUT, Profile
 from backend.instance_lock import InstanceBusy, InstanceLock, lock_owner, locked
 from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, configured_layout_path
@@ -186,7 +187,7 @@ def main(argv=None) -> int:
                 print(f"{APP_NAME} running: http://127.0.0.1:{current.port} ({current.layout})")
         return 0
     except (ValueError, RuntimeError, OSError) as exc:
-        print(str(exc), file=sys.stderr)
+        print(format_error(exc), file=sys.stderr)
         return 1
 
 

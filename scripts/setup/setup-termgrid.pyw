@@ -7,7 +7,7 @@ import traceback
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from backend.error_report import report
+from backend.error_report import format_error, report
 from backend.instance_lock import InstanceBusy, InstanceLock
 
 DATA = ROOT / 'data'
@@ -70,7 +70,7 @@ def main():
                 return 0
             except Exception as exc:
                 traceback.print_exc(file=log)
-                report(f'Setup failed: {exc}\nSee {DATA / "setup.log"} for details.')
+                report(format_error('Setup failed:', exc, f'See {DATA / "setup.log"} for details.'))
                 return 1
     finally:
         lock.close()
@@ -80,5 +80,5 @@ if __name__ == '__main__':
     try:
         raise SystemExit(main())
     except Exception as exc:
-        report(f'Setup failed: {exc}\nData directory: {DATA}')
+        report(format_error('Setup failed:', exc, f'Data directory: {DATA}'))
         raise

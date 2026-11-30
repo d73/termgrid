@@ -2,9 +2,11 @@
 
 import json
 import os
+import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 from backend import launch_entry, paths
@@ -112,7 +114,31 @@ class LaunchConfigTests(unittest.TestCase):
         with (patch.dict(os.environ, {"TERMGRID_VALIDATION_FILE": str(diagnostic)}),
               patch.dict("sys.modules", {"backend.launcher": None})):
             self.assertEqual(1, launch_entry.main(["--config", str(self.path), "--validate"]))
-        self.assertIn(f"{self.catalog}:2:", diagnostic.read_text(encoding="utf-16"))
+        lines = diagnostic.read_text(encoding="utf-16").splitlines()
+        self.assertTrue(lines[0].endswith(":"))
+        self.assertIn(str(self.path), "".join(line.lstrip("\t") for line in lines))
+        self.assertTrue(any(line.startswith(f"\t{self.catalog}:2:") for line in lines))
+        self.assertTrue(any(line.startswith("\tselected by 'template_file' field at ") for line in lines))
+
+    def test_long_layout_and_catalog_paths_wrap_without_losing_characters(self):
+        nested = self.root / ("directory " * 10 + "x" * 50)
+        nested.mkdir()
+        self.path = nested / "selected.jsonc"
+        self.catalog = nested / "templates.jsonc"
+        self.write_layout()
+        self.catalog.write_text('{"pane_templates": ,}', encoding="utf-8")
+        diagnostic = self.root / "diagnostic.txt"
+        stderr = StringIO()
+        with patch.dict(os.environ, {"TERMGRID_VALIDATION_FILE": str(diagnostic)}), redirect_stderr(stderr):
+            self.assertEqual(1, launch_entry.main(["--config", str(self.path), "--validate"]))
+        lines = diagnostic.read_text(encoding="utf-16").splitlines()
+        self.assertEqual(stderr.getvalue().splitlines(), lines)
+        self.assertEqual(lines[0], "TermGrid configuration failed:")
+        self.assertTrue(all(line.startswith("\t") and len(line) < 120 for line in lines[1:]))
+        details = "".join(line[1:] for line in lines[1:])
+        self.assertIn(f"Layout: {self.path}", details)
+        self.assertIn(f"{self.catalog}:1:", details)
+        self.assertIn(f"selected by 'template_file' field at {self.path}:2:", details)
 
     def test_invalid_defaults_reports_file_and_line(self):
         self.write_layout()
@@ -143,7 +169,7 @@ class LaunchConfigTests(unittest.TestCase):
                       patch.dict("sys.modules", {"backend.launcher": None})):
                     self.assertEqual(1, launch_entry.main(["--config", str(self.path)]))
                 message = report.call_args.args[0]
-                self.assertIn(diagnostic, message)
+                self.assertIn(diagnostic, "".join(line.lstrip("\t") for line in message.splitlines()))
                 self.assertIn(str(self.catalog), message)
 
     def test_invalid_port_leaves_environment_unchanged(self):

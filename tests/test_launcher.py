@@ -41,7 +41,7 @@ class LauncherTests(unittest.TestCase):
                   patch.object(launcher, 'open_app') as open_app):
                 self.assertEqual(launcher.main(layout), 1)
         open_app.assert_not_called()
-        report.assert_called_once_with("TermGrid launch failed: profile collision")
+        report.assert_called_once_with("TermGrid launch failed:\n\tprofile collision")
 
     def test_startup_window_only_redirects_after_ready_and_displays_failures(self):
         class NoRedirect(HTTPRedirectHandler):

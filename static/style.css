@@ -97,7 +97,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-reset-confirm[hidden] { display:none; }
 .settings-reset-confirm { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .settings-utility-status:empty { display:none; }
-.settings-utility-status { color:var(--muted); font-size:12px; }
+.settings-utility-status { color:var(--muted); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .settings-utilities { display:flex; align-items:center; gap:4px; margin-right:auto; }
 .settings-dialog .settings-utilities .icon-button { display:grid; place-items:center; flex:none; width:32px; height:32px; padding:0; }
 .settings-dialog .dialog-actions { align-items:center; }

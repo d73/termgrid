@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+from backend.error_report import MAX_ERROR_LINE, format_error
 from backend.paths import app_root, configured_layout_path
 
 
@@ -38,14 +39,19 @@ def main(argv=None):
         from backend.launcher import main as launch
         return launch(layout)
     except (ImportError, OSError, ValueError) as exc:
-        message = f"TermGrid configuration failed ({Path(config).resolve()}): {exc}"
+        path = Path(config).resolve()
+        headline = f"TermGrid configuration failed ({path}):"
+        if len(headline) <= MAX_ERROR_LINE:
+            message = format_error(headline, exc)
+        else:
+            message = format_error("TermGrid configuration failed:", f"Layout: {path}", exc)
         if args.validate:
             error_file = os.environ.get("TERMGRID_VALIDATION_FILE")
             if error_file:
                 try:
                     Path(error_file).write_text(message, encoding="utf-16")
                 except OSError as log_error:
-                    message += f"\nCould not write validation diagnostics: {log_error}"
+                    message = format_error(message, f"Could not write validation diagnostics: {log_error}")
             if sys.stderr:
                 print(message, file=sys.stderr, flush=True)
             return 1
@@ -57,7 +63,7 @@ def main(argv=None):
             with (log_dir / "launcher.log").open("a", encoding="utf-8") as log:
                 print(message, file=log)
         except OSError as log_error:
-            message += f"\nCould not write {log_dir / 'launcher.log'}: {log_error}"
+            message = format_error(message, f"Could not write {log_dir / 'launcher.log'}: {log_error}")
         report(message)
         return 1
 

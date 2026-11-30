@@ -1,6 +1,6 @@
 Option Explicit
 Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, legacyMarker, entry, candidate
-Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions
+Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logPath, offset
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 Set env = shell.Environment("PROCESS")
@@ -42,7 +42,16 @@ If needsSetup Then
         logFile.Close
         WScript.StdErr.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
         If env("TERMGRID_INTERACTIVE") = "1" Then
-            shell.Popup "Setup needs Python 3.12 or newer." & vbCrLf & "Log: " & fs.BuildPath(dataDir, "launcher.log"), 0, "TermGrid error", 16
+            popupText = "Setup needs Python 3.12 or newer:" & vbCrLf & vbTab & "Log: "
+            logPath = fs.BuildPath(dataDir, "launcher.log")
+            If Len(logPath) <= 113 Then
+                popupText = popupText & logPath
+            Else
+                For offset = 1 To Len(logPath) Step 118
+                    popupText = popupText & vbCrLf & vbTab & Mid(logPath, offset, 118)
+                Next
+            End If
+            shell.Popup popupText, 0, "TermGrid error", 16
         End If
         WScript.Quit 1
     End If

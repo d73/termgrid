@@ -100,7 +100,7 @@ class StartupWindow:
 
 
 def main(layout):
-    from backend.error_report import report
+    from backend.error_report import format_error, report
     stream = None
     old_stdout, old_stderr = sys.stdout, sys.stderr
     lock = None
@@ -124,7 +124,7 @@ def main(layout):
         try:
             instance = start(profile)
         except Exception as exc:
-            splash.error = str(exc)
+            splash.error = format_error("TermGrid launch failed:", exc)
             splash.state = 'failed'
             splash.delivered.wait(5)
             raise
@@ -133,7 +133,7 @@ def main(layout):
         splash.delivered.wait(10)
         return 0
     except Exception as exc:
-        message = f"TermGrid launch failed: {exc}"
+        message = format_error("TermGrid launch failed:", exc)
         if window_opened:
             print(message, file=sys.stderr, flush=True)
         else:
