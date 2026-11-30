@@ -1,0 +1,456 @@
+# TermGrid configuration reference
+
+This page covers every option, allowed value and data structure used in TermGrid configuration files.
+
+Sources of truth: [backend/layout_config.py](backend/layout_config.py) (layouts and catalogs), [backend/config_defaults.py](backend/config_defaults.py) (shared defaults), [static/settings-preferences.js](static/settings-preferences.js) (settings).
+
+**Contents**
+
+1. [File format (JSONC)](#1-file-format-jsonc)
+2. [The three kinds of configuration file](#2-the-three-kinds-of-configuration-file)
+3. [How a user layout depends on `./config`](#3-how-a-user-layout-depends-on-config)
+4. [Layout file reference](#4-layout-file-reference)
+5. [Shared defaults reference](#5-shared-defaults-reference-configdefaultjsonc)
+6. [Template catalog reference](#6-template-catalog-reference)
+7. [Pane recipe fields](#7-pane-recipe-fields)
+8. [Variables and `${...}` substitution](#8-variables-and--substitution)
+9. [Services (readiness checks)](#9-services-readiness-checks)
+10. [Workspace grid layout](#10-workspace-grid-layout)
+11. [IDs, names and limits](#11-ids-names-and-limits)
+12. [How a pane is resolved (worked example)](#12-how-a-pane-is-resolved-worked-example)
+13. [Selecting and validating a layout](#13-selecting-and-validating-a-layout)
+
+---
+
+## 1. File format (JSONC)
+
+- UTF-8, optional BOM.
+- `//` line comments and `/* ... */` block comments are allowed.
+- Trailing commas in objects and arrays are accepted.
+- Errors are reported as `<file>:<line>:<column>: <message>`.
+- Unknown fields are errors everywhere (`unknown field 'x'`), so typos fail fast.
+- When TermGrid saves edits made in the browser, it patches the original text in place, so your comments and formatting are kept.
+
+## 2. The three kinds of configuration file
+
+| Kind | Location | Purpose |
+|---|---|---|
+| **Layout** | Application root: `default.jsonc`, `derek.jsonc`, `<your-name>.jsonc` | Selected with `--config`. Declares workspaces and panes, plus optional settings overrides. One per profile. |
+| **Shared defaults** | `config/default.jsonc` | Always loaded. Supplies the port range, default settings, and the fallback template catalog. |
+| **Template catalog** | `config/agentchattr.jsonc`, or any file named by `template_file` | Defines reusable pane recipes (`pane_templates`), plus `template_types`, `variables` and `services`. |
+
+## 3. How a user layout depends on `./config`
+
+A layout never stands alone: it **always** reads `config/default.jsonc`, and it reads **exactly one** template catalog.
+
+```
+derek.jsonc ──template_file──▶ config/agentchattr.jsonc   (templates, variables, services)
+     │
+     └──always──────────────▶ config/default.jsonc        (ports, settings)
+
+default.jsonc (no template_file) ──▶ config/default.jsonc (ports, settings AND templates)
+```
+
+| What | Source |
+|---|---|
+| `min_port` / `max_port` | `config/default.jsonc`, always. A layout cannot set these. |
+| `port` | Layout `port` if given, else the first free port in `min_port..max_port`. |
+| `settings` | `config/default.jsonc` `settings`, then layout `settings` override them key by key (shallow merge). |
+| `saveLayoutOnEdit` | Layout settings, else `config/default.jsonc` settings, else `true`. |
+| `pane_templates`, `template_types`, `variables`, `services` | Layout **without** `template_file`: `config/default.jsonc`. Layout **with** `template_file`: that file, plus any stock entries it names in `extends`. |
+| `${APP}` | The application root folder (where `start.bat` lives). |
+| Data directory | `<APP>/data/<profile>`. Not configurable. |
+
+> **`template_file` replaces the default catalog; it does not merge with it.** If a layout sets `template_file`, the templates in `config/default.jsonc` (`cmd`, `powershell`, `other`, `command_shell`) are **not** available to it unless the catalog asks for them with [`extends`](#extends-reuse-stock-templates). Nothing is inherited implicitly, so new stock templates never appear in your pane picker on their own.
+>
+> Settings and the port range still come from `config/default.jsonc` even when `template_file` is set.
+
+**Settings merge example**
+
+```jsonc
+// config/default.jsonc
+"settings": { "theme": "system", "fontSize": 14, "rightClick": "menu", "copyOnSelection": false /* ... */ }
+
+// derek.jsonc
+"settings": { "rightClick": "paste", "copyOnSelection": true }
+
+// effective
+{ "theme": "system", "fontSize": 14, "rightClick": "paste", "copyOnSelection": true,
+  /* ...every other default... */ "saveLayoutOnEdit": true }
+```
+
+**Path resolution**
+
+- `template_file` is relative to the **layout** file's folder.
+- Relative paths inside a recipe (`cwd`, `requires`, `pathPrepend`, a relative `executable`) are relative to the **catalog** file's folder, including recipe fields you override from the layout.
+- A recipe without `cwd` starts in the **parent** of the application folder.
+
+## 4. Layout file reference
+
+Root-level `*.jsonc` files passed with `--config`. Allowed top-level fields (anything else is an error):
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `profile` | string | layout file name without extension (`derek.jsonc` → `derek`) | Selects the data directory `<APP>/data/<profile>` and identifies the running instance. 1–48 of `[A-Za-z0-9_-]`. Lower-cased on Windows; device names (`con`, `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`) are rejected. |
+| `port` | integer 1–65535 | auto from `config/default.jsonc` range | Fixed HTTP port, tried on its own. |
+| `template_file` | string | `config/default.jsonc` is the catalog | Path (relative to this layout) of the template catalog. |
+| `keep_running_without_browser` | boolean | `false` | Keep the server running after the last browser tab closes. |
+| `workspaces` | array | **required** | At least one [workspace](#4a-workspace-object). |
+| `activeWorkspace` | string | first workspace's ID | **ID** (not name) of the workspace shown first. The browser editor writes this for you. |
+| `settings` | object | `{}` | Overrides of `config/default.jsonc` settings. See [4c](#4c-settings). `version`, `workspaces` and `activeWorkspaceId` are reserved and rejected. |
+
+```jsonc
+{
+  "profile": "my-profile",
+  "port": 8795,
+  "template_file": "./config/agentchattr.jsonc",
+  "keep_running_without_browser": false,
+  "workspaces": [
+    { "workspace": "Consoles", "panes": ["cmd", { "name": "PowerShell", "template": "powershell" }] }
+  ],
+  "settings": { "rightClick": "paste" }
+}
+```
+
+### 4a. Workspace object
+
+An element of `workspaces`.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `workspace` | string | **required** | Tab title. Unique (case-insensitive) within the layout. |
+| `id` | string | derived from the name | Explicit ID (1–48 of `[A-Za-z0-9_-]`). The editor stores one after a rename so the existing layout is kept. |
+| `panes` | array | **required** (may be empty) | [Pane entries](#4b-pane-entry). |
+| `layout` | object | auto-tiling | Grid rectangle per pane ID; see [section 10](#10-workspace-grid-layout). If present it must list **every** pane ID in this workspace and nothing else. |
+| `maximized` | string \| null | `null` | Pane ID shown maximized. Must be a pane in this workspace. |
+
+### 4b. Pane entry
+
+An element of a workspace's `panes`. Three forms:
+
+```jsonc
+// (A) Bare string: template name = pane name
+"cmd"
+
+// (B) Single pane
+{ "template": "claude", "name": "Claude" }
+{ "template": "codex-worker", "name": "c1", "id": "Worker1", "readyAfter": ["Prime"] }
+
+// (C) Group: several panes from one template; ${name} becomes each entry in turn
+{ "template": "claude", "names": ["Worker1", "Worker2"] }
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `template` | string | **Required** (forms B, C). A key of the catalog's `pane_templates`. |
+| `name` | string | Form B. Display name; also the value of `${name}` in the recipe. |
+| `names` | string[] | Form C, at least one. Use exactly one of `name` / `names`. |
+| `id` | string | Form B only (groups cannot set IDs). Explicit pane ID. |
+| *any recipe field* | — | Any [pane recipe field](#7-pane-recipe-fields) overrides the template for this pane only, e.g. `readyAfter`, `autoStart`, `args`, `env`, `cwd`. |
+
+### 4c. Settings
+
+Used in layout `settings` and `config/default.jsonc` `settings`. The allowed values below are the ones the Settings dialog and settings import accept. Only `saveLayoutOnEdit` is checked when a layout loads, so keep the others within these values by hand.
+
+| Key | Allowed values | Default | Description |
+|---|---|---|---|
+| `theme` | `"system"` \| `"light"` \| `"dark"` | `"system"` | Application color scheme. |
+| `fontSize` | integer 10–32 | `14` | Terminal text size in pixels. |
+| `fontFamily` | `"Consolas"` \| `"Cascadia Mono"` \| `"JetBrains Mono"` \| `"Fira Code"` \| `"monospace"` | `"Consolas"` | Terminal typeface. |
+| `terminalPalette` | `"dark-slate"` \| `"match-app"` \| `"high-contrast"` \| `"light"` | `"dark-slate"` | Terminal colors. |
+| `cursorStyle` | `"block"` \| `"bar"` \| `"underline"` | `"block"` | Cursor shape. |
+| `cursorBlink` | boolean | `true` | Blink the cursor. |
+| `multilinePasteGuard` | boolean | `false` | Ask before pasting multiple lines. |
+| `rightClick` | `"menu"` \| `"paste"` | `"menu"` | Right-click behavior. |
+| `attentionAlert` | `"mute"` \| `"visual"` \| `"bell"` | `"mute"` | Terminal bell behavior. |
+| `scrollback` | integer 100–100000 | `5000` | Lines kept per terminal. |
+| `confirmExit` | boolean | `true` | Confirm before closing or reloading the browser while panes are placed. |
+| `copyOnSelection` | boolean | `false` | Copy selected terminal text automatically. |
+| `saveLayoutOnEdit` | boolean | `true` | `true`: edits made in the browser (panes, workspaces, layout, settings) are written back into the layout file. `false`: only `settings` is written; workspace and pane edits last until restart. |
+
+## 5. Shared defaults reference (`config/default.jsonc`)
+
+Allowed top-level fields: `min_port`, `max_port`, `settings`, `variables`, `template_types`, `pane_templates`, `services`.
+
+| Field | Type | Description |
+|---|---|---|
+| `min_port`, `max_port` | integer 1024–65535, **required** | Inclusive auto-port range; `min_port <= max_port`. |
+| `settings` | object, **required** | Default settings; same keys as [4c](#4c-settings). |
+| `variables`, `template_types`, `pane_templates`, `services` | optional | Same as a [catalog](#6-template-catalog-reference). Used directly by layouts without `template_file` and as the source for catalogs that use `extends`. |
+
+Built-in templates shipped here: `cmd`, `powershell`, `other` (custom command), and the template type `command_shell`.
+
+## 6. Template catalog reference
+
+The file named by a layout's `template_file`. Allowed top-level fields: `extends`, `variables`, `template_types`, `pane_templates`, `services`. (`settings`, `min_port` and `max_port` are **not** allowed in a catalog.)
+
+| Field | Type | Description |
+|---|---|---|
+| `extends` | object | Optional. Names stock entries to reuse from `config/default.jsonc`; see [below](#extends-reuse-stock-templates). |
+| `variables` | object name → string | Usable as `${NAME}`. Names match `[A-Za-z_][A-Za-z0-9_]*`; `APP` and `name` are reserved. Values may reference other variables and environment variables. |
+| `template_types` | object name → partial recipe | Bases used through `template_type`. Types can inherit from other types; cycles are errors. Not shown in the UI. |
+| `pane_templates` | object name → recipe | Required for selected catalogs without `extends`. The names layouts put in `template` and the Add Pane picker shows. After inheritance every pane template must have `executable`. |
+| `services` | object name → service | Readiness checks; see [section 9](#9-services-readiness-checks). |
+
+```jsonc
+{
+  "variables": { "AGENTCHATTR_DIR": "${APP}/../agentchattr" },
+  "template_types": {
+    "ai_wrapper": {
+      "executable": "${AGENTCHATTR_DIR}/.venv/Scripts/python.exe",
+      "cwd": "${AGENTCHATTR_DIR}",
+      "ptyBridge": true
+    },
+    "codex_wrapper": { "template_type": "ai_wrapper", "icon": "codex" }
+  },
+  "pane_templates": {
+    "codex-worker": {
+      "template_type": "codex_wrapper",
+      "args": ["${AGENTCHATTR_DIR}/wrapper.py", "codex", "--name", "${name}"]
+    }
+  }
+}
+```
+
+### `extends`: reuse stock templates
+
+A catalog selected through `template_file` can reuse named entries from `config/default.jsonc`. The array form inherits stock definitions as written.
+
+```jsonc
+{
+  "extends": {
+    "pane_templates": ["cmd", "powershell", "other"]
+  }
+}
+```
+
+For `pane_templates` and `template_types`, you can also map each stock name to an override object. This example changes the label of `cmd` and inherits `powershell` and `other` unchanged.
+
+```jsonc
+{
+  "extends": {
+    "pane_templates": {
+      "cmd": { "label": "Command Prompt" },
+      "powershell": {},
+      "other": {}
+    }
+  }
+}
+```
+
+- **Source.** `config/default.jsonc` supplies the stock entries and disallows `extends`, so catalog inheritance cannot chain.
+- **Selection.** `pane_templates` and `template_types` accept an array of unique names or a `{name: overrides}` object. `variables` and `services` accept arrays of unique names. The picker shows locally defined pane templates first, followed by pane templates inherited through `extends`.
+- **Field overrides.** Override objects accept normal recipe fields except `template_type`. The merge is shallow. Each override replaces the whole field value, including arrays and objects. An empty object inherits the entry unchanged.
+- **Dependencies.** The loader follows the selected pane templates' and types' `template_type` chains. It imports stock variables referenced by selected or imported entries, including services and overrides, and follows references transitively through variable values. For example, `cmd` brings in `command_shell`. Dependencies do not add picker entries. Environment values expand in the extending catalog's environment. Environment variables and the built-ins `${APP}` and `${name}` do not trigger stock imports.
+- **Local definitions.** A local entry replaces an array selection or imported dependency of the same name as a whole. A name selected through an override object cannot also be defined locally. Local variables take precedence over imported stock variables.
+- **Relative paths.** Relative paths in inherited recipes resolve from the extending catalog's folder.
+- **Omitting `extends`.** A selected catalog loads as a self-contained catalog. A layout without `template_file` uses `config/default.jsonc` as its catalog.
+
+The loader reports these errors with the file, line, and column.
+
+- `extends` in `config/default.jsonc`.
+- A top-level `extends` value that is not an object, an unknown section, an invalid section value, or a non-string name in an array.
+- A duplicate array name or a name missing from the matching section of `config/default.jsonc`.
+- An override value that is not an object, an unknown override field, or a field value of the wrong type.
+- `template_type` in an override.
+- A name that has both an override object and a local definition.
+- A pane template that still lacks `executable` after inheritance.
+
+Errors in inherited fields point to the stock definition. Errors in override fields point to the override. Errors raised while loading a selected catalog also identify the layout's `template_file` selector. The `extends` error in `config/default.jsonc` is reported when the shared defaults are loaded, before the layout selects a catalog.
+
+**Inheritance** (`template_type`) is a shallow merge: child fields replace parent fields entirely (arrays and objects are not combined).
+
+```
+final = type chain (outermost first) | pane_template | layout pane-entry overrides
+```
+
+Example: `ai_wrapper` → `codex_wrapper` → `codex-worker` → `{ "readyAfter": ["Prime"] }` in the layout.
+
+## 7. Pane recipe fields
+
+Valid in `template_types`, `pane_templates`, and as per-pane overrides in a layout. `${...}` substitution applies to every text field except `startupCommand`. `template_type` is only valid in catalogs, not in layouts.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `executable` | string \| `{ "findOnPath": string[] }` | **required** in each final pane template | String: absolute path, path relative to the catalog folder, or a bare name searched on PATH. `findOnPath`: candidates tried in order; first found wins. The search uses `pathPrepend`, then `env.PATH` if set, else the process PATH. |
+| `args` | string[] | `[]` | Command-line arguments. Each element is one argument (empty strings allowed). Command = `[executable, ...args]`. |
+| `cwd` | string | parent of the app folder | Working directory; must exist. |
+| `env` | object string → string | `{}` | Extra environment variables for the process. |
+| `pathPrepend` | string[] | `[]` | Folders added to the front of PATH (also used to find `executable`). |
+| `requires` | string[] | `[]` | Paths that must exist; otherwise the layout fails to load with `required path does not exist`. |
+| `requiresServices` | string[] | `[]` | Service names from the catalog's `services`. The pane waits for each check before auto-starting. |
+| `readyAfter` | string \| string[] | — | Pane names or IDs that must start first. If a prerequisite has `ptyBridge`, this pane also waits for that bridge to connect, up to the prerequisite's `readyTimeout`. Unknown names and cycles are errors. |
+| `readyTimeout` | integer ≥ 1 | `45` | Seconds dependents wait for this pane's bridge. |
+| `autoStart` | boolean | `true` | Start when TermGrid starts. Elevated panes never auto-start. |
+| `ptyBridge` | boolean | `false` | Attach the PTY bridge and screen model (used by agent wrappers for readiness and screen parsing). |
+| `kind` | `"shell"` \| `"pane"` | `"shell"` if `role` is `"shell"`, else `"pane"` | Shells get the terminal badge and appear in shell choices. |
+| `role` | string (free text) | `"shell"` for kind `shell`, else `"custom"` | Shell-only features (`startupCommand`, `elevated`, shell configuration) require role `"shell"`. |
+| `shellType` | string; `"cmd"` \| `"powershell"` are recognized | — | Used by `startupCommand` and elevated mode. |
+| `startupCommand` | string (may be empty or multi-line; **not** `${}`-expanded) | — | Run when a shell starts. cmd: passed via `TERMGRID_CMD_RAW`. powershell: appended as `-Command <text>`. |
+| `elevated` | boolean | `false` | Run as administrator. Only for role `"shell"` with `shellType` `"cmd"` or `"powershell"`, not `other`, not `configuredShell`. |
+| `configurable` | boolean | `false` | Offer this shell in the shell-configuration dialog. |
+| `other` | boolean | `false` | Marks the "Other" card: start a custom command. |
+| `configuredShell` | boolean | `false` | Written by the editor for panes created through the shell-configuration dialog. Rarely set by hand. |
+| `label` | string | template name | Label in the picker. |
+| `icon` | string | — | Built-in glyph name; `"terminal"` and `"custom"` are the useful ones. Other values (e.g. `"claude"`, `"codex"`) are fine; the badge then decides the glyph. |
+| `badge` | object | shell: dark terminal badge | Colored badge in the picker and pane header; see below. |
+
+**`badge` object**
+
+| Field | Description |
+|---|---|
+| `colors` | **Required.** 1–2 `"#RRGGBB"` strings. Two colors make a diagonal gradient. |
+| `iconFile` | `"assets/badges/<name>.svg"`, a file under `static/assets/badges`. |
+| `fillPath` / `strokePath` | Inline SVG path data (24×24 viewBox). |
+
+Use exactly one approach: `iconFile`, or `fillPath` and/or `strokePath`.
+
+```jsonc
+"badge": { "colors": ["#4285f4", "#00bfa5"], "iconFile": "assets/badges/antigravity.svg" }
+```
+
+## 8. Variables and `${...}` substitution
+
+| Variable | Meaning |
+|---|---|
+| `${APP}` | Application root folder. |
+| `${name}` | The pane's display name (one element of `names` for groups). Substituted inside a single argument, so spaces and capitals are kept. Only valid in pane recipes, not in `variables` or service URLs. |
+| `${MYVAR}` | A catalog `variables` entry. |
+| `${COMSPEC}`, `${USERPROFILE}`, `${LOCALAPPDATA}`, … | Any environment variable (case-insensitive on Windows). |
+
+Unknown names, cycles and a malformed `${` are errors. There is no escaping and no default-value syntax. Variables live in the catalog, so a layout's per-pane overrides can use the catalog's variables.
+
+```jsonc
+"variables": { "TOOLS": "${APP}/../tools", "PY": "${TOOLS}/.venv/Scripts/python.exe" }
+```
+
+## 9. Services (readiness checks)
+
+A service is an HTTP readiness check defined in a catalog's `services`. Panes listing it in `requiresServices` wait until it succeeds; on timeout the pane is marked failed with an explanation. Service names: 1–48 of `[A-Za-z0-9_-]`.
+
+| Field | Type | Description |
+|---|---|---|
+| `check.type` | `"httpJson"` | The only value. |
+| `check.url` | string | `http://` with a **numeric** loopback host (`127.0.0.1`, `[::1]`), optional port and query; no credentials or `#fragment`. `${VAR}` allowed. |
+| `check.expect` | non-empty object | Success = HTTP 200 and each key in `expect` equals the same key in the JSON response (other keys are ignored). |
+| `timeoutSeconds` | number > 0, **required** | Total time to keep checking. |
+| `intervalSeconds` | number > 0, **required** | Delay between attempts. |
+
+```jsonc
+{
+  "variables": { "AGENTCHATTR_PORT": "9830" },
+  "services": {
+    "agentchattr": {
+      "check": {
+        "type": "httpJson",
+        "url": "http://127.0.0.1:${AGENTCHATTR_PORT}/api/ready",
+        "expect": { "service": "agentchattr", "ready": true }
+      },
+      "timeoutSeconds": 30,
+      "intervalSeconds": 0.5
+    }
+  },
+  "template_types": { "wrapper": { "requiresServices": ["agentchattr"] } }
+}
+```
+
+## 10. Workspace grid layout
+
+The grid is 12 columns wide. Each rectangle uses integers with `x >= 0`, `y >= 0`, `w >= 1`, `h >= 1`, and `x + w <= 12`. Rows are unbounded. Keys are pane **IDs**, not names.
+
+Without `layout`, panes are auto-tiled: 1–3 panes in one row; 4 → 2×2; 5–6 → 3 columns; 7+ → 4 columns; the last row stretches to fill.
+
+```jsonc
+{
+  "workspace": "Leaders",
+  "panes": [{ "template": "claude", "name": "Claude" }, { "template": "codex-leader", "name": "Prime" }],
+  "layout": {
+    "Claude": { "x": 0, "y": 0, "w": 6, "h": 12 },
+    "Prime":  { "x": 6, "y": 0, "w": 6, "h": 12 }
+  },
+  "maximized": null
+}
+```
+
+## 11. IDs, names and limits
+
+- ID syntax: 1–48 characters of `[A-Za-z0-9_-]`.
+- **Pane ID:** explicit `id`, else the name itself if it is valid ID syntax, else `pane-<uuid5 hex of name>`. `"Claude"` → `Claude`; `"My Pane"` → `pane-…`.
+- **Workspace ID:** explicit `id`, else always `workspace-<uuid5 hex of name>` (e.g. `workspace-2f963b14f1db5f1498431471ee5482bd`).
+- Pane names and IDs are unique across the whole layout (case-insensitive); workspace names and IDs likewise.
+- Pane names must be non-empty with no control characters.
+- At most **32 panes** per layout.
+- Renaming a pane changes its derived ID; the editor writes an explicit `id` to keep the running terminal and its grid position.
+
+## 12. How a pane is resolved (worked example)
+
+Layout entry from `derek.jsonc`:
+
+```jsonc
+{ "template": "codex-worker", "readyAfter": ["Prime"], "id": "Worker1", "name": "c1" }
+```
+
+1. `derek.jsonc` `template_file` → `config/agentchattr.jsonc` is the catalog.
+2. `pane_templates["codex-worker"]` inherits `codex_wrapper` → `ai_wrapper`.
+3. Merge: `ai_wrapper | codex_wrapper | codex-worker | { "readyAfter": ["Prime"] }`.
+4. Substitute: `${AGENTCHATTR_DIR}` = `<APP>/../agentchattr`, `${name}` = `c1`.
+5. Check that the `requires` files exist, find `executable`, check `cwd`.
+6. Result (simplified):
+
+   ```jsonc
+   {
+     "id": "Worker1", "title": "c1", "kind": "pane", "role": "custom",
+     "autoStart": true, "ptyBridge": true, "readyAfter": ["Prime"],
+     "command": [".../agentchattr/.venv/Scripts/python.exe",
+                 ".../agentchattr/wrapper.py", "codex", "--name", "c1", "--role", "Worker", "..."]
+   }
+   ```
+
+7. Settings: `config/default.jsonc` settings, overridden by `derek.jsonc` settings.
+
+## 13. Selecting and validating a layout
+
+Start with a layout (the default is `./default.jsonc`):
+
+```powershell
+.\start.bat --config derek.jsonc
+```
+
+Check a layout without starting TermGrid:
+
+```powershell
+python -m backend.launch_entry --config derek.jsonc --validate
+```
+
+**Minimal layout using the built-in templates from `config/default.jsonc`:**
+
+```jsonc
+{
+  "profile": "mine",
+  "workspaces": [ { "workspace": "Main", "panes": ["cmd", "powershell"] } ]
+}
+```
+
+**Minimal layout with its own catalog** (no merge with `config/default.jsonc` unless the catalog uses `extends`):
+
+```jsonc
+// mine.jsonc
+{
+  "template_file": "./config/mine.jsonc",
+  "workspaces": [ { "workspace": "Main", "panes": [ { "template": "py", "names": ["a", "b"] } ] } ]
+}
+```
+
+```jsonc
+// config/mine.jsonc
+{
+  "pane_templates": {
+    "py": {
+      "label": "Python",
+      "executable": { "findOnPath": ["python.exe"] },
+      "args": ["-i"],
+      "cwd": "${APP}"
+    }
+  }
+}
+```
