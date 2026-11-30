@@ -23,14 +23,14 @@ from backend.instance import START_TIMEOUT, Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
-from backend.paths import app_root, configured_layout_path, profile_data_dir
+from backend.paths import app_root, configured_layout_path, profile_data_dir, static_root
 from backend.ports import claim_port
 from backend.state_io import write_text
 from backend.tickets import Tickets
 
 ROOT = app_root()
 DATA = profile_data_dir(ROOT, "default")
-WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
+WEB = static_root(ROOT, os.environ)
 PORT = None
 TOKEN = secrets.token_urlsafe(32)
 INSTANCE_ID = secrets.token_hex(16)
