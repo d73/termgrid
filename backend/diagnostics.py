@@ -3,10 +3,12 @@
 import asyncio
 import json
 import re
+import sys
 import time
 import tomllib
 from datetime import UTC, datetime
 from functools import lru_cache
+from pathlib import Path
 
 from fastapi import HTTPException
 from starlette.requests import ClientDisconnect
@@ -65,11 +67,15 @@ def decode_event(body):
 @lru_cache(maxsize=1)
 def build_version(root):
     try:
-        with (root / "pyproject.toml").open("rb") as source:
-            project = tomllib.load(source).get("project", {})
+        bundle_root = getattr(sys, "_MEIPASS", None)
+        if bundle_root is not None:
+            version = (Path(bundle_root) / "termgrid-version.txt").read_text(encoding="utf-8").strip()
+        else:
+            with (root / "tooling" / "python" / "pyproject.toml").open("rb") as source:
+                project = tomllib.load(source).get("project")
+            version = project.get("version") if isinstance(project, dict) else None
     except (OSError, ValueError):
         return None
-    version = project.get("version") if isinstance(project, dict) else None
     if isinstance(version, str) and re.fullmatch(r"[0-9][0-9A-Za-z.+!-]{0,63}", version):
         return version
     return None

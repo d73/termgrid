@@ -32,8 +32,7 @@ class FreshSetupTests(unittest.TestCase):
             shutil.copytree(ROOT / "scripts", app / "scripts")
             shutil.copytree(ROOT / "static", app / "static")
             shutil.copytree(ROOT / "config", app / "config")
-            for filename in ("start.bat", "requirements.lock"):
-                shutil.copy2(ROOT / filename, app / filename)
+            shutil.copy2(ROOT / "start.bat", app / "start.bat")
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]

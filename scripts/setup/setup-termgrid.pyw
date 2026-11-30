@@ -50,8 +50,10 @@ def main():
                 subprocess.run([str(python), '-m', 'venv', str(VENV)], check=True,
                                env=clean_env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=FLAGS)
                 target = VENV / 'Scripts' / 'python.exe'
+                lockfile = Path(__file__).resolve().with_name('requirements.lock')
                 subprocess.run([str(target), '-m', 'pip', 'install', '--disable-pip-version-check',
-                                '--no-input', '--require-hashes', '--only-binary=:all:', '-r', str(ROOT / 'requirements.lock')], check=True, env=clean_env, stdin=subprocess.DEVNULL,
+                                '--no-input', '--require-hashes', '--only-binary=:all:', '-r', str(lockfile)],
+                               check=True, env=clean_env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=log, creationflags=FLAGS)
                 MARKER.unlink()
                 subprocess.Popen([str(target.with_name('pythonw.exe')), '-m', 'backend.launch_entry'],
