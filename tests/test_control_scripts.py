@@ -16,6 +16,20 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @unittest.skipUnless(os.name == 'nt', 'Windows batch scripts')
 class ControlScriptsTests(unittest.TestCase):
+    def install_control_fixture(self, app):
+        python = app / '.venv' / 'Scripts' / 'python.exe'
+        python.parent.mkdir(parents=True)
+        shutil.copy2(sys.executable, python)
+        shutil.copy2(Path(sys.prefix) / 'pyvenv.cfg', app / '.venv' / 'pyvenv.cfg')
+        package = app / 'backend'
+        package.mkdir()
+        (package / '__init__.py').touch()
+        (package / 'control.py').write_text(
+            "import json, os, sys\nfrom pathlib import Path\n"
+            "Path('result.json').write_text(json.dumps(sys.argv[1:]))\n"
+            "raise SystemExit(int(os.environ.get('TEST_CONTROL_RESULT', '0')))\n", encoding='utf-8',
+        )
+
     def run_batch(self, app, script, *args):
         env = os.environ.copy()
         env['PYTHONHOME'] = sys.base_prefix
@@ -28,28 +42,16 @@ class ControlScriptsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP, prefix='control scripts ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'stop.bat', app)
-            python = app / '.venv' / 'Scripts' / 'python.exe'
-            python.parent.mkdir(parents=True)
-            shutil.copy2(sys.executable, python)
-            shutil.copy2(Path(sys.prefix) / 'pyvenv.cfg', app / '.venv' / 'pyvenv.cfg')
-            package = app / 'backend'
-            package.mkdir()
-            (package / '__init__.py').touch()
-            marker = 'import json, os, sys\nfrom pathlib import Path\nPath("result.json").write_text(json.dumps({"args": sys.argv[1:], "profile": os.environ.get("TERMGRID_PROFILE"), "data": os.environ.get("TERMGRID_DATA_DIR")}))\n'
-            for name in ('control', 'control_entry'):
-                (package / f'{name}.py').write_text(marker)
+            self.install_control_fixture(app)
             config = app / 'test config.json'
             config.write_text('{}')
             result = self.run_batch(app, 'stop.bat', '--config', str(config), '--force')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads((app / 'result.json').read_text())['args'], [str(config), 'stop', '--force'])
-            for name in ('generic.json', 'generic.jsonc'):
-                with self.subTest(default=name):
-                    (app / name).write_text('{}', encoding='utf-8')
-                    result = self.run_batch(app, 'stop.bat', '--force')
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    generic = json.loads((app / 'result.json').read_text())
-                    self.assertEqual(generic['args'], [str(app / name), 'stop', '--force'])
+            self.assertEqual(json.loads((app / 'result.json').read_text()), ['stop', '--config', str(config), '--force'])
+            result = self.run_batch(app, 'stop.bat', '--force')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = json.loads((app / 'result.json').read_text())
+            self.assertEqual(args, ['stop', '--config', str(app / 'default.jsonc'), '--force'])
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--config').returncode, 0)
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--force', 'extra').returncode, 0)
 
@@ -57,20 +59,21 @@ class ControlScriptsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP, prefix='restart scripts ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'restart.bat', app)
-            (app / 'stop.bat').write_text('@echo off\necho(%*>stop-args.txt\nexit /b %TEST_STOP_RESULT%\n')
+            self.install_control_fixture(app)
             (app / 'start.bat').write_text('@echo off\necho(%*>start-args.txt\nexit /b 0\n')
             config = app / 'test config.json'
-            with patch.dict(os.environ, {'TEST_STOP_RESULT': '0'}):
+            with patch.dict(os.environ, {'TEST_CONTROL_RESULT': '0'}):
                 self.assertEqual(self.run_batch(app, 'restart.bat', '--config', str(config), '--force').returncode, 0)
-            self.assertIn('--force', (app / 'stop-args.txt').read_text())
+            self.assertEqual(json.loads((app / 'result.json').read_text()),
+                             ['restart', '--config', str(config), '--force'])
             self.assertIn(str(config), (app / 'start-args.txt').read_text())
             (app / 'start-args.txt').unlink()
-            with patch.dict(os.environ, {'TEST_STOP_RESULT': '0'}):
+            with patch.dict(os.environ, {'TEST_CONTROL_RESULT': '0'}):
                 self.assertEqual(self.run_batch(app, 'restart.bat').returncode, 0)
-            self.assertFalse((app / 'stop-args.txt').read_text().strip())
-            self.assertFalse((app / 'start-args.txt').read_text().strip())
+            default = str(app / 'default.jsonc')
+            self.assertEqual(json.loads((app / 'result.json').read_text()), ['restart', '--config', default])
+            self.assertIn(default, (app / 'start-args.txt').read_text())
             (app / 'start-args.txt').unlink()
-            (app / 'stop.bat').write_text('@echo off\nexit /b 1\n')
-            with patch.dict(os.environ, {'TEST_STOP_RESULT': '1'}):
+            with patch.dict(os.environ, {'TEST_CONTROL_RESULT': '1'}):
                 self.assertNotEqual(self.run_batch(app, 'restart.bat', '--config', str(config)).returncode, 0)
             self.assertFalse((app / 'start-args.txt').exists())

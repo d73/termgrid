@@ -1,7 +1,21 @@
 """Write isolated JSONC layouts for service and ConPTY tests."""
 
 import json
+import shutil
 import sys
+
+if __package__:
+    from ._test_paths import ROOT
+else:
+    from _test_paths import ROOT
+
+
+def isolated_app(directory):
+    """Create an app root so subprocess profile data stays inside its fixture."""
+    app = directory / 'app'
+    shutil.copytree(ROOT / 'backend', app / 'backend', ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copytree(ROOT / 'config', app / 'config')
+    return app
 
 
 def write_layout(directory, workspaces, *, recipes=None, settings=None, keep_running=False,
@@ -12,7 +26,7 @@ def write_layout(directory, workspaces, *, recipes=None, settings=None, keep_run
                                 'cwd': str(directory), 'autoStart': False}}
     catalog.write_text(json.dumps({'pane_templates': recipes}), encoding='utf-8')
     layout = directory / 'test.jsonc'
-    raw = {'profile': profile, 'port': port, 'data_dir': str(directory), 'workspaces': workspaces,
+    raw = {'profile': profile, 'port': port, 'template_file': catalog.name, 'workspaces': workspaces,
            'keep_running_without_browser': keep_running}
     if settings is not None:
         raw['settings'] = settings
