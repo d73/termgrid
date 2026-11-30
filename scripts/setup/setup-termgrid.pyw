@@ -7,12 +7,13 @@ import traceback
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from backend.instance_lock import InstanceLock
 from backend.error_report import report
+from backend.instance_lock import InstanceBusy, InstanceLock
 
 DATA = ROOT / 'data'
 VENV = ROOT / '.venv'
-MARKER = ROOT / '.termgrid-setup-pending'
+MARKER = DATA / '.termgrid-setup-pending'
+LEGACY_MARKER = ROOT / MARKER.name
 FLAGS = subprocess.CREATE_NO_WINDOW
 
 
@@ -31,16 +32,21 @@ def main():
     DATA.mkdir(exist_ok=True)
     try:
         lock = InstanceLock(DATA / '.termgrid-setup.lock')
-    except RuntimeError:
+    except InstanceBusy:
         return 0  # Another first launch is already installing.
     try:
         with (DATA / 'setup.log').open('a', encoding='utf-8', buffering=1) as log:
             try:
                 if sys.version_info < (3, 12):
                     raise RuntimeError('Setup requires Python 3.12 or newer.')
-                if VENV.exists() and not MARKER.is_file():
+                target = VENV / 'Scripts' / 'python.exe'
+                target_windowless = target.with_name('pythonw.exe')
+                if VENV.exists() and not (MARKER.is_file() or LEGACY_MARKER.is_file()):
+                    if target_windowless.is_file():
+                        # This launcher selected setup before another finished it.
+                        return 0
                     raise RuntimeError(f'Existing environment is incomplete; inspect {VENV} before retrying.')
-                if not VENV.exists():
+                if not MARKER.is_file():
                     MARKER.write_text('Termgrid setup in progress\n', encoding='utf-8')
                 notice('Installing Termgrid dependencies. This may take a few minutes.')
                 python = Path(sys.executable).with_name('python.exe')
@@ -49,14 +55,14 @@ def main():
                 clean_env.pop('PYTHONHOME', None)
                 subprocess.run([str(python), '-m', 'venv', str(VENV)], check=True,
                                env=clean_env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=FLAGS)
-                target = VENV / 'Scripts' / 'python.exe'
                 lockfile = Path(__file__).resolve().with_name('requirements.lock')
                 subprocess.run([str(target), '-m', 'pip', 'install', '--disable-pip-version-check',
                                 '--no-input', '--require-hashes', '--only-binary=:all:', '-r', str(lockfile)],
                                check=True, env=clean_env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=log, creationflags=FLAGS)
+                LEGACY_MARKER.unlink(missing_ok=True)
                 MARKER.unlink()
-                subprocess.Popen([str(target.with_name('pythonw.exe')), '-m', 'backend.launch_entry'],
+                subprocess.Popen([str(target_windowless), '-m', 'backend.launch_entry'],
                                  cwd=ROOT, env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL,
                                  creationflags=FLAGS | subprocess.DETACHED_PROCESS)

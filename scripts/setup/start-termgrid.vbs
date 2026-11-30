@@ -1,5 +1,5 @@
 Option Explicit
-Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, entry, candidate
+Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, legacyMarker, entry, candidate
 Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
@@ -9,11 +9,11 @@ pythonw = fs.BuildPath(root, ".venv\Scripts\pythonw.exe")
 If env("TERMGRID_PYTHONW") <> "" Then
     pythonw = env("TERMGRID_PYTHONW")
 End If
-marker = fs.BuildPath(root, ".termgrid-setup-pending")
-needsSetup = Not fs.FileExists(pythonw) Or fs.FileExists(marker)
+dataDir = fs.BuildPath(root, "data")
+marker = fs.BuildPath(dataDir, ".termgrid-setup-pending")
+legacyMarker = fs.BuildPath(root, ".termgrid-setup-pending")
+needsSetup = Not fs.FileExists(pythonw) Or fs.FileExists(marker) Or fs.FileExists(legacyMarker)
 If needsSetup Then
-    dataDir = fs.BuildPath(root, "data")
-    If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
     bootstrap = env("TERMGRID_SETUP_PYTHONW")
     If bootstrap = "" Then
         For Each candidateName In Array("pythonw.exe", "pyw.exe")
@@ -33,6 +33,10 @@ If needsSetup Then
         Next
     End If
     If bootstrap = "" Or Not fs.FileExists(bootstrap) Or Not SupportsSetup(bootstrap, pythonOptions) Then
+        ' Another launcher may have created the directory after the check.
+        On Error Resume Next
+        If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
+        On Error GoTo 0
         Set logFile = fs.OpenTextFile(fs.BuildPath(dataDir, "launcher.log"), 8, True)
         logFile.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
         logFile.Close
