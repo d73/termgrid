@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from ctypes import wintypes
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 from backend.panes import Pane
 
@@ -16,6 +17,50 @@ if __package__:
     from ._test_paths import TEMP
 else:
     from _test_paths import TEMP
+
+
+@unittest.skipUnless(os.name == "nt", "Windows job objects")
+class GatedSpawnTest(unittest.TestCase):
+    def test_assigns_before_releasing_and_transfers_resource_ownership(self):
+        from backend.winjob import spawn_gated_pty
+
+        events = Mock()
+        events.spawn.return_value.pid = 123
+        with patch("backend.winjob.Job", events.job), patch("backend.winjob.Gate", events.gate):
+            result = spawn_gated_pty(events.spawn, ["python", "-I", "bootstrap.py"], ["cmd"],
+                                     cwd="cwd", env={}, event_prefix="test-")
+        gate_name = events.gate.call_args.args[0]
+        self.assertTrue(gate_name.startswith("Local\\test-"))
+        self.assertEqual(events.mock_calls, [
+            call.job(), call.gate(gate_name),
+            call.spawn(["python", "-I", "bootstrap.py", gate_name, "cmd"], cwd="cwd", dimensions=(30, 100), env={}),
+            call.job().assign(123), call.gate().release(),
+        ])
+        self.assertEqual(result, (events.spawn.return_value, events.job.return_value, events.gate.return_value))
+
+    def test_cleans_up_after_partial_launch_failures(self):
+        from backend.winjob import spawn_gated_pty
+
+        for failed_step in ("gate", "spawn", "assign", "release"):
+            with self.subTest(failed_step=failed_step):
+                job, gate, process = (Mock() for _ in range(3))
+                make_gate, spawn = Mock(return_value=gate), Mock(return_value=process)
+                steps = {"gate": make_gate, "spawn": spawn, "assign": job.assign, "release": gate.release}
+                steps[failed_step].side_effect = OSError("launch failure")
+                with patch("backend.winjob.Job", return_value=job), patch("backend.winjob.Gate", make_gate):
+                    with self.assertRaisesRegex(OSError, "launch failure"):
+                        spawn_gated_pty(spawn, ["bootstrap"], ["cmd"], cwd="cwd", env={}, event_prefix="test-")
+                job.close.assert_called_once_with()
+                if failed_step == "gate":
+                    gate.close.assert_not_called()
+                else:
+                    gate.close.assert_called_once_with()
+                if failed_step in ("gate", "spawn"):
+                    process.close.assert_not_called()
+                else:
+                    process.close.assert_called_once_with(force=True)
+                if failed_step != "release":
+                    gate.release.assert_not_called()
 
 
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_CONPTY") == "1", "opt-in Windows ConPTY test")

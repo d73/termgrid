@@ -1,6 +1,8 @@
 """Windows process-tree lifetime and gated ConPTY startup."""
 
+import contextlib
 import ctypes
+import secrets
 import threading
 from ctypes import wintypes
 
@@ -104,3 +106,27 @@ class Gate:
         if self.handle:
             k.CloseHandle(self.handle)
             self.handle = None
+
+
+def spawn_gated_pty(spawn, bootstrap, command, *, cwd, env, event_prefix):
+    """Release the bootstrap only after Windows contains its process tree."""
+    name = "Local\\" + event_prefix + secrets.token_hex(16)
+    job = gate = process = None
+    try:
+        job = Job()
+        gate = Gate(name)
+        process = spawn([*bootstrap, name, *command], cwd=cwd, dimensions=(30, 100), env=env)
+        job.assign(process.pid)
+        gate.release()
+    except Exception:
+        if job is not None:
+            with contextlib.suppress(Exception):
+                job.close()
+        if process is not None:
+            with contextlib.suppress(Exception):
+                process.close(force=True)
+        if gate is not None:
+            with contextlib.suppress(Exception):
+                gate.close()
+        raise
+    return process, job, gate

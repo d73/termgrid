@@ -35,6 +35,10 @@ try:
         dialog.get_by_label('Cancel restart').click()
         assert page.evaluate('window.restarts') == 0
         restart.click()
+        dialog.dispatch_event('keydown', {
+            'key': 'Enter', 'isComposing': True, 'bubbles': True, 'cancelable': True,
+        })
+        assert dialog.is_visible() and page.evaluate('window.restarts') == 0
         page.keyboard.press('Enter')
         page.wait_for_function('window.restarts === 1')
         restart.click()

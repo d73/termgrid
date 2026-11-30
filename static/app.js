@@ -367,7 +367,7 @@ function closeWorkspace(space) {
       };
     }
   };
-  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, 'Close tab', true);
+  if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });
   else remove();
 }
 
@@ -540,12 +540,16 @@ function flush(id) {
   }
 }
 
-function confirmAction(title, message, action, destructiveLabel = null, enterConfirms = false) {
+function confirmAction(title, message, action, {
+  destructiveLabel, enterConfirms = false, ignoreComposing = false, decorate,
+} = {}) {
   dialog.querySelector('.dialog-title').textContent = title;
   dialog.querySelector('.dialog-body').textContent = message;
   const confirm = dialog.querySelector('.dialog-actions [value="confirm"]');
+  const cancel = dialog.querySelector('.dialog-actions [value="cancel"]');
+  const restore = decorate?.(confirm, cancel);
   const onKeydown = event => {
-    if (event.key === 'Enter' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    if (event.key === 'Enter' && !(ignoreComposing && event.isComposing) && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       dialog.querySelector('form').requestSubmit(confirm);
     }
@@ -556,53 +560,43 @@ function confirmAction(title, message, action, destructiveLabel = null, enterCon
   dialog.addEventListener('close', async function onClose() {
     dialog.removeEventListener('keydown', onKeydown);
     if (destructiveLabel) { confirm.textContent = 'Confirm'; confirm.classList.remove('destructive-action'); }
+    restore?.();
     if (dialog.returnValue === 'confirm') {
       try { await action(); }
       catch (error) { showNotice(error.message || 'Action failed. Try again. (E_ACTION)'); }
     }
   }, { once: true });
   dialog.showModal();
-  if (destructiveLabel) dialog.querySelector('.dialog-actions [value="cancel"]').focus();
+  if (destructiveLabel) cancel.focus();
 }
 
 function confirmRestart(pane) {
-  const title = dialog.querySelector('.dialog-title');
-  const body = dialog.querySelector('.dialog-body');
-  const cancel = dialog.querySelector('.dialog-actions [value="cancel"]');
-  const confirm = dialog.querySelector('.dialog-actions [value="confirm"]');
-  title.textContent = `Restart pane “${paneName(pane)}”?`;
-  body.hidden = true;
-  dialog.classList.add('restart-confirm');
-  for (const [control, label, icon] of [[cancel, 'Cancel restart', 'close'], [confirm, 'Restart pane', 'check']]) {
-    control.classList.add('icon-button');
-    control.setAttribute('aria-label', label);
-    control.title = label;
-    control.replaceChildren(svgIcon(icon));
-  }
-  confirm.classList.add('primary-action');
-  const onKeydown = event => {
-    if (event.key === 'Enter' && !event.isComposing && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-      event.preventDefault();
-      dialog.querySelector('form').requestSubmit(confirm);
-    }
-  };
-  dialog.addEventListener('keydown', onKeydown);
-  dialog.returnValue = '';
-  dialog.addEventListener('close', async () => {
-    dialog.removeEventListener('keydown', onKeydown);
-    dialog.classList.remove('restart-confirm');
-    body.hidden = false;
-    for (const [control, label] of [[cancel, 'Cancel'], [confirm, 'Confirm']]) {
-      control.classList.remove('icon-button', 'primary-action');
-      control.removeAttribute('aria-label'); control.removeAttribute('title');
-      control.textContent = label;
-    }
-    if (dialog.returnValue === 'confirm') {
-      try { await paneAction(pane, 'restart'); }
-      catch (error) { showNotice(error.message || 'Action failed. Try again. (E_ACTION)'); }
-    }
-  }, { once: true });
-  dialog.showModal();
+  confirmAction(`Restart pane “${paneName(pane)}”?`, '', () => paneAction(pane, 'restart'), {
+    enterConfirms: true,
+    ignoreComposing: true,
+    decorate(confirm, cancel) {
+      const body = dialog.querySelector('.dialog-body');
+      body.hidden = true;
+      dialog.classList.add('restart-confirm');
+      for (const [control, label, icon] of [[cancel, 'Cancel restart', 'close'], [confirm, 'Restart pane', 'check']]) {
+        control.classList.add('icon-button');
+        control.setAttribute('aria-label', label);
+        control.title = label;
+        control.replaceChildren(svgIcon(icon));
+      }
+      confirm.classList.add('primary-action');
+      return () => {
+        dialog.classList.remove('restart-confirm');
+        body.hidden = false;
+        for (const [control, label] of [[cancel, 'Cancel'], [confirm, 'Confirm']]) {
+          control.classList.remove('icon-button', 'primary-action');
+          control.removeAttribute('aria-label');
+          control.removeAttribute('title');
+          control.textContent = label;
+        }
+      };
+    },
+  });
 }
 
 function changeRect(id, next) {
@@ -776,6 +770,12 @@ function refreshPaneTitle(pane) {
   tile.querySelector('.tile-head').setAttribute('aria-label', `${paneName(pane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
 }
 
+function applyUpdatedPane(pane, updated) {
+  Object.assign(pane, updated.pane);
+  refreshPaneTitle(pane);
+  applySavedSettings(updated.settings, workspace().id);
+}
+
 function paneSettingsDialog(pane) {
   dialog.querySelector('.dialog-title').textContent = 'Configure pane';
   const body = dialog.querySelector('.dialog-body');
@@ -800,11 +800,7 @@ function paneSettingsDialog(pane) {
     body.className = 'dialog-body';
     if (dialog.returnValue !== 'confirm') return;
     try {
-      await writePaneLayout(revision => transport.updateLayoutPane(pane.id, { name: name.value.trim() }, revision), updated => {
-        Object.assign(pane, updated.pane);
-        refreshPaneTitle(pane);
-        applySavedSettings(updated.settings, workspace().id);
-      });
+      await writePaneLayout(revision => transport.updateLayoutPane(pane.id, { name: name.value.trim() }, revision), updated => applyUpdatedPane(pane, updated));
       showNotice('Pane settings saved.');
     } catch (error) {
       showNotice(error.message || 'Could not save pane settings. Try again. (E_PANE_UPDATE)');
@@ -868,11 +864,7 @@ function shellDialog(targetWorkspace, recipe, editedPane = null) {
           autoStart: autoStart.checked, elevated: !other && elevated.checked,
         };
         if (editedPane) {
-          await writePaneLayout(revision => transport.updateLayoutPane(editedPane.id, options, revision), updated => {
-            Object.assign(editedPane, updated.pane);
-            refreshPaneTitle(editedPane);
-            applySavedSettings(updated.settings, workspace().id);
-          });
+          await writePaneLayout(revision => transport.updateLayoutPane(editedPane.id, options, revision), updated => applyUpdatedPane(editedPane, updated));
           showNotice('Saved. Changes take effect the next time this pane starts.');
         } else {
           await addCatalogPane(targetWorkspace, options, options.autoStart);

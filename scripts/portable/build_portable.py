@@ -13,12 +13,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 PORTABLE = Path(__file__).resolve().parent
 SHIPPED_CONFIGS = ("default.jsonc", "derek.jsonc", "config/default.jsonc", "config/agentchattr.jsonc")
+WINDOWS_CONTROL_FILES = ("restart.bat", "scripts/setup/control.bat", "scripts/setup/interactive-console.ps1")
 
 
 def write_portable_helpers(bundle):
-    for filename in (*SHIPPED_CONFIGS, "restart.bat"):
+    for filename in (*SHIPPED_CONFIGS, *WINDOWS_CONTROL_FILES):
         destination = bundle / filename
-        destination.parent.mkdir(exist_ok=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / filename, destination)
     select_profile = (
         'set "TERMGRID_LAUNCH_CONFIG=%~dp0default.jsonc"\n'
@@ -34,11 +35,8 @@ def write_portable_helpers(bundle):
         'if errorlevel 1 exit /b 1\n'
         'start "" "%~dp0termgrid.exe"\nexit /b %errorlevel%\n', encoding="ascii")
     (bundle / "stop.bat").write_text(
-        '@echo off\nsetlocal\n' + select_profile +
-        'set "force="\nif not "%~1"=="" if /i not "%~1"=="--force" exit /b 2\nif /i "%~1"=="--force" (\n'
-        '  set "force=--force"\n  shift\n)\nif not "%~1"=="" exit /b 2\n'
-        '"%~dp0termgrid-service.exe" --control stop --config "%TERMGRID_LAUNCH_CONFIG%" %force%\n'
-        'exit /b %errorlevel%\n', encoding="ascii")
+        '@echo off\nsetlocal DisableDelayedExpansion\n'
+        '"%~dp0scripts\\setup\\control.bat" portable-stop %*\n', encoding="ascii")
 
 
 def main():
@@ -82,6 +80,7 @@ def main():
             "_bootstrap/python.exe",
             "_bootstrap/LICENSE.txt",
             *SHIPPED_CONFIGS,
+            *WINDOWS_CONTROL_FILES,
             "_internal/pyte/__init__.py",
             "_internal/pyte-0.8.2.dist-info/LICENSE",
         ):
