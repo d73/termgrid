@@ -64,7 +64,10 @@ class PaneBridge:
                     await write_frame(writer, {"type": "shutdown"})
                     return
                 if message.get("type") == "screen":
-                    snapshot = await asyncio.to_thread(self.pane.screen.snapshot)
+                    screen = self.pane.screen
+                    snapshot = {"type": "screen", "valid": False, "rows": []}
+                    if screen is not None:
+                        snapshot = await asyncio.to_thread(screen.snapshot)
                     await write_frame(writer, snapshot)
                     continue
                 request_id, text = message.get("id"), message.get("text")

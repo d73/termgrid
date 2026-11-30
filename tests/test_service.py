@@ -5,6 +5,7 @@ import time
 import unittest
 from collections import deque
 from pathlib import Path
+from queue import Empty, Queue
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -199,6 +200,82 @@ class ServiceSecurityTests(unittest.TestCase):
             self.assertEqual(ws.receive_bytes(), b"last output")
             self.assertEqual(ws.receive_json(), {"replayEnd": True})
             self.assertEqual(ws.receive_json(), {"exit": 17})
+
+    def test_unbridged_pane_streams_replays_resizes_and_restarts_without_screen_model(self):
+        def make_process():
+            pending = Queue()
+            process = Mock(exitstatus=0, fileobj=None, _server=None)
+            stopped = threading.Event()
+
+            def finish():
+                stopped.set()
+                pending.put(None)
+
+            def read(_size):
+                try:
+                    chunk = pending.get(timeout=10)
+                except Empty:
+                    raise EOFError from None
+                if chunk is None:
+                    raise EOFError
+                return chunk
+
+            process.read.side_effect = read
+            process.isalive.side_effect = lambda: not stopped.is_set()
+            process.wait.side_effect = stopped.wait
+            process.sendintr.side_effect = finish
+            job = Mock()
+            job.close.side_effect = finish
+            return (process, job, Mock()), pending
+
+        self.enterContext(patch.object(service, "LAYOUT", None))
+        definition = {"id": "test", "title": "Test", "role": "shell", "command": ["test"], "cwd": "."}
+        first, first_output = make_process()
+        second, second_output = make_process()
+        self.addCleanup(second[1].close)
+        self.addCleanup(first[1].close)
+        self.enterContext(patch("backend.winjob.spawn_gated_pty", side_effect=[first, second]))
+        constructor = self.enterContext(patch("backend.panes.ScreenModel"))
+
+        async def register():
+            pane = service.Pane(definition, asyncio.get_running_loop(), spawn=Mock())
+            service.PANES["test"] = pane
+            return pane
+
+        pane = self.client.portal.call(register)
+        self.addCleanup(service.PANES.pop, "test", None)
+
+        def connect():
+            ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"paneId": "test"}).json()["ticket"]
+            return self.client.websocket_connect(
+                "ws://127.0.0.1:8791/ws/term/test?ticket=" + ticket, headers=self.origin,
+            )
+
+        self.assertEqual(self.client.post("/api/panes/test/start", headers=self.auth).status_code, 200)
+        with connect() as ws:
+            self.assertEqual(ws.receive_json(), {"inputOwner": True})
+            self.assertEqual(ws.receive_json(), {"replayEnd": True})
+            first_output.put("first ")
+            first_output.put("session")
+            self.assertEqual(ws.receive_bytes(), b"first ")
+            self.assertEqual(ws.receive_bytes(), b"session")
+            ws.send_json({"resize": [80, 24]})
+            ws.send_json({"focus": True})
+            self.assertEqual(ws.receive_json(), {"inputOwner": True})
+            first[0].setwinsize.assert_called_once_with(24, 80)
+        with connect() as ws:
+            self.assertEqual(ws.receive_json(), {"inputOwner": True})
+            self.assertEqual(ws.receive_bytes(), b"first ")
+            self.assertEqual(ws.receive_bytes(), b"session")
+            self.assertEqual(ws.receive_json(), {"replayEnd": True})
+        self.assertEqual(self.client.post("/api/panes/test/restart", headers=self.auth).status_code, 200)
+        with connect() as ws:
+            self.assertEqual(ws.receive_json(), {"inputOwner": True})
+            self.assertEqual(ws.receive_json(), {"replayEnd": True})
+            second_output.put("second session")
+            self.assertEqual(ws.receive_bytes(), b"second session")
+        self.assertIsNone(pane.screen)
+        constructor.assert_not_called()
 
 
     def test_bootstrap_ignores_corrupt_sidecar(self):

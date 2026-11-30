@@ -107,9 +107,12 @@ async def start_pane(pane):
             if pane.process and pane.process.isalive():
                 raise RuntimeError("pane is still running or stopping")
             try:
+                if pane.bridge:
+                    await pane.bridge.close()
+                    pane.bridge = None
+                    pane.bridge_env = {}
+                pane.screen = None
                 if pane.definition.get("ptyBridge") is True:
-                    if pane.bridge:
-                        await pane.bridge.close()
                     pane.bridge = PaneBridge(pane)
                     pane.bridge_env = await pane.bridge.start()
                 if cancelled.is_set():
