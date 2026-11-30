@@ -101,3 +101,20 @@ test('layout requests send the supplied revision and decode structured conflicts
     { path: '/api/panes', method: 'POST', body: { ...pane, revision: 'next' } },
   ]);
 });
+
+test('diagnostic requests use the authenticated transport', async t => {
+  const report = { event: 'renderer_startup', pageId: '4751bdcad3147d2c', paneCount: 4,
+    timestamp: '2026-11-30T00:14:00.000Z' };
+  const fetch = t.mock.method(globalThis, 'fetch', async path => ({
+    ok: true, json: async () => path === '/api/bootstrap' ? { sessionToken: 'session' } : { ok: true },
+  }));
+  const transport = new ServerTransport();
+  await transport.bootstrap();
+  await transport.reportDiagnostics(report);
+  const [path, options] = fetch.mock.calls[1].arguments;
+  assert.equal(path, '/api/diagnostics');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.headers.get('X-Termgrid-Token'), 'session');
+  assert.deepEqual(JSON.parse(options.body), report);
+  assert.ok(options.signal instanceof AbortSignal);
+});

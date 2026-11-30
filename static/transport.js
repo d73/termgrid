@@ -59,6 +59,12 @@ export class ServerTransport {
     return this.request('/api/heartbeat', { method: 'POST', body: JSON.stringify({ clientId }) });
   }
 
+  async reportDiagnostics(report) {
+    await this.request('/api/diagnostics', {
+      method: 'POST', body: JSON.stringify(report), signal: AbortSignal.timeout(3000),
+    });
+  }
+
   connectPresence() {
     let socket;
     let timer;

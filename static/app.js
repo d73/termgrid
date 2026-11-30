@@ -7,6 +7,7 @@ import { paneBadge, paneChoiceIndex, paneChoices, suggestPaneName } from './pane
 import { confirmExitNeeded } from './exit-confirm.js';
 import { installSelectionCopy } from './selection-copy.js';
 import { preferences, validatePreferences } from './settings-preferences.js';
+import { startBrowserDiagnostics } from './browser-diagnostics.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -17,6 +18,7 @@ const notice = document.querySelector('.notice');
 const terminals = new Map();
 const tiles = new Map();
 let state;
+let reportDiagnostics;
 let selected = 0;
 let layoutWrites = Promise.resolve();
 let layoutConflict;
@@ -424,11 +426,20 @@ function setupTerminal(pane, element) {
     navigator.clipboard.readText().then(pasteText, () => showNotice('Could not read the clipboard. Use Ctrl+V or allow clipboard access. (E_CLIPBOARD)'));
   }, true);
   installSelectionCopy(term, element, () => state.settings.copyOnSelection === true, showNotice);
+  let renderer = 'dom';
   try {
     const webgl = new WebglAddon.WebglAddon();
-    webgl.onContextLoss(() => webgl.dispose());
+    webgl.onContextLoss(() => {
+      reportDiagnostics?.('webgl_context_lost');
+      webgl.dispose();
+      reportDiagnostics?.('renderer_fallback', { renderer: 'dom' });
+    });
     term.loadAddon(webgl);
-  } catch { /* xterm DOM renderer remains available */ }
+    renderer = 'webgl';
+  } catch {
+    reportDiagnostics?.('renderer_fallback', { renderer: 'dom' });
+  }
+  reportDiagnostics?.('renderer_selected', { renderer });
   const entry = { term, fit, socket: null, pending: new DragBuffer(), owner: mockMode, generation: 0, replaying: false, replayEpoch: 0 };
   term.onBell(() => {
     if (entry.replaying) return;
@@ -998,6 +1009,12 @@ async function start() {
   });
   heartbeat();
   heartbeatTimer = setInterval(heartbeat, 3000);
+  if (!mockMode) {
+    try {
+      reportDiagnostics = startBrowserDiagnostics(report => transport.reportDiagnostics(report),
+        () => Object.keys(workspace().layout).length);
+    } catch { /* Diagnostics are optional at startup. */ }
+  }
   render();
   if (state.notice) showNotice(`${state.notice} (E_STARTUP)`);
   if (state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
