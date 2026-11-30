@@ -65,7 +65,9 @@
         "${AGENTCHATTR_DIR}/wrapper.py",
         "claude",
         "--name",
-        "${name}"
+        "${name}",
+        "--role",
+        "leader"
       ],
       "pathPrepend": [
         "${USERPROFILE}/.local/bin"
@@ -86,7 +88,9 @@
         "${AGENTCHATTR_DIR}/wrapper.py",
         "antigravity",
         "--name",
-        "${name}"
+        "${name}",
+        "--role",
+        "leader"
       ],
       "pathPrepend": [
         "${LOCALAPPDATA}/agy/bin"
@@ -103,6 +107,8 @@
         "codex",
         "--name",
         "${name}",
+        "--role",
+        "leader",
         "--",
         "--no-daemon",
         "--approve-for-me"
