@@ -3,13 +3,13 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Run `start.bat` for the empty Generic workspace in `generic.jsonc`, `start.bat --config ai.jsonc`
-for the AI layout, or `start.bat --config derek.jsonc` for Derek's 14-pane layout.
+Run `start.bat` for the empty Generic workspace in `generic.jsonc`, or
+`start.bat --config derek.jsonc` for Derek's 14-pane layout.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
 selected instance to shut down and requires `--force` when panes are running.
 Existing explicit `.json` layouts remain readable. If the old bundled
-`ai.json` or `generic.json` path in the app directory is absent, it resolves to
-the corresponding shipped `.jsonc` file.
+`generic.json` path in the app directory is absent, it resolves to
+`generic.jsonc`.
 
 A layout names its profile, workspaces, and panes. `name` creates one pane and
 `names` creates several from a shared recipe. A string uses the recipe key as
@@ -29,8 +29,8 @@ instantiated recipe needs, and `readyAfter` lists pane names that should finish
 startup first. Generic can start with an empty workspace while optional
 catalog integrations are unavailable.
 
-The three shipped layouts use ports 8792, 8791, and 8793 respectively and
-separate data directories. The workspace grid and pane definitions come from
+The shipped Generic and Derek layouts use ports 8792 and 8793 respectively
+and separate data directories. The workspace grid and pane definitions come from
 the selected layout. Logs and the Chrome user-data directory live beneath that
 profile's data directory. TermGrid checks the selected layout and the
 instance's private control token before stopping it.

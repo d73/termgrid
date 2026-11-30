@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 PORTABLE = Path(__file__).resolve().parent
-SHIPPED_CONFIGS = ("default-configs.jsonc", "generic.jsonc", "ai.jsonc", "derek.jsonc", "templates.jsonc")
+SHIPPED_CONFIGS = ("default-configs.jsonc", "generic.jsonc", "derek.jsonc", "templates.jsonc")
 
 
 def write_portable_helpers(bundle):

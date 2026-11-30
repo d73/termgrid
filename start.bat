@@ -12,7 +12,6 @@ if "%~1"=="" (
   if not "%~3"=="" goto usage
   set "TERMGRID_LAUNCH_CONFIG=%~f2"
   if not exist "%~f2" (
-    if /i "%~f2"=="%~dp0ai.json" if exist "%~dp0ai.jsonc" goto launch
     if /i "%~f2"=="%~dp0generic.json" if exist "%~dp0generic.jsonc" goto launch
     "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\missing-config.ps1"
     exit /b 1
