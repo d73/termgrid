@@ -109,19 +109,17 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         self.write_defaults(pane_templates={'built-in': {'executable': str(exe), 'cwd': str(source)}})
         catalog = self.catalog('catalogs/custom.jsonc', './bin/child.exe', './work')
         spaces = [{'workspace': 'Fixture', 'panes': ['fixture-shell']}]
-        for field in ('template_file', 'templates'):
-            with self.subTest(field=field):
-                layout = self.layout('profiles/legacy.json', workspaces=spaces, settings={'theme': 'dark'},
-                                     **{field: '../catalogs/custom.jsonc'})
-                selected = load_layout(layout, root=self.root)
-                self.assertEqual(catalog, selected.catalog.path)
-                self.assertEqual({'fixture-shell'}, {item['id'] for item in selected.catalog.metadata})
-                self.assertEqual([str(exe)], selected.panes[0]['command'])
-                self.assertEqual(str(source / 'work'), selected.panes[0]['cwd'])
-                self.assertEqual({'fontSize': 17, 'theme': 'dark'},
-                                 {name: selected.settings[name] for name in ('fontSize', 'theme')})
-                self.assertEqual(self.root / 'data' / 'fixture', selected.data_dir)
-                self.assertIsNone(selected.port)
+        layout = self.layout('profiles/custom.jsonc', workspaces=spaces, settings={'theme': 'dark'},
+                             template_file='../catalogs/custom.jsonc')
+        selected = load_layout(layout, root=self.root)
+        self.assertEqual(catalog, selected.catalog.path)
+        self.assertEqual({'fixture-shell'}, {item['id'] for item in selected.catalog.metadata})
+        self.assertEqual([str(exe)], selected.panes[0]['command'])
+        self.assertEqual(str(source / 'work'), selected.panes[0]['cwd'])
+        self.assertEqual({'fontSize': 17, 'theme': 'dark'},
+                         {name: selected.settings[name] for name in ('fontSize', 'theme')})
+        self.assertEqual(self.root / 'data' / 'fixture', selected.data_dir)
+        self.assertIsNone(selected.port)
 
     def test_app_anchored_recipe_resolves_identically_after_catalog_moves(self):
         (self.root / 'bin').mkdir()
@@ -138,7 +136,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
 
     def test_catalog_errors_leave_control_identity_available(self):
         bad_path = self.layout(template_file='./config/missing.jsonc')
-        self.assertEqual((bad_path, 'fixture'), load_layout_identity(bad_path, root=self.root))
+        self.assertEqual((bad_path, 'fixture'), load_layout_identity(bad_path))
         with self.assertRaises(LayoutConfigError) as missing:
             load_layout(bad_path, root=self.root)
         self.assertEqual(bad_path, missing.exception.path)
@@ -150,8 +148,13 @@ class CatalogConfigMigrationTests(unittest.TestCase):
             load_layout(self.layout(workspaces=[{'workspace': 'Fixture', 'panes': ['missing-recipe']}]), root=self.root)
         self.assertEqual(bad_path, recipe.exception.path)
         self.assertIn('missing-recipe', str(recipe.exception))
-        with self.assertRaisesRegex(LayoutConfigError, 'template_file'):
-            load_layout(self.layout(template_file='first.jsonc', templates='second.jsonc'), root=self.root)
+    def test_legacy_templates_selector_is_unknown(self):
+        for fields in ({'templates': 'old.jsonc'}, {'template_file': 'new.jsonc', 'templates': 'old.jsonc'}):
+            with self.subTest(fields=fields):
+                layout = self.layout(**fields)
+                with self.assertRaisesRegex(LayoutConfigError, r":\d+:\d+: unknown field 'templates'") as raised:
+                    load_layout(layout, root=self.root)
+                self.assertEqual(layout, raised.exception.path)
 
     def test_port_range_includes_both_endpoints_and_names_invalid_defaults(self):
         self.write_defaults(min_port=18799, max_port=18799)

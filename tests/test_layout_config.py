@@ -1,12 +1,19 @@
 import copy
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from backend.layout_config import LayoutConfigError, auto_tile, load_layout, serialize_layout
+from backend.layout_config import (
+    LayoutConfigError,
+    auto_tile,
+    load_layout,
+    load_layout_identity,
+    serialize_layout,
+)
 
 
 class LayoutConfigTests(unittest.TestCase):
@@ -42,6 +49,165 @@ class LayoutConfigTests(unittest.TestCase):
             self.layout.write_text(json.dumps(raw, indent=2), encoding="utf-8")
         return load_layout(self.layout, root=self.root, environ=self.environ, defaults=self.defaults, source=source)
 
+    def load_catalog(self, catalog):
+        path = self.root / "selected.jsonc"
+        source = json.dumps(catalog, indent=2) if isinstance(catalog, dict) else catalog
+        path.write_text(source, encoding="utf-8")
+        return self.load({"template_file": path.name,
+                          "workspaces": [{"workspace": "Tools", "panes": []}]}).catalog
+
+    def test_catalog_extends_imports_only_selected_recipes_and_transitive_dependencies(self):
+        catalog = self.load_catalog({"extends": {"pane_templates": ["fixture"]}})
+        self.assertEqual(["fixture"], list(catalog.templates))
+        self.assertEqual(["fixture"], [item["id"] for item in catalog.metadata])
+        self.assertEqual({"child", "base"}, catalog.types.keys())
+        self.assertEqual({"BASE", "EXE"}, catalog.variables.keys())
+        pane = catalog.resolve("fixture", "Example")
+        self.assertEqual([str(self.python), "--name", "Example", "literal // comment", ""], pane["command"])
+        self.assertEqual({"ONE": "child"}, pane["env"])
+        self.assertEqual(str(self.root), pane["cwd"])
+
+    def test_catalog_extends_array_selection_allows_whole_local_replacements(self):
+        catalog = self.load_catalog({
+            "extends": {"pane_templates": ["fixture", "spare"]},
+            "template_types": {"base": {"executable": "${FIXTURE_PYTHON}"}},
+            "pane_templates": {"spare": {"executable": "${FIXTURE_PYTHON}", "label": "Local"}},
+        })
+        self.assertNotIn("ptyBridge", catalog.templates["fixture"])
+        self.assertEqual({"executable": "${FIXTURE_PYTHON}", "label": "Local"}, catalog.templates["spare"])
+        self.assertEqual({}, catalog.variables)
+
+    def test_catalog_extends_appends_inherited_templates_after_local_templates(self):
+        catalog = self.load_catalog({
+            "extends": {"pane_templates": ["fixture", "spare"]},
+            "pane_templates": {
+                "local": {"executable": "${FIXTURE_PYTHON}"},
+                "spare": {"executable": "${FIXTURE_PYTHON}", "label": "Local spare"},
+            },
+        })
+        self.assertEqual(["local", "spare", "fixture"], list(catalog.templates))
+        self.assertEqual(["local", "spare", "fixture"], [item["id"] for item in catalog.metadata])
+        self.assertEqual("Local spare", catalog.metadata[1]["label"])
+
+    def test_catalog_extends_recipe_overrides_are_shallow_and_keep_type_chain(self):
+        catalog = self.load_catalog({"extends": {
+            "pane_templates": {"fixture": {"label": "Custom", "args": ["replacement"]}},
+            "template_types": {"child": {"env": {"TWO": "override"}}},
+        }})
+        self.assertEqual("Custom", catalog.metadata[0]["label"])
+        pane = catalog.resolve("fixture", "Example")
+        self.assertEqual([str(self.python), "replacement"], pane["command"])
+        self.assertEqual({"TWO": "override"}, pane["env"])
+        self.assertTrue(pane["ptyBridge"])
+        array_form = self.load_catalog({"extends": {"pane_templates": ["fixture"]}})
+        empty_object = self.load_catalog({"extends": {"pane_templates": {"fixture": {}}}})
+        self.assertEqual(array_form.templates, empty_object.templates)
+        self.assertEqual(array_form.metadata, empty_object.metadata)
+
+    def test_catalog_extends_imports_stock_variables_used_by_overrides_and_services(self):
+        defaults = {"min_port": 8791, "max_port": 8800, "settings": {}}
+        defaults.update(
+            variables={"CHAIN": "${VALUE}", "VALUE": "stock", "PORT": "8111",
+                       "EXPLICIT": "selected", "UNUSED": "${UNDEFINED}"},
+            pane_templates={"selected": {"executable": "${FIXTURE_PYTHON}"}},
+            services={"ready": {"check": {"type": "httpJson", "url": "http://127.0.0.1:${PORT}/ready",
+                                          "expect": {"ok": True}}, "timeoutSeconds": 1, "intervalSeconds": 1}},
+        )
+        self.catalog.write_text(json.dumps(defaults), encoding="utf-8")
+        catalog = self.load_catalog({
+            "extends": {"pane_templates": {"selected": {"args": ["${CHAIN}"], "requiresServices": ["ready"]}},
+                        "services": ["ready"], "variables": ["EXPLICIT"]},
+            "variables": {"VALUE": "local"},
+        })
+        self.assertEqual({"CHAIN", "VALUE", "PORT", "EXPLICIT"}, catalog.variables.keys())
+        pane = catalog.resolve("selected", "Example")
+        self.assertEqual([str(self.python), "local"], pane["command"])
+        self.assertEqual("http://127.0.0.1:8111/ready", catalog._services["ready"]["check"]["url"])
+
+    def test_catalog_extends_errors_point_to_selected_catalog(self):
+        cases = (
+            ({"extends": []}, "expected an object"),
+            ({"extends": {"unknown": []}}, "unknown extends section 'unknown'"),
+            ({"extends": {"pane_templates": "fixture"}}, "expected an array or an object"),
+            ({"extends": {"variables": {}}}, "expected an array"),
+            ({"extends": {"services": [1]}}, "expected text"),
+            ({"extends": {"pane_templates": ["missing"]}},
+             "extends.pane_templates: 'missing' is not defined in config/default.jsonc"),
+            ({"extends": {"pane_templates": ["fixture", "fixture"]}}, "duplicate name 'fixture' in extends.pane_templates"),
+            ({"extends": {"pane_templates": {"fixture": []}}}, "expected an object"),
+            ({"extends": {"pane_templates": {"fixture": {"template_type": "base"}}}},
+             "template_type cannot be overridden in extends"),
+            ({"extends": {"template_types": {"base": {"unknown": 1}}}}, "unknown field 'unknown'"),
+            ({"extends": {"pane_templates": {"fixture": {"args": "invalid"}}}}, "expected an array"),
+            ({"extends": {"pane_templates": {"fixture": {}}}, "pane_templates": {"fixture": {}}},
+             "'fixture' is both overridden in extends and defined locally"),
+            ({"extends": {"template_types": {"base": {}}}, "template_types": {"base": {}}},
+             "'base' is both overridden in extends and defined locally"),
+            ({"extends": {"pane_templates": ["fixture"]}, "pane_templates": {"fixture": {}}},
+             "missing required field 'executable'"),
+        )
+        for config, message in cases:
+            with self.subTest(config=config):
+                with self.assertRaises(LayoutConfigError) as raised:
+                    self.load_catalog(config)
+                error = raised.exception
+                self.assertIn(message, error.message)
+                self.assertEqual(self.root / "selected.jsonc", error.path)
+                self.assertGreaterEqual(error.line, 2)
+                self.assertGreater(error.column, 1)
+                self.assertIn(f"selected by 'template_file' field at {self.layout}:2:20", error.message)
+
+    def test_catalog_extends_stock_errors_keep_stock_locations(self):
+        for recipe, message in (({}, "missing required field 'executable'"),
+                                ({"executable": False}, "expected an object")):
+            with self.subTest(recipe=recipe):
+                self.catalog.write_text(
+                    '{"min_port":8791,"max_port":8800,"settings":{},\n  "pane_templates": {"stock": '
+                    + json.dumps(recipe) + '}}', encoding="utf-8",
+                )
+                with self.assertRaisesRegex(LayoutConfigError, message) as raised:
+                    self.load_catalog({"extends": {"pane_templates": {"stock": {"label": "Override"}}}})
+                error = raised.exception
+                self.assertEqual((self.catalog, 2, 31 if not recipe else 46), (error.path, error.line, error.column))
+                self.assertIn(f"selected by 'template_file' field at {self.layout}:2:20", error.message)
+
+    def test_extends_is_rejected_in_shared_defaults(self):
+        self.catalog.write_text('{"min_port":8791,"max_port":8800,"settings":{},\n  "extends": {}}', encoding="utf-8")
+        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.jsonc") as raised:
+            self.load({"workspaces": [{"workspace": "Tools", "panes": []}]})
+        self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
+        catalog = self.root / "selected.jsonc"
+        catalog.write_text('{"pane_templates": {}}', encoding="utf-8")
+        self.layout.write_text('{"template_file": "selected.jsonc", "workspaces": []}', encoding="utf-8")
+        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.jsonc") as raised:
+            load_layout(self.layout, root=self.root, environ=self.environ)
+        self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
+        self.assertEqual("extends is not allowed in config/default.jsonc", raised.exception.message)
+
+    def test_catalog_extends_loads_from_portable_copy(self):
+        self.load_catalog({"extends": {"pane_templates": ["fixture"]}})
+        portable = self.root / "portable"
+        shutil.copytree(self.catalog.parent, portable / "config")
+        for path in (self.layout, self.root / "selected.jsonc"):
+            shutil.copy2(path, portable / path.name)
+        loaded = load_layout(portable / self.layout.name, root=portable, environ=self.environ)
+        pane = loaded.catalog.resolve("fixture", "Example")
+        self.assertEqual(str(portable), pane["cwd"])
+        self.assertEqual([str(self.python), "--name", "Example", "literal // comment", ""], pane["command"])
+
+    def test_missing_generic_layouts_do_not_alias_default(self):
+        (self.root / "default.jsonc").write_text('{"workspaces":[{"workspace":"Default","panes":[]}]}',
+                                                 encoding="utf-8")
+        for filename in ("generic.json", "generic.jsonc"):
+            path = self.root / filename
+            with self.subTest(path=path):
+                with self.assertRaises(LayoutConfigError) as identity_error:
+                    load_layout_identity(path)
+                with self.assertRaises(LayoutConfigError) as layout_error:
+                    load_layout(path, root=self.root, defaults=self.defaults)
+                for error in (identity_error.exception, layout_error.exception):
+                    self.assertEqual((path, 1, 1), (error.path, error.line, error.column))
+
     def test_inherited_recipe_groups_preserve_argv_and_defaults(self):
         cfg = self.load({"profile": "generic", "settings": {"fontSize": 18}, "keep_running_without_browser": True,
                          "workspaces": [{"workspace": "Tools", "panes": [
@@ -74,8 +240,8 @@ class LayoutConfigTests(unittest.TestCase):
             ('{\n  "workspaces": [{"workspace":"Tools","panes":["fixture","fixture"]}]\n}', 2, "duplicate pane"),
             ('{\n  "workspaces": [],\n  "workspaces": []\n}', 3, "duplicate property"),
             ('{\n  "workspaces" []\n}', 2, "expected ':'"),
-            ('{\n  "workspaces": [{"workspace":"Empty","panes":[]}],\n'
-             '  "settings": {"saveLayoutOnEdit": "no"}\n}', 3, "saveLayoutOnEdit must be a boolean"),
+            (('{\n  "workspaces": [{"workspace":"Empty","panes":[]}],\n'
+              '  "settings": {"saveLayoutOnEdit": "no"}\n}'), 3, "saveLayoutOnEdit must be a boolean"),
         )
         for source, line, problem in checks:
             with self.subTest(problem=problem), self.assertRaisesRegex(LayoutConfigError, problem) as raised:
@@ -96,7 +262,7 @@ class LayoutConfigTests(unittest.TestCase):
             "fixture": {"executable": {"findOnPath": ["not-present.exe", self.python.name]},
                         "requires": ["${APP}/also-missing.txt"]},
         }}), encoding="utf-8")
-        raw = {"templates": other.name, "workspaces": [{"workspace": "Tools", "panes": []}]}
+        raw = {"template_file": other.name, "workspaces": [{"workspace": "Tools", "panes": []}]}
         cfg = self.load(raw)
         self.assertEqual(other, cfg.catalog.path)
         self.assertFalse(cfg.panes)

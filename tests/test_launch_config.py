@@ -73,12 +73,12 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertEqual(self.root / 'data' / 'custom', Path(env['TERMGRID_DATA_DIR']))
         self.assertEqual(self.path, Path(env["TERMGRID_INSTANCE_CONFIG"]))
 
-    def test_custom_legacy_data_directory_requires_migration(self):
+    def test_legacy_layout_data_directory_is_unknown(self):
         self.definition['data_dir'] = 'previous data'
         self.write_layout()
-        with self.assertRaisesRegex(ValueError, 'migrate') as raised:
+        with self.assertRaisesRegex(ValueError, r":\d+:\d+: unknown field 'data_dir'") as raised:
             launch_entry.apply_config(self.path, {})
-        self.assertIn(str(self.root / 'data' / 'generic'), str(raised.exception))
+        self.assertIn(str(self.path), str(raised.exception))
 
     def test_bad_catalog_exits_one_without_importing_launcher(self):
         self.write_layout()
