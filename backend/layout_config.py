@@ -11,9 +11,10 @@ from uuid import NAMESPACE_URL, uuid5
 from backend.config_defaults import load_defaults_document, resolve_app_path
 from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError
-from backend.paths import app_root, profile_data_dir
+from backend.paths import app_root, profile_data_dir, static_root
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
+BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
 VARIABLE = re.compile(r"\$\{([^{}]*)\}")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable"}
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
@@ -236,14 +237,32 @@ class Catalog:
                 self.executable_candidates(location, "name")
             elif key == "badge":
                 badge = location.members()
-                check_keys(badge, {"colors", "fillPath", "strokePath"})
+                check_keys(badge, {"colors", "fillPath", "strokePath", "iconFile"})
                 colors = require(badge, "colors", location).elements()
                 if not 1 <= len(colors) <= 2 or any(not re.fullmatch(r"#[0-9a-fA-F]{6}", color.text()) for color in colors):
                     raise location.error("badge colors must contain one or two six-digit hex colors")
-                if not badge.keys() & {"fillPath", "strokePath"}:
-                    raise location.error("badge requires a fillPath or strokePath")
-                for path in badge.keys() & {"fillPath", "strokePath"}:
+                inline_paths = badge.keys() & {"fillPath", "strokePath"}
+                if "iconFile" in badge:
+                    icon = badge["iconFile"]
+                    if inline_paths:
+                        raise icon.error("badge iconFile cannot be combined with fillPath or strokePath")
+                    self.check_badge_icon_file(icon)
+                elif not inline_paths:
+                    raise location.error("badge requires an iconFile, fillPath, or strokePath")
+                for path in inline_paths:
                     badge[path].text()
+
+    def check_badge_icon_file(self, location):
+        value = location.text()
+        if not BADGE_ICON_FILE.fullmatch(value):
+            raise location.error("badge iconFile must use assets/badges/<name>.svg")
+        try:
+            static = static_root(self.root, self.environ).resolve()
+            resolved = (static / value).resolve()
+        except (OSError, RuntimeError) as error:
+            raise location.error("could not resolve badge iconFile") from error
+        if not resolved.is_relative_to(static / "assets" / "badges"):
+            raise location.error("badge iconFile resolves outside static/assets/badges")
 
     def executable_candidates(self, location, name):
         value = location.value

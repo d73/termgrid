@@ -153,15 +153,17 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .shell-picker .agent-card { display:flex; flex:1 0 0; align-items:center; justify-content:center; padding:4px 7px; white-space:nowrap; }
 .shell-picker .agent-card:focus-visible { outline-offset:-3px; }
 .shell-picker .agent-badge { width:20px; height:20px; flex:none; }
-.shell-picker .agent-badge svg { width:13px; height:13px; }
+.shell-picker .agent-badge :is(svg, .badge-mask) { width:13px; height:13px; }
 .agent-card { display:grid; place-items:center; gap:5px; padding:12px; background:var(--control); border:1px solid var(--border); border-radius:8px; }
 .agent-card[aria-checked=true] { border-color:var(--accent); outline:1px solid var(--accent); }
 .agent-badge { display:grid; place-items:center; width:30px; height:30px; border-radius:50%; color:#fff; background:var(--accent); }
-.agent-badge svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.agent-badge :is(svg, .badge-mask) { width:19px; height:19px; }
+.agent-badge svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.agent-badge .badge-mask { background:currentColor; mask-position:center; mask-repeat:no-repeat; mask-size:contain; mask-mode:alpha; }
 .agent-badge .badge-fill { fill:currentColor; stroke:none; }
 .agent-badge .badge-stroke { stroke-width:2; }
 .tile-agent-badge { width:22px; height:22px; flex:none; }
-.tile-agent-badge svg { width:14px; height:14px; }
+.tile-agent-badge :is(svg, .badge-mask) { width:14px; height:14px; }
 .agent-preview { color:var(--muted); }
 .agent-error { color:var(--danger); }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto !important; } }

@@ -17,6 +17,20 @@ test('pane badges use supplied artwork and fall back for unknown services', () =
   });
 });
 
+test('pane badges retain their background and fallback with a static SVG', () => {
+  assert.deepEqual(paneBadge({
+    kind: 'shell', badge: { colors: ['#334155', '#234567'], iconFile: 'assets/badges/shell_2.svg' },
+  }), {
+    icon: 'terminal', background: 'linear-gradient(135deg, #334155, #234567)', iconFile: 'assets/badges/shell_2.svg',
+  });
+  for (const iconFile of [
+    'https://example.com/assets/badges/icon.svg', '/assets/badges/icon.svg',
+    'assets/badges/../icon.svg', 'assets/badges/%2e%2e.svg', 'assets/badges/icon.svg?query',
+  ]) {
+    assert.deepEqual(paneBadge({ badge: { colors: ['#334155'], iconFile } }), { icon: 'custom' });
+  }
+});
+
 test('pane choices preserve the active catalog metadata and order', () => {
   const catalog = [
     { id: 'manual-tool', label: 'Manual tool', kind: 'pane', autoStart: false },

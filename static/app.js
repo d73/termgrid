@@ -66,7 +66,7 @@ function svgIcon(name) {
 function recipeBadge(recipe) {
   const badge = document.createElement('span');
   badge.className = 'agent-badge';
-  const { icon, background, fillPath, strokePath } = paneBadge(recipe);
+  const { icon, background, fillPath, strokePath, iconFile } = paneBadge(recipe);
   const glyph = svgIcon(Object.hasOwn(icons, recipe.icon) ? recipe.icon : icon || 'custom');
   if (fillPath || strokePath) {
     glyph.replaceChildren();
@@ -81,6 +81,18 @@ function recipeBadge(recipe) {
   if (background) badge.style.background = background;
   badge.dataset.template = recipe.id;
   badge.append(glyph);
+  if (iconFile) {
+    const image = new Image();
+    image.src = `/static/${iconFile}`;
+    // Keep the built-in glyph if the asset is missing or cannot be decoded.
+    image.decode().then(() => {
+      const mask = document.createElement('span');
+      mask.className = 'badge-mask';
+      mask.setAttribute('aria-hidden', 'true');
+      mask.style.maskImage = `url("${image.src}")`;
+      glyph.replaceWith(mask);
+    }, () => {});
+  }
   return badge;
 }
 

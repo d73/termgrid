@@ -28,6 +28,14 @@ def bundled_config_path(root: Path, stem: str) -> Path:
     return legacy if not current.exists() and legacy.is_file() else current
 
 
+def static_root(root: Path, environ) -> Path:
+    """Locate the frontend served by this source checkout or PyInstaller bundle."""
+    override = environ.get("TERMGRID_STATIC_DIR")
+    if override is not None:
+        return Path(override)
+    return Path(getattr(sys, "_MEIPASS", root)) / "static"
+
+
 def configured_profile() -> str:
     return os.environ.get("TERMGRID_PROFILE", "default")
 
