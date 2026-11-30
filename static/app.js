@@ -26,6 +26,7 @@ let savedSettings;
 let settingsGeneration = 0;
 let paneLayoutPending = false;
 let dragging = null;
+let fitFramePending = false;
 let noticeTimer;
 let revealedWorkspaceId = null;
 let editingWorkspaceId = null;
@@ -390,14 +391,27 @@ function renderPositions() {
   }
 }
 
+function scheduleFit() {
+  if (fitFramePending) return;
+  fitFramePending = true;
+  requestAnimationFrame(() => {
+    fitFramePending = false;
+    fitAll();
+  });
+}
+
 function fitAll() {
-  if (dragging) return;
+  if (dragging || document.hidden || !grid.clientWidth || !grid.clientHeight) return;
   for (const [id, entry] of terminals) {
-    if (!workspace().layout[id]) continue;
+    if (!workspace().layout[id] || !entry.element.clientWidth || !entry.element.clientHeight) continue;
     try {
       entry.fit.fit();
-      if (entry.owner) entry.socket.send(JSON.stringify({ resize: [entry.term.cols, entry.term.rows] }));
-    } catch { /* hidden or not yet measurable */ }
+      if (!entry.owner) continue;
+      const { cols, rows } = entry.term;
+      if (entry.lastResize?.[0] === cols && entry.lastResize[1] === rows) continue;
+      const resize = [cols, rows];
+      if (entry.socket.send(JSON.stringify({ resize }))) entry.lastResize = resize;
+    } catch { /* The terminal or socket may not be ready. */ }
   }
 }
 
@@ -452,7 +466,7 @@ function setupTerminal(pane, element) {
     reportDiagnostics?.('renderer_fallback', { renderer: 'dom' });
   }
   reportDiagnostics?.('renderer_selected', { renderer });
-  const entry = { term, fit, socket: null, pending: new DragBuffer(), owner: mockMode, generation: 0, replaying: false, replayEpoch: 0 };
+  const entry = { term, fit, element, socket: null, lastResize: null, pending: new DragBuffer(), owner: mockMode, generation: 0, replaying: false, replayEpoch: 0 };
   term.onBell(() => {
     if (entry.replaying) return;
     if (state.settings.attentionAlert === 'visual') {
@@ -476,7 +490,8 @@ function setupTerminal(pane, element) {
     term.options.disableStdin = !owner;
     const badge = tiles.get(pane.id)?.querySelector('.read-only');
     if (badge) badge.hidden = owner;
-    if (owner) requestAnimationFrame(fitAll);
+    if (owner) scheduleFit();
+    else entry.lastResize = null;
   };
   reflectOwnership(mockMode);
   entry.stop = () => {
@@ -484,8 +499,14 @@ function setupTerminal(pane, element) {
     entry.socket?.close();
     reflectOwnership(false);
   };
+  entry.dispose = () => {
+    fitObserver.unobserve(element);
+    entry.stop();
+    term.dispose();
+  };
   entry.reconnect = () => {
     const generation = ++entry.generation;
+    entry.lastResize = null;
     entry.socket = transport.connect(pane.id, data => {
       if (generation !== entry.generation) return;
       if (dragging === pane.id) {
@@ -493,12 +514,13 @@ function setupTerminal(pane, element) {
       } else term.write(data);
     }, () => {
       if (generation !== entry.generation) return;
+      entry.lastResize = null;
       term.reset();
       entry.replayEpoch += 1;
       entry.replaying = state.replayBoundary === true;
       reflectOwnership(mockMode);
       if (document.activeElement === term.textarea) entry.socket.send(JSON.stringify({ focus: true }));
-      requestAnimationFrame(fitAll);
+      scheduleFit();
     }, code => {
       if (generation !== entry.generation) return;
       pane.status = 'exited';
@@ -515,6 +537,10 @@ function setupTerminal(pane, element) {
       if (dragging === pane.id) {
         if (!entry.pending.markReplayEnd(entry.replayEpoch)) entry.stop();
       } else entry.endReplay(entry.replayEpoch);
+    }, () => {
+      if (generation !== entry.generation) return;
+      entry.lastResize = null;
+      scheduleFit();
     });
   };
   if (pane.status === 'running' || pane.status === 'exited') entry.reconnect();
@@ -530,6 +556,7 @@ function setupTerminal(pane, element) {
     if (entry.owner && !entry.replaying) entry.socket.send(new TextEncoder().encode(data));
   });
   terminals.set(pane.id, entry);
+  fitObserver.observe(element);
 }
 
 function flush(id) {
@@ -606,7 +633,7 @@ function changeRect(id, next) {
   workspace().layout = place(workspace().layout, id, next);
   renderPositions();
   scheduleSave();
-  requestAnimationFrame(fitAll);
+  scheduleFit();
 }
 
 function toggleMaximize(id) {
@@ -615,7 +642,7 @@ function toggleMaximize(id) {
     tile.classList.toggle('maximized', tile.dataset.pane === workspace().maximized);
   }
   scheduleSave();
-  requestAnimationFrame(fitAll);
+  scheduleFit();
 }
 
 async function paneAction(pane, action) {
@@ -623,7 +650,7 @@ async function paneAction(pane, action) {
   const result = await transport.action(pane.id, action);
   if (result?.pane) Object.assign(pane, result.pane);
   const entry = terminals.get(pane.id);
-  if (entry) { entry.stop(); entry.term.dispose(); terminals.delete(pane.id); }
+  if (entry) { entry.dispose(); terminals.delete(pane.id); }
   tiles.get(pane.id)?.remove();
   tiles.delete(pane.id);
   if (action === 'stop' && state.settings.workspaces.includes(space)) {
@@ -656,7 +683,7 @@ function pointerResize(event, id, direction) {
     window.removeEventListener('pointermove', move);
     dragging = null;
     flush(id);
-    fitAll();
+    scheduleFit();
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', done, { once: true });
@@ -736,7 +763,7 @@ function pointerDrag(event, pane, tile, head) {
         } else showNotice('The tiles cannot fit in the workspace at that position.');
       }
     }
-    dragging = null; flush(pane.id); fitAll();
+    dragging = null; flush(pane.id); scheduleFit();
   };
   const cancel = e => finish(e);
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', finish);
@@ -993,7 +1020,7 @@ function render() {
     grid.append(empty);
   }
   renderPositions();
-  requestAnimationFrame(fitAll);
+  scheduleFit();
 }
 
 async function start() {
@@ -1038,12 +1065,12 @@ async function pollStartingPanes() {
       const oldTile = tiles.get(pane.id);
       const visible = oldTile && grid.contains(oldTile);
       const entry = terminals.get(pane.id);
-      if (entry) { entry.stop(); entry.term.dispose(); terminals.delete(pane.id); }
+      if (entry) { entry.dispose(); terminals.delete(pane.id); }
       oldTile?.remove(); tiles.delete(pane.id);
       if (visible) {
         tileFor(pane);
         tiles.get(pane.id).classList.toggle('maximized', workspace().maximized === pane.id);
-        renderPositions(); requestAnimationFrame(fitAll);
+        renderPositions(); scheduleFit();
       }
       updateTabs();
     }
@@ -1051,7 +1078,11 @@ async function pollStartingPanes() {
   if (state.panes.some(pane => pane.status === 'starting')) setTimeout(pollStartingPanes, 500);
 }
 
-new ResizeObserver(() => fitAll()).observe(grid);
+const fitObserver = new ResizeObserver(scheduleFit);
+fitObserver.observe(grid);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) scheduleFit();
+});
 
 function retile() {
   if (!Object.keys(workspace().layout).length) return;
@@ -1299,7 +1330,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   function applyPreferences(values) {
     Object.assign(state.settings, values);
     for (const entry of terminals.values()) { entry.term.options.scrollback = state.settings.scrollback || 5000; }
-    applyTheme(state.settings.theme || 'system'); scheduleSave(); updateTabs(); requestAnimationFrame(fitAll);
+    applyTheme(state.settings.theme || 'system'); scheduleSave(); updateTabs(); scheduleFit();
     dialog.close('cancel');
   }
   body.querySelector('.settings-reset-cancel').addEventListener('click', () => { resetConfirm.hidden = true; reset.focus(); });
@@ -1406,7 +1437,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     state.settings.saveLayoutOnEdit = saveLayoutOnEdit.checked;
     state.settings.multilinePasteGuard = pasteGuard.checked; state.settings.rightClick = rightClick.value; state.settings.attentionAlert = attention;
     for (const entry of terminals.values()) entry.term.options.scrollback = state.settings.scrollback;
-    applyTheme(selectedTheme); scheduleSave(); updateTabs(); requestAnimationFrame(fitAll);
+    applyTheme(selectedTheme); scheduleSave(); updateTabs(); scheduleFit();
   }, { once: true });
   dialog.showModal();
 });

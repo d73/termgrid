@@ -97,7 +97,9 @@ export class MockTransport {
       if (detail.end) onReplayEnd();
       if (detail.queries) onData(encoder.encode(terminalQueries));
     };
+    let open = false;
     const timer = setTimeout(() => {
+      open = true;
       onOpen();
       if (replayMode === 'manual') {
         window.addEventListener('termgrid-mock-replay', replayListener);
@@ -109,11 +111,14 @@ export class MockTransport {
       onData(encoder.encode(`\x1b[36m${id}\x1b[0m · mock terminal\r\n> `));
     }, 50);
     return { send(data) {
+      if (!open) return false;
       if (replayMode && data instanceof Uint8Array) {
         window.__termgridReplayReplies ||= [];
         window.__termgridReplayReplies.push(new TextDecoder().decode(data));
       }
+      return true;
     }, close() {
+      open = false;
       clearTimeout(timer);
       if (listener) window.removeEventListener('termgrid-mock-output', listener);
       if (replayMode === 'manual') window.removeEventListener('termgrid-mock-replay', replayListener);

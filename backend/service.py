@@ -121,6 +121,9 @@ async def start_pane(pane):
                 started = True
                 started_process = pane.process
                 started_bridge = pane.bridge
+                if pane.status == "running":
+                    for queue in tuple(pane.clients):
+                        enqueue_client(pane.clients, queue, ("started", None))
             except BaseException:
                 if pane.bridge:
                     await pane.bridge.close()
@@ -761,6 +764,8 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
                 await ws.send_json({"exit": value})
             elif kind == "owner":
                 await ws.send_json({"inputOwner": value})
+            elif kind == "started":
+                await ws.send_json({"started": True})
             else:
                 await ws.close(code=1013)
                 return

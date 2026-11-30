@@ -97,7 +97,7 @@ export class ServerTransport {
     let closed = false;
     let reconnect = true;
     let failures = 0;
-    const stopReconnect = () => { reconnect = false; };
+    const setReconnect = enabled => { reconnect = enabled; };
     const retry = () => {
       if (closed || !reconnect) return;
       failures += 1;
@@ -116,13 +116,17 @@ export class ServerTransport {
         socket.addEventListener('close', () => { onClose?.(); retry(); });
         if (onMessage) {
           socket.binaryType = 'arraybuffer';
-          socket.addEventListener('message', event => onMessage(event, stopReconnect));
+          socket.addEventListener('message', event => onMessage(event, setReconnect));
         }
       } catch { retry(); }
     };
     connect();
     return {
-      send(data) { if (socket?.readyState === WebSocket.OPEN) socket.send(data); },
+      send(data) {
+        if (closed || socket?.readyState !== WebSocket.OPEN) return false;
+        socket.send(data);
+        return true;
+      },
       close() { closed = true; clearTimeout(timer); socket?.close(); },
     };
   }
@@ -135,16 +139,17 @@ export class ServerTransport {
     return { close };
   }
 
-  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {
+  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}, onStarted = () => {}) {
     return this.#connectSocket(
       '/ws/term/' + encodeURIComponent(id), { paneId: id },
       'Terminal connection was lost. Restart termgrid, then reload. (E_TERMINAL_CONNECTION)',
-      { onOpen, onClose: () => onOwnership(false), onMessage: (event, stopReconnect) => {
+      { onOpen, onClose: () => onOwnership(false), onMessage: (event, setReconnect) => {
         if (typeof event.data !== 'string') onData(new Uint8Array(event.data));
         else {
           try {
             const frame = JSON.parse(event.data);
-            if (Object.hasOwn(frame, 'exit')) { stopReconnect(); onExit(frame.exit); }
+            if (Object.hasOwn(frame, 'exit')) { setReconnect(false); onExit(frame.exit); }
+            if (frame.started === true) { setReconnect(true); onStarted(); }
             if (typeof frame.inputOwner === 'boolean') onOwnership(frame.inputOwner);
             if (frame.replayEnd === true) onReplayEnd();
           } catch { this.onError('Invalid terminal message. Restart termgrid. (E_TERMINAL_FRAME)'); }

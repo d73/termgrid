@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
     layout = write_pane_layout(Path(tmp), [{
         "id": "test", "title": "Test", "role": "shell", "shellType": "cmd",
         "command": [os.environ.get("COMSPEC") or shutil.which("cmd.exe"), "/Q", "/K"],
-        "cwd": tmp, "autoStart": True,
+        "cwd": tmp,
     }], port=port)
     base = f"http://127.0.0.1:{port}"
     env = os.environ | {
@@ -76,8 +76,11 @@ with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
             page.on("pageerror", lambda error: errors.append(str(error)))
             frames = []
             sent_frames = []
+            terminal_sockets = []
 
             def record_socket(ws):
+                if "/ws/term/" in ws.url:
+                    terminal_sockets.append(ws)
                 ws.on("framereceived", lambda payload: frames.append(payload))
                 ws.on("framesent", lambda payload: sent_frames.append(payload))
 
@@ -130,6 +133,30 @@ with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
             assert page.locator(".tile").first.evaluate("(e) => e.style.gridColumn") == changed
             second = context.new_page()
             second.goto(base, wait_until="networkidle")
+            page.locator(".tile .xterm-helper-textarea").focus()
+            page.locator(".tile .read-only").wait_for(state="hidden", timeout=10000)
+            page.wait_for_timeout(150)
+            previous_size = next(
+                json.loads(frame)["resize"] for frame in reversed(sent_frames)
+                if isinstance(frame, str) and "resize" in json.loads(frame)
+            )
+            sent_frames.clear()
+            frames.clear()
+            socket_count = len(terminal_sockets)
+            second.get_by_role("button", name="Restart pane").click()
+            second.locator(".dialog").get_by_role("button", name="Restart pane").click()
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                page.wait_for_timeout(100)
+                if any(isinstance(frame, str) and "resize" in json.loads(frame) for frame in sent_frames):
+                    break
+            else:
+                raise AssertionError(f"Retained owner sent no resize after the restart. HTTP failures: {failures}")
+            assert any(isinstance(frame, str) and json.loads(frame).get("started") for frame in frames)
+            assert [json.loads(frame)["resize"] for frame in sent_frames
+                    if isinstance(frame, str) and "resize" in json.loads(frame)] == [previous_size]
+            assert len(terminal_sockets) == socket_count
+            assert page.locator(".tile .read-only").is_hidden()
             second.locator(".tile .xterm-helper-textarea").focus()
             second.locator(".tile .read-only").wait_for(state="hidden", timeout=10000)
             page.locator(".tile .read-only").wait_for(state="visible", timeout=10000)
@@ -138,7 +165,7 @@ with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
             with urllib.request.urlopen(base + "/api/health", timeout=2) as response:
                 assert json.load(response)["ok"], "open WebSocket should keep server alive without heartbeats"
             assert not errors, errors
-            print("PASS: real cmd pane start, output, resize, reload, ownership transfer and socket presence")
+            print("PASS: real cmd pane start, output, resize, retained-owner restart, reload, ownership and presence")
             browser.close()
     finally:
         control = data / f".termgrid-control-{port}.json"

@@ -29,7 +29,9 @@ test('session token is sent in headers and only the one-time ticket appears in t
     await transport.saveSettings({ version: 1 });
     const ownership = [];
     const connection = transport.connect('pane-1', () => {}, () => {}, () => {}, value => ownership.push(value));
+    assert.equal(connection.send('before socket'), false);
     await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(connection.send('open socket'), true);
     assert.equal(requests[1].options.headers.get('X-Termgrid-Token'), 'secret-session');
     assert.equal(requests[2].options.headers.get('X-Termgrid-Token'), 'secret-session');
     assert.match(sockets[0].url, /ticket=single-use/);
@@ -45,6 +47,7 @@ test('session token is sent in headers and only the one-time ticket appears in t
     assert.equal(sockets[1].url.includes('secret-session'), false);
     presence.close();
     connection.close();
+    assert.equal(connection.send('after close'), false);
   } finally {
     globalThis.fetch = originalFetch;
     globalThis.location = originalLocation;
@@ -124,6 +127,7 @@ test('terminal reconnects with a fresh ticket, loses ownership, and stops retryi
   const retries = [];
   const ownership = [];
   const exits = [];
+  const starts = [];
   const errors = [];
   t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
     assert.equal(delay, 1000);
@@ -145,10 +149,14 @@ test('terminal reconnects with a fresh ticket, loses ownership, and stops retryi
   };
   try {
     const transport = new ServerTransport(error => errors.push(error));
-    transport.connect('pane/id', () => {}, () => {}, code => exits.push(code), value => ownership.push(value));
+    transport.connect('pane/id', () => {}, () => {}, code => exits.push(code),
+      value => ownership.push(value), undefined, () => starts.push(true));
     await new Promise(resolve => setImmediate(resolve));
     sockets[0].listeners.open();
+    sockets[0].listeners.message({ data: '{"exit":0}' });
+    sockets[0].listeners.message({ data: '{"started":true}' });
     sockets[0].close();
+    assert.deepEqual(starts, [true]);
     assert.deepEqual(ownership, [false]);
     assert.equal(retries.length, 1);
     await retries.shift()();
@@ -158,7 +166,7 @@ test('terminal reconnects with a fresh ticket, loses ownership, and stops retryi
     sockets[1].listeners.message({ data: '{"exit":0}' });
     sockets[1].close();
     assert.deepEqual(ownership, [false, false]);
-    assert.deepEqual(exits, [0]);
+    assert.deepEqual(exits, [0, 0]);
     assert.deepEqual(retries, []);
     assert.deepEqual(errors, []);
   } finally {
