@@ -123,6 +123,8 @@
         "${name}",
         "--role",
         "worker",
+		"--color",
+		"hex:F0F8FF",
         "--",
         "--no-daemon",
         "--approve-for-me"
