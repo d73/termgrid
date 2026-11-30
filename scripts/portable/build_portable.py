@@ -90,8 +90,9 @@ def main():
                 raise RuntimeError(f"Portable bundle is missing {required}")
         with ZipFile(archive, "w", ZIP_DEFLATED) as output:
             output.writestr("termgrid/data/", "")
+            node_module_marker = bundle / "_internal" / "static" / "package.json"
             for path in sorted(bundle.rglob("*")):
-                if path.is_file():
+                if path.is_file() and path != node_module_marker:
                     output.write(path, Path("termgrid") / path.relative_to(bundle))
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_name(archive.name + ".sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")

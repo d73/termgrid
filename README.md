@@ -31,13 +31,13 @@ instantiated recipe needs, and `readyAfter` lists pane names that should finish
 startup first. The default workspace starts empty and its shell recipes require
 no AgentChattr integration.
 
-TermGrid stores data in `data/<profile>` under the application directory. The
-default layout uses the automatic range `min_port` through `max_port` from
-`config/default.jsonc`. Derek's layout fixes its port at 8793. A fixed port must
-be available for the instance to start. The workspace grid and pane definitions
-come from the selected layout. Logs and Chrome user data live beneath that
-profile's data directory. TermGrid checks the selected layout and private
-control token before stopping an instance.
+Set `profile` in the selected JSONC layout to choose the data directory
+`data/<profile>` under the application directory. Logs and Chrome user data
+live there. To choose a fixed port, set `port` in the layout. Derek's layout
+sets it to 8793. Leave `port` unset to select an available port automatically
+from `min_port` through `max_port` in `config/default.jsonc`. A fixed port must
+be available for the instance to start. TermGrid checks the selected layout
+and private control token before stopping an instance.
 
 Browser performance diagnostics are stored locally in
 `data/<profile>/diagnostics.jsonl`. TermGrid keeps the current log and one previous copy
@@ -84,9 +84,10 @@ shipped layouts, shared defaults, and shared catalog. Any external software
 required by a pane recipe must be installed where the recipe expects it. Moving
 the application folder preserves relative recipe paths, layouts and profile data.
 
-To build the portable archive, use Windows x64 Python 3.13 with PyInstaller 6.16.0
-and the pinned TermGrid runtime dependencies installed. Download the official
-`python-3.13.13-embed-amd64.zip`, then run
+To build the portable archive, use Windows x64 Python 3.13 with PyInstaller 6.16.0.
+From the checkout root, install the pinned TermGrid runtime dependencies with
+`python -m pip install --require-hashes --only-binary=:all: -r scripts/setup/requirements.lock`.
+Download the official `python-3.13.13-embed-amd64.zip`, then run
 `python scripts/portable/build_portable.py --python-embed <path-to-zip> --output <output-directory>`.
 
 The builder checks the embedded archive's SHA-256 and writes the portable zip and a
@@ -133,8 +134,14 @@ The optional screen dependency is unmodified pyte (LGPL-3.0); packaging and othe
 licenses are described in `docs/THIRD_PARTY.md`. Current client error codes and the
 remaining server-catalog gap are in `docs/ERRORS.md`.
 
-Run non-ConPTY unit tests with `python -m unittest discover -s tests`. For the
-opt-in Windows ConPTY and launcher suite, run
+Run these commands from the checkout root.
+
+- Run browser JavaScript unit tests with `npm --prefix tests test`.
+- Install the test-only HTTP client with `python -m pip install httpx2`, then
+  run non-ConPTY Python unit tests with `python -m unittest discover -s tests`.
+- Check Python lint with `ruff check --config tooling/python/pyproject.toml .`.
+
+For the opt-in Windows ConPTY and launcher suite, run
 `.venv\Scripts\python.exe tests\run_isolated.py` from an existing terminal or hidden process. It creates a
 never-switched Windows desktop and verifies that the test child is on that desktop
 before launching any test panes. The suite uses disposable data in the workspace's
