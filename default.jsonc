@@ -1,3 +1,10 @@
+/*
+	NAME: default config
+
+	README:
+	This config is selected if there is no --config $filename option on the command line
+	It creates a workspace called "Workspace" and prompts you to add a pane
+*/
 {
   "profile": "default",
   "workspaces": [
