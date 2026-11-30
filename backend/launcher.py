@@ -116,8 +116,8 @@ def main(layout):
         if sys.stderr is None:
             sys.stderr = stream
         lock = InstanceLock(data / ".termgrid-window.lock")
-        if profile.find() is None:
-            profile.reject_legacy_generic()
+        # Detect a conflicting or unready profile owner before opening the browser.
+        profile.find()
         splash = StartupWindow()
         open_app(splash.url, data / "browser-profile")
         window_opened = True

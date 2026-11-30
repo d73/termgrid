@@ -14,7 +14,6 @@ from backend.instance_lock import InstanceBusy, InstanceLock
 DATA = ROOT / 'data'
 VENV = DATA / '.venv'
 MARKER = DATA / '.termgrid-setup-pending'
-LEGACY_MARKER = ROOT / MARKER.name
 FLAGS = subprocess.CREATE_NO_WINDOW
 
 
@@ -42,7 +41,7 @@ def main():
                     raise RuntimeError('Setup requires Python 3.12 or newer.')
                 target = VENV / 'Scripts' / 'python.exe'
                 target_windowless = target.with_name('pythonw.exe')
-                if VENV.exists() and not (MARKER.is_file() or LEGACY_MARKER.is_file()):
+                if VENV.exists() and not MARKER.is_file():
                     if target_windowless.is_file():
                         # This launcher selected setup before another finished it.
                         return 0
@@ -62,7 +61,6 @@ def main():
                                 '--no-input', '--require-hashes', '--only-binary=:all:', '-r', str(lockfile)],
                                check=True, env=clean_env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=log, creationflags=FLAGS)
-                LEGACY_MARKER.unlink(missing_ok=True)
                 MARKER.unlink()
                 subprocess.Popen([str(target_windowless), '-m', 'backend.launch_entry'],
                                  cwd=ROOT, env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

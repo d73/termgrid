@@ -157,7 +157,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
 
     def test_catalog_errors_leave_control_identity_available(self):
         bad_path = self.layout(template_file='./config/missing.jsonc')
-        self.assertEqual((bad_path, 'fixture'), load_layout_identity(bad_path, root=self.root))
+        self.assertEqual((bad_path, 'fixture'), load_layout_identity(bad_path))
         with self.assertRaises(LayoutConfigError) as missing:
             load_layout(bad_path, root=self.root)
         self.assertEqual(bad_path, missing.exception.path)

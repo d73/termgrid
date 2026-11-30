@@ -23,16 +23,12 @@ def load_defaults_document(root=None):
         if not isinstance(value.get('settings'), dict):
             node = fields['settings'].node if 'settings' in fields else document.root
             raise document.error('settings must be an object', node.start)
-        return document
     except (OSError, ValueError) as exc:
         raise ValueError(f'Could not load default configuration {path.resolve()}: {exc}') from exc
+    if 'extends' in fields:
+        raise document.error('extends is not allowed in config/default.jsonc', fields['extends'].node.start)
+    return document
 
 
 def load_defaults(root=None):
     return load_defaults_document(root).root.value
-
-
-def resolve_app_path(value, root=None):
-    if value == '${APP}' or value.startswith('${APP}/'):
-        return str((Path(root or app_root()) / value[len('${APP}'):].lstrip('/')).resolve())
-    return value

@@ -31,7 +31,7 @@ class StartEntryTests(unittest.TestCase):
             self.assertNotIn("Press Enter", result.stderr.decode(errors="replace"))
 
     def run_entry(self, mode, config_name=None, inherited_generic=False, invalid=None):
-        ai = config_name in {"ai.json", "ai.jsonc"}
+        ai = config_name == "ai.jsonc"
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
             app.mkdir()
@@ -66,8 +66,8 @@ class StartEntryTests(unittest.TestCase):
                 env.update(TERMGRID_PROFILE="generic", TERMGRID_PORT="1234", TERMGRID_DATA_DIR=str(app / "wrong-data"))
             env["TERMGRID_PYTHONW"] = pythonw if mode != "fresh" else str(app / "missing-pythonw.exe")
             env["TERMGRID_SETUP_PYTHONW"] = pythonw
-            if mode in {"pending", "legacy_pending"}:
-                marker_dir = app / "data" if mode == "pending" else app
+            if mode == "pending":
+                marker_dir = app / "data"
                 marker_dir.mkdir(exist_ok=True)
                 (marker_dir / ".termgrid-setup-pending").touch()
             result = subprocess.run(
@@ -107,21 +107,11 @@ class StartEntryTests(unittest.TestCase):
     def test_ai_launcher_does_not_inherit_generic_instance(self):
         self.run_entry("normal", config_name="ai.jsonc", inherited_generic=True)
 
-    def test_old_generic_name_still_launches(self):
-        for name in ('generic.json', 'generic.jsonc'):
-            with self.subTest(name=name):
-                self.run_entry('normal', config_name=name)
-
-    def test_existing_legacy_user_layout_still_launches(self):
-        self.run_entry("normal", config_name="ai.json")
-
     def test_missing_environment_starts_setup(self):
         self.run_entry("fresh")
 
     def test_pending_setup_resumes_setup(self):
-        for mode in ("pending", "legacy_pending"):
-            with self.subTest(mode=mode):
-                self.run_entry(mode)
+        self.run_entry("pending")
 
     def test_invalid_layout_stops_before_launch(self):
         self.run_entry("normal", invalid="default.jsonc")

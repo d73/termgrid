@@ -1,4 +1,4 @@
-"""Opt-in Windows setup and migration checks on the isolated desktop."""
+"""Opt-in Windows first-run setup check on the isolated desktop."""
 
 import json
 import os
@@ -22,12 +22,6 @@ else:
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_FRESH_SETUP") == "1", "fresh setup is opt-in")
 class FreshSetupTests(unittest.TestCase):
     def test_fresh_install(self):
-        self.check_setup(migrate=False)
-
-    def test_migrate_existing_environment(self):
-        self.check_setup(migrate=True)
-
-    def check_setup(self, *, migrate):
         self.assertTrue(os.environ.get("TERMGRID_TEST_DESKTOP"), "must run on the isolated desktop")
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
@@ -72,12 +66,7 @@ class FreshSetupTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
                 return result
 
-            legacy = app / ".venv"
-            if migrate:
-                run(sys.executable, "-B", "-m", "venv", "--without-pip", str(legacy))
-                old_config = (legacy / "pyvenv.cfg").read_bytes()
-            else:
-                env["TERMGRID_SETUP_PYTHONW"] = str(Path(sys.executable).with_name("pythonw.exe"))
+            env["TERMGRID_SETUP_PYTHONW"] = str(Path(sys.executable).with_name("pythonw.exe"))
             target = app / "data" / ".venv"
             marker = app / "setup-launched"
             try:
@@ -104,11 +93,5 @@ class FreshSetupTests(unittest.TestCase):
                 batch("stop.bat", "--force")
                 self.assertFalse(list((app / "backend").rglob("__pycache__")))
                 self.assertFalse(list((app / "scripts").rglob("__pycache__")))
-                if migrate:
-                    self.assertEqual((legacy / "pyvenv.cfg").read_bytes(), old_config)
-                    result = run(str(legacy / "Scripts" / "python.exe"), "-B", "-c", "import sys;print(sys.prefix)")
-                    self.assertEqual(Path(os.fsdecode(result.stdout).strip()), legacy)
-                else:
-                    self.assertFalse(legacy.exists())
             finally:
                 batch("stop.bat", "--force", check=False)

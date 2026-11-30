@@ -77,6 +77,18 @@ class LayoutConfigTests(unittest.TestCase):
         self.assertEqual({"executable": "${FIXTURE_PYTHON}", "label": "Local"}, catalog.templates["spare"])
         self.assertEqual({}, catalog.variables)
 
+    def test_catalog_extends_appends_inherited_templates_after_local_templates(self):
+        catalog = self.load_catalog({
+            "extends": {"pane_templates": ["fixture", "spare"]},
+            "pane_templates": {
+                "local": {"executable": "${FIXTURE_PYTHON}"},
+                "spare": {"executable": "${FIXTURE_PYTHON}", "label": "Local spare"},
+            },
+        })
+        self.assertEqual(["local", "spare", "fixture"], list(catalog.templates))
+        self.assertEqual(["local", "spare", "fixture"], [item["id"] for item in catalog.metadata])
+        self.assertEqual("Local spare", catalog.metadata[1]["label"])
+
     def test_catalog_extends_recipe_overrides_are_shallow_and_keep_type_chain(self):
         catalog = self.load_catalog({"extends": {
             "pane_templates": {"fixture": {"label": "Custom", "args": ["replacement"]}},
@@ -164,10 +176,13 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.jsonc") as raised:
             self.load({"workspaces": [{"workspace": "Tools", "panes": []}]})
         self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
+        catalog = self.root / "selected.jsonc"
+        catalog.write_text('{"pane_templates": {}}', encoding="utf-8")
+        self.layout.write_text('{"template_file": "selected.jsonc", "workspaces": []}', encoding="utf-8")
         with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.jsonc") as raised:
-            self.load_catalog({"extends": {}})
+            load_layout(self.layout, root=self.root, environ=self.environ)
         self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
-        self.assertIn(f"selected by 'template_file' field at {self.layout}:2:20", raised.exception.message)
+        self.assertEqual("extends is not allowed in config/default.jsonc", raised.exception.message)
 
     def test_catalog_extends_loads_from_portable_copy(self):
         self.load_catalog({"extends": {"pane_templates": ["fixture"]}})
@@ -187,7 +202,7 @@ class LayoutConfigTests(unittest.TestCase):
             path = self.root / filename
             with self.subTest(path=path):
                 with self.assertRaises(LayoutConfigError) as identity_error:
-                    load_layout_identity(path, root=self.root)
+                    load_layout_identity(path)
                 with self.assertRaises(LayoutConfigError) as layout_error:
                     load_layout(path, root=self.root, defaults=self.defaults)
                 for error in (identity_error.exception, layout_error.exception):
