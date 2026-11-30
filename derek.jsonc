@@ -32,28 +32,28 @@
           "name": "agy",
           "template": "antigravity"
         },
-        "codex",
-        "orch"
-      ]
+        {
+          "name": "prime",
+          "template": "codex-leader"
+        },
+      ],
     },
     {
       "workspace": "Workers",
       "panes": [
-        {
-          "template": "codex",
-          "names": [
-            "Worker1",
-            "Worker2",
-            "Worker3",
-            "Worker4",
-            "Worker5",
-            "Worker6",
-            "Worker7",
-            "Worker8"
-          ],
-          "readyAfter": ["codex"]
-        }
-      ]
+        
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker1", "name": "c1"},
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker2", "name": "c2"},
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker3", "name": "c3"},
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker4", "name": "c4"},
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker5", "name": "c5"},
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker6", "name": "c6"},
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker7", "name": "c7"},
+        {"template": "codex-worker", "readyAfter": ["prime"], "id": "Worker8", "name": "c8"}
+      ],
+      "maximized": null
     }
-  ]
+  ],
+  "activeWorkspace": "workspace-2f963b14f1db5f1498431471ee5482bd",
+  "settings": {"rightClick": "paste", "confirmExit": false, "terminalPalette": "match-app",  "copyOnSelection": true,  "theme": "dark",  "saveLayoutOnEdit": false }
 }
