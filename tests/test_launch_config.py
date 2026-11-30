@@ -41,18 +41,15 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertEqual(17, layout.settings["fontSize"])
         self.assertFalse((self.root / "data").exists())
 
-    def test_missing_shipped_json_layouts_resolve_to_jsonc(self):
-        for name in ("generic", "ai"):
-            with self.subTest(name=name):
-                current = self.root / f"{name}.jsonc"
-                current.write_text(json.dumps(self.definition | {"profile": name}), encoding="utf-8")
-                env = {}
-                launch_entry.apply_config(self.root / f"{name}.json", env)
-                self.assertEqual(current, Path(env["TERMGRID_INSTANCE_CONFIG"]))
-                self.assertEqual(name, env["TERMGRID_PROFILE"])
+    def test_missing_old_generic_layout_resolves_to_jsonc(self):
+        current = self.root / "generic.jsonc"
+        current.write_text(json.dumps(self.definition), encoding="utf-8")
+        env = {}
+        launch_entry.apply_config(self.root / "generic.json", env)
+        self.assertEqual(current, Path(env["TERMGRID_INSTANCE_CONFIG"]))
 
     def test_existing_explicit_legacy_layout_wins_over_same_stem_jsonc(self):
-        for name in ("generic", "selected"):
+        for name in ("generic", "ai", "selected"):
             with self.subTest(name=name):
                 legacy = self.root / f"{name}.json"
                 legacy.write_text(json.dumps(self.definition | {"port": 8701}), encoding="utf-8")
@@ -62,6 +59,12 @@ class LaunchConfigTests(unittest.TestCase):
                 launch_entry.apply_config(legacy, env)
                 self.assertEqual(legacy, Path(env["TERMGRID_INSTANCE_CONFIG"]))
                 self.assertEqual("8701", env["TERMGRID_PORT"])
+
+    def test_missing_retired_ai_path_is_not_redirected(self):
+        missing = self.root / "ai.json"
+        missing.with_suffix(".jsonc").write_text(json.dumps(self.definition), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"ai\.json:"):
+            launch_entry.apply_config(missing, {})
 
     def test_missing_external_json_path_is_not_redirected(self):
         external = self.root / "external"
@@ -104,9 +107,11 @@ class LaunchConfigTests(unittest.TestCase):
 
     def test_invalid_defaults_reports_file_and_line(self):
         self.write_layout()
-        self.defaults.write_text('// Shared defaults\n{"profiles": ,}', encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, r"default-configs\.jsonc:2:"):
-            launch_entry.apply_config(self.path, {})
+        for invalid in ('{"profiles": ,}', '{"profiles": {}, "settings": []}'):
+            with self.subTest(invalid=invalid):
+                self.defaults.write_text(f'// Shared defaults\n{invalid}', encoding="utf-8-sig")
+                with self.assertRaisesRegex(ValueError, r"default-configs\.jsonc:2:"):
+                    launch_entry.apply_config(self.path, {})
 
     def test_unavailable_pane_requirements_prevent_the_whole_layout_from_starting(self):
         executable = self.root / "fixture.exe"

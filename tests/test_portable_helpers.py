@@ -13,7 +13,9 @@ class PortableHelpersTest(unittest.TestCase):
             write_portable_helpers(bundle)
             self.assertFalse((bundle / "stop-ai.bat").exists())
             self.assertFalse((bundle / "restart-ai.bat").exists())
-            for name in ('generic.jsonc', 'ai.jsonc', 'derek.jsonc', 'templates.jsonc', 'default-configs.jsonc'):
+            self.assertFalse((bundle / 'ai.jsonc').exists())
+            self.assertFalse((bundle / 'ai.json').exists())
+            for name in ('generic.jsonc', 'derek.jsonc', 'templates.jsonc', 'default-configs.jsonc'):
                 self.assertEqual((ROOT / name).read_bytes(), (bundle / name).read_bytes())
                 self.assertFalse((bundle / Path(name).with_suffix('.json')).exists())
             for name in ("start.bat", "stop.bat"):
@@ -27,6 +29,8 @@ class PortableHelpersTest(unittest.TestCase):
             restart = (bundle / "restart.bat").read_text()
             self.assertIn('call "%~dp0stop.bat" --config "%config%" %force%', restart)
             self.assertIn('call "%~dp0start.bat" --config "%config%"', restart)
+            self.assertIn('call "%~dp0stop.bat" %force%', restart)
+            self.assertIn('call "%~dp0start.bat"\n', restart)
             self.assertIn("if errorlevel 1 exit /b 1", restart)
 
 

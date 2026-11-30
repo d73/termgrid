@@ -6,7 +6,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend import config_defaults, paths
-from backend.jsonc import Document
 from backend.layout_config import load_layout
 from tests._test_paths import TEMP
 
@@ -20,7 +19,7 @@ class ConfigDefaultsTests(unittest.TestCase):
             folder = Path(directory)
             root = folder / "termgrid"
             root.mkdir()
-            for name in ("ai.jsonc", "generic.jsonc", "derek.jsonc", "templates.jsonc", "default-configs.jsonc"):
+            for name in ("generic.jsonc", "derek.jsonc", "templates.jsonc", "default-configs.jsonc"):
                 shutil.copy2(ROOT / name, root / name)
 
             # Generic uses the same catalog even when no optional integration is installed.
@@ -37,12 +36,10 @@ class ConfigDefaultsTests(unittest.TestCase):
             python.touch()
             for name in ("wrapper.py", "wrapper_pty.py", "pty_bridge.py", "pty_activity.py"):
                 (integration / name).touch()
-            # The shipped AI profile's catalog recipes are no longer present in this checkout.
-            ai = Document(root / "ai.jsonc").root.value
             derek = load_layout(root / "derek.jsonc", root=root)
-            self.assertEqual({8791, 8792, 8793}, {ai["port"], generic.port, derek.port})
-            ai_data = Path(config_defaults.resolve_app_path(ai["data_dir"], root))
-            self.assertEqual(3, len({ai_data, generic.data_dir, derek.data_dir}))
+            self.assertEqual({8792, 8793}, {generic.port, derek.port})
+            self.assertNotEqual(generic.data_dir, derek.data_dir)
+            self.assertEqual(8791, config_defaults.load_defaults(root)["profiles"]["ai"]["port"])
             self.assertEqual(13, len(derek.panes))
             self.assertEqual(["Consoles", "Orchestrators", "Workers"], [w["name"] for w in derek.workspaces])
             worker = next(pane for pane in derek.panes if pane["title"] == "c1")

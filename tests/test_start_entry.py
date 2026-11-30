@@ -53,9 +53,8 @@ class StartEntryTests(unittest.TestCase):
             package = app / "backend"
             shutil.copytree(ROOT / "backend", package, ignore=shutil.ignore_patterns("__pycache__"))
             if ai:
-                (app / "ai.jsonc").write_text(
-                    '// AI profile selection without external integrations.\n'
-                    '{"profile":"ai","workspaces":[{"workspace":"Fixture","panes":[],},],}',
+                (app / config_name).write_text(
+                    '{"profile":"ai","workspaces":[{"workspace":"Fixture","panes":[]}]}',
                     encoding="utf-8",
                 )
             if invalid:
@@ -103,7 +102,8 @@ class StartEntryTests(unittest.TestCase):
                 actual = json.loads(expected.read_text())
                 profile = "ai" if ai else "generic"
                 self.assertEqual(actual["TERMGRID_PROFILE"], profile)
-                self.assertEqual(Path(actual["TERMGRID_INSTANCE_CONFIG"]), app / f"{profile}.jsonc")
+                self.assertEqual(Path(actual["TERMGRID_INSTANCE_CONFIG"]),
+                                 app / (config_name if ai else "generic.jsonc"))
                 if ai:
                     self.assertEqual(actual["TERMGRID_PORT"], "8791")
                     self.assertEqual(Path(actual["TERMGRID_DATA_DIR"]), app / "data")
@@ -120,10 +120,11 @@ class StartEntryTests(unittest.TestCase):
     def test_ai_launcher_does_not_inherit_generic_instance(self):
         self.run_entry("normal", config_name="ai.jsonc", inherited_generic=True)
 
-    def test_old_shipped_names_still_launch(self):
-        for name in ("ai.json", "generic.json"):
-            with self.subTest(name=name):
-                self.run_entry("normal", config_name=name)
+    def test_old_generic_name_still_launches(self):
+        self.run_entry("normal", config_name="generic.json")
+
+    def test_existing_legacy_user_layout_still_launches(self):
+        self.run_entry("normal", config_name="ai.json")
 
     def test_missing_environment_starts_setup(self):
         self.run_entry("fresh")

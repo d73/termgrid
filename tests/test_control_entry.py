@@ -33,9 +33,9 @@ class ControlEntryTests(unittest.TestCase):
     def test_old_shipped_path_resolves_only_when_explicit_file_is_absent(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
-            legacy = root / "ai.json"
-            current = root / "ai.jsonc"
-            layout = {"profile": "ai", "port": 18888, "workspaces": [{"workspace": "Console", "panes": []}]}
+            legacy = root / "generic.json"
+            current = root / "generic.jsonc"
+            layout = {"profile": "generic", "port": 18888, "workspaces": [{"workspace": "Console", "panes": []}]}
             (root / "default-configs.jsonc").write_text('{"profiles": {}, "settings": {}}', encoding="utf-8")
             (root / "templates.jsonc").write_text('{"pane_templates": {}}', encoding="utf-8")
             current.write_text(json.dumps(layout), encoding="utf-8")
