@@ -12,12 +12,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 PORTABLE = Path(__file__).resolve().parent
+SHIPPED_CONFIGS = ("default-configs.jsonc", "generic.jsonc", "derek.jsonc", "templates.jsonc")
 
 
 def write_portable_helpers(bundle):
-    for filename in ("default-configs.json", "generic.json", "ai.json", "derek.jsonc", "templates.jsonc", "restart.bat"):
+    for filename in (*SHIPPED_CONFIGS, "restart.bat"):
         shutil.copy2(ROOT / filename, bundle / filename)
     select_profile = (
+        'set "TERMGRID_LAUNCH_CONFIG=%~dp0generic.jsonc"\n'
+        'if not exist "%~dp0generic.jsonc" if exist "%~dp0generic.json" '
         'set "TERMGRID_LAUNCH_CONFIG=%~dp0generic.json"\n'
         'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'
         'if /i "%~1"=="--config" (\n'
@@ -77,8 +80,7 @@ def main():
             "termgrid-service.exe",
             "_bootstrap/python.exe",
             "_bootstrap/LICENSE.txt",
-            "templates.jsonc",
-            "derek.jsonc",
+            *SHIPPED_CONFIGS,
             "_internal/pyte/__init__.py",
             "_internal/pyte-0.8.2.dist-info/LICENSE",
         ):

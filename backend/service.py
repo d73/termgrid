@@ -21,13 +21,13 @@ from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import Diagnostics
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
-from backend.paths import app_root
+from backend.paths import app_root, bundled_config_path, configured_profile
 from backend.config_defaults import configured_port, load_defaults, resolve_app_path
 from backend.tickets import Tickets
 
 ROOT = app_root()
 DEFAULTS = load_defaults()
-PROFILE = os.environ.get("TERMGRID_PROFILE", "ai")
+PROFILE = configured_profile()
 DEFAULT_PROFILE = DEFAULTS['profiles'].get(PROFILE, DEFAULTS['profiles']['generic'])
 DATA = Path(os.environ.get("TERMGRID_DATA_DIR") or resolve_app_path(DEFAULT_PROFILE['data_dir'], ROOT)).resolve()
 WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
@@ -44,7 +44,7 @@ LAYOUT = None
 
 
 def configured_layout_path():
-    return Path(os.environ.get("TERMGRID_INSTANCE_CONFIG") or ROOT / f"{PROFILE}.json").resolve()
+    return Path(os.environ.get("TERMGRID_INSTANCE_CONFIG") or bundled_config_path(ROOT, PROFILE)).resolve()
 
 
 def layout_runtime():

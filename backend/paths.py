@@ -20,6 +20,20 @@ def app_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def bundled_config_path(root: Path, stem: str) -> Path:
+    """Prefer the shipped JSONC file, with JSON fallback for older installs."""
+    current = root / f"{stem}.jsonc"
+    legacy = root / f"{stem}.json"
+    return legacy if not current.exists() and legacy.is_file() else current
+
+
+def configured_profile() -> str:
+    profile = os.environ.get("TERMGRID_PROFILE")
+    if profile is not None:
+        return profile
+    return "ai" if bundled_config_path(app_root(), "ai").is_file() else "generic"
+
+
 def data_root() -> Path:
     """Writable data (settings, cache, .env, logs, control file): `<app folder>/data` unless overridden."""
     override = os.environ.get(f"{ENV_PREFIX}_DATA_DIR")
@@ -27,7 +41,7 @@ def data_root() -> Path:
         root = Path(override)
     else:
         from backend.config_defaults import profile_defaults, resolve_app_path
-        defaults = profile_defaults(os.environ.get("TERMGRID_PROFILE", "ai"))
+        defaults = profile_defaults(configured_profile())
         root = Path(resolve_app_path(defaults['data_dir']))
     root.mkdir(parents=True, exist_ok=True)  # raises a clear OSError if the folder is read-only
     return root

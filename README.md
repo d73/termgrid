@@ -3,10 +3,13 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Run `start.bat` for the empty Generic workspace, `start.bat --config ai.json`
-for the AI layout, or `start.bat --config derek.jsonc` for Derek's 14-pane layout.
+Run `start.bat` for the empty Generic workspace in `generic.jsonc`, or
+`start.bat --config derek.jsonc` for Derek's 14-pane layout.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
 selected instance to shut down and requires `--force` when panes are running.
+Existing explicit `.json` layouts remain readable. If the old bundled
+`generic.json` path in the app directory is absent, it resolves to
+`generic.jsonc`.
 
 A layout names its profile, workspaces, and panes. `name` creates one pane and
 `names` creates several from a shared recipe. A string uses the recipe key as
@@ -14,6 +17,8 @@ the pane name. The layout loads `templates.jsonc` from its own directory unless
 its `templates` field selects a different file. Run
 `python -m backend.launch_entry --config <layout> --validate` to check both files
 without installing dependencies, opening a browser, or starting a pane.
+The selected layout inherits profile and settings defaults from the app
+directory's `default-configs.jsonc`. Explicit layout values take precedence.
 
 The catalog owns executable paths, argument arrays, working directories and
 pane capabilities. `${name}` is the original display name and can fill one argv
@@ -24,8 +29,8 @@ instantiated recipe needs, and `readyAfter` lists pane names that should finish
 startup first. Generic can start with an empty workspace while optional
 catalog integrations are unavailable.
 
-The three shipped layouts use ports 8792, 8791, and 8793 respectively and
-separate data directories. The workspace grid and pane definitions come from
+The shipped Generic and Derek layouts use ports 8792 and 8793 respectively
+and separate data directories. The workspace grid and pane definitions come from
 the selected layout. Logs and the Chrome user-data directory live beneath that
 profile's data directory. TermGrid checks the selected layout and the
 instance's private control token before stopping it.
@@ -73,9 +78,9 @@ workspace tabs retiles both the source and destination, preserving the other pan
 reading order and clearing any maximized pane. Manual movement within a workspace
 does not trigger retiling.
 The portable archive targets Windows x64 and includes the TermGrid runtime,
-shipped layouts and shared catalog. Any external software required by a pane
-recipe must be installed where the recipe expects it. Moving the application
-folder preserves relative recipe paths, layouts and profile data.
+shipped layouts, shared defaults, and shared catalog. Any external software
+required by a pane recipe must be installed where the recipe expects it. Moving
+the application folder preserves relative recipe paths, layouts and profile data.
 
 To build the portable archive, use Windows x64 Python 3.13 with PyInstaller 6.16.0
 and the pinned TermGrid runtime dependencies installed. Download the official

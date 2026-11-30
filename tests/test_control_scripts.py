@@ -43,10 +43,13 @@ class ControlScriptsTests(unittest.TestCase):
             result = self.run_batch(app, 'stop.bat', '--config', str(config), '--force')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads((app / 'result.json').read_text())['args'], [str(config), 'stop', '--force'])
-            result = self.run_batch(app, 'stop.bat', '--force')
-            self.assertEqual(result.returncode, 0, result.stderr)
-            generic = json.loads((app / 'result.json').read_text())
-            self.assertEqual(generic['args'], [str(app / 'generic.json'), 'stop', '--force'])
+            for name in ('generic.json', 'generic.jsonc'):
+                with self.subTest(default=name):
+                    (app / name).write_text('{}', encoding='utf-8')
+                    result = self.run_batch(app, 'stop.bat', '--force')
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    generic = json.loads((app / 'result.json').read_text())
+                    self.assertEqual(generic['args'], [str(app / name), 'stop', '--force'])
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--config').returncode, 0)
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--force', 'extra').returncode, 0)
 
@@ -54,13 +57,18 @@ class ControlScriptsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP, prefix='restart scripts ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'restart.bat', app)
-            (app / 'stop.bat').write_text('@echo off\necho %* > stop-args.txt\nexit /b %TEST_STOP_RESULT%\n')
-            (app / 'start.bat').write_text('@echo off\necho %* > start-args.txt\nexit /b 0\n')
+            (app / 'stop.bat').write_text('@echo off\necho(%*>stop-args.txt\nexit /b %TEST_STOP_RESULT%\n')
+            (app / 'start.bat').write_text('@echo off\necho(%*>start-args.txt\nexit /b 0\n')
             config = app / 'test config.json'
             with patch.dict(os.environ, {'TEST_STOP_RESULT': '0'}):
                 self.assertEqual(self.run_batch(app, 'restart.bat', '--config', str(config), '--force').returncode, 0)
             self.assertIn('--force', (app / 'stop-args.txt').read_text())
             self.assertIn(str(config), (app / 'start-args.txt').read_text())
+            (app / 'start-args.txt').unlink()
+            with patch.dict(os.environ, {'TEST_STOP_RESULT': '0'}):
+                self.assertEqual(self.run_batch(app, 'restart.bat').returncode, 0)
+            self.assertFalse((app / 'stop-args.txt').read_text().strip())
+            self.assertFalse((app / 'start-args.txt').read_text().strip())
             (app / 'start-args.txt').unlink()
             (app / 'stop.bat').write_text('@echo off\nexit /b 1\n')
             with patch.dict(os.environ, {'TEST_STOP_RESULT': '1'}):

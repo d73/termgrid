@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
+from backend.config_defaults import load_defaults
 from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError
 
@@ -445,6 +446,10 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     """Read and validate a layout and the catalog selected relative to it."""
     path = Path(layout_path).resolve()
     root = Path(root).resolve() if root is not None else Path(__file__).resolve().parent.parent
+    if source is None and path == root / "generic.json" and not path.exists():
+        replacement = path.with_suffix(".jsonc")
+        if replacement.is_file():
+            path = replacement.resolve()
     environ = dict(os.environ if environ is None else environ)
     if os.name == "nt":
         environ = {key.upper(): value for key, value in environ.items()}
@@ -460,8 +465,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     catalog = Catalog(override or resolve_path(selected, path.parent), root, environ)
 
     if defaults is None:
-        defaults_file = Document(root / "default-configs.json")
-        defaults = Field(defaults_file, defaults_file.root).value
+        defaults = load_defaults(root)
     if not isinstance(defaults, dict):
         raise location.error("expected configuration defaults to be an object")
     profile = fields["profile"].text() if "profile" in fields else path.stem
