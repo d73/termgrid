@@ -102,6 +102,55 @@ test('layout requests send the supplied revision and decode structured conflicts
   ]);
 });
 
+test('terminal reconnects with a fresh ticket, loses ownership, and stops retrying after exit', async t => {
+  const tickets = [];
+  const sockets = [];
+  const retries = [];
+  const ownership = [];
+  const exits = [];
+  const errors = [];
+  t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
+    assert.equal(delay, 1000);
+    retries.push(callback);
+    return retries.length;
+  });
+  t.mock.method(globalThis, 'fetch', async (path, { body }) => {
+    assert.equal(path, '/api/ws-ticket');
+    tickets.push(JSON.parse(body));
+    return { ok: true, json: async () => ({ ticket: `ticket-${tickets.length}` }) };
+  });
+  const location = globalThis.location;
+  const WebSocket = globalThis.WebSocket;
+  globalThis.location = { protocol: 'https:', host: 'localhost:8791' };
+  globalThis.WebSocket = class {
+    constructor(url) { this.url = url; this.listeners = {}; sockets.push(this); }
+    addEventListener(type, callback) { this.listeners[type] = callback; }
+    close() { this.listeners.close(); }
+  };
+  try {
+    const transport = new ServerTransport(error => errors.push(error));
+    transport.connect('pane/id', () => {}, () => {}, code => exits.push(code), value => ownership.push(value));
+    await new Promise(resolve => setImmediate(resolve));
+    sockets[0].listeners.open();
+    sockets[0].close();
+    assert.deepEqual(ownership, [false]);
+    assert.equal(retries.length, 1);
+    await retries.shift()();
+    assert.deepEqual(tickets, [{ paneId: 'pane/id' }, { paneId: 'pane/id' }]);
+    assert.equal(sockets[1].url, 'wss://localhost:8791/ws/term/pane%2Fid?ticket=ticket-2');
+    sockets[1].listeners.open();
+    sockets[1].listeners.message({ data: '{"exit":0}' });
+    sockets[1].close();
+    assert.deepEqual(ownership, [false, false]);
+    assert.deepEqual(exits, [0]);
+    assert.deepEqual(retries, []);
+    assert.deepEqual(errors, []);
+  } finally {
+    globalThis.location = location;
+    globalThis.WebSocket = WebSocket;
+  }
+});
+
 test('diagnostic requests use the authenticated transport', async t => {
   const report = { event: 'renderer_startup', pageId: '4751bdcad3147d2c', paneCount: 4,
     timestamp: '2026-11-30T00:14:00.000Z' };

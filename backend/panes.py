@@ -159,17 +159,7 @@ class Pane:
             if gate:
                 gate.close()
             raise
-        self.process, self.job, self.session_generation = process, job, generation
-        self.running_elevated = False
-        self.status = "running"
-        self.screen = ScreenModel()
-        self.exit_code = None
-        self.buffer.clear()
-        self.buffer_size = 0
-        self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate, self.screen), daemon=True)
-        self.reader.start()
-        self.monitor = threading.Thread(target=self._monitor, args=(self.process, job), daemon=True)
-        self.monitor.start()
+        self._attach_session(process, job, gate, generation, elevated=False)
 
     def _start_elevated(self, generation):
         from backend.elevated_process import ElevatedProcess, HelperJob, NoGate
@@ -177,9 +167,12 @@ class Pane:
         command, environment = self.terminal_launch(generation)
         process = ElevatedProcess(self.definition | {"command": command}, environment)
         job, gate = HelperJob(process), NoGate()
+        self._attach_session(process, job, gate, generation, elevated=True)
+
+    def _attach_session(self, process, job, gate, generation, *, elevated):
         self.process, self.job, self.session_generation = process, job, generation
-        self.status = 'running'
-        self.running_elevated = True
+        self.running_elevated = elevated
+        self.status = "running"
         self.screen = ScreenModel()
         self.exit_code = None
         self.buffer.clear()

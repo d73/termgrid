@@ -65,71 +65,33 @@ export class ServerTransport {
     });
   }
 
-  connectPresence() {
+  #connectSocket(path, ticketBody, connectionError, { onOpen, onClose, onMessage } = {}) {
     let socket;
     let timer;
     let closed = false;
+    let reconnect = true;
     let failures = 0;
+    const stopReconnect = () => { reconnect = false; };
     const retry = () => {
+      if (closed || !reconnect) return;
       failures += 1;
-      if (closed) return;
-      if (failures >= 5) this.onError('Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)');
+      if (failures >= 5) this.onError(connectionError);
       else timer = setTimeout(connect, 1000);
     };
     const connect = async () => {
       try {
         const { ticket } = await this.request('/api/ws-ticket', {
-          method: 'POST', body: JSON.stringify({ purpose: 'presence' }),
+          method: 'POST', body: JSON.stringify(ticketBody),
         });
         if (closed) return;
         const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        socket = new WebSocket(`${protocol}//${location.host}/ws/presence?ticket=${encodeURIComponent(ticket)}`);
-        socket.addEventListener('open', () => { failures = 0; });
-        socket.addEventListener('close', retry);
-      } catch { retry(); }
-    };
-    connect();
-    return { close() { closed = true; clearTimeout(timer); socket?.close(); } };
-  }
-
-  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {
-    let socket;
-    let closed = false;
-    let exited = false;
-    let timer;
-    let failures = 0;
-    const retry = () => {
-      failures += 1;
-      if (closed || exited) return;
-      if (failures >= 5) this.onError('Terminal connection was lost. Restart termgrid, then reload. (E_TERMINAL_CONNECTION)');
-      else timer = setTimeout(connect, 1000);
-    };
-    const connect = async () => {
-      try {
-        const { ticket } = await this.request('/api/ws-ticket', {
-          method: 'POST', body: JSON.stringify({ paneId: id }),
-        });
-        if (closed) return;
-        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${protocol}//${location.host}/ws/term/${encodeURIComponent(id)}?ticket=${encodeURIComponent(ticket)}`;
-        socket = new WebSocket(url);
-        socket.binaryType = 'arraybuffer';
-        socket.addEventListener('open', () => { failures = 0; onOpen(); });
-        socket.addEventListener('message', event => {
-          if (typeof event.data !== 'string') onData(new Uint8Array(event.data));
-          else {
-            try {
-              const frame = JSON.parse(event.data);
-              if (Object.hasOwn(frame, 'exit')) { exited = true; onExit(frame.exit); }
-              if (typeof frame.inputOwner === 'boolean') onOwnership(frame.inputOwner);
-              if (frame.replayEnd === true) onReplayEnd();
-            } catch { this.onError('Invalid terminal message. Restart termgrid. (E_TERMINAL_FRAME)'); }
-          }
-        });
-        socket.addEventListener('close', () => {
-          onOwnership(false);
-          retry();
-        });
+        socket = new WebSocket(protocol + "//" + location.host + path + "?ticket=" + encodeURIComponent(ticket));
+        socket.addEventListener('open', () => { failures = 0; onOpen?.(); });
+        socket.addEventListener('close', () => { onClose?.(); retry(); });
+        if (onMessage) {
+          socket.binaryType = 'arraybuffer';
+          socket.addEventListener('message', event => onMessage(event, stopReconnect));
+        }
       } catch { retry(); }
     };
     connect();
@@ -137,5 +99,31 @@ export class ServerTransport {
       send(data) { if (socket?.readyState === WebSocket.OPEN) socket.send(data); },
       close() { closed = true; clearTimeout(timer); socket?.close(); },
     };
+  }
+
+  connectPresence() {
+    const { close } = this.#connectSocket(
+      '/ws/presence', { purpose: 'presence' },
+      'Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)',
+    );
+    return { close };
+  }
+
+  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {
+    return this.#connectSocket(
+      '/ws/term/' + encodeURIComponent(id), { paneId: id },
+      'Terminal connection was lost. Restart termgrid, then reload. (E_TERMINAL_CONNECTION)',
+      { onOpen, onClose: () => onOwnership(false), onMessage: (event, stopReconnect) => {
+        if (typeof event.data !== 'string') onData(new Uint8Array(event.data));
+        else {
+          try {
+            const frame = JSON.parse(event.data);
+            if (Object.hasOwn(frame, 'exit')) { stopReconnect(); onExit(frame.exit); }
+            if (typeof frame.inputOwner === 'boolean') onOwnership(frame.inputOwner);
+            if (frame.replayEnd === true) onReplayEnd();
+          } catch { this.onError('Invalid terminal message. Restart termgrid. (E_TERMINAL_FRAME)'); }
+        }
+      } },
+    );
   }
 }
