@@ -60,7 +60,6 @@ def start_instance(profile, *, preferred=None):
     if current is not None:
         print(f"{APP_NAME} is already running on port {current.port}.")
         return current
-    profile.reject_legacy_generic()
     pythonw = Path(sys.executable).with_name("termgrid-service.exe" if getattr(sys, "frozen", False) else "pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
         raise RuntimeError(
@@ -134,7 +133,7 @@ def stop_instance(current, *, force):
 def stop(profile, force=False):
     lock = operation_lock(profile)
     try:
-        current = profile.find() or profile.legacy_generic()
+        current = profile.find()
         if current is None:
             print(f"{APP_NAME} profile {profile.name!r} is not running.")
         else:
@@ -146,7 +145,7 @@ def stop(profile, force=False):
 def restart(profile, force=False):
     lock = operation_lock(profile)
     try:
-        current = profile.find() or profile.legacy_generic()
+        current = profile.find()
         if current is not None:
             stop_instance(current, force=force)
         return start_instance(profile, preferred=current.port if current is not None else None)
@@ -180,7 +179,7 @@ def main(argv=None) -> int:
         elif args.action == "stop":
             stop(profile, force=args.force)
         else:
-            current = profile.find() or profile.legacy_generic()
+            current = profile.find()
             if current is None:
                 print(f"{APP_NAME} profile {profile.name!r} is not running.")
             else:

@@ -59,24 +59,6 @@ class Profile:
             time.sleep(0.1)
         return None
 
-    def legacy_generic(self):
-        if self.data.name != "default" or self.layout != self.root / "default.jsonc":
-            return None
-        data = profile_data_dir(self.root, "generic")
-        if not locked(data / DATA_LOCK_NAME):
-            return None
-        layouts = {self.root / "generic.json", self.root / "generic.jsonc"}
-        return next((item for item in live_records(data, time.monotonic() + 2, layouts=layouts)), None)
-
-    def reject_legacy_generic(self):
-        previous = self.legacy_generic()
-        if previous is not None:
-            raise RuntimeError(
-                f"Legacy TermGrid Generic layout {previous.layout} is running on port {previous.port} "
-                f"with data at {previous.record.parent}. Stop it with "
-                f"'python -m backend.control stop --config \"{self.layout}\"' before starting {self.layout}."
-            )
-
 
 @dataclass(frozen=True)
 class Instance:
@@ -123,7 +105,7 @@ def control_files(data):
     return sorted(path for path in data.glob(".termgrid-control-*.json") if CONTROL_FILE.fullmatch(path.name))
 
 
-def live_records(data, deadline, *, layouts=None):
+def live_records(data, deadline):
     for path in control_files(data):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -138,8 +120,6 @@ def live_records(data, deadline, *, layouts=None):
             if not layout.is_absolute():
                 continue
             layout = layout.resolve(strict=False)
-            if layouts is not None and layout not in layouts:
-                continue
             token, instance_id = record["token"], record["instanceId"]
             if (not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", token)
                     or not isinstance(instance_id, str) or not re.fullmatch(r"[0-9a-f]{32}", instance_id)

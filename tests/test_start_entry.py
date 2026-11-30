@@ -31,7 +31,7 @@ class StartEntryTests(unittest.TestCase):
             self.assertNotIn("Press Enter", result.stderr.decode(errors="replace"))
 
     def run_entry(self, mode, config_name=None, inherited_generic=False, invalid=None):
-        ai = config_name in {"ai.json", "ai.jsonc"}
+        ai = config_name == "ai.jsonc"
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
             app.mkdir()
@@ -106,14 +106,6 @@ class StartEntryTests(unittest.TestCase):
 
     def test_ai_launcher_does_not_inherit_generic_instance(self):
         self.run_entry("normal", config_name="ai.jsonc", inherited_generic=True)
-
-    def test_old_generic_name_still_launches(self):
-        for name in ('generic.json', 'generic.jsonc'):
-            with self.subTest(name=name):
-                self.run_entry('normal', config_name=name)
-
-    def test_existing_legacy_user_layout_still_launches(self):
-        self.run_entry("normal", config_name="ai.json")
 
     def test_missing_environment_starts_setup(self):
         self.run_entry("fresh")
