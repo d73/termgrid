@@ -1,11 +1,26 @@
 """A kernel-released lock prevents concurrent servers from replacing control state."""
 
+import json
 import msvcrt
 import os
 
 
+class InstanceBusy(RuntimeError):
+    pass
+
+
+def lock_owner(path):
+    try:
+        with path.open("rb") as stream:
+            stream.seek(1)
+            owner = json.loads(stream.read(8192))
+            return owner if isinstance(owner, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 class InstanceLock:
-    def __init__(self, path):
+    def __init__(self, path, owner=None, *, record_owner=True):
         self.file = open(path, "a+b")  # noqa: SIM115 -- lock must remain open for the instance lifetime
         try:
             if self.file.seek(0, 2) == 0:
@@ -20,14 +35,19 @@ class InstanceLock:
             except (OSError, UnicodeError):
                 owner = ''
             self.file.close()
-            detail = f" (last recorded PID {owner}; may be stale, verify before taking action)" if owner.isdecimal() else " (owner PID unavailable)"
-            raise RuntimeError("Another termgrid instance is starting or running" + detail) from None
+            detail = (
+                f" (last recorded PID {owner}; may be stale, verify before taking action)"
+                if owner.isdecimal() else " (owner PID unavailable)"
+            )
+            raise InstanceBusy("Another termgrid instance is starting or running" + detail) from None
         # Advisory only: the kernel lock, not this PID, determines ownership.
         try:
-            self.file.seek(1)
-            self.file.truncate()
-            self.file.write(str(os.getpid()).encode('ascii'))
-            self.file.flush()
+            if record_owner:
+                payload = str(os.getpid()) if owner is None else json.dumps({"pid": os.getpid(), **owner})
+                self.file.seek(1)
+                self.file.truncate()
+                self.file.write(payload.encode("utf-8"))
+                self.file.flush()
         except OSError:
             self.close()
             raise
@@ -40,3 +60,14 @@ class InstanceLock:
             finally:
                 self.file.close()
                 self.file = None
+
+
+def locked(path):
+    if not path.is_file():
+        return False
+    try:
+        probe = InstanceLock(path, record_owner=False)
+    except InstanceBusy:
+        return True
+    probe.close()
+    return False

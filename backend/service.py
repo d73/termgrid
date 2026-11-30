@@ -7,7 +7,7 @@ import logging
 import os
 import re
 import secrets
-import tempfile
+import time
 from contextlib import asynccontextmanager
 from graphlib import TopologicalSorter
 from pathlib import Path
@@ -19,19 +19,19 @@ from fastapi.staticfiles import StaticFiles
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import Diagnostics
+from backend.instance import START_TIMEOUT, Profile, control_files
+from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
-from backend.paths import app_root, bundled_config_path, configured_profile
-from backend.config_defaults import configured_port, load_defaults, resolve_app_path
+from backend.paths import app_root, configured_layout_path, profile_data_dir
+from backend.ports import claim_port
+from backend.state_io import write_text
 from backend.tickets import Tickets
 
 ROOT = app_root()
-DEFAULTS = load_defaults()
-PROFILE = configured_profile()
-DEFAULT_PROFILE = DEFAULTS['profiles'].get(PROFILE, DEFAULTS['profiles']['generic'])
-DATA = Path(os.environ.get("TERMGRID_DATA_DIR") or resolve_app_path(DEFAULT_PROFILE['data_dir'], ROOT)).resolve()
+DATA = profile_data_dir(ROOT, "default")
 WEB = Path(os.environ.get("TERMGRID_STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
-PORT = configured_port()
+PORT = None
 TOKEN = secrets.token_urlsafe(32)
 INSTANCE_ID = secrets.token_hex(16)
 TICKETS = Tickets()
@@ -41,10 +41,6 @@ PANES = {}
 SHUTDOWN = None
 CONTROL_TOKEN = None
 LAYOUT = None
-
-
-def configured_layout_path():
-    return Path(os.environ.get("TERMGRID_INSTANCE_CONFIG") or bundled_config_path(ROOT, PROFILE)).resolve()
 
 
 def layout_runtime():
@@ -265,7 +261,9 @@ async def guard(request, call_next):
 
 @app.get("/api/control/status")
 async def control_status():
-    return {"service": "termgrid", "managed": SHUTDOWN is not None, "instanceId": INSTANCE_ID}
+    selected = getattr(app.state, "selected_layout", None)
+    return {"service": "termgrid", "managed": SHUTDOWN is not None, "instanceId": INSTANCE_ID,
+            "port": PORT, "layoutPath": str(selected.path) if selected else None}
 
 
 @app.post("/api/diagnostics")
@@ -369,7 +367,7 @@ async def bootstrap():
     catalog = runtime.config.catalog.metadata
     return {
         "settings": runtime.settings(),
-        "settingsDefaults": DEFAULTS["settings"],
+        "settingsDefaults": runtime.config._defaults["settings"],
         "profile": runtime.config.profile,
         "catalog": catalog,
         "catalogName": runtime.catalog_path.name,
@@ -757,69 +755,71 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
 
 
 def main():
-    import socket
     import sys
 
     import uvicorn
 
-    from backend.instance_lock import InstanceLock
-    from backend.paths import DATA_LOCK_NAME
-
-    global SHUTDOWN, CONTROL_TOKEN
+    global DATA, PORT, SHUTDOWN, CONTROL_TOKEN
     selected = LayoutRuntime(configured_layout_path(), ROOT)
-    if selected.config.port != PORT or selected.config.data_dir != DATA:
-        raise RuntimeError(f"Port or data directory changed after selecting {selected.path}; launch it again.")
+    profile = Profile(ROOT, selected.path, selected.config.profile)
+    DATA = profile.data
+    defaults = selected.config._defaults
     DATA.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None or sys.stderr is None:
         stream = (DATA / "termgrid.log").open("a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = stream
     if not (WEB / "index.html").is_file():
         raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
-    # Windows Proactor can fail to detach a reset socket, leaving wait_closed()
-    # stuck forever. TermGrid does not use asyncio subprocesses; the selector
-    # loop avoids that broken transport. Bound the drain as a further safeguard.
-    server = uvicorn.Server(uvicorn.Config(
-        app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False,
-        loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
-        timeout_graceful_shutdown=5,
-    ))
-
-    def SHUTDOWN():
-        return setattr(server, "should_exit", True)
-
-    CONTROL_TOKEN = secrets.token_urlsafe(32)
-    control_path = DATA / f".termgrid-control-{PORT}.json"
-    owns_control_file = False
-    temporary = None
-    lock = InstanceLock(DATA / DATA_LOCK_NAME)
+    preferred = os.environ.pop("TERMGRID_RESTART_PORT", "")
+    preferred = int(preferred) if re.fullmatch(r"[0-9]{1,5}", preferred) else None
+    deadline = time.monotonic() + START_TIMEOUT
+    while True:
+        try:
+            lock = InstanceLock(profile.lock, {"layoutPath": str(selected.path), "instanceId": INSTANCE_ID})
+        except InstanceBusy:
+            current = profile.find(deadline=deadline)
+            if current is not None:
+                print(f"TermGrid profile {profile.name!r} is already running on port {current.port}.")
+                return
+        else:
+            break
+    control_path = None
     try:
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                probe.bind(("127.0.0.1", PORT))
-        except OSError as exc:
-            raise RuntimeError(f"Port {PORT} is already in use; no process was stopped") from exc
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA, delete=False) as file:
-            temporary = file.name
-            json.dump({"token": CONTROL_TOKEN, "layoutPath": str(selected.path), "instanceId": INSTANCE_ID}, file)
-        os.replace(temporary, control_path)
-        owns_control_file = True
-        app.state.selected_layout = selected
-        server.run()
-        if not server.started:
-            raise RuntimeError(f"TermGrid server failed to start on port {PORT}")
+        profile.reject_legacy_generic()
+        for stale in control_files(DATA):
+            stale.unlink(missing_ok=True)
+        with claim_port(
+            profile.name, selected.path, fixed=selected.config.port,
+            minimum=defaults["min_port"], maximum=defaults["max_port"], preferred=preferred,
+        ) as endpoint:
+            PORT = endpoint.getsockname()[1]
+            # Windows Proactor can fail to detach a reset socket. Keep the bounded Selector shutdown.
+            server = uvicorn.Server(uvicorn.Config(
+                app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False,
+                loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
+                timeout_graceful_shutdown=5,
+            ))
+
+            def shut_down():
+                server.should_exit = True
+
+            SHUTDOWN = shut_down
+            CONTROL_TOKEN = secrets.token_urlsafe(32)
+            control_path = DATA / f".termgrid-control-{PORT}.json"
+            write_text(control_path, json.dumps({"token": CONTROL_TOKEN, "layoutPath": str(selected.path),
+                                                 "instanceId": INSTANCE_ID, "port": PORT}))
+            app.state.selected_layout = selected
+            server.run(sockets=[endpoint])
+            if not server.started:
+                raise RuntimeError(f"TermGrid server failed to start on port {PORT}")
     finally:
-        if temporary and os.path.exists(temporary):
-            os.unlink(temporary)
         try:
-            if owns_control_file and json.loads(control_path.read_text(encoding="utf-8")).get("token") == CONTROL_TOKEN:
-                control_path.unlink()
-        except (OSError, ValueError):
-            pass
-        app.state.selected_layout = None
-        lock.close()
-        CONTROL_TOKEN = None
+            if control_path is not None:
+                control_path.unlink(missing_ok=True)
+        finally:
+            app.state.selected_layout = None
+            SHUTDOWN = CONTROL_TOKEN = PORT = None
+            lock.close()
 
 
 if __name__ == "__main__":
