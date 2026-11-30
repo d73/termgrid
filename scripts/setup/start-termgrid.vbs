@@ -1,5 +1,5 @@
 Option Explicit
-Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, legacyMarker, entry, candidate
+Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, entry, candidate
 Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logPath, offset
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
@@ -12,16 +12,9 @@ If env("TERMGRID_PYTHONW") <> "" Then
     pythonw = env("TERMGRID_PYTHONW")
 End If
 marker = fs.BuildPath(dataDir, ".termgrid-setup-pending")
-legacyMarker = fs.BuildPath(root, ".termgrid-setup-pending")
-needsSetup = Not fs.FileExists(pythonw) Or fs.FileExists(marker) Or fs.FileExists(legacyMarker)
+needsSetup = Not fs.FileExists(pythonw) Or fs.FileExists(marker)
 If needsSetup Then
     bootstrap = env("TERMGRID_SETUP_PYTHONW")
-    If bootstrap = "" Then
-        candidate = fs.BuildPath(root, ".venv\Scripts\pythonw.exe")
-        If fs.FileExists(candidate) Then
-            If SupportsSetup(candidate, "") Then bootstrap = candidate
-        End If
-    End If
     If bootstrap = "" Then
         For Each candidateName In Array("pythonw.exe", "pyw.exe")
             If candidateName = "pyw.exe" Then pythonOptions = " -3"
