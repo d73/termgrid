@@ -1,8 +1,7 @@
 /* Shared application surfaces and controls, following the approved mockup. */
 @font-face { font-family: Maven; src: url('/static/assets/fonts/MavenPro-VariableFont_wght.ttf'); }
-@font-face { font-family: DIN; src: url('/static/assets/fonts/din-2014.otf'); }
-:root { color-scheme: light; --bg:#f4f6fa; --surface:#fff; --control:#eef1f7; --border:#d8dfeb; --text:#231f20; --muted:#5f6670; --accent:#5264c8; --ok:#16813a; --danger:#b91c1c; --terminal:#fff; --scrim:#0f172a88; }
-[data-theme=night] { color-scheme: dark; --bg:#111827; --surface:#1d293b; --control:#27364c; --border:#34435a; --text:#f3f5f8; --muted:#9fb0c8; --accent:#aab8ff; --ok:#4ade80; --danger:#f87171; --terminal:#0b1220; --scrim:#070b14bb; }
+:root { color-scheme: light; --bg:#f4f6fa; --surface:#fff; --control:#eef1f7; --border:#d8dfeb; --text:#231f20; --muted:#5f6670; --accent:#5264c8; --ok:#16813a; --danger:#b91c1c; --scrim:#0f172a88; }
+[data-theme=night] { color-scheme: dark; --bg:#111827; --surface:#1d293b; --control:#27364c; --border:#34435a; --text:#f3f5f8; --muted:#9fb0c8; --accent:#aab8ff; --ok:#4ade80; --danger:#f87171; --scrim:#070b14bb; }
 * { box-sizing:border-box; }
 body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:15px Maven,'Segoe UI',sans-serif; }
 button,input,select { font:inherit; color:inherit; }
@@ -33,7 +32,6 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .grid[hidden] { display:none; }
 .tile { min-width:0; min-height:0; display:flex; flex-direction:column; position:relative; background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
 .tile.maximized { position:fixed; z-index:10; inset:52px 10px 10px; }
-.tile.dragging { opacity:.65; }
 .tile.origin-placeholder { opacity:.4; border:2px dashed var(--accent); }
 .tile.swap-target { outline:3px solid var(--accent); outline-offset:-3px; }
 .tile.swap-target::after { content:'⇄'; display:grid; place-items:center; position:absolute; inset:0; z-index:5; background:#5264c833; color:white; font-size:32px; pointer-events:none; }
@@ -80,9 +78,6 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .restart-confirm .dialog-actions .icon-button { padding:0; flex:none; }
 .dialog-actions[hidden] { display:none; }
 .dialog button,.dialog select,.dialog input { padding:7px 12px; background:var(--control); border:1px solid var(--border); border-radius:7px; }
-.workspace-name-row { display:flex; align-items:center; gap:8px; }
-.workspace-name-row input { min-width:0; flex:1; }
-.dialog .workspace-name-row .icon-button { padding:0; flex:none; }
 .empty-state { grid-column:1 / -1; grid-row:1 / 13; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--muted); }
 .empty-state h2 { color:var(--text); margin:0; }
 .empty-state p { margin:8px 0 20px; text-align:center; }

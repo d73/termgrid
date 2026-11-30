@@ -582,66 +582,6 @@ function confirmRestart(pane) {
   dialog.showModal();
 }
 
-function promptName(title, initial, action) {
-  dialog.querySelector('.dialog-title').textContent = title;
-  const body = dialog.querySelector('.dialog-body');
-  body.replaceChildren();
-  const input = document.createElement('input');
-  input.setAttribute('aria-label', title);
-  input.value = initial;
-  input.maxLength = 40;
-  const actions = dialog.querySelector('.dialog-actions');
-  actions.hidden = true;
-  const row = document.createElement('div');
-  row.className = 'workspace-name-row';
-  const confirm = document.createElement('button');
-  confirm.type = 'submit'; confirm.value = 'confirm'; confirm.className = 'icon-button primary-action';
-  confirm.setAttribute('aria-label', 'Add workspace'); confirm.title = 'Add workspace';
-  confirm.append(svgIcon('check'));
-  const cancel = document.createElement('button');
-  cancel.type = 'submit'; cancel.value = 'cancel'; cancel.formNoValidate = true; cancel.className = 'icon-button';
-  cancel.setAttribute('aria-label', 'Cancel'); cancel.title = 'Cancel';
-  cancel.append(svgIcon('close'));
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.isComposing) {
-      event.preventDefault();
-      dialog.querySelector('form').requestSubmit(confirm);
-    }
-  });
-  row.append(input, cancel, confirm);
-  body.append(row);
-  dialog.returnValue = '';
-  dialog.addEventListener('close', () => {
-    actions.hidden = false;
-    if (dialog.returnValue === 'confirm' && input.value.trim()) action(input.value.trim());
-  }, { once: true });
-  dialog.showModal();
-}
-
-function promptNumber(title, initial, minimum, maximum, action) {
-  dialog.querySelector('.dialog-title').textContent = title;
-  const body = dialog.querySelector('.dialog-body');
-  body.replaceChildren();
-  const input = document.createElement('input');
-  input.type = 'number';
-  input.min = String(minimum);
-  input.max = String(maximum);
-  input.value = String(initial);
-  input.setAttribute('aria-label', title);
-  body.append(input);
-  dialog.returnValue = '';
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue !== 'confirm') return;
-    const value = Number(input.value);
-    if (!Number.isInteger(value) || value < minimum || value > maximum) {
-      showNotice(`Enter a whole number from ${minimum} to ${maximum}.`);
-      return;
-    }
-    action(value);
-  }, { once: true });
-  dialog.showModal();
-}
-
 function changeRect(id, next) {
   workspace().layout = place(workspace().layout, id, next);
   renderPositions();
