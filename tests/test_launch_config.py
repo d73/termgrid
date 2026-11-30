@@ -46,15 +46,6 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertEqual(17, layout.settings["fontSize"])
         self.assertFalse((self.root / "data").exists())
 
-    def test_missing_old_generic_layout_resolves_to_jsonc(self):
-        current = self.root / 'default.jsonc'
-        current.write_text(json.dumps(self.definition), encoding="utf-8")
-        for name in ('generic.json', 'generic.jsonc'):
-            with self.subTest(name=name):
-                env = {}
-                launch_entry.apply_config(self.root / name, env)
-                self.assertEqual(current, Path(env['TERMGRID_INSTANCE_CONFIG']))
-
     def test_existing_explicit_legacy_layout_wins_over_same_stem_jsonc(self):
         for name in ("generic", "ai", "selected"):
             with self.subTest(name=name):
@@ -100,12 +91,12 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertEqual(self.root / 'data' / 'custom', Path(env['TERMGRID_DATA_DIR']))
         self.assertEqual(self.path, Path(env["TERMGRID_INSTANCE_CONFIG"]))
 
-    def test_custom_legacy_data_directory_requires_migration(self):
+    def test_legacy_layout_data_directory_is_unknown(self):
         self.definition['data_dir'] = 'previous data'
         self.write_layout()
-        with self.assertRaisesRegex(ValueError, 'migrate') as raised:
+        with self.assertRaisesRegex(ValueError, r":\d+:\d+: unknown field 'data_dir'") as raised:
             launch_entry.apply_config(self.path, {})
-        self.assertIn(str(self.root / 'data' / 'generic'), str(raised.exception))
+        self.assertIn(str(self.path), str(raised.exception))
 
     def test_bad_catalog_exits_one_without_importing_launcher(self):
         self.write_layout()

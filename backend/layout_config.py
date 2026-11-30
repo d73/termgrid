@@ -11,9 +11,9 @@ from sys import float_info
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
-from backend.config_defaults import load_defaults_document, resolve_app_path
+from backend.config_defaults import load_defaults_document
 from backend.jsonc import Document, Node, child, identity, patch
-from backend.jsonc import LayoutConfigError as LayoutConfigError
+from backend.jsonc import LayoutConfigError as LayoutConfigError  # noqa: PLC0414 - public re-export
 from backend.paths import app_root, profile_data_dir, static_root
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
@@ -24,6 +24,7 @@ TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
 RECIPE_FIELDS = BOOLEANS | TEXT | {
     "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
 }
+CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,29 @@ class Field:
         if "\0" in value or (not multiline and any(ord(char) < 32 for char in value)):
             raise self.error("text contains a control character")
         return value
+
+
+@dataclass(frozen=True)
+class ExtendedRecipe(Field):
+    overrides: dict
+
+    def members(self):
+        return super().members() | self.overrides
+
+
+def section_members(fields, section):
+    return fields[section].members() if section in fields else {}
+
+
+def variable_references(value):
+    if isinstance(value, str):
+        yield from VARIABLE.findall(value)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from variable_references(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from variable_references(item)
 
 
 def check_keys(fields, allowed):
@@ -154,28 +178,128 @@ def serialize_layout(config, updated_raw):
     return source
 
 
+def select_catalog_entries(section, selection, stock, local):
+    recipe_section = section in {"pane_templates", "template_types"}
+    if recipe_section and isinstance(selection.value, dict):
+        names = selection.members().items()
+        with_overrides = True
+    else:
+        if recipe_section and not isinstance(selection.value, list):
+            raise selection.error("expected an array or an object")
+        names = ((item.text(allow_empty=True), item) for item in selection.elements())
+        with_overrides = False
+
+    selected = {}
+    for name, location in names:
+        if name in selected:
+            raise location.error(f"duplicate name {name!r} in extends.{section}")
+        if name not in stock:
+            raise location.error(f"extends.{section}: {name!r} is not defined in config/default.jsonc")
+        entry = stock[name]
+        if with_overrides:
+            if name in local:
+                raise location.error(f"{name!r} is both overridden in extends and defined locally")
+            overrides = location.members()
+            if "template_type" in overrides:
+                raise overrides["template_type"].error("template_type cannot be overridden in extends")
+            check_keys(overrides, RECIPE_FIELDS)
+            entry = ExtendedRecipe(entry.document, entry.node, overrides)
+        selected[name] = local.get(name, entry)
+    return selected
+
+
+def resolve_catalog_extends(extends, stock_document, variables, types, recipes, services):
+    selections = extends.members()
+    for section, location in selections.items():
+        if section not in CATALOG_SECTIONS:
+            raise location.error(f"unknown extends section {section!r}")
+    stock_fields = Field(stock_document, stock_document.root).members()
+    if "extends" in stock_fields:
+        raise stock_fields["extends"].error("extends is not allowed in config/default.jsonc")
+    stock = {section: section_members(stock_fields, section) for section in CATALOG_SECTIONS}
+    local = dict(zip(CATALOG_SECTIONS, (variables, types, recipes, services)))
+    selected = {section: select_catalog_entries(section, item, stock[section], local[section])
+                for section, item in selections.items()}
+    variables = selected.get("variables", {}) | variables
+    types = selected.get("template_types", {}) | types
+
+    # Walk selected entries and their dependencies without exposing additional pane templates.
+    pending_recipes = list(selected.get("pane_templates", {}).values())
+    pending_types = list(selected.get("template_types", {}))
+    pending_variables = list(selected.get("variables", {}))
+    for service in selected.get("services", {}).values():
+        pending_variables.extend(variable_references(service.value))
+
+    visited_types = set()
+    while pending_recipes or pending_types:
+        if pending_recipes:
+            recipe = pending_recipes.pop()
+        else:
+            name = pending_types.pop()
+            if name in visited_types:
+                continue
+            visited_types.add(name)
+            if name not in types:
+                if name not in stock["template_types"]:
+                    continue  # The existing recipe validator reports the unresolved reference.
+                types[name] = stock["template_types"][name]
+            recipe = types[name]
+        for key, location in recipe.members().items():
+            if key == "template_type":
+                pending_types.append(location.text())
+            elif key not in {"startupCommand", "badge", "requiresServices"}:
+                pending_variables.extend(variable_references(location.value))
+
+    visited_variables = {"APP", "name"}
+    while pending_variables:
+        name = pending_variables.pop()
+        if name in visited_variables:
+            continue
+        visited_variables.add(name)
+        if name not in variables:
+            if name not in stock["variables"]:
+                continue
+            variables[name] = stock["variables"][name]
+        pending_variables.extend(variable_references(variables[name].value))
+
+    return variables, types, selected.get("pane_templates", {}) | recipes, selected.get("services", {}) | services
+
+
 class Catalog:
-    def __init__(self, path, root, environ, *, defaults_document=None):
+    def __init__(self, path, root, environ, *, defaults_document=None, stock_document=None):
         document = defaults_document if defaults_document is not None else Document(path)
         self.path, self.source, self.root, self.environ = document.path, document.source, root, environ
         self.location = Field(document, document.root)
         fields = self.location.members()
-        allowed = {"variables", "template_types", "pane_templates", "services"}
+        allowed = set(CATALOG_SECTIONS)
+        extends = fields.get("extends")
         if defaults_document is not None:
             allowed.update(("settings", "min_port", "max_port"))
+        else:
+            allowed.add("extends")
+        if extends is not None and (defaults_document is not None
+                                    or self.path.resolve() == (Path(root) / "config" / "default.jsonc").resolve()):
+            raise extends.error("extends is not allowed in config/default.jsonc")
         check_keys(fields, allowed)
-        self.variables = fields["variables"].members() if "variables" in fields else {}
-        self.types = fields["template_types"].members() if "template_types" in fields else {}
+        self.variables = section_members(fields, "variables")
+        self.types = section_members(fields, "template_types")
         recipes_location = fields.get("pane_templates")
-        if recipes_location is None and defaults_document is None:
+        if recipes_location is None and defaults_document is None and extends is None:
             raise self.location.error("missing required field 'pane_templates'")
-        recipes = recipes_location.members() if recipes_location is not None else {}
+        recipes = section_members(fields, "pane_templates")
+        if extends is not None:
+            services = section_members(fields, "services")
+            self.variables, self.types, recipes, services = resolve_catalog_extends(
+                extends, stock_document or load_defaults_document(root), self.variables, self.types, recipes, services,
+            )
         self._bindings = {}
         for name, location in self.variables.items():
             if name in {"APP", "name"} or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
                 raise location.error(f"invalid or reserved variable name {name!r}")
             self.variable(name, location, None, ())
-        self._services = self.resolve_services(fields["services"]) if "services" in fields else {}
+        if extends is None:
+            services = section_members(fields, "services")
+        self._services = self.resolve_services(services)
         self._types = {name: self.inherit(location, (name,)) for name, location in self.types.items()}
         self._recipes = {name: self.inherit(location, ()) for name, location in recipes.items()}
         for name, recipe in self._recipes.items():
@@ -230,9 +354,9 @@ class Catalog:
             raise parent.error(f"circular template type: {' → '.join((*stack, name))}")
         return self.inherit(self.types[name], (*stack, name)) | fields
 
-    def resolve_services(self, location):
+    def resolve_services(self, entries):
         services = {}
-        for name, service in location.members().items():
+        for name, service in entries.items():
             if not ID.fullmatch(name):
                 raise service.error(f"invalid service name {name!r}")
             fields = service.members()
@@ -541,36 +665,27 @@ def layout_profile(path, fields, location):
     return profile
 
 
-def selected_layout_path(path, root):
-    path = Path(path).resolve()
-    default = root / "default.jsonc"
-    if path in (root / "generic.json", root / "generic.jsonc") and not path.exists() and default.is_file():
-        return default.resolve()
-    return path
-
-
 def load_layout_identity(path, *, root=None):
     """Read the selected layout and profile for instance lookup without loading recipes."""
-    root = Path(root).resolve() if root is not None else app_root()
-    path = selected_layout_path(path, root)
+    path = Path(path).resolve()
     document = Document(path)
     location = Field(document, document.root)
     return path, layout_profile(path, location.members(), location)
 
 
 def load_selected_catalog(fields, location, override, root, environ, defaults_document):
-    if "template_file" in fields and "templates" in fields:
-        raise fields["template_file"].error("use 'template_file' or the legacy 'templates' field, not both")
-    selector_name = "template_file" if "template_file" in fields else "templates"
-    selector = fields.get(selector_name)
+    selector = fields.get("template_file")
     if selector is None and override is None:
         document = defaults_document or load_defaults_document(root)
         return Catalog(document.path, root, environ, defaults_document=document)
     path = override or resolve_path(selector.text(), location.document.path.parent)
     try:
-        return Catalog(path, root, environ)
+        if defaults_document is not None and "extends" in defaults_document.root.children:
+            stock = Field(defaults_document, defaults_document.root)
+            raise stock.at("extends").error("extends is not allowed in config/default.jsonc")
+        return Catalog(path, root, environ, stock_document=defaults_document)
     except LayoutConfigError as exc:
-        field_name = f"{selector_name!r} field" if selector is not None else "catalog override"
+        field_name = "'template_file' field" if selector is not None else "catalog override"
         if isinstance(exc.__cause__, (OSError, UnicodeError)):
             raise (selector or location).error(f"cannot read template catalog {path} from {field_name}:\n"
                                                f"{exc.message}") from exc
@@ -584,7 +699,7 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None):
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
-    path = selected_layout_path(layout_path, root)
+    path = Path(layout_path).resolve()
     environ = dict(os.environ if environ is None else environ)
     if os.name == "nt":
         environ = {key.upper(): value for key, value in environ.items()}
@@ -592,7 +707,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     location = Field(document, document.root)
     fields = location.members()
     check_keys(fields, {
-        "profile", "port", "data_dir", "template_file", "templates", "workspaces", "settings", "activeWorkspace",
+        "profile", "port", "template_file", "workspaces", "settings", "activeWorkspace",
         "keep_running_without_browser",
     })
     override = Path(catalog_path).resolve() if catalog_path is not None else None
@@ -612,11 +727,6 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         data_dir = profile_data_dir(root, profile)
     except ValueError as exc:
         raise fields.get("profile", location).error(str(exc)) from exc
-    if "data_dir" in fields:
-        previous = resolve_path(resolve_app_path(fields["data_dir"].text(), root), path.parent)
-        if previous != data_dir:
-            raise fields["data_dir"].error(f"profile {profile!r} now stores data at {data_dir}. "
-                                           "Stop the old instance and migrate its data before starting this layout.")
     keep_running = fields["keep_running_without_browser"].value if "keep_running_without_browser" in fields else False
     if type(keep_running) is not bool:
         raise fields["keep_running_without_browser"].error("keep_running_without_browser must be a boolean")
