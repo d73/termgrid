@@ -30,6 +30,15 @@ the selected layout. Logs and the Chrome user-data directory live beneath that
 profile's data directory. TermGrid checks the selected layout and the
 instance's private control token before stopping it.
 
+Browser performance diagnostics are stored locally in `diagnostics.jsonl` in
+the selected profile's effective data directory. If the layout sets `data_dir`
+or the service uses a `TERMGRID_DATA_DIR` override, look in that directory
+instead. TermGrid keeps the current log and one previous copy
+(`diagnostics.jsonl.1`), up to 256 KiB each. Entries include the browser and
+server UTC timestamps, a random page-load ID, a pane count, renderer or
+long-task details, and the local app version when available. Diagnostics
+contain no terminal output or user commands and are never uploaded.
+
 ### Exact pane recovery
 
 TermGrid exports `TERMGRID_INSTANCE_ID`, `TERMGRID_PANE_ID`, and
