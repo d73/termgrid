@@ -8,6 +8,7 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 root = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
@@ -85,6 +86,7 @@ if not desktop:
     raise ctypes.WinError(ctypes.get_last_error())
 pi = PROCESS_INFORMATION()
 try:
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     os.environ["TERMGRID_TEST_DESKTOP"] = name
     os.environ["TERMGRID_TEST_REPORT"] = str(report)
     os.environ["TERMGRID_TEST_CONPTY"] = "1"

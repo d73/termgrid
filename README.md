@@ -62,7 +62,7 @@ The pane stays in the layout. The outcome is `stopped` or `already_exited`.
 A mismatched target returns HTTP 409. A stop that times out returns HTTP 504.
 Allow at least 15 seconds for the stop request. Keep the control token private.
 
-A source checkout creates a private `.venv` on first launch. It searches PATH
+A source checkout creates a private `data/.venv` on first launch. It searches PATH
 for Python 3.12 or newer, or uses the explicit `TERMGRID_SETUP_PYTHONW` path.
 Setup installs the pinned dependencies and writes progress to `data/setup.log`.
 The normal launcher opens a standalone Chrome app window and accepts
@@ -137,12 +137,21 @@ remaining server-catalog gap are in `docs/ERRORS.md`.
 Run these commands from the checkout root.
 
 - Run browser JavaScript unit tests with `npm --prefix tests test`.
-- Install the test-only HTTP client with `python -m pip install httpx2`, then
-  run non-ConPTY Python unit tests with `python -m unittest discover -s tests`.
 - Check Python lint with `ruff check --config tooling/python/pyproject.toml .`.
+  Ruff stores its cache under the ignored `data/.ruff_cache` directory.
+
+To install the test-only HTTP client and run the non-ConPTY Python unit tests,
+use PowerShell from the checkout root after setup creates `data/.venv`. Set
+`PYTHONDONTWRITEBYTECODE` for the test process and its Python children.
+
+```powershell
+$env:PYTHONDONTWRITEBYTECODE = '1'
+.\data\.venv\Scripts\python.exe -m pip install httpx2
+.\data\.venv\Scripts\python.exe -m unittest discover -s tests
+```
 
 For the opt-in Windows ConPTY and launcher suite, run
-`.venv\Scripts\python.exe tests\run_isolated.py` from an existing terminal or hidden process. It creates a
+`.\data\.venv\Scripts\python.exe tests\run_isolated.py` from an existing terminal or hidden process. It creates a
 never-switched Windows desktop and verifies that the test child is on that desktop
 before launching any test panes. The suite uses disposable data in the workspace's
 `Temp` directory and a spare loopback port. Set `TERMGRID_TEST_TEMP` to use a different
