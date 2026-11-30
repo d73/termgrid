@@ -6,6 +6,7 @@ import { place, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled,
 import { paneBadge, paneChoiceIndex, paneChoices, suggestPaneName } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
 import { installSelectionCopy } from './selection-copy.js';
+import { pasteFromClipboard } from './clipboard-paste.js';
 import { preferences, validatePreferences } from './settings-preferences.js';
 import { startBrowserDiagnostics } from './browser-diagnostics.js';
 
@@ -448,8 +449,10 @@ function setupTerminal(pane, element) {
     if (state.settings.rightClick !== 'paste') return;
     event.preventDefault();
     if (term.options.disableStdin) return;
-    if (!navigator.clipboard?.readText) { showNotice('Clipboard read unavailable. Use Ctrl+V or allow clipboard access. (E_CLIPBOARD)'); return; }
-    navigator.clipboard.readText().then(pasteText, () => showNotice('Could not read the clipboard. Use Ctrl+V or allow clipboard access. (E_CLIPBOARD)'));
+    const generation = entry.generation;
+    pasteFromClipboard(term, text => {
+      if (entry.generation === generation) pasteText(text);
+    }, showNotice);
   }, true);
   installSelectionCopy(term, element, () => state.settings.copyOnSelection === true, showNotice);
   let renderer = 'dom';
