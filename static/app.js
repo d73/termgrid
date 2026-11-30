@@ -660,33 +660,70 @@ async function paneAction(pane, action) {
   render();
 }
 
+function pixels(value) {
+  const first = value.split(/\s+/, 1)[0];
+  return first.endsWith('px') ? Number(first.slice(0, -2)) : NaN;
+}
+
+function measureGrid() {
+  const bounds = grid.getBoundingClientRect();
+  if (bounds.width <= 0 || bounds.height <= 0) return null;
+  const style = getComputedStyle(grid);
+  const paddingLeft = pixels(style.paddingLeft);
+  const paddingTop = pixels(style.paddingTop);
+  if (!(grid.clientWidth > paddingLeft + pixels(style.paddingRight)) ||
+      !(grid.clientHeight > paddingTop + pixels(style.paddingBottom))) return null;
+  // The template properties report the used track sizes, including implicit rows.
+  // gridAutoRows can still contain the unresolved max(...) expression.
+  const column = pixels(style.gridTemplateColumns);
+  const row = pixels(style.gridTemplateRows);
+  const stepX = column + pixels(style.columnGap);
+  const stepY = row + pixels(style.rowGap);
+  if (![column, row, stepX, stepY].every(length => Number.isFinite(length) && length > 0)) return null;
+  return {
+    bounds, stepX, stepY,
+    left: bounds.left + grid.clientLeft + paddingLeft - grid.scrollLeft,
+    top: bounds.top + grid.clientTop + paddingTop - grid.scrollTop,
+  };
+}
+
+function integerRect(rect) {
+  return rect && [rect.x, rect.y, rect.w, rect.h].every(Number.isInteger);
+}
+
 function pointerResize(event, id, direction) {
   event.preventDefault();
   event.stopPropagation();
-  const origin = { ...workspace().layout[id] };
-  const width = (grid.clientWidth - 20 + 8) / 12;
+  const origin = workspace().layout[id];
   const startX = event.clientX;
   const startY = event.clientY;
+  if (!integerRect(origin) || ![startX, startY].every(Number.isFinite) || !measureGrid()) return;
   dragging = id;
   const move = moveEvent => {
-    const dx = Math.round((moveEvent.clientX - startX) / width);
-    const style = getComputedStyle(grid);
-    const dy = Math.round((moveEvent.clientY - startY) / (parseFloat(style.gridAutoRows) + parseFloat(style.rowGap)));
+    const geometry = measureGrid();
+    if (!geometry || ![moveEvent.clientX, moveEvent.clientY].every(Number.isFinite)) return;
+    const dx = Math.round((moveEvent.clientX - startX) / geometry.stepX);
+    const dy = Math.round((moveEvent.clientY - startY) / geometry.stepY);
     const next = { ...origin };
     if (direction.includes('e')) next.w += dx;
     if (direction.includes('s')) next.h += dy;
     if (direction.includes('w')) { next.x += dx; next.w -= dx; }
     if (direction.includes('n')) { next.y += dy; next.h -= dy; }
-    changeRect(id, next);
+    if (integerRect(next)) changeRect(id, next);
   };
   const done = () => {
     window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', done);
+    window.removeEventListener('pointercancel', done);
+    window.removeEventListener('blur', done);
     dragging = null;
     flush(id);
     scheduleFit();
   };
   window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', done, { once: true });
+  window.addEventListener('pointerup', done);
+  window.addEventListener('pointercancel', done);
+  window.addEventListener('blur', done);
 }
 
 function pointerDrag(event, pane, tile, head) {
@@ -694,6 +731,7 @@ function pointerDrag(event, pane, tile, head) {
   event.preventDefault();
   head.focus({ preventScroll: true });
   const startX = event.clientX, startY = event.clientY;
+  if (![startX, startY].every(Number.isFinite)) return;
   const rect = tile.getBoundingClientRect();
   const offsetX = startX - rect.left, offsetY = startY - rect.top;
   let active = false, target = null, preview, pill;
@@ -703,6 +741,10 @@ function pointerDrag(event, pane, tile, head) {
   };
   const move = e => {
     if (!active && Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
+    clearTarget(); target = null;
+    if (![e.clientX, e.clientY].every(Number.isFinite)) return;
+    const geometry = measureGrid();
+    if (!geometry) return;
     if (!active) {
       active = true; dragging = pane.id; tile.classList.add('origin-placeholder');
       pill = document.createElement('div'); pill.className = 'drag-pill';
@@ -710,13 +752,12 @@ function pointerDrag(event, pane, tile, head) {
       document.body.append(pill);
     }
     pill.style.left = `${e.clientX + 12}px`; pill.style.top = `${e.clientY + 12}px`;
-    clearTarget(); target = null;
     const under = document.elementFromPoint(e.clientX, e.clientY);
     const tab = under?.closest('.tab[data-workspace-index]');
     if (tab && Number(tab.dataset.workspaceIndex) !== selected) {
       tab.classList.add('drop-target'); target = { type: 'tab', index: Number(tab.dataset.workspaceIndex) }; return;
     }
-    const bounds = grid.getBoundingClientRect();
+    const { bounds, left, top, stepX, stepY } = geometry;
     if (e.clientX < bounds.left || e.clientX > bounds.right || e.clientY < bounds.top || e.clientY > bounds.bottom) return;
     const distances = [['left', e.clientX - bounds.left], ['right', bounds.right - e.clientX],
       ['top', e.clientY - bounds.top], ['bottom', bounds.bottom - e.clientY]].sort((a, b) => a[1] - b[1]);
@@ -730,11 +771,11 @@ function pointerDrag(event, pane, tile, head) {
     if (other && other !== tile && workspace().layout[other.dataset.pane]) {
       other.classList.add('swap-target'); target = { type: 'swap', id: other.dataset.pane }; return;
     }
-    const style = getComputedStyle(grid), col = (grid.clientWidth - 20 + 8) / 12;
-    const row = parseFloat(style.gridAutoRows) + parseFloat(style.rowGap);
-    const proposed = clampViewport({ ...workspace().layout[pane.id],
-      x: Math.round((e.clientX - offsetX - bounds.left - 10) / col),
-      y: Math.round((e.clientY - offsetY - bounds.top - 8 + grid.scrollTop) / row) });
+    const next = { ...workspace().layout[pane.id],
+      x: Math.round((e.clientX - offsetX - left) / stepX),
+      y: Math.round((e.clientY - offsetY - top) / stepY) };
+    if (!integerRect(next)) return;
+    const proposed = clampViewport(next);
     target = { type: 'open', rect: proposed };
     preview = document.createElement('div'); preview.className = 'grid-preview';
     preview.style.gridColumn = `${proposed.x + 1} / span ${proposed.w}`;
@@ -747,7 +788,7 @@ function pointerDrag(event, pane, tile, head) {
     window.removeEventListener('blur', cancel);
     if (!active) return;
     clearTarget(); pill.remove(); tile.classList.remove('origin-placeholder');
-    if (e.type !== 'pointercancel' && e.type !== 'blur' && target) {
+    if (e.type !== 'pointercancel' && e.type !== 'blur' && target && measureGrid()) {
       if (target.type === 'tab') {
         const space = state.settings.workspaces[target.index];
         removePaneFromWorkspace(workspace(), pane.id);
