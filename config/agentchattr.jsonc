@@ -12,7 +12,7 @@
 
 {
   "extends": {
-    "pane_templates": ["cmd", "powershell", "other"]
+    "pane_templates": ["other", "cmd", "powershell"]
   },
   "variables": {
     "AGENTCHATTR_DIR": "${APP}/../agentchattr"
