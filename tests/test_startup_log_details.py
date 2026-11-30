@@ -6,14 +6,19 @@ from unittest.mock import patch, Mock
 
 from backend import control
 from backend.control import startup_log_details, startup_failure
+from backend.instance import Profile
 from backend.instance_lock import InstanceLock
+from tests._test_paths import TEMP
 
 
 class StartupDetailsTests(unittest.TestCase):
     def test_exited_and_timed_out_start_display_new_output(self):
         for exited in (True, False):
-            with self.subTest(exited=exited), tempfile.TemporaryDirectory() as directory:
-                path = Path(directory) / 'termgrid.log'
+            with self.subTest(exited=exited), tempfile.TemporaryDirectory(dir=TEMP) as directory:
+                root = Path(directory)
+                profile = Profile(root, root / 'default.jsonc', 'fixture')
+                profile.data.mkdir(parents=True)
+                path = profile.data / 'termgrid.log'
                 path.write_text('previous run\n')
                 child = Mock()
                 child.poll.return_value = 1 if exited else None
@@ -22,16 +27,15 @@ class StartupDetailsTests(unittest.TestCase):
                         stream.write(b'new failure\n')
                     return child
                 ticks = iter([0, 1, 21])
-                with (patch.object(control, 'data_root', return_value=Path(directory)),
-                      patch.object(control, 'app_root', return_value=Path(directory)),
-                      patch.object(control, 'listening', return_value=False),
-                      patch.object(control, 'control_request', return_value=False),
+                with (patch.object(control, 'app_root', return_value=root),
+                      patch.object(Profile, 'find', return_value=None),
+                      patch.object(Profile, 'reject_legacy_generic'),
                       patch.object(control.Path, 'is_file', return_value=True),
                       patch.object(control.subprocess, 'Popen', side_effect=launch),
                       patch.object(control.time, 'monotonic', side_effect=lambda: next(ticks)),
                       patch.object(control.time, 'sleep')):
                     with self.assertRaises(RuntimeError) as raised:
-                        control.start(8792)
+                        control.start_instance(profile)
                 self.assertIn('new failure', str(raised.exception))
                 self.assertNotIn('previous run', str(raised.exception))
                 if exited:

@@ -27,6 +27,7 @@ class ServiceSecurityTests(unittest.TestCase):
         old_data = service.DATA
         service.DATA = Path(temporary.name)
         self.addCleanup(setattr, service, "DATA", old_data)
+        self.enterContext(patch.object(service, 'PORT', 8791))
         layout = write_pane_layout(service.DATA, port=8791)
         self.enterContext(patch.dict("os.environ", {"TERMGRID_INSTANCE_CONFIG": str(layout)}))
         self.client = TestClient(service.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345))

@@ -4,7 +4,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -12,21 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
+    from .layout_fixture import RetryTemporaryDirectory
 else:
     from _test_paths import TEMP
-
-
-
-class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
-    def cleanup(self):
-        # The hidden helper can briefly retain a Windows directory handle after writing its marker.
-        for attempt in range(20):
-            try:
-                return super().cleanup()
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                time.sleep(0.1)
+    from layout_fixture import RetryTemporaryDirectory
 
 
 @unittest.skipUnless(os.name == "nt", "Windows launch scripts")

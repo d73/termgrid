@@ -3,6 +3,8 @@
 import json
 import shutil
 import sys
+import tempfile
+import time
 
 if __package__:
     from ._test_paths import ROOT
@@ -10,11 +12,24 @@ else:
     from _test_paths import ROOT
 
 
-def isolated_app(directory):
+class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
+    def cleanup(self):
+        # A detached service can hold its log briefly after releasing the profile lock.
+        for attempt in range(20):
+            try:
+                return super().cleanup()
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.1)
+
+
+def isolated_app(directory, *, source=ROOT):
     """Create an app root so subprocess profile data stays inside its fixture."""
     app = directory / 'app'
-    shutil.copytree(ROOT / 'backend', app / 'backend', ignore=shutil.ignore_patterns('__pycache__'))
-    shutil.copytree(ROOT / 'config', app / 'config')
+    shutil.copytree(source / 'backend', app / 'backend', ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copytree(source / 'config', app / 'config')
+    shutil.copytree(source / 'static', app / 'static')
     return app
 
 

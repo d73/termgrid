@@ -7,9 +7,10 @@ import tempfile
 import time
 import unittest
 import urllib.request
+
+from tests.layout_fixture import isolated_app
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
     from .layout_fixture import write_pane_layout
@@ -25,14 +26,14 @@ class BrowserPresenceTest(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         with tempfile.TemporaryDirectory(prefix="termgrid-presence-", dir=TEMP) as tmp:
+            app = isolated_app(Path(tmp))
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             base = f"http://127.0.0.1:{port}"
             layout = write_pane_layout(Path(tmp), port=port)
-            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port),
-                                "TERMGRID_INSTANCE_CONFIG": str(layout)}
-            server = subprocess.Popen([sys.executable, "-m", "backend.service"], cwd=ROOT, env=env,
+            env = os.environ | {"TERMGRID_INSTANCE_CONFIG": str(layout)}
+            server = subprocess.Popen([sys.executable, "-m", "backend.service"], cwd=app, env=env,
                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             try:

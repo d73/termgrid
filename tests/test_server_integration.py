@@ -4,6 +4,7 @@ import asyncio
 import ctypes
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -16,13 +17,12 @@ import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
-    from .layout_fixture import write_pane_layout
+    from .layout_fixture import isolated_app, write_pane_layout
 else:
     from _test_paths import TEMP
-    from layout_fixture import write_pane_layout
+    from layout_fixture import isolated_app, write_pane_layout
 
 SERVER_PYTHON = (
     str(Path(sys.executable).with_name("pythonw.exe"))
@@ -43,12 +43,13 @@ class ServerIntegrationTest(unittest.TestCase):
         # Reproduce the WinError 10054 in the user's log: on Windows, the
         # Proactor transport can fail before detaching from asyncio.Server.
         with tempfile.TemporaryDirectory(prefix='termgrid-reset-', dir=TEMP) as tmp:
-            data = Path(tmp)
+            app = isolated_app(Path(tmp))
+            data = app / 'data' / 'generic'
             with socket.socket() as listener:
                 listener.bind(('127.0.0.1', 0))
                 port = listener.getsockname()[1]
-            layout = write_pane_layout(data, port=port)
-            marker = data / 'reset-injected'
+            layout = write_pane_layout(Path(tmp), port=port)
+            marker = Path(tmp) / 'reset-injected'
             code = '''
 import os, socket
 from pathlib import Path
@@ -75,11 +76,10 @@ if os.environ['TERMGRID_FORCE_PROACTOR'] == '1':
 from backend.service import main
 main()
 '''
-            env = os.environ | {'TERMGRID_DATA_DIR': tmp, 'TERMGRID_PORT': str(port),
-                                'TERMGRID_PROFILE': 'generic', 'TERMGRID_INSTANCE_CONFIG': str(layout),
+            env = os.environ | {'TERMGRID_PORT': str(port), 'TERMGRID_INSTANCE_CONFIG': str(layout),
                                 'TERMGRID_RESET_MARKER': str(marker),
                                 'TERMGRID_FORCE_PROACTOR': '1' if force_proactor else '0'}
-            process = subprocess.Popen([SERVER_PYTHON, '-c', code], cwd=ROOT, env=env,
+            process = subprocess.Popen([SERVER_PYTHON, '-c', code], cwd=app, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                        stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             base = f'http://127.0.0.1:{port}'
@@ -118,7 +118,7 @@ main()
                         probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                     probe.bind(('127.0.0.1', port))
                 clean_env = {key: value for key, value in env.items() if key != 'TERMGRID_RESET_MARKER'}
-                replacement = subprocess.Popen([SERVER_PYTHON, '-m', 'backend.service'], cwd=ROOT,
+                replacement = subprocess.Popen([SERVER_PYTHON, '-m', 'backend.service'], cwd=app,
                     env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
                 try:
@@ -150,11 +150,12 @@ main()
     def test_invalid_config_stops_before_starting_the_hidden_server(self):
         with tempfile.TemporaryDirectory(prefix="termgrid-start-fail-", dir=TEMP) as tmp:
             directory = Path(tmp)
+            app = isolated_app(directory)
             config = directory / "broken.jsonc"
             config.write_text("{invalid", encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, "-m", "backend.control_entry", str(config), "start"],
-                cwd=ROOT,
+                cwd=app,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 creationflags=subprocess.CREATE_NO_WINDOW,
@@ -162,10 +163,11 @@ main()
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn(str(config), result.stderr.decode(errors="replace"))
-            self.assertFalse(list(directory.glob(".termgrid-control-*.json")))
+            self.assertFalse(list((app / "data").rglob(".termgrid-control-*.json")))
 
     def test_crash_releases_lock_and_replaces_stale_control_file(self):
         with tempfile.TemporaryDirectory(prefix="termgrid-restart-test-", dir=TEMP) as tmp:
+            app = isolated_app(Path(tmp))
             marker = Path(tmp) / "child.pid"
             script = Path(tmp) / "tree.py"
             script.write_text(
@@ -182,16 +184,15 @@ main()
                 "id": "tree", "title": "Tree", "role": "custom",
                 "command": [sys.executable, str(script), str(marker)], "cwd": tmp,
             }], port=port)
-            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port),
-                                "TERMGRID_INSTANCE_CONFIG": str(layout)}
+            env = os.environ | {"TERMGRID_INSTANCE_CONFIG": str(layout)}
             base = f"http://127.0.0.1:{port}"
-            path = Path(tmp) / f".termgrid-control-{port}.json"
+            path = app / "data" / "generic" / f".termgrid-control-{port}.json"
             children = []
 
             def start():
                 child = subprocess.Popen(
                     [SERVER_PYTHON, "-m", "backend.service"],
-                    cwd=ROOT,
+                    cwd=app,
                     env=env,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
@@ -265,20 +266,26 @@ main()
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
-            data = Path(tmp)
             frozen = os.environ.get("TERMGRID_TEST_FROZEN_EXE")
+            if frozen:
+                portable_service = Path(frozen).resolve()
+                app = Path(tmp) / "portable"
+                shutil.copytree(portable_service.parent, app, ignore=shutil.ignore_patterns('data'))
+                frozen = str(app / portable_service.name)
+            else:
+                app = isolated_app(Path(tmp))
+            data = app / 'data' / 'generic'
             cmd = os.environ['COMSPEC']
-            layout = write_pane_layout(data, [
+            layout = write_pane_layout(Path(tmp), [
                 {"id": "test", "title": "Test", "command": [cmd, "/Q", "/K"], "cwd": tmp},
                 {"id": "adjacent", "title": "Adjacent", "command": [cmd, "/Q", "/K"], "cwd": tmp},
                 {"id": "short", "title": "Short", "command": [cmd, "/Q", "/C", "echo", "TERMGRID_SHORT_REPLAY"],
                  "cwd": tmp},
             ], port=port)
-            env = os.environ | {"TERMGRID_DATA_DIR": tmp, "TERMGRID_PORT": str(port),
-                                "TERMGRID_INSTANCE_CONFIG": str(layout)}
+            env = os.environ | {"TERMGRID_INSTANCE_CONFIG": str(layout)}
             process = subprocess.Popen(
                 [frozen, "--config", str(layout)] if frozen else [SERVER_PYTHON, "-m", "backend.service"],
-                cwd=ROOT,
+                cwd=app,
                 env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

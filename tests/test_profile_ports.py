@@ -5,7 +5,6 @@ import os
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from contextlib import ExitStack
@@ -13,7 +12,7 @@ from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
 from tests._test_paths import TEMP
-from tests.layout_fixture import isolated_app
+from tests.layout_fixture import RetryTemporaryDirectory, isolated_app
 
 
 OPENER = build_opener(ProxyHandler({}))
@@ -34,7 +33,7 @@ def exclusive_socket(port=0):
                      'run on the isolated Windows desktop')
 class ProfilePortTests(unittest.TestCase):
     def setUp(self):
-        scratch = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='profile-ports-', dir=TEMP)))
+        scratch = Path(self.enterContext(RetryTemporaryDirectory(prefix='profile-ports-', dir=TEMP)))
         self.root = isolated_app(scratch)
         config = self.root / 'config'
         self.low, self.high = self.reserve_port_pair()
@@ -88,8 +87,11 @@ class ProfilePortTests(unittest.TestCase):
     def stop_remaining_instances(self):
         for path, profile in reversed(self.layouts):
             data = self.root / 'data' / profile
-            if any(data.glob('.termgrid-control-*.json')):
-                self.run_control('stop', path)
+            for record in data.glob('.termgrid-control-*.json'):
+                owner = json.loads(record.read_text(encoding='utf-8'))
+                if Path(owner['layoutPath']) == path:
+                    self.assert_success(self.run_control('stop', path))
+                    break
 
     def assert_success(self, result):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -228,3 +230,25 @@ class ProfilePortTests(unittest.TestCase):
         port, instance = self.live_record('restart', layout)
         self.assertEqual(previous_port, port)
         self.assertNotEqual(previous_instance, instance)
+        self.assert_success(self.run_control('stop', layout))
+        self.assert_success(self.run_control('start', layout))
+        self.assertNotEqual(instance, self.live_record('restart', layout)[1])
+
+    def test_legacy_generic_instance_is_reported_and_its_data_stays_in_place(self):
+        legacy = self.layout('generic')
+        default = self.layout('default')
+        self.assert_success(self.run_control('start', legacy))
+        legacy_port, _ = self.live_record('generic', legacy)
+        marker = self.root / 'data' / 'generic' / 'retained-state'
+        marker.write_text('fixture profile data', encoding='utf-8')
+
+        result = self.run_control('start', default)
+        self.assertNotEqual(0, result.returncode)
+        message = result.stdout + result.stderr
+        for detail in (str(legacy), str(legacy_port), 'stop'):
+            self.assertIn(detail, message)
+        self.assertFalse(list((self.root / 'data' / 'default').glob('.termgrid-control-*.json')))
+        self.assert_success(self.run_control('stop', default))
+        self.assert_success(self.run_control('start', default))
+        self.live_record('default', default)
+        self.assertEqual('fixture profile data', marker.read_text(encoding='utf-8'))
