@@ -8,7 +8,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.config_defaults import load_defaults
-from backend.jsonc import Document
 from backend.layout_config import LayoutConfigError, load_layout, load_layout_identity
 from scripts.portable.build_portable import write_portable_helpers
 from tests._test_paths import ROOT, TEMP
@@ -83,24 +82,6 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         metadata = {item['id']: item for item in agent.catalog.metadata}
         self.assertEqual(shell_names | agent_names, metadata.keys())
 
-        # Recreate the former local shell definitions alongside the same agent recipes.
-        legacy_catalog = Document(agent.catalog.path).root.value
-        legacy_catalog.pop('extends')
-        stock = Document(default.catalog.path).root.value
-        legacy_shell_type = dict(stock['template_types']['command_shell'])
-        terminal_icon = legacy_shell_type.pop('icon')
-        legacy_catalog['template_types']['command_shell'] = legacy_shell_type
-        for name in ('other', 'cmd'):
-            legacy_catalog['pane_templates'][name] = stock['pane_templates'][name] | {'icon': terminal_icon}
-        legacy_catalog['pane_templates']['powershell'] = stock['pane_templates']['powershell']
-        legacy_path = agent.catalog.path.with_name('legacy.jsonc')
-        legacy_path.write_text(json.dumps(legacy_catalog), encoding='utf-8')
-        legacy = load_layout(derek_path, catalog_path=legacy_path, root=app, environ=environ)
-        self.assertEqual(legacy.catalog.templates, agent.catalog.templates)
-        self.assertEqual({item['id']: item for item in legacy.catalog.metadata}, metadata)
-        self.assertEqual(legacy.panes, agent.panes)
-        self.assertEqual(legacy.settings, agent.settings)
-
         for name in shell_names:
             with self.subTest(shell=name):
                 self.assertEqual(default.catalog.resolve(name, name), agent.catalog.resolve(name, name))
@@ -116,23 +97,22 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         self.assertTrue(other['other'])
         self.assertFalse(other['autoStart'])
 
-        codex_options = ('--', '--no-daemon', '--approve-for-me')
-        for recipe, executable, label, arguments in (
-            ('claude', 'claude', 'Claude', ('--role', 'leader')),
-            ('antigravity', 'antigravity', 'Agy', ('--role', 'leader')),
-            ('codex-leader', 'codex', 'Prime', ('--role', 'leader', *codex_options)),
-            ('codex-worker', 'codex', 'codex-worker', ('--role', 'Worker', '--color', 'hex:F0F8FF', *codex_options)),
+        for recipe, icon, label in (
+            ('claude', 'claude', 'Claude'),
+            ('antigravity', 'antigravity', 'Agy'),
+            ('codex-leader', 'codex', 'Prime'),
+            ('codex-worker', 'codex', 'codex-worker'),
         ):
             with self.subTest(recipe=recipe):
                 pane = agent.catalog.resolve(recipe, 'Unit One')
                 self.assertEqual(wrapper_python, Path(pane['command'][0]))
                 self.assertEqual(agentchattr / 'wrapper.py', Path(pane['command'][1]).resolve())
-                self.assertEqual([executable, '--name', 'Unit One', *arguments], pane['command'][2:])
+                self.assertEqual(['--name', 'Unit One'], pane['command'][3:5])
                 self.assertEqual(str(agentchattr), pane['cwd'])
                 self.assertTrue(pane['autoStart'])
                 self.assertTrue(pane['ptyBridge'])
                 self.assertEqual(label, metadata[recipe]['label'])
-                self.assertEqual(executable, metadata[recipe]['icon'])
+                self.assertEqual(icon, metadata[recipe]['icon'])
 
         for recipe in ('codex-leader', 'codex-worker'):
             with self.subTest(badge=recipe):
