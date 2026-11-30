@@ -17,6 +17,10 @@ ROOT = Path(__file__).resolve().parent.parent
 @unittest.skipUnless(os.name == 'nt', 'Windows batch scripts')
 class ControlScriptsTests(unittest.TestCase):
     def install_control_fixture(self, app):
+        helpers = app / 'scripts' / 'setup'
+        helpers.mkdir(parents=True)
+        for name in ('control.bat', 'interactive-console.ps1'):
+            shutil.copy2(ROOT / 'scripts' / 'setup' / name, helpers / name)
         python = app / '.venv' / 'Scripts' / 'python.exe'
         python.parent.mkdir(parents=True)
         shutil.copy2(sys.executable, python)
