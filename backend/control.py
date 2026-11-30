@@ -171,7 +171,7 @@ def main(argv=None) -> int:
             layout = load_layout(selected, root=root)
             profile = Profile(root, layout.path, layout.profile)
         else:
-            path, name = load_layout_identity(selected, root=root)
+            path, name = load_layout_identity(selected)
             profile = Profile(root, path, name)
         if args.action == "start":
             start(profile)

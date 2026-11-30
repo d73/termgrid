@@ -214,8 +214,6 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
         if section not in CATALOG_SECTIONS:
             raise location.error(f"unknown extends section {section!r}")
     stock_fields = Field(stock_document, stock_document.root).members()
-    if "extends" in stock_fields:
-        raise stock_fields["extends"].error("extends is not allowed in config/default.jsonc")
     stock = {section: section_members(stock_fields, section) for section in CATALOG_SECTIONS}
     local = dict(zip(CATALOG_SECTIONS, (variables, types, recipes, services)))
     selected = {section: select_catalog_entries(section, item, stock[section], local[section])
@@ -262,7 +260,7 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
             variables[name] = stock["variables"][name]
         pending_variables.extend(variable_references(variables[name].value))
 
-    return variables, types, selected.get("pane_templates", {}) | recipes, selected.get("services", {}) | services
+    return variables, types, recipes | selected.get("pane_templates", {}), selected.get("services", {}) | services
 
 
 class Catalog:
@@ -277,9 +275,6 @@ class Catalog:
             allowed.update(("settings", "min_port", "max_port"))
         else:
             allowed.add("extends")
-        if extends is not None and (defaults_document is not None
-                                    or self.path.resolve() == (Path(root) / "config" / "default.jsonc").resolve()):
-            raise extends.error("extends is not allowed in config/default.jsonc")
         check_keys(fields, allowed)
         self.variables = section_members(fields, "variables")
         self.types = section_members(fields, "template_types")
@@ -665,7 +660,7 @@ def layout_profile(path, fields, location):
     return profile
 
 
-def load_layout_identity(path, *, root=None):
+def load_layout_identity(path):
     """Read the selected layout and profile for instance lookup without loading recipes."""
     path = Path(path).resolve()
     document = Document(path)
@@ -680,9 +675,6 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
         return Catalog(document.path, root, environ, defaults_document=document)
     path = override or resolve_path(selector.text(), location.document.path.parent)
     try:
-        if defaults_document is not None and "extends" in defaults_document.root.children:
-            stock = Field(defaults_document, defaults_document.root)
-            raise stock.at("extends").error("extends is not allowed in config/default.jsonc")
         return Catalog(path, root, environ, stock_document=defaults_document)
     except LayoutConfigError as exc:
         field_name = "'template_file' field" if selector is not None else "catalog override"
