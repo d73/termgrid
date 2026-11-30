@@ -120,6 +120,96 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(LayoutConfigError, "unknown pane"):
             self.load(raw)
 
+    def service_catalog(self):
+        return {
+            "variables": {"AGENTCHATTR_PORT": "9830"},
+            "services": {
+                "agentchattr": {
+                    "check": {
+                        "type": "httpJson",
+                        "url": "http://127.0.0.1:${AGENTCHATTR_PORT}/api/ready",
+                        "expect": {"service": "agentchattr", "ready": True},
+                    },
+                    "timeoutSeconds": 30,
+                    "intervalSeconds": 0.5,
+                },
+                "another": {
+                    "check": {"type": "httpJson", "url": "http://[::1]/ready", "expect": {"status": "ok"}},
+                    "timeoutSeconds": 10,
+                    "intervalSeconds": 1,
+                },
+            },
+            "template_types": {"wrapper": {"requiresServices": ["another", "agentchattr", "another"]}},
+            "pane_templates": {
+                "agent": {"template_type": "wrapper", "executable": str(self.python), "cwd": "${APP}"},
+                "console": {"executable": str(self.python), "cwd": "${APP}"},
+            },
+        }
+
+    def load_service_catalog(self, catalog, panes):
+        path = self.catalog.with_name("services.jsonc")
+        path.write_text(json.dumps(catalog, indent=2), encoding="utf-8")
+        return self.load({"template_file": "config/services.jsonc",
+                          "workspaces": [{"workspace": "Tools", "panes": panes}]})
+
+    def test_service_checks_resolve_from_inherited_recipes_and_add_pane(self):
+        catalog = self.service_catalog()
+        config = self.load_service_catalog(catalog, [
+            {"template": "agent", "names": ["First", "Second"]},
+            "console",
+            {"name": "Ungated", "template": "agent", "requiresServices": []},
+        ])
+        expected = [
+            {"name": "another", **catalog["services"]["another"]},
+            {"name": "agentchattr", **catalog["services"]["agentchattr"]},
+        ]
+        expected[1]["check"]["url"] = "http://127.0.0.1:9830/api/ready"
+        self.assertEqual(expected, config.panes[0]["requiresServices"])
+        self.assertEqual(expected, config.panes[1]["requiresServices"])
+        self.assertNotIn("requiresServices", config.panes[2])
+        self.assertNotIn("requiresServices", config.panes[3])
+        self.assertEqual(expected, config.catalog.resolve("agent", "Added")["requiresServices"])
+
+    def test_service_checks_validate_catalog_and_pane_references(self):
+        for key, value, message in (
+            ("type", "tcp", "service check type"),
+            ("url", "https://127.0.0.1/ready", "service check URL"),
+            ("url", "http://example.com/ready", "service check URL"),
+            ("url", "http://user@127.0.0.1/ready", "service check URL"),
+            ("url", "http://[::1]bad/ready", "service check URL"),
+            ("url", "http://127.0.0.1:0/ready", "service check URL"),
+            ("url", "http://127.0.0.1:99999/ready", "service check URL"),
+            ("url", "http://127.0.0.1/ready#fragment", "service check URL"),
+            ("url", "http://127.0.0.1:${name}/ready", "only available in a pane recipe"),
+            ("expect", [], "expected an object"),
+            ("expect", {}, "must contain at least one JSON property"),
+            ("intervalSeconds", 0, "finite positive number"),
+            ("timeoutSeconds", True, "finite positive number"),
+            ("timeoutSeconds", 10**309, "finite positive number"),
+        ):
+            with self.subTest(key=key, value=value):
+                catalog = self.service_catalog()
+                service = catalog["services"]["agentchattr"]
+                target = service["check"] if key in service["check"] else service
+                target[key] = value
+                with self.assertRaisesRegex(LayoutConfigError, message) as raised:
+                    self.load_service_catalog(catalog, ["console"])
+                self.assertEqual(self.catalog.with_name("services.jsonc"), raised.exception.path)
+                self.assertGreater(raised.exception.line, 1)
+
+        catalog = self.service_catalog()
+        catalog["services"]["invalid name"] = catalog["services"]["agentchattr"]
+        with self.assertRaisesRegex(LayoutConfigError, "invalid service name"):
+            self.load_service_catalog(catalog, ["console"])
+        catalog["services"].pop("invalid name")
+        unknown = {"name": "Unknown", "template": "agent", "requiresServices": ["missing"]}
+        with self.assertRaisesRegex(LayoutConfigError, "unknown service 'missing'") as raised:
+            self.load_service_catalog(catalog, [unknown])
+        self.assertEqual(self.layout, raised.exception.path)
+        catalog["template_types"]["wrapper"]["requiresServices"] = "agentchattr"
+        with self.assertRaisesRegex(LayoutConfigError, "expected an array"):
+            self.load_service_catalog(catalog, ["console"])
+
     def test_default_tiling_has_shared_geometry_in_declaration_order(self):
         fixture = Path(__file__).with_name("fixtures") / "tiling-geometry.json"
         cases = json.loads(fixture.read_text(encoding="utf-8"))

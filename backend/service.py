@@ -25,6 +25,7 @@ from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
 from backend.paths import app_root, configured_layout_path, profile_data_dir, static_root
 from backend.ports import claim_port
+from backend.service_readiness import ServiceUnavailable, wait_for_service
 from backend.state_io import write_text
 from backend.tickets import Tickets
 
@@ -149,35 +150,69 @@ async def start_pane(pane):
         raise
 
 
+def record_start_failure(pane, exc):
+    pane.status = "failed"
+    pane_id = pane.definition["id"]
+    cwd = pane.definition.get("cwd", "not specified")
+    detail = f"{exc} (pane {pane_id}; working directory: {cwd})"
+    pane.start_error = "".join(c if c.isprintable() else " " for c in detail)
+
+
+async def wait_for_pane_bridge(pane):
+    if pane.bridge:
+        try:
+            timeout = pane.definition.get("readyTimeout", 45)
+            await asyncio.wait_for(pane.bridge.startup_finished.wait(), timeout)
+        except TimeoutError:
+            logging.getLogger(__name__).warning(
+                "Pane %s did not connect to its bridge; continuing startup", pane.definition["id"],
+            )
+
+
 async def start_automatic(panes):
-    """Start enabled panes after their configured prerequisites where possible."""
+    """Start enabled panes in dependency order without blocking on pending service checks."""
     automatic = {pane.definition["id"]: pane for pane in panes if starts_automatically(pane.definition)}
     dependencies = {pane_id: [value for value in pane.definition.get("readyAfter", []) if value in automatic]
                     for pane_id, pane in automatic.items()}
+    remaining = list(TopologicalSorter(dependencies).static_order())
+    requirements = {pane_id: pane.definition.get("requiresServices", []) for pane_id, pane in automatic.items()}
+    services = {service["name"]: service for entries in requirements.values() for service in entries}
+    completed = set()
     waited = set()
-    for pane_id in TopologicalSorter(dependencies).static_order():
-        pane = automatic[pane_id]
-        for prerequisite in dependencies[pane_id]:
-            if prerequisite in waited:
-                continue
-            waited.add(prerequisite)
-            prior = automatic[prerequisite]
-            if prior.bridge:
+    async with asyncio.TaskGroup() as group:
+        checks = {name: group.create_task(wait_for_service(service)) for name, service in services.items()}
+        while remaining:
+            pending_checks = set()
+            for pane_id in remaining:
+                if any(value not in completed for value in dependencies[pane_id]):
+                    continue
+                pane_checks = [checks[service["name"]] for service in requirements[pane_id]]
+                unfinished = {check for check in pane_checks if not check.done()}
+                if unfinished:
+                    pending_checks.update(unfinished)
+                    continue
+                pane = automatic[pane_id]
+                error = next((check.result() for check in pane_checks if check.result()), None)
                 try:
-                    timeout = prior.definition.get("readyTimeout", 45)
-                    await asyncio.wait_for(prior.bridge.startup_finished.wait(), timeout)
-                except TimeoutError:
-                    logging.getLogger(__name__).warning("Pane %s did not connect to its bridge; continuing startup",
-                                                        prerequisite)
-        try:
-            pane.start_error = None
-            await start_pane(pane)
-        except Exception as exc:
-            pane.status = "failed"
-            detail = f"{exc} (pane {pane.definition['id']}; working directory: {pane.definition.get('cwd', 'not specified')})"
-            pane.start_error = "".join(c if c.isprintable() else " " for c in detail)
-            logging.getLogger(__name__).error("Auto-start failed for pane %s: %s", pane.definition["id"], exc)
-        await asyncio.sleep(0.5)
+                    if error:
+                        raise ServiceUnavailable(error)
+                    for prerequisite in dependencies[pane_id]:
+                        if prerequisite in waited:
+                            continue
+                        waited.add(prerequisite)
+                        await wait_for_pane_bridge(automatic[prerequisite])
+                    pane.start_error = None
+                    await start_pane(pane)
+                except Exception as exc:
+                    record_start_failure(pane, exc)
+                    logging.getLogger(__name__).error("Auto-start failed for pane %s: %s", pane_id, exc)
+                completed.add(pane_id)
+                remaining.remove(pane_id)
+                if not error:
+                    await asyncio.sleep(0.5)
+                break
+            else:
+                await asyncio.wait(pending_checks, return_when=asyncio.FIRST_COMPLETED)
 
 
 @asynccontextmanager
@@ -607,7 +642,16 @@ async def pane_action(pane_id: str, action: str):
                     raise HTTPException(404, "Unknown pane or action")
             if action in ("start", "restart"):
                 pane.start_error = None
+                requirements = pane.definition.get("requiresServices", [])
+                if requirements:
+                    results = await asyncio.gather(*(wait_for_service(item) for item in requirements))
+                    for error in results:
+                        if error:
+                            raise ServiceUnavailable(error)
                 await start_pane(pane)
+        except ServiceUnavailable as exc:
+            record_start_failure(pane, exc)
+            raise HTTPException(409, f"Pane action failed: {exc}") from exc
         except (OSError, RuntimeError, ValueError, ImportError) as exc:
             raise HTTPException(409, f"Pane action failed: {exc}") from exc
     return {"pane": pane.snapshot()}

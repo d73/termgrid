@@ -5,7 +5,10 @@ import os
 import re
 import shutil
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 from pathlib import Path
+from sys import float_info
+from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
 from backend.config_defaults import load_defaults_document, resolve_app_path
@@ -18,7 +21,9 @@ BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
 VARIABLE = re.compile(r"\$\{([^{}]*)\}")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable"}
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
-RECIPE_FIELDS = BOOLEANS | TEXT | {"executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "badge"}
+RECIPE_FIELDS = BOOLEANS | TEXT | {
+    "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
+}
 
 
 @dataclass(frozen=True)
@@ -85,6 +90,20 @@ def validate_id(location):
     return value
 
 
+def validate_service_url(url, location):
+    if re.search(r"[^\x21-\x7e]|[\\#]", url):
+        raise location.error("service check URL contains an invalid character or fragment")
+    try:
+        parts = urlsplit(url)
+        loopback = ip_address(parts.hostname or "").is_loopback
+        port = parts.port
+    except ValueError as error:
+        raise location.error("service check URL must use a numeric loopback address and a valid port") from error
+    if (parts.scheme != "http" or not loopback or port == 0
+            or not re.fullmatch(r"(?:\[[0-9a-fA-F:.]+\]|[0-9.]+)(?::[0-9]+)?", parts.netloc)):
+        raise location.error("service check URL must use HTTP and a numeric loopback address without credentials")
+
+
 def uses_pane_name(value):
     if isinstance(value, str):
         return "${name}" in value
@@ -141,7 +160,7 @@ class Catalog:
         self.path, self.source, self.root, self.environ = document.path, document.source, root, environ
         self.location = Field(document, document.root)
         fields = self.location.members()
-        allowed = {"variables", "template_types", "pane_templates"}
+        allowed = {"variables", "template_types", "pane_templates", "services"}
         if defaults_document is not None:
             allowed.update(("settings", "min_port", "max_port"))
         check_keys(fields, allowed)
@@ -156,6 +175,7 @@ class Catalog:
             if name in {"APP", "name"} or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
                 raise location.error(f"invalid or reserved variable name {name!r}")
             self.variable(name, location, None, ())
+        self._services = self.resolve_services(fields["services"]) if "services" in fields else {}
         self._types = {name: self.inherit(location, (name,)) for name, location in self.types.items()}
         self._recipes = {name: self.inherit(location, ()) for name, location in recipes.items()}
         for name, recipe in self._recipes.items():
@@ -210,6 +230,42 @@ class Catalog:
             raise parent.error(f"circular template type: {' → '.join((*stack, name))}")
         return self.inherit(self.types[name], (*stack, name)) | fields
 
+    def resolve_services(self, location):
+        services = {}
+        for name, service in location.members().items():
+            if not ID.fullmatch(name):
+                raise service.error(f"invalid service name {name!r}")
+            fields = service.members()
+            check_keys(fields, {"check", "timeoutSeconds", "intervalSeconds"})
+            check_location = require(fields, "check", service)
+            check = check_location.members()
+            check_keys(check, {"type", "url", "expect"})
+            check_type = require(check, "type", check_location)
+            if check_type.value != "httpJson":
+                raise check_type.error("service check type must be 'httpJson'")
+            url_location = require(check, "url", check_location)
+            url = self.expand(url_location.text(), url_location, None)
+            validate_service_url(url, url_location)
+            expect = require(check, "expect", check_location)
+            if not expect.members():
+                raise expect.error("service check expect must contain at least one JSON property")
+            try:
+                json.dumps(expect.value, allow_nan=False)
+            except ValueError as error:
+                raise expect.error("service check expect must contain only finite JSON numbers") from error
+            timings = {}
+            for key in ("timeoutSeconds", "intervalSeconds"):
+                timing = require(fields, key, service)
+                if type(timing.value) not in (float, int) or not 0 < timing.value <= float_info.max:
+                    raise timing.error(f"{key} must be a finite positive number of seconds")
+                timings[key] = timing.value
+            services[name] = {
+                "name": name,
+                "check": {"type": check_type.value, "url": url, "expect": expect.value},
+                **timings,
+            }
+        return services
+
     def check_recipe(self, fields):
         check_keys(fields, RECIPE_FIELDS)
         for key, location in fields.items():
@@ -228,6 +284,11 @@ class Catalog:
                 entries = [location] if key == "readyAfter" and isinstance(location.value, str) else location.elements()
                 for entry in entries:
                     self.expand(entry.text(allow_empty=key == "args", multiline=key == "args"), entry, "name")
+            elif key == "requiresServices":
+                for entry in location.elements():
+                    name = entry.text()
+                    if name not in self._services:
+                        raise entry.error(f"unknown service {name!r}")
             elif key == "env":
                 for name, entry in location.members().items():
                     if not name or "=" in name or "\0" in name:
@@ -349,6 +410,10 @@ class Catalog:
                 pane[key] = value(key, None)
         if "readyAfter" in recipe:
             pane["readyAfter"] = items("readyAfter")
+        if "requiresServices" in recipe:
+            names = dict.fromkeys(entry.value for entry in recipe["requiresServices"].elements())
+            if names:
+                pane["requiresServices"] = [self._services[name] for name in names]
         return pane
 
 
