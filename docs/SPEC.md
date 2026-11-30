@@ -21,7 +21,7 @@ Non-goals (v1)
 ## 2. Architecture
 
 ```
-Browser (PC/laptop)                         termgrid server (Python, 127.0.0.1:8791)
+Browser (PC/laptop)                         termgrid server (Python, loopback on the selected port)
  xterm.js tile  <--WebSocket (binary)-->   /ws/term/<id>  --- ConPTY (pywinpty) --- child process
  grid layout (CSS grid + pointer events)    /api/*  (bootstrap, layout, panes, health)
                                             ring buffer per pane (last 2 MiB) for reattach
@@ -73,10 +73,10 @@ A terminal over HTTP is remote code execution if reachable, so this section is s
 
 ## 7. Lifecycle, packaging, errors
 
-- Port **8791** (`TERMGRID_PORT`); confirm it is unique in `localhost-dashboard/services.local.json` before registering.
+- The service uses an explicit layout port or claims one in the automatic range set by `config/default.jsonc`.
 - `start.bat`/`stop.bat`/`restart.bat` hidden, per template; stop touches only this instance. Stopping the server ends the panes. Closing the window with agents running shows a confirm ("N agents are running. Close and stop them?"); `stop.bat` needs `--force` when panes are running.
 - Idle shutdown is replaced by close-stops (above). As a backstop, a server with no client for the 10 s grace period exits regardless of settings.
-- Portable: data in `<app>/data/`, `TERMGRID_DATA_DIR` override, PyInstaller `--onedir` bundle, relative paths only.
+- Portable: layout data in `<app>/data/<profile>/`, shared configuration in `<app>/config/`, PyInstaller `--onedir` bundle.
 - Errors carry code + action + full path per template section 10, for example: "Pane Claude could not start. Check the command in C:\...\data\panes.json, then press Restart. (E_PTY_START)".
 - `start.bat` is the launch entry point: it starts setup when needed, then starts the server and opens its loopback URL in a standalone Chrome window with a separate profile. Presence detects when the last Termgrid page disconnects. ConsoleZ stays available during the transition.
 - **Close = stop:** when the last client disconnects and none returns within 10 s, the server ends the panes gracefully (Ctrl+C, then terminate after 5 s) and exits. The stop-on-close behavior is the normal idle path, so it also removes the control file.

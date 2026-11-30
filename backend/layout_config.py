@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from backend.config_defaults import load_defaults
+from backend.config_defaults import load_defaults_document, resolve_app_path
 from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError
+from backend.paths import app_root, profile_data_dir
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
 VARIABLE = re.compile(r"\$\{([^{}]*)\}")
@@ -134,15 +135,21 @@ def serialize_layout(config, updated_raw):
 
 
 class Catalog:
-    def __init__(self, path, root, environ):
-        document = Document(path)
+    def __init__(self, path, root, environ, *, defaults_document=None):
+        document = defaults_document if defaults_document is not None else Document(path)
         self.path, self.source, self.root, self.environ = document.path, document.source, root, environ
         self.location = Field(document, document.root)
         fields = self.location.members()
-        check_keys(fields, {"variables", "template_types", "pane_templates"})
+        allowed = {"variables", "template_types", "pane_templates"}
+        if defaults_document is not None:
+            allowed.update(("settings", "min_port", "max_port"))
+        check_keys(fields, allowed)
         self.variables = fields["variables"].members() if "variables" in fields else {}
         self.types = fields["template_types"].members() if "template_types" in fields else {}
-        recipes = require(fields, "pane_templates", self.location).members()
+        recipes_location = fields.get("pane_templates")
+        if recipes_location is None and defaults_document is None:
+            raise self.location.error("missing required field 'pane_templates'")
+        recipes = recipes_location.members() if recipes_location is not None else {}
         self._bindings = {}
         for name, location in self.variables.items():
             if name in {"APP", "name"} or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -258,7 +265,8 @@ class Catalog:
 
     def _resolve(self, template, name, overrides, pane_id, location):
         if not isinstance(template, str) or template not in self._recipes:
-            raise location.error(f"unknown pane template {template!r}")
+            raise location.error(f"unknown pane template {template!r} in catalog {self.path}. "
+                                 "Check the template name or select a catalog with 'template_file'.")
         if (not isinstance(name, str) or not name.strip() or any(ord(char) < 32 for char in name)):
             raise location.error("pane name must be nonempty text without control characters")
         pane_id = make_id(name, "pane") if pane_id is None else pane_id
@@ -331,7 +339,7 @@ class LayoutConfig:
     source: str = field(repr=False)
     raw: dict = field(repr=False)
     profile: str
-    port: int
+    port: int | None
     data_dir: Path
     keep_running_without_browser: bool
     panes: list
@@ -442,14 +450,57 @@ def resolve_workspaces(location, catalog):
     return panes, workspaces
 
 
+def layout_profile(path, fields, location):
+    profile = fields["profile"].text() if "profile" in fields else path.stem
+    if not ID.fullmatch(profile):
+        raise fields.get("profile", location).error("profile must be a simple name for its data directory")
+    return profile
+
+
+def selected_layout_path(path, root):
+    path = Path(path).resolve()
+    default = root / "default.jsonc"
+    if path in (root / "generic.json", root / "generic.jsonc") and not path.exists() and default.is_file():
+        return default.resolve()
+    return path
+
+
+def load_layout_identity(path, *, root=None):
+    """Read the selected layout and profile for instance lookup without loading recipes."""
+    root = Path(root).resolve() if root is not None else app_root()
+    path = selected_layout_path(path, root)
+    document = Document(path)
+    location = Field(document, document.root)
+    return path, layout_profile(path, location.members(), location)
+
+
+def load_selected_catalog(fields, location, override, root, environ, defaults_document):
+    if "template_file" in fields and "templates" in fields:
+        raise fields["template_file"].error("use 'template_file' or the legacy 'templates' field, not both")
+    selector_name = "template_file" if "template_file" in fields else "templates"
+    selector = fields.get(selector_name)
+    if selector is None and override is None:
+        document = defaults_document or load_defaults_document(root)
+        return Catalog(document.path, root, environ, defaults_document=document)
+    path = override or resolve_path(selector.text(), location.document.path.parent)
+    try:
+        return Catalog(path, root, environ)
+    except LayoutConfigError as exc:
+        field_name = f"{selector_name!r} field" if selector is not None else "catalog override"
+        if isinstance(exc.__cause__, (OSError, UnicodeError)):
+            raise (selector or location).error(f"cannot read template catalog {path} from {field_name}: "
+                                               f"{exc.message}") from exc
+        if selector is None:
+            raise
+        origin = selector.error("")
+        raise LayoutConfigError(exc.path, exc.line, exc.column, f"{exc.message} "
+                                f"(selected by {field_name} at {origin.path}:{origin.line}:{origin.column})") from exc
+
+
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None):
-    """Read and validate a layout and the catalog selected relative to it."""
-    path = Path(layout_path).resolve()
-    root = Path(root).resolve() if root is not None else Path(__file__).resolve().parent.parent
-    if source is None and path == root / "generic.json" and not path.exists():
-        replacement = path.with_suffix(".jsonc")
-        if replacement.is_file():
-            path = replacement.resolve()
+    """Read and validate a layout and any catalog selected relative to it."""
+    root = Path(root).resolve() if root is not None else app_root()
+    path = selected_layout_path(layout_path, root)
     environ = dict(os.environ if environ is None else environ)
     if os.name == "nt":
         environ = {key.upper(): value for key, value in environ.items()}
@@ -457,31 +508,31 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     location = Field(document, document.root)
     fields = location.members()
     check_keys(fields, {
-        "profile", "port", "data_dir", "templates", "workspaces", "settings", "activeWorkspace",
+        "profile", "port", "data_dir", "template_file", "templates", "workspaces", "settings", "activeWorkspace",
         "keep_running_without_browser",
     })
     override = Path(catalog_path).resolve() if catalog_path is not None else None
-    selected = fields["templates"].text() if "templates" in fields else "templates.jsonc"
-    catalog = Catalog(override or resolve_path(selected, path.parent), root, environ)
-
-    if defaults is None:
-        defaults = load_defaults(root)
+    defaults_document = load_defaults_document(root) if defaults is None else None
+    if defaults_document is not None:
+        defaults = defaults_document.root.value
+    catalog = load_selected_catalog(fields, location, override, root, environ, defaults_document)
     if not isinstance(defaults, dict):
         raise location.error("expected configuration defaults to be an object")
-    profile = fields["profile"].text() if "profile" in fields else path.stem
-    if not ID.fullmatch(profile):
-        raise fields.get("profile", location).error("profile must be a simple name for its data directory")
-    profiles = defaults.get("profiles", {})
-    profile_defaults = profiles.get(profile, {})
-    default_port = profile_defaults.get("port", profiles.get("generic", {}).get("port"))
-    port = fields["port"].value if "port" in fields else default_port
-    if type(port) is not int or not 1 <= port <= 65535:
-        raise fields.get("port", location).error("port must be an integer between 1 and 65535")
-    default_data = profile_defaults.get("data_dir", f"${{APP}}/data/{profile}")
-    data = fields["data_dir"].text() if "data_dir" in fields else default_data
-    if not isinstance(data, str) or not data.strip():
-        raise fields.get("data_dir", location).error("data_dir must be a nonempty path")
-    data_dir = resolve_path(catalog.expand(data, fields.get("data_dir", location), None), path.parent)
+    profile = layout_profile(path, fields, location)
+    port = None
+    if "port" in fields:
+        port = fields["port"].value
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise fields["port"].error("port must be an integer between 1 and 65535")
+    try:
+        data_dir = profile_data_dir(root, profile)
+    except ValueError as exc:
+        raise fields.get("profile", location).error(str(exc)) from exc
+    if "data_dir" in fields:
+        previous = resolve_path(resolve_app_path(fields["data_dir"].text(), root), path.parent)
+        if previous != data_dir:
+            raise fields["data_dir"].error(f"profile {profile!r} now stores data at {data_dir}. "
+                                           "Stop the old instance and migrate its data before starting this layout.")
     keep_running = fields["keep_running_without_browser"].value if "keep_running_without_browser" in fields else False
     if type(keep_running) is not bool:
         raise fields["keep_running_without_browser"].error("keep_running_without_browser must be a boolean")

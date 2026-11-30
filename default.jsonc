@@ -1,7 +1,5 @@
 {
-  "profile": "generic",
-  "port": 8792,
-  "data_dir": "${APP}/data/generic",
+  "profile": "default",
   "workspaces": [
     {
       "workspace": "Workspace",

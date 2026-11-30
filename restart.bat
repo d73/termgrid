@@ -14,17 +14,26 @@ if /i "%~1"=="--force" (
   shift
 )
 if not "%~1"=="" goto usage
-if defined config goto configured
-call "%~dp0stop.bat" %force%
-if errorlevel 1 exit /b 1
-call "%~dp0start.bat"
+if not defined config set "config=%~dp0default.jsonc"
+if exist "%~dp0termgrid-service.exe" goto portable
+pushd "%~dp0" || exit /b 1
+if not exist ".venv\Scripts\python.exe" (
+  echo Project environment not found: %~dp0.venv\Scripts\python.exe 1>&2
+  popd
+  exit /b 1
+)
+".venv\Scripts\python.exe" -m backend.control restart --config "%config%" %force%
+set "result=%errorlevel%"
+popd
+goto launch
+:portable
+"%~dp0termgrid-service.exe" --control restart --config "%config%" %force%
+set "result=%errorlevel%"
+:launch
+if not "%result%"=="0" exit /b %result%
+call "%~dp0start.bat" --config "%config%"
 exit /b %errorlevel%
 :usage
 echo Usage: restart.bat [--config CONFIG_PATH] [--force] 1>&2
 for /f %%I in ('""%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\interactive-console.ps1""') do if "%%I"=="1" pause
 exit /b 2
-:configured
-call "%~dp0stop.bat" --config "%config%" %force%
-if errorlevel 1 exit /b 1
-call "%~dp0start.bat" --config "%config%"
-exit /b %errorlevel%
