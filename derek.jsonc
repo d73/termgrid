@@ -58,5 +58,5 @@
     }
   ],
   "activeWorkspace": "workspace-2f963b14f1db5f1498431471ee5482bd",
-  "settings": {"rightClick": "paste", "confirmExit": false, "terminalPalette": "match-app",  "copyOnSelection": true,  "theme": "dark",  "saveLayoutOnEdit": false }
+  "settings": {"rightClick": "paste", "confirmExit": false, "terminalPalette": "match-app",  "copyOnSelection": true,  "theme": "system",  "saveLayoutOnEdit": false }
 }
