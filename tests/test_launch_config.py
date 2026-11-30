@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,7 +14,13 @@ from tests._test_paths import TEMP
 class LaunchConfigTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
-        shutil.copy2(launch_entry.app_root() / "default-configs.json", self.root)
+        self.defaults = self.root / "default-configs.jsonc"
+        self.defaults.write_text(
+            '// This fixture is JSONC.\n{\n'
+            '  "profiles": {"generic": {"port": 8792, "data_dir": "${APP}/data/generic",},},\n'
+            '  "settings": {"fontSize": 17, "theme": "system",},\n}\n',
+            encoding="utf-8",
+        )
         self.catalog = self.root / "templates.jsonc"
         self.catalog.write_text('{"pane_templates": {}}', encoding="utf-8")
         self.path = self.root / "selected.jsonc"
@@ -26,12 +31,57 @@ class LaunchConfigTests(unittest.TestCase):
         self.path.write_text("/* Main layout */\n" + json.dumps(self.definition), encoding="utf-8-sig")
 
     def test_profile_defaults_apply_without_existing_instance_state(self):
+        self.definition["settings"] = {"theme": "dark"}
         self.write_layout()
         env = {}
-        launch_entry.apply_config(self.path, env)
+        layout = launch_entry.apply_config(self.path, env)
         self.assertEqual("8792", env["TERMGRID_PORT"])
         self.assertEqual(self.root / "data" / "generic", Path(env["TERMGRID_DATA_DIR"]))
+        self.assertEqual("dark", layout.settings["theme"])
+        self.assertEqual(17, layout.settings["fontSize"])
         self.assertFalse((self.root / "data").exists())
+
+    def test_missing_shipped_json_layouts_resolve_to_jsonc(self):
+        for name in ("generic", "ai"):
+            with self.subTest(name=name):
+                current = self.root / f"{name}.jsonc"
+                current.write_text(json.dumps(self.definition | {"profile": name}), encoding="utf-8")
+                env = {}
+                launch_entry.apply_config(self.root / f"{name}.json", env)
+                self.assertEqual(current, Path(env["TERMGRID_INSTANCE_CONFIG"]))
+                self.assertEqual(name, env["TERMGRID_PROFILE"])
+
+    def test_existing_explicit_legacy_layout_wins_over_same_stem_jsonc(self):
+        for name in ("generic", "selected"):
+            with self.subTest(name=name):
+                legacy = self.root / f"{name}.json"
+                legacy.write_text(json.dumps(self.definition | {"port": 8701}), encoding="utf-8")
+                newer = legacy.with_suffix(".jsonc")
+                newer.write_text(json.dumps(self.definition | {"port": 8702}), encoding="utf-8")
+                env = {}
+                launch_entry.apply_config(legacy, env)
+                self.assertEqual(legacy, Path(env["TERMGRID_INSTANCE_CONFIG"]))
+                self.assertEqual("8701", env["TERMGRID_PORT"])
+
+    def test_missing_external_json_path_is_not_redirected(self):
+        external = self.root / "external"
+        external.mkdir()
+        missing = external / "generic.json"
+        missing.with_suffix(".jsonc").write_text(json.dumps(self.definition), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"generic\.json:"):
+            launch_entry.apply_config(missing, {})
+
+    def test_implicit_start_prefers_jsonc_then_falls_back_to_json(self):
+        legacy = self.root / "generic.json"
+        legacy.write_text(json.dumps(self.definition | {"port": 8701}), encoding="utf-8")
+        current = legacy.with_suffix(".jsonc")
+        current.write_text(json.dumps(self.definition | {"port": 8702}), encoding="utf-8")
+        with (patch.dict(os.environ, {}, clear=True), patch.dict("sys.modules", {"backend.launcher": None})):
+            self.assertEqual(0, launch_entry.main(["--validate"]))
+            self.assertEqual(str(current), os.environ["TERMGRID_INSTANCE_CONFIG"])
+            current.unlink()
+            self.assertEqual(0, launch_entry.main(["--validate"]))
+            self.assertEqual(str(legacy), os.environ["TERMGRID_INSTANCE_CONFIG"])
 
     def test_explicit_profile_overrides_inherited_process_environment(self):
         self.definition.update(profile="custom", port=8793, data_dir="working dir")
@@ -51,6 +101,12 @@ class LaunchConfigTests(unittest.TestCase):
               patch.dict("sys.modules", {"backend.launcher": None})):
             self.assertEqual(1, launch_entry.main(["--config", str(self.path), "--validate"]))
         self.assertIn(f"{self.catalog}:2:", diagnostic.read_text(encoding="utf-16"))
+
+    def test_invalid_defaults_reports_file_and_line(self):
+        self.write_layout()
+        self.defaults.write_text('// Shared defaults\n{"profiles": ,}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"default-configs\.jsonc:2:"):
+            launch_entry.apply_config(self.path, {})
 
     def test_unavailable_pane_requirements_prevent_the_whole_layout_from_starting(self):
         executable = self.root / "fixture.exe"

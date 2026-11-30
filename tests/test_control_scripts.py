@@ -43,10 +43,11 @@ class ControlScriptsTests(unittest.TestCase):
             result = self.run_batch(app, 'stop.bat', '--config', str(config), '--force')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads((app / 'result.json').read_text())['args'], [str(config), 'stop', '--force'])
+            (app / 'generic.jsonc').write_text('{}', encoding='utf-8')
             result = self.run_batch(app, 'stop.bat', '--force')
             self.assertEqual(result.returncode, 0, result.stderr)
             generic = json.loads((app / 'result.json').read_text())
-            self.assertEqual(generic['args'], [str(app / 'generic.json'), 'stop', '--force'])
+            self.assertEqual(generic['args'], [str(app / 'generic.jsonc'), 'stop', '--force'])
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--config').returncode, 0)
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--force', 'extra').returncode, 0)
 

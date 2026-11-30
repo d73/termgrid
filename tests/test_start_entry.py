@@ -42,28 +42,31 @@ class StartEntryTests(unittest.TestCase):
             self.assertIn(str(missing), result.stderr.decode(errors="replace"))
             self.assertNotIn("Press Enter", result.stderr.decode(errors="replace"))
 
-    def run_entry(self, mode, ai=False, inherited_generic=False, invalid=None):
+    def run_entry(self, mode, config_name=None, inherited_generic=False, invalid=None):
+        ai = config_name in {"ai.json", "ai.jsonc"}
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
             app.mkdir()
-            for name in ("start.bat", "ai.json", "generic.json", "default-configs.json", "templates.jsonc"):
+            for name in ("start.bat", "generic.jsonc", "default-configs.jsonc", "templates.jsonc"):
                 shutil.copy2(ROOT / name, app / name)
             shutil.copytree(ROOT / "scripts", app / "scripts")
             package = app / "backend"
             shutil.copytree(ROOT / "backend", package, ignore=shutil.ignore_patterns("__pycache__"))
             if ai:
-                agent = app.parent / "agentchattr"
-                bundled_python = agent / ".venv" / "Scripts" / "python.exe"
-                bundled_python.parent.mkdir(parents=True)
-                bundled_python.touch()
-                for required in ("wrapper.py", "wrapper_pty.py", "pty_bridge.py", "pty_activity.py"):
-                    (agent / required).touch()
-                orch = app.parent / "orch-workflow"
-                orch.mkdir()
-                (orch / "start.bat").touch()
+                (app / "ai.jsonc").write_text(
+                    '// AI profile selection without external integrations.\n'
+                    '{"profile":"ai","workspaces":[{"workspace":"Fixture","panes":[],},],}',
+                    encoding="utf-8",
+                )
             if invalid:
                 (app / invalid).write_text("{\n \"damaged\": ,\n}", encoding="utf-8")
-            (package / "launcher.py").write_text("from pathlib import Path\nimport os, json\ndef main():\n root=Path.cwd()\n os.chdir(root.parent)\n tmp=root/'normal.tmp'\n tmp.write_text(json.dumps({k: os.environ.get(k) for k in ('TERMGRID_PROFILE', 'TERMGRID_PORT', 'TERMGRID_DATA_DIR')}))\n tmp.replace(root/'normal')\n return 0\n", encoding="utf-8")
+            (package / "launcher.py").write_text(
+                "from pathlib import Path\nimport os, json\ndef main():\n"
+                " root=Path.cwd()\n os.chdir(root.parent)\n tmp=root/'normal.tmp'\n"
+                " keys=('TERMGRID_PROFILE', 'TERMGRID_PORT', 'TERMGRID_DATA_DIR', 'TERMGRID_INSTANCE_CONFIG')\n"
+                " tmp.write_text(json.dumps({key: os.environ.get(key) for key in keys}))\n"
+                " tmp.replace(root/'normal')\n return 0\n", encoding="utf-8",
+            )
             (app / "scripts" / "setup" / "setup-termgrid.pyw").write_text("from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n", encoding="utf-8")
             pythonw = str(Path(sys.executable).with_name("pythonw.exe"))
             env = os.environ.copy()
@@ -78,7 +81,8 @@ class StartEntryTests(unittest.TestCase):
             if mode == "pending":
                 (app / ".termgrid-setup-pending").touch()
             result = subprocess.run(
-                [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"), *(["--config", str(app / "ai.json")] if ai else [])],
+                [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"),
+                 *(["--config", str(app / config_name)] if config_name else [])],
                 cwd=app, env=env, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
             )
             if invalid:
@@ -97,7 +101,9 @@ class StartEntryTests(unittest.TestCase):
             if mode == "normal":
                 import json
                 actual = json.loads(expected.read_text())
-                self.assertEqual(actual["TERMGRID_PROFILE"], "ai" if ai else "generic")
+                profile = "ai" if ai else "generic"
+                self.assertEqual(actual["TERMGRID_PROFILE"], profile)
+                self.assertEqual(Path(actual["TERMGRID_INSTANCE_CONFIG"]), app / f"{profile}.jsonc")
                 if ai:
                     self.assertEqual(actual["TERMGRID_PORT"], "8791")
                     self.assertEqual(Path(actual["TERMGRID_DATA_DIR"]), app / "data")
@@ -109,10 +115,15 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("normal")
 
     def test_ai_launcher_preserves_default_environment(self):
-        self.run_entry("normal", ai=True)
+        self.run_entry("normal", config_name="ai.jsonc")
 
     def test_ai_launcher_does_not_inherit_generic_instance(self):
-        self.run_entry("normal", ai=True, inherited_generic=True)
+        self.run_entry("normal", config_name="ai.jsonc", inherited_generic=True)
+
+    def test_old_shipped_names_still_launch(self):
+        for name in ("ai.json", "generic.json"):
+            with self.subTest(name=name):
+                self.run_entry("normal", config_name=name)
 
     def test_missing_environment_starts_setup(self):
         self.run_entry("fresh")
@@ -121,7 +132,7 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("pending")
 
     def test_invalid_layout_stops_before_launch(self):
-        self.run_entry("normal", invalid="generic.json")
+        self.run_entry("normal", invalid="generic.jsonc")
 
     def test_invalid_catalog_stops_before_first_run_setup(self):
         self.run_entry("fresh", invalid="templates.jsonc")
