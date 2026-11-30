@@ -29,7 +29,6 @@ class StartupDetailsTests(unittest.TestCase):
                 ticks = iter([0, 1, 21])
                 with (patch.object(control, 'app_root', return_value=root),
                       patch.object(Profile, 'find', return_value=None),
-                      patch.object(Profile, 'reject_legacy_generic'),
                       patch.object(control.Path, 'is_file', return_value=True),
                       patch.object(control.subprocess, 'Popen', side_effect=launch),
                       patch.object(control.time, 'monotonic', side_effect=lambda: next(ticks)),

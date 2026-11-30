@@ -233,22 +233,3 @@ class ProfilePortTests(unittest.TestCase):
         self.assert_success(self.run_control('stop', layout))
         self.assert_success(self.run_control('start', layout))
         self.assertNotEqual(instance, self.live_record('restart', layout)[1])
-
-    def test_legacy_generic_instance_is_reported_and_its_data_stays_in_place(self):
-        legacy = self.layout('generic')
-        default = self.layout('default')
-        self.assert_success(self.run_control('start', legacy))
-        legacy_port, _ = self.live_record('generic', legacy)
-        marker = self.root / 'data' / 'generic' / 'retained-state'
-        marker.write_text('fixture profile data', encoding='utf-8')
-
-        result = self.run_control('start', default)
-        self.assertNotEqual(0, result.returncode)
-        message = result.stdout + result.stderr
-        for detail in (str(legacy), str(legacy_port), 'stop'):
-            self.assertIn(detail, message)
-        self.assertFalse(list((self.root / 'data' / 'default').glob('.termgrid-control-*.json')))
-        self.assert_success(self.run_control('stop', default))
-        self.assert_success(self.run_control('start', default))
-        self.live_record('default', default)
-        self.assertEqual('fixture profile data', marker.read_text(encoding='utf-8'))

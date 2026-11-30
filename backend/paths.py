@@ -21,13 +21,6 @@ def app_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def bundled_config_path(root: Path, stem: str) -> Path:
-    """Prefer the shipped JSONC file, with JSON fallback for older installs."""
-    current = root / f"{stem}.jsonc"
-    legacy = root / f"{stem}.json"
-    return legacy if not current.exists() and legacy.is_file() else current
-
-
 def static_root(root: Path, environ) -> Path:
     """Locate the frontend served by this source checkout or PyInstaller bundle."""
     override = environ.get("TERMGRID_STATIC_DIR")
@@ -52,4 +45,4 @@ def profile_data_dir(root: Path, profile: str) -> Path:
 
 def configured_layout_path() -> Path:
     selected = os.environ.get("TERMGRID_INSTANCE_CONFIG")
-    return Path(selected).resolve() if selected else bundled_config_path(app_root(), configured_profile())
+    return Path(selected).resolve() if selected else app_root() / f"{configured_profile()}.jsonc"

@@ -46,15 +46,6 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertEqual(17, layout.settings["fontSize"])
         self.assertFalse((self.root / "data").exists())
 
-    def test_missing_old_generic_layout_resolves_to_jsonc(self):
-        current = self.root / 'default.jsonc'
-        current.write_text(json.dumps(self.definition), encoding="utf-8")
-        for name in ('generic.json', 'generic.jsonc'):
-            with self.subTest(name=name):
-                env = {}
-                launch_entry.apply_config(self.root / name, env)
-                self.assertEqual(current, Path(env['TERMGRID_INSTANCE_CONFIG']))
-
     def test_existing_explicit_legacy_layout_wins_over_same_stem_jsonc(self):
         for name in ("generic", "ai", "selected"):
             with self.subTest(name=name):

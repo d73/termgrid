@@ -853,7 +853,6 @@ def main():
             break
     control_path = None
     try:
-        profile.reject_legacy_generic()
         for stale in control_files(DATA):
             stale.unlink(missing_ok=True)
         with claim_port(

@@ -73,5 +73,6 @@ class ConfigDefaultsTests(unittest.TestCase):
             root = Path(directory)
             self.assertEqual('default', paths.configured_profile())
             self.assertEqual(root / 'default.jsonc', paths.configured_layout_path())
-            with patch.dict('os.environ', {'TERMGRID_PROFILE': 'legacy'}):
-                self.assertEqual(root / 'legacy.jsonc', paths.configured_layout_path())
+            (root / 'custom.json').write_text('{}', encoding='utf-8')
+            with patch.dict('os.environ', {'TERMGRID_PROFILE': 'custom'}):
+                self.assertEqual(root / 'custom.jsonc', paths.configured_layout_path())

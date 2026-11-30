@@ -116,8 +116,7 @@ def main(layout):
         if sys.stderr is None:
             sys.stderr = stream
         lock = InstanceLock(data / ".termgrid-window.lock")
-        if profile.find() is None:
-            profile.reject_legacy_generic()
+        profile.find()
         splash = StartupWindow()
         open_app(splash.url, data / "browser-profile")
         window_opened = True

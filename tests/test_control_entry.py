@@ -1,12 +1,8 @@
-import json
 import sys
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from backend import control, control_entry
-from tests._test_paths import TEMP
 
 
 class ControlEntryTests(unittest.TestCase):
@@ -21,18 +17,3 @@ class ControlEntryTests(unittest.TestCase):
               patch.object(control, 'stop') as stop):
             self.assertEqual(1, control_entry.main())
         stop.assert_not_called()
-
-    def test_old_generic_path_resolves_only_when_explicit_file_is_absent(self):
-        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
-            root = Path(directory)
-            legacy = root / 'generic.json'
-            current = root / 'default.jsonc'
-            raw = {'profile': 'default', 'template_file': 'missing.jsonc',
-                   'workspaces': [{'workspace': 'Console', 'panes': []}]}
-            current.write_text(json.dumps(raw), encoding='utf-8')
-            with (patch.object(control, 'app_root', return_value=root), patch.object(control, 'stop') as stop):
-                self.assertEqual(0, control.main(['stop', '--config', str(legacy)]))
-                self.assertEqual(current, stop.call_args.args[0].layout)
-                legacy.write_text(json.dumps(raw | {'profile': 'generic'}), encoding='utf-8')
-                self.assertEqual(0, control.main(['stop', '--config', str(legacy)]))
-                self.assertEqual(legacy, stop.call_args.args[0].layout)
