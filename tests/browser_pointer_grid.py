@@ -22,12 +22,14 @@ def is_save(message):
 
 
 def assert_saved(response, layout, expected):
-    payload = response.request.post_data_json["settings"]["workspaces"][0]["layout"]
-    assert response.ok, (response.status, response.text(), payload)
-    assert all(type(value) is int for rect in payload.values() for value in rect.values()), payload
-    assert payload["Claude"] == expected
-    stored = Document(layout).root.value["workspaces"][0]["layout"]
-    assert stored == payload, stored
+    settings = response.request.post_data_json["settings"]
+    payloads = [workspace["layout"] for workspace in settings["workspaces"]]
+    assert response.ok, (response.status, response.text(), payloads)
+    assert all(type(value) is int for payload in payloads for rect in payload.values() for value in rect.values())
+    assert payloads[0]["Claude"] == expected
+    stored = [workspace["layout"] for workspace in Document(layout).root.value["workspaces"]]
+    assert stored == payloads, stored
+    return settings
 
 
 def center(locator):
@@ -102,8 +104,20 @@ def check_pointer_layout(browser, base, layout):
     expect(tile).to_have_css("grid-row-start", "6")
     assert Document(layout).root.value["workspaces"][0]["layout"]["Claude"] == moved
     assert len(saves) == 2, saves
+
+    # Unrelated saves after the rejected gesture must preserve valid coordinates across workspaces.
+    with page.expect_response(lambda response: is_save(response.request)) as switched:
+        page.get_by_role("button", name="Second workspace").click()
+    assert_saved(switched.value, layout, moved)
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_label("Terminal font size").fill("16")
+    with page.expect_response(lambda response: is_save(response.request)) as preferences:
+        page.locator('.dialog button[value="confirm"]').click()
+    settings = assert_saved(preferences.value, layout, moved)
+    assert settings["fontSize"] == 16
+    assert len(saves) == 4, saves
     assert not errors, errors
-    print(f"PASS: vertical resize and open drop persisted integers, invalid geometry skipped ({row_expression})")
+    print(f"PASS: resize, open drop, and later saves persisted integers; invalid geometry skipped ({row_expression})")
 
 
 def main():
@@ -125,6 +139,10 @@ def main():
                 "Claude": {"x": 3, "y": 2, "w": 5, "h": 4},
                 "other": {"x": 0, "y": 0, "w": 3, "h": 3},
             },
+        }, {
+            "workspace": "Second workspace",
+            "panes": [{"id": "second", "name": "Second pane", "template": "terminal"}],
+            "layout": {"second": {"x": 0, "y": 0, "w": 12, "h": 8}},
         }], profile=profile_name, port=port, keep_running=True)
         profile = Profile(app, layout, profile_name)
         base = f"http://127.0.0.1:{port}"
