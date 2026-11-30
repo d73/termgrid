@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import h11
 
 MAX_RESPONSE_BYTES = 16 * 1024
-REQUEST_TIMEOUT = 1.0
+REQUEST_TIMEOUT = 3.0  # must exceed AgentChattr's 1 s listener probes so its 503 is seen
 
 
 class ServiceUnavailable(RuntimeError):
