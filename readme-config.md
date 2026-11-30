@@ -272,34 +272,28 @@ Valid in `template_types`, `pane_templates`, and as per-pane overrides in a layo
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `executable` | string \| `{ "findOnPath": string[] }` | **required** in final templates | Program to run. |
-| `args` | string[] | `[]` | Arguments. |
-| `cwd` | string | parent of the app folder | Working directory. |
-| `env` | object string → string | `{}` | Extra environment. |
-| `pathPrepend` | string[] | `[]` | Prepend to PATH. |
-| `requires` | string[] | `[]` | Required paths. |
-| `requiresServices` | string[] | `[]` | Required services. |
-| `readyAfter` | string \| string[] | — | Panes to wait for. |
-| `readyTimeout` | integer ≥ 1 | `45` | Bridge wait (s). |
-| `autoStart` | boolean | `true` | Start with app. |
-| `ptyBridge` | boolean | `false` | Attach PTY bridge. |
-| `kind` | `"shell"` \| `"pane"` | `"shell"` for shell role, else `"pane"` | Pane category. |
-| `role` | string (free text) | `"shell"` for shell kind, else `"custom"` | Shell features. |
-| `shellType` | string | — | Shell format. |
-| `startupCommand` | string | — | Shell startup. |
-| `elevated` | boolean | `false` | Admin mode. |
-| `configurable` | boolean | `false` | Offer in setup. |
-| `other` | boolean | `false` | "Other" card. |
-| `configuredShell` | boolean | `false` | Set up in editor. |
-| `label` | string | template name | Picker label. |
-| `icon` | string | — | Glyph name. |
-| `badge` | object | shell: dark terminal badge | Colored badge. |
-
-- **Program and arguments.** `executable` accepts an absolute path, a path relative to the catalog folder, or a bare name searched on PATH. `findOnPath` tries candidates in order and uses the first match. `pathPrepend` adds folders to the front of PATH. Executable lookup checks those folders first, then uses `env.PATH` if set or the process PATH otherwise. Each `args` entry is one argument, including empty strings. The full command is `[executable, ...args]`. The `cwd` directory must exist.
-- **Readiness.** A missing `requires` path stops the layout from loading with `required path does not exist`. List names from the catalog's `services` in `requiresServices`. The pane waits for every named check before auto-starting. List pane names or IDs in `readyAfter`. If a prerequisite has `ptyBridge`, the pane also waits for its bridge to connect, up to that prerequisite's `readyTimeout`. Unknown names and cycles are errors. `ptyBridge` attaches the PTY bridge and screen model that agent wrappers use for readiness and screen parsing. Elevated panes never auto-start.
-- **Shells.** Panes with `kind` set to `"shell"` get the terminal badge and appear in shell choices. `startupCommand`, `elevated`, and shell configuration require role `"shell"`. `startupCommand` and elevated mode use `shellType`, which recognizes `"cmd"` and `"powershell"`. `startupCommand` accepts empty and multi-line strings and skips `${...}` substitution. For `cmd`, TermGrid passes it via `TERMGRID_CMD_RAW`. For `powershell`, it appends `-Command <text>`. Elevation runs the shell as administrator, requires one of those shell types, and excludes `other` and `configuredShell` panes.
-- **Shell setup.** `configurable` offers the shell in the shell-configuration dialog. The editor sets `configuredShell` for panes created through that dialog. You rarely need to set it by hand. The `other` card starts a custom command.
-- **Icons and badges.** Use `"terminal"` or `"custom"` for the built-in glyphs. Other `icon` values, such as `"claude"` and `"codex"`, are accepted and leave the glyph to the badge. Badges appear in the picker and pane header.
+| `executable` | string \| `{ "findOnPath": string[] }` | **required** in each final pane template | String: absolute path, path relative to the catalog folder, or a bare name searched on PATH. `findOnPath`: candidates tried in order; first found wins. The search uses `pathPrepend`, then `env.PATH` if set, else the process PATH. |
+| `args` | string[] | `[]` | Command-line arguments. Each element is one argument (empty strings allowed). Command = `[executable, ...args]`. |
+| `cwd` | string | parent of the app folder | Working directory; must exist. |
+| `env` | object string → string | `{}` | Extra environment variables for the process. |
+| `pathPrepend` | string[] | `[]` | Folders added to the front of PATH (also used to find `executable`). |
+| `requires` | string[] | `[]` | Paths that must exist; otherwise the layout fails to load with `required path does not exist`. |
+| `requiresServices` | string[] | `[]` | Service names from the catalog's `services`. The pane waits for each check before auto-starting. |
+| `readyAfter` | string \| string[] | — | Pane names or IDs that must start first. If a prerequisite has `ptyBridge`, this pane also waits for that bridge to connect, up to the prerequisite's `readyTimeout`. Unknown names and cycles are errors. |
+| `readyTimeout` | integer ≥ 1 | `45` | Seconds dependents wait for this pane's bridge. |
+| `autoStart` | boolean | `true` | Start when TermGrid starts. Elevated panes never auto-start. |
+| `ptyBridge` | boolean | `false` | Attach the PTY bridge and screen model (used by agent wrappers for readiness and screen parsing). |
+| `kind` | `"shell"` \| `"pane"` | `"shell"` if `role` is `"shell"`, else `"pane"` | Shells get the terminal badge and appear in shell choices. |
+| `role` | string (free text) | `"shell"` for kind `shell`, else `"custom"` | Shell-only features (`startupCommand`, `elevated`, shell configuration) require role `"shell"`. |
+| `shellType` | string; `"cmd"` \| `"powershell"` are recognized | — | Used by `startupCommand` and elevated mode. |
+| `startupCommand` | string (may be empty or multi-line; **not** `${}`-expanded) | — | Run when a shell starts. cmd: passed via `TERMGRID_CMD_RAW`. powershell: appended as `-Command <text>`. |
+| `elevated` | boolean | `false` | Run as administrator. Only for role `"shell"` with `shellType` `"cmd"` or `"powershell"`, not `other`, not `configuredShell`. |
+| `configurable` | boolean | `false` | Offer this shell in the shell-configuration dialog. |
+| `other` | boolean | `false` | Marks the "Other" card: start a custom command. |
+| `configuredShell` | boolean | `false` | Written by the editor for panes created through the shell-configuration dialog. Rarely set by hand. |
+| `label` | string | template name | Label in the picker. |
+| `icon` | string | — | Built-in glyph name; `"terminal"` and `"custom"` are the useful ones. Other values (e.g. `"claude"`, `"codex"`) are fine; the badge then decides the glyph. |
+| `badge` | object | shell: dark terminal badge | Colored badge in the picker and pane header; see below. |
 
 **`badge` object**
 
