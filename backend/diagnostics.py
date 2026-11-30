@@ -1,14 +1,17 @@
-"""Validate and retain local browser performance events."""
+"""Retain local browser performance events and optional server parser timings."""
 
 import asyncio
+import contextlib
 import json
 import re
 import sys
 import time
 import tomllib
+from collections import deque
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 from fastapi import HTTPException
 from starlette.requests import ClientDisconnect
@@ -17,6 +20,16 @@ BODY_LIMIT = 1024
 LOG_LIMIT = 256 * 1024
 MAX_PENDING_WRITES = 8
 LOG_NAME = "diagnostics.jsonl"
+PARSER_LOG_NAME = "screen-parser.jsonl"
+PARSER_DIAGNOSTICS_ENV = "TERMGRID_SCREEN_PARSER_DIAGNOSTICS"
+PARSER_INTERVAL = 30
+# Allow old and replacement readers to overlap during a restart.
+MAX_PARSER_SESSIONS = 64
+SERVER_EVENT_FIELDS = {
+    "screen_parser": {
+        "paneId", "sessionGeneration", "calls", "bytes", "cpuNs", "wallNs", "intervalNs", "final",
+    },
+}
 FIELDS = {"event", "timestamp", "pageId", "paneCount"}
 EVENT_FIELDS = {
     "renderer_startup": set(),
@@ -81,20 +94,133 @@ def build_version(root):
     return None
 
 
-def append_record(directory, root, record):
+def append_record(directory, root, record, *, name=LOG_NAME):
     build = build_version(root)
     if build is not None:
         record["build"] = build
     line = json.dumps(record, separators=(",", ":")).encode("utf-8") + b"\n"
-    path = directory / LOG_NAME
+    if len(line) > BODY_LIMIT:
+        return
+    path = directory / name
     try:
         size = path.stat().st_size
     except FileNotFoundError:
         size = 0
     if size + len(line) > LOG_LIMIT:
-        path.replace(directory / (LOG_NAME + ".1"))
+        path.replace(directory / (name + ".1"))
     with path.open("ab") as stream:
         stream.write(line)
+
+
+class ParserSession:
+    def __init__(self, pane_id, generation):
+        self.pane_id = pane_id
+        self.generation = generation
+        self.lock = Lock()
+        self.started = time.monotonic_ns()
+        self.calls = self.bytes = self.cpu_ns = self.wall_ns = 0
+
+    def feed(self, screen, data):
+        wall_start = time.perf_counter_ns()
+        cpu_start = time.thread_time_ns()
+        try:
+            screen.feed(data)
+        finally:
+            cpu = time.thread_time_ns() - cpu_start
+            wall = time.perf_counter_ns() - wall_start
+            with self.lock:
+                self.calls += 1
+                self.bytes += len(data)
+                self.cpu_ns += cpu
+                self.wall_ns += wall
+
+    def summary(self, *, final):
+        with self.lock:
+            now = time.monotonic_ns()
+            record = {
+                "event": "screen_parser",
+                "paneId": self.pane_id,
+                "sessionGeneration": self.generation,
+                "calls": self.calls,
+                "bytes": self.bytes,
+                "cpuNs": self.cpu_ns,
+                "wallNs": self.wall_ns,
+                "intervalNs": now - self.started,
+                "final": final,
+            }
+            self.started = now
+            self.calls = self.bytes = self.cpu_ns = self.wall_ns = 0
+            return record
+
+
+class ParserDiagnostics:
+    """A bounded per-profile collector with one asynchronous batch writer."""
+
+    def __init__(self, directory, root, loop):
+        self.directory, self.root, self.loop = directory, root, loop
+        self.lock = Lock()
+        self.sessions = set()
+        self.finished = deque(maxlen=MAX_PARSER_SESSIONS)
+        self.wake = asyncio.Event()
+        self.closed = False
+
+    def start_session(self, pane_id, generation):
+        with self.lock:
+            if self.closed or len(self.sessions) >= MAX_PARSER_SESSIONS:
+                return None
+            session = ParserSession(pane_id, generation)
+            self.sessions.add(session)
+            return session
+
+    def finish_session(self, session):
+        with self.lock:
+            if session not in self.sessions:
+                return
+            self.sessions.remove(session)
+            wake = not self.finished
+            self.finished.append(session.summary(final=True))
+            if wake:
+                with contextlib.suppress(RuntimeError):
+                    self.loop.call_soon_threadsafe(self.wake.set)
+
+    def _drain(self, *, periodic):
+        with self.lock:
+            self.wake.clear()
+            records = list(self.finished)
+            self.finished.clear()
+            if periodic or self.closed:
+                records.extend(session.summary(final=self.closed) for session in self.sessions)
+            if self.closed:
+                self.sessions.clear()
+            return records, self.closed
+
+    def _write(self, records):
+        for record in records:
+            if record.keys() != {"event"} | SERVER_EVENT_FIELDS[record["event"]]:
+                continue
+            try:
+                append_record(self.directory, self.root, record, name=PARSER_LOG_NAME)
+            except OSError:
+                return  # Drop the unwritable batch and retry at the next flush.
+
+    async def run(self):
+        deadline = self.loop.time() + PARSER_INTERVAL
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.wake.wait(), max(0, deadline - self.loop.time()))
+            periodic = self.loop.time() >= deadline
+            if periodic:
+                deadline = self.loop.time() + PARSER_INTERVAL
+            records, closed = self._drain(periodic=periodic)
+            if records:
+                await asyncio.to_thread(self._write, records)
+            if closed:
+                return
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            self.wake.set()
 
 
 class Diagnostics:

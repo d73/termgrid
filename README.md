@@ -46,6 +46,21 @@ server UTC timestamps, a random page-load ID, a pane count, renderer or
 long-task details, and the local app version when available. Diagnostics
 contain no terminal output or user commands and are never uploaded.
 
+Set `TERMGRID_SCREEN_PARSER_DIAGNOSTICS=1` in the TermGrid server process environment
+to measure terminal screen parsing. The server writes CPU and wall time, interval
+length (all in nanoseconds), bytes and calls by pane ID and session generation to
+`data/<profile>/screen-parser.jsonl`. It writes an interval every 30 seconds and
+a final partial interval when a pane session or the server exits. The log retains
+up to two 256 KiB files, with records limited to 1024 bytes. The measurements are
+disabled by default.
+
+To repeat the performance baseline on Windows, run
+`python -m tests.benchmark_screen_parser --panes 13` from the repository root,
+then repeat with `--panes 21`. The benchmark needs the server dependencies,
+Playwright and Chrome. It uses a disposable profile and synthetic PTY output in
+the three workspaces from `derek.jsonc`. Use `--expect-unbridged-disabled` when
+testing the optimization that skips parsing for unbridged panes.
+
 ### Exact pane recovery
 
 TermGrid exports `TERMGRID_INSTANCE_ID`, `TERMGRID_PANE_ID`, and
