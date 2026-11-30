@@ -46,24 +46,6 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertEqual(17, layout.settings["fontSize"])
         self.assertFalse((self.root / "data").exists())
 
-    def test_existing_explicit_legacy_layout_wins_over_same_stem_jsonc(self):
-        for name in ("generic", "ai", "selected"):
-            with self.subTest(name=name):
-                legacy = self.root / f"{name}.json"
-                legacy.write_text(json.dumps(self.definition | {"port": 8701}), encoding="utf-8")
-                newer = legacy.with_suffix(".jsonc")
-                newer.write_text(json.dumps(self.definition | {"port": 8702}), encoding="utf-8")
-                env = {}
-                launch_entry.apply_config(legacy, env)
-                self.assertEqual(legacy, Path(env["TERMGRID_INSTANCE_CONFIG"]))
-                self.assertEqual("8701", env["TERMGRID_PORT"])
-
-    def test_missing_retired_ai_path_is_not_redirected(self):
-        missing = self.root / "ai.json"
-        missing.with_suffix(".jsonc").write_text(json.dumps(self.definition), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, r"ai\.json:"):
-            launch_entry.apply_config(missing, {})
-
     def test_missing_external_json_path_is_not_redirected(self):
         external = self.root / "external"
         external.mkdir()

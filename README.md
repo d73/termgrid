@@ -7,7 +7,6 @@ Run `start.bat` for the empty workspace in the root `default.jsonc`, or
 `start.bat --config derek.jsonc` for Derek's 14-pane layout.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
 selected instance to shut down and requires `--force` when panes are running.
-Existing explicit `.json` layouts remain readable.
 
 A layout names its profile, workspaces, and panes. `name` creates one pane and
 `names` creates several from a shared recipe. A string uses the recipe key as
