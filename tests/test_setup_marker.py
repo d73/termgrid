@@ -23,7 +23,7 @@ class SetupMarkerTests(unittest.TestCase):
         directory = self.enterContext(RetryTemporaryDirectory(dir=TEMP))
         self.root = Path(directory)
         self.data = self.root / "data"
-        self.venv = self.root / ".venv"
+        self.venv = self.data / ".venv"
         self.marker = self.data / ".termgrid-setup-pending"
         self.legacy_marker = self.root / self.marker.name
         script = ROOT / "scripts" / "setup" / "setup-termgrid.pyw"
@@ -44,6 +44,7 @@ class SetupMarkerTests(unittest.TestCase):
     def install_step(self, command, **kwargs):
         self.assertTrue(self.marker.is_file())
         self.assertTrue(kwargs["creationflags"] & subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(kwargs["env"]["PYTHONDONTWRITEBYTECODE"], "1")
         if command[2] == "venv":
             scripts = self.venv / "Scripts"
             scripts.mkdir(parents=True, exist_ok=True)
@@ -60,7 +61,7 @@ class SetupMarkerTests(unittest.TestCase):
         self.assertFalse(self.legacy_marker.exists())
 
     def test_legacy_install_failure_keeps_recovery_markers_until_success(self):
-        self.venv.mkdir()
+        self.venv.mkdir(parents=True)
         self.legacy_marker.touch()
         self.install.side_effect = subprocess.CalledProcessError(1, "venv")
         self.assertEqual(self.setup.main(), 1)

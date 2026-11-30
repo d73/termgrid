@@ -46,7 +46,7 @@ def launch_helper(address):
             raise RuntimeError('Administrator terminal requires pywinpty')
         site = str(Path(spec.origin).parent.parent)
         isolated_loader = "import runpy,sys;sys.path.append(sys.argv.pop(1));runpy.run_module('backend.elevated_helper',run_name='__main__')"
-        args = ['-I', '-c', isolated_loader, str(root), address, str(os.getpid()), str(bootstrap_exe), str(bootstrap_script), site]
+        args = ['-I', '-B', '-c', isolated_loader, str(root), address, str(os.getpid()), str(bootstrap_exe), str(bootstrap_script), site]
     info = ShellExecuteInfo()
     info.cbSize = ctypes.sizeof(info)
     info.fMask = 0x00000040 | 0x00000400  # NOCLOSEPROCESS, NO_UI
