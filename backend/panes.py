@@ -10,6 +10,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from backend.diagnostics import PARSER_DIAGNOSTICS_ENV
 from backend.screen_model import ScreenModel
 
 SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
@@ -39,10 +40,11 @@ def enqueue_client(clients, queue, item):
 class Pane:
     LIMIT = 2 * 1024 * 1024
 
-    def __init__(self, definition, loop, spawn=None, *, instance_id=None):
+    def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None):
         self.definition, self.loop = definition, loop
         self.spawn = spawn
         self.instance_id = instance_id
+        self.parser_diagnostics = parser_diagnostics
         self.session_generation = None
         self.process = None
         self.status = "stopped"
@@ -81,7 +83,9 @@ class Pane:
         return result
 
     def terminal_launch(self, generation=None):
-        reserved = SESSION_ENV | {"TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN", "TERMGRID_CMD_RAW"}
+        reserved = SESSION_ENV | {
+            "TERMGRID_BRIDGE_PORT", "TERMGRID_BRIDGE_TOKEN", "TERMGRID_CMD_RAW", PARSER_DIAGNOSTICS_ENV,
+        }
         environment = {(key.upper() if os.name == "nt" else key): value
                        for key, value in (os.environ | self.definition.get("env", {})).items()
                        if key.upper() not in reserved}
@@ -158,7 +162,13 @@ class Pane:
         self.exit_code = None
         self.buffer.clear()
         self.buffer_size = 0
-        self.reader = threading.Thread(target=self._reader, args=(process, job, gate, self.screen), daemon=True)
+        session = (
+            self.parser_diagnostics.start_session(self.definition["id"], generation)
+            if self.parser_diagnostics is not None else None
+        )
+        self.reader = threading.Thread(
+            target=self._reader, args=(process, job, gate, self.screen, session), daemon=True,
+        )
         self.reader.start()
         self.monitor = threading.Thread(target=self._monitor, args=(process, job), daemon=True)
         self.monitor.start()
@@ -170,7 +180,7 @@ class Pane:
             # A pane may leave descendants alive after its main command exits.
             job.close()
 
-    def _reader(self, process, job, gate, screen):
+    def _reader(self, process, job, gate, screen, session=None):
         try:
             while True:
                 text = process.read(4096)
@@ -178,11 +188,16 @@ class Pane:
                     continue
                 data = text.encode("utf-8", errors="replace")
                 # pyte parses on the pane reader thread, not the asyncio loop.
-                screen.feed(data)
+                if session is None:
+                    screen.feed(data)
+                else:
+                    session.feed(screen, data)
                 self.loop.call_soon_threadsafe(self._publish, data)
         except (EOFError, OSError, RuntimeError):
             pass
         finally:
+            if session is not None:
+                self.parser_diagnostics.finish_session(session)
             job.close()
             gate.close()
             try:

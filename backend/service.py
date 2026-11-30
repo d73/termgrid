@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
-from backend.diagnostics import Diagnostics
+from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, Diagnostics, ParserDiagnostics
 from backend.error_report import format_error
 from backend.instance import START_TIMEOUT, Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
@@ -226,44 +226,53 @@ async def lifespan(_app):
     PRESENCE = Presence()
     PANES.clear()
     loop = asyncio.get_running_loop()
+    parser = ParserDiagnostics(DATA, ROOT, loop) if os.environ.get(PARSER_DIAGNOSTICS_ENV) == "1" else None
+    _app.state.parser_diagnostics = parser
     for definition in LAYOUT.config.panes:
-        pane = Pane(definition, loop, instance_id=INSTANCE_ID)
+        pane = Pane(definition, loop, instance_id=INSTANCE_ID, parser_diagnostics=parser)
         if starts_automatically(definition):
             pane.status = "starting"
         PANES[definition["id"]] = pane
     task = None
     automatic = None
+    parser_task = asyncio.create_task(parser.run()) if parser else None
     try:
         automatic = asyncio.create_task(start_automatic(list(PANES.values())))
         task = asyncio.create_task(presence_watch())
         yield
     finally:
-        if automatic:
-            automatic.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await automatic
-        if task:
-            task.cancel()
-        # Let bridge clients exit gracefully before closing their owned process trees.
-        for pane in PANES.values():
-            if pane.bridge:
-                pane.bridge.request_shutdown()
-        for _ in range(20):
-            if not any(p.bridge and p.process and p.process.isalive() for p in PANES.values()):
-                break
-            await asyncio.sleep(0.1)
-        for pane in PANES.values():
-            pane.stop(grace=2)
-            if pane.bridge:
-                await pane.bridge.close()
-        for _ in range(60):
-            if not any(p.process and p.process.isalive() for p in PANES.values()):
-                break
-            await asyncio.sleep(0.1)
-        for pane in PANES.values():
-            if pane.reader:
-                await asyncio.to_thread(pane.reader.join, 2)
-        LAYOUT = None
+        try:
+            if automatic:
+                automatic.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await automatic
+            if task:
+                task.cancel()
+            # Let bridge clients exit gracefully before closing their owned process trees.
+            for pane in PANES.values():
+                if pane.bridge:
+                    pane.bridge.request_shutdown()
+            for _ in range(20):
+                if not any(p.bridge and p.process and p.process.isalive() for p in PANES.values()):
+                    break
+                await asyncio.sleep(0.1)
+            for pane in PANES.values():
+                pane.stop(grace=2)
+                if pane.bridge:
+                    await pane.bridge.close()
+            for _ in range(60):
+                if not any(p.process and p.process.isalive() for p in PANES.values()):
+                    break
+                await asyncio.sleep(0.1)
+            for pane in PANES.values():
+                if pane.reader:
+                    await asyncio.to_thread(pane.reader.join, 2)
+        finally:
+            if parser is not None:
+                parser.close()
+                await parser_task
+            _app.state.parser_diagnostics = None
+            LAYOUT = None
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -494,7 +503,10 @@ def sync_panes(runtime):
     for pane_id, definition in definitions.items():
         pane = PANES.get(pane_id)
         if pane is None:
-            PANES[pane_id] = Pane(definition, asyncio.get_running_loop(), instance_id=INSTANCE_ID)
+            PANES[pane_id] = Pane(
+                definition, asyncio.get_running_loop(), instance_id=INSTANCE_ID,
+                parser_diagnostics=getattr(app.state, "parser_diagnostics", None),
+            )
         else:
             pane.definition = definition
 
