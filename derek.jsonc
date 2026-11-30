@@ -13,7 +13,6 @@
 {
   "profile": "derek-agentchattr",
   "template_file": "./config/agentchattr.jsonc",
-  "port": 8793,
   "workspaces": [
     {
       "workspace": "Consoles",

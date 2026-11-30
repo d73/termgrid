@@ -28,24 +28,17 @@
     // Ask before closing or reloading the browser when a pane is placed in a workspace.
     "confirmExit": true,
     // Copy selected terminal text automatically.
-    "copyOnSelection": false,
-    // Save pane and workspace layout edits to the selected layout file.
-    "saveLayoutOnEdit": true
+    "copyOnSelection": false
   },
-  "template_types": {
-    "command_shell": {
+  "pane_templates": {
+    "cmd": {
+      "label": "cmd",
+      "icon": "terminal",
       "kind": "shell",
       "shellType": "cmd",
       "configurable": true,
       "executable": "${COMSPEC}",
       "args": ["/d", "/s", "/q", "/k"]
-    }
-  },
-  "pane_templates": {
-    "cmd": {
-      "template_type": "command_shell",
-      "label": "cmd",
-      "icon": "terminal"
     },
     "powershell": {
       "label": "PowerShell",
@@ -53,13 +46,29 @@
       "kind": "shell",
       "shellType": "powershell",
       "configurable": true,
-      "executable": {"findOnPath": ["pwsh.exe", "powershell.exe"]},
-      "args": ["-NoExit"]
+      "executable": {
+        "findOnPath": [
+          "pwsh.exe",
+          "powershell.exe"
+        ]
+      },
+      "args": [
+        "-NoExit"
+      ]
     },
     "other": {
-      "template_type": "command_shell",
       "label": "Other",
       "icon": "terminal",
+      "kind": "shell",
+      "shellType": "cmd",
+      "configurable": true,
+      "executable": "${COMSPEC}",
+      "args": [
+        "/d",
+        "/s",
+        "/q",
+        "/k"
+      ],
       "other": true,
       "autoStart": false
     }

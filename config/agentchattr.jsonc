@@ -15,13 +15,6 @@
     "AGENTCHATTR_DIR": "${APP}/../agentchattr"
   },
   "template_types": {
-    "command_shell": {
-      "kind": "shell",
-      "shellType": "cmd",
-      "configurable": true,
-      "executable": "${COMSPEC}",
-      "args": ["/d", "/s", "/q", "/k"]
-    },
     "ai_wrapper": {
       "executable": "${AGENTCHATTR_DIR}/.venv/Scripts/python.exe",
       "cwd": "${AGENTCHATTR_DIR}",
@@ -33,30 +26,21 @@
         "${AGENTCHATTR_DIR}/pty_bridge.py",
         "${AGENTCHATTR_DIR}/pty_activity.py"
       ]
+    },
+    "command_shell": {
+      "kind": "shell",
+      "shellType": "cmd",
+      "configurable": true,
+      "executable": "${COMSPEC}",
+      "args": [
+        "/d",
+        "/s",
+        "/q",
+        "/k"
+      ]
     }
   },
   "pane_templates": {
-    "cmd": {
-      "template_type": "command_shell",
-      "label": "cmd",
-      "icon": "terminal"
-    },
-    "powershell": {
-      "label": "PowerShell",
-      "icon": "terminal",
-      "kind": "shell",
-      "shellType": "powershell",
-      "configurable": true,
-      "executable": {
-        "findOnPath": [
-          "pwsh.exe",
-          "powershell.exe"
-        ]
-      },
-      "args": [
-        "-NoExit"
-      ]
-    },
     "claude": {
       "icon": "claude",
       "badge": {
@@ -148,6 +132,27 @@
       "icon": "terminal",
       "other": true,
       "autoStart": false
+    },
+    "cmd": {
+      "template_type": "command_shell",
+      "label": "cmd",
+      "icon": "terminal"
+    },
+    "powershell": {
+      "label": "PowerShell",
+      "icon": "terminal",
+      "kind": "shell",
+      "shellType": "powershell",
+      "configurable": true,
+      "executable": {
+        "findOnPath": [
+          "pwsh.exe",
+          "powershell.exe"
+        ]
+      },
+      "args": [
+        "-NoExit"
+      ]
     }
   }
 }
