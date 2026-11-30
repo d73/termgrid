@@ -320,6 +320,14 @@ main()
                 adjacent = request(adjacent_path, headers=control_headers)
                 self.assertEqual(original["instanceId"], control["instanceId"])
                 self.assertTrue(original["running"] and adjacent["running"])
+                (data / "diagnostics.jsonl").mkdir()
+                with self.assertRaises(urllib.error.HTTPError) as unavailable:
+                    request("/api/diagnostics", {
+                        "event": "renderer_startup", "timestamp": "2026-11-30T00:14:00.000Z",
+                        "pageId": "0123456789abcdef", "paneCount": 3,
+                    }, auth)
+                self.assertEqual(unavailable.exception.code, 503)
+                self.assertEqual(request("/api/health"), {"ok": True, "app": "termgrid"})
                 ticket = request("/api/ws-ticket", {"paneId": "test"}, auth)["ticket"]
                 second_ticket = request("/api/ws-ticket", {"paneId": "test"}, auth)["ticket"]
 

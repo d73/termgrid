@@ -12,12 +12,13 @@ from contextlib import asynccontextmanager
 from graphlib import TopologicalSorter
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
+from backend.diagnostics import Diagnostics
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
 from backend.paths import app_root
@@ -34,6 +35,7 @@ PORT = configured_port()
 TOKEN = secrets.token_urlsafe(32)
 INSTANCE_ID = secrets.token_hex(16)
 TICKETS = Tickets()
+DIAGNOSTICS = Diagnostics()
 PRESENCE = Presence()
 PANES = {}
 SHUTDOWN = None
@@ -264,6 +266,11 @@ async def guard(request, call_next):
 @app.get("/api/control/status")
 async def control_status():
     return {"service": "termgrid", "managed": SHUTDOWN is not None, "instanceId": INSTANCE_ID}
+
+
+@app.post("/api/diagnostics")
+async def report_diagnostic(request: Request):
+    return await DIAGNOSTICS.report(request, DATA, ROOT)
 
 
 @app.post("/api/control/stop")
