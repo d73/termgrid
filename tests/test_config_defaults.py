@@ -66,5 +66,15 @@ class ConfigDefaultsTests(unittest.TestCase):
             legacy.write_text('{"profiles": {}, "settings": {"fontSize": 11}}', encoding="utf-8")
             self.assertEqual(11, config_defaults.load_defaults()["settings"]["fontSize"])
             current = root / "default-configs.jsonc"
-            current.write_text('// Shared defaults\n{"profiles": {}, "settings": {"fontSize": 17,},}', encoding="utf-8")
+            current.write_text('// Shared defaults\n{"profiles": {}, "settings": {"fontSize": 17,},}', encoding="utf-8-sig")
             self.assertEqual(17, config_defaults.load_defaults()["settings"]["fontSize"])
+
+    def test_malformed_defaults_identify_source_position(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            root = Path(directory)
+            current = root / "default-configs.jsonc"
+            current.write_text('// Shared defaults\n{"profiles": }', encoding="utf-8")
+            (root / "default-configs.json").write_text('{"profiles": {}, "settings": {}}', encoding="utf-8")
+            with self.assertRaises(ValueError) as error:
+                config_defaults.load_defaults(root)
+            self.assertIn(f"{current}:2:14:", str(error.exception))

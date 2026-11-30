@@ -446,7 +446,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     """Read and validate a layout and the catalog selected relative to it."""
     path = Path(layout_path).resolve()
     root = Path(root).resolve() if root is not None else Path(__file__).resolve().parent.parent
-    if source is None and path in (root / "ai.json", root / "generic.json") and not path.exists():
+    if source is None and path == root / "generic.json" and not path.exists():
         replacement = path.with_suffix(".jsonc")
         if replacement.is_file():
             path = replacement.resolve()
