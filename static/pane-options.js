@@ -7,14 +7,17 @@ export function paneChoiceIndex(choices, preselected) {
 }
 
 export function paneBadge(recipe) {
-  const { colors, fillPath, strokePath } = recipe.badge || {};
-  if (colors?.length && (fillPath || strokePath)) {
-    const background = colors.length === 1 ? colors[0] : `linear-gradient(135deg, ${colors[0]}, ${colors[1]})`;
-    return { background, fillPath, strokePath };
-  }
-  return recipe.kind === 'shell'
+  const { colors, fillPath, strokePath, iconFile } = recipe.badge || {};
+  const fallback = recipe.kind === 'shell'
     ? { icon: 'terminal', background: '#334155' }
     : { icon: 'custom' };
+  if (!colors?.length) return fallback;
+  const background = colors.length === 1 ? colors[0] : `linear-gradient(135deg, ${colors[0]}, ${colors[1]})`;
+  if (typeof iconFile === 'string' && /^assets\/badges\/[\w-]+\.svg$/.test(iconFile)) {
+    return { ...fallback, iconFile, background };
+  }
+  if (fillPath || strokePath) return { background, fillPath, strokePath };
+  return fallback;
 }
 
 export function suggestPaneName(panes, label) {
