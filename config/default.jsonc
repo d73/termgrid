@@ -30,15 +30,20 @@
     // Copy selected terminal text automatically.
     "copyOnSelection": false
   },
-  "pane_templates": {
-    "cmd": {
-      "label": "cmd",
+  "template_types": {
+    "command_shell": {
       "icon": "terminal",
       "kind": "shell",
       "shellType": "cmd",
       "configurable": true,
       "executable": "${COMSPEC}",
       "args": ["/d", "/s", "/q", "/k"]
+    }
+  },
+  "pane_templates": {
+    "cmd": {
+      "template_type": "command_shell",
+      "label": "cmd"
     },
     "powershell": {
       "label": "PowerShell",
@@ -57,18 +62,8 @@
       ]
     },
     "other": {
+      "template_type": "command_shell",
       "label": "Other",
-      "icon": "terminal",
-      "kind": "shell",
-      "shellType": "cmd",
-      "configurable": true,
-      "executable": "${COMSPEC}",
-      "args": [
-        "/d",
-        "/s",
-        "/q",
-        "/k"
-      ],
       "other": true,
       "autoStart": false
     }

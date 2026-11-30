@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { addRetiled, removeRetiled, autoRetile, clampRect, clampViewport, fitsDrop, intersects, place, snapEdge, swap } from '../static/grid.js';
 
 test('membership changes retile in reading order and append the new pane', () => {
@@ -23,6 +24,21 @@ test('auto-retile packs panes in reading order with full rows and viewport bound
       rects.slice(i + 1).forEach(b => assert.equal(intersects(a, b), false));
     });
     if (n <= 16) for (const y of new Set(rects.map(r => r.y))) assert.equal(rects.filter(r => r.y === y).reduce((s, r) => s + r.w, 0), 12);
+  }
+});
+
+test('auto-retile uses the shared geometry in visual reading order', () => {
+  const cases = JSON.parse(readFileSync(new URL('./fixtures/tiling-geometry.json', import.meta.url), 'utf8'));
+  for (const [name, slots] of Object.entries(cases)) {
+    const ids = slots.map((_, index) => `p${slots.length - index}`);
+    // Start with the opposite insertion order and multiple panes on the same row.
+    const input = Object.fromEntries(ids.map((id, index) => {
+      const position = ids.length - index - 1;
+      return [id, { x: (position % 4) * 3, y: Math.floor(position / 4) * 3, w: 3, h: 3 }];
+    }));
+    const result = autoRetile(input);
+    assert.deepEqual(Object.keys(result), ids.reverse(), name);
+    assert.deepEqual(Object.values(result).map(({ x, y, w, h }) => [x, y, w, h]), slots, name);
   }
 });
 
