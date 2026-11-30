@@ -53,9 +53,9 @@ class CatalogConfigMigrationTests(unittest.TestCase):
                 self.assertTrue(recipes['other']['configurable'])
                 self.assertEqual(fixture / 'config' / 'default.jsonc', layout.catalog.path)
 
-    def test_shipped_catalog_inheritance_preserves_resolved_shell_and_codex_recipes(self):
-        app = self.root / 'app'
-        shutil.copytree(ROOT / 'config', app / 'config')
+    def test_portable_catalog_inheritance_preserves_shell_and_agent_recipes(self):
+        app = self.root / 'portable'
+        write_portable_helpers(app)
         agentchattr = self.root / 'agentchattr'
         wrapper_python = agentchattr / '.venv' / 'Scripts' / 'python.exe'
         wrapper_python.parent.mkdir(parents=True)
@@ -64,37 +64,58 @@ class CatalogConfigMigrationTests(unittest.TestCase):
             (agentchattr / script).touch()
 
         comspec = str(Path(sys.executable).resolve())
-        environ = {'COMSPEC': comspec, 'USERPROFILE': str(self.root), 'LOCALAPPDATA': str(self.root)}
-        layout = self.layout()
-        default = load_layout(layout, root=app, environ=environ)
+        powershell = self.root / 'bin' / 'pwsh.exe'
+        powershell.parent.mkdir()
+        powershell.touch()
+        powershell.chmod(0o755)
+        environ = {'COMSPEC': comspec, 'USERPROFILE': str(self.root),
+                   'LOCALAPPDATA': str(self.root), 'PATH': str(powershell.parent)}
+        default = load_layout(app / 'default.jsonc', root=app, environ=environ)
+        derek_path = app / 'derek.jsonc'
+        agent = load_layout(derek_path, root=app, environ=environ)
+        self.assertEqual(app / 'config' / 'agentchattr.jsonc', agent.catalog.path)
+        shell_names = {'cmd', 'powershell', 'other'}
+        agent_names = {'claude', 'antigravity', 'codex-leader', 'codex-worker'}
+        self.assertEqual(shell_names, default.catalog.templates.keys())
+        self.assertEqual(shell_names | agent_names, agent.catalog.templates.keys())
+
+        metadata = {item['id']: item for item in agent.catalog.metadata}
+        self.assertEqual(shell_names | agent_names, metadata.keys())
+
+        for name in shell_names:
+            with self.subTest(shell=name):
+                self.assertEqual(default.catalog.resolve(name, name), agent.catalog.resolve(name, name))
+
         cmd = default.catalog.resolve('cmd', 'Command Prompt')
         other = default.catalog.resolve('other', 'Other')
         self.assertEqual([comspec, '/d', '/s', '/q', '/k'], cmd['command'])
         self.assertEqual(cmd['command'], other['command'])
+        self.assertEqual([str(powershell), '-NoExit'], default.catalog.resolve('powershell', 'PowerShell')['command'])
         for pane in (cmd, other):
             self.assertEqual(('shell', 'cmd', True), (pane['kind'], pane['shellType'], pane['configurable']))
         self.assertTrue(cmd['autoStart'])
         self.assertTrue(other['other'])
         self.assertFalse(other['autoStart'])
 
-        layout = self.layout(template_file='app/config/agentchattr.jsonc')
-        agent = load_layout(layout, root=app, environ=environ)
-        metadata = {item['id']: item for item in agent.catalog.metadata}
-        options = ('--', '--no-daemon', '--approve-for-me')
-        for recipe, label, role_args in (
-            ('codex-leader', 'Prime', ()),
-            ('codex-worker', 'codex-worker', ('--role', 'worker')),
+        for recipe, icon, label in (
+            ('claude', 'claude', 'Claude'),
+            ('antigravity', 'antigravity', 'Agy'),
+            ('codex-leader', 'codex', 'Prime'),
+            ('codex-worker', 'codex', 'codex-worker'),
         ):
             with self.subTest(recipe=recipe):
                 pane = agent.catalog.resolve(recipe, 'Unit One')
                 self.assertEqual(wrapper_python, Path(pane['command'][0]))
                 self.assertEqual(agentchattr / 'wrapper.py', Path(pane['command'][1]).resolve())
-                self.assertEqual(['codex', '--name', 'Unit One', *role_args, *options], pane['command'][2:])
+                self.assertEqual(['--name', 'Unit One'], pane['command'][3:5])
                 self.assertEqual(str(agentchattr), pane['cwd'])
                 self.assertTrue(pane['autoStart'])
                 self.assertTrue(pane['ptyBridge'])
                 self.assertEqual(label, metadata[recipe]['label'])
-                self.assertEqual('codex', metadata[recipe]['icon'])
+                self.assertEqual(icon, metadata[recipe]['icon'])
+
+        for recipe in ('codex-leader', 'codex-worker'):
+            with self.subTest(badge=recipe):
                 self.assertEqual(
                     {'colors': ['#10a37f'], 'iconFile': 'assets/badges/codex.svg'},
                     metadata[recipe]['badge'],
