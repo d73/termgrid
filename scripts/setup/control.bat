@@ -23,19 +23,14 @@ if "%action%"=="portable-stop" goto portable_stop
 if "%action%"=="restart" if exist "%app%\termgrid-service.exe" goto portable_restart
 pushd "%app%" || exit /b 1
 set "python=data\.venv\Scripts\python.exe"
-rem Keep controls available for a running source instance during the upgrade.
-if not exist "%python%" goto legacy_python
-if exist "data\.termgrid-setup-pending" goto legacy_python
-if exist ".termgrid-setup-pending" goto legacy_python
+if not exist "%python%" goto setup_required
+if exist "data\.termgrid-setup-pending" goto setup_required
 goto source_control
-:legacy_python
-if not exist ".venv\Scripts\python.exe" (
-  echo Project environment is unavailable: "%app%\data\.venv". Run start.bat to finish setup. 1>&2
-  popd
-  if "%TERMGRID_INTERACTIVE%"=="1" pause
-  exit /b 1
-)
-set "python=.venv\Scripts\python.exe"
+:setup_required
+echo Project environment is unavailable: "%app%\data\.venv". Run start.bat to finish setup. 1>&2
+popd
+if "%TERMGRID_INTERACTIVE%"=="1" pause
+exit /b 1
 :source_control
 set "PYTHONDONTWRITEBYTECODE=1"
 "%python%" -m backend.control %action% --config "%config%" %force%

@@ -64,18 +64,16 @@ class ControlScriptsTests(unittest.TestCase):
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--config').returncode, 0)
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--force', 'extra').returncode, 0)
 
-    def test_stop_can_use_legacy_environment_while_migration_is_pending(self):
-        with tempfile.TemporaryDirectory(dir=TEMP, prefix='control migration ') as directory:
+    def test_stop_requires_setup_when_environment_is_pending(self):
+        with tempfile.TemporaryDirectory(dir=TEMP, prefix='control setup ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'stop.bat', app)
             self.install_control_fixture(app)
-            legacy = app / '.venv'
-            shutil.copytree(app / 'data' / '.venv', legacy)
             (app / 'data' / '.termgrid-setup-pending').touch()
             result = self.run_batch(app, 'stop.bat')
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(Path((app / 'interpreter.txt').read_text()), legacy / 'Scripts' / 'python.exe')
-            self.assertFalse((app / 'backend' / '__pycache__').exists())
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(b'Run start.bat to finish setup.', result.stderr)
+            self.assertFalse((app / 'result.json').exists())
 
     def test_restart_forwards_config_and_does_not_start_after_refusal(self):
         with tempfile.TemporaryDirectory(dir=TEMP, prefix='restart scripts ') as directory:
