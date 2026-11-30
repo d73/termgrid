@@ -11,6 +11,9 @@
 */
 
 {
+  "extends": {
+    "pane_templates": ["cmd", "powershell", "other"]
+  },
   "variables": {
     "AGENTCHATTR_DIR": "${APP}/../agentchattr"
   },
@@ -36,18 +39,6 @@
         ],
         "iconFile": "assets/badges/codex.svg"
       }
-    },
-    "command_shell": {
-      "kind": "shell",
-      "shellType": "cmd",
-      "configurable": true,
-      "executable": "${COMSPEC}",
-      "args": [
-        "/d",
-        "/s",
-        "/q",
-        "/k"
-      ]
     }
   },
   "pane_templates": {
@@ -128,34 +119,6 @@
         "--",
         "--no-daemon",
         "--approve-for-me"
-      ]
-    },
-    "other": {
-      "template_type": "command_shell",
-      "label": "Other",
-      "icon": "terminal",
-      "other": true,
-      "autoStart": false
-    },
-    "cmd": {
-      "template_type": "command_shell",
-      "label": "cmd",
-      "icon": "terminal"
-    },
-    "powershell": {
-      "label": "PowerShell",
-      "icon": "terminal",
-      "kind": "shell",
-      "shellType": "powershell",
-      "configurable": true,
-      "executable": {
-        "findOnPath": [
-          "pwsh.exe",
-          "powershell.exe"
-        ]
-      },
-      "args": [
-        "-NoExit"
       ]
     }
   }
