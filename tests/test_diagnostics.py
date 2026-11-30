@@ -1,17 +1,42 @@
 import json
+import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException, Request
 
-from backend.diagnostics import LOG_NAME, Diagnostics
+from backend.diagnostics import LOG_NAME, Diagnostics, append_record, build_version
 
 if __package__:
-    from ._test_paths import TEMP
+    from ._test_paths import ROOT, TEMP
 else:
-    from _test_paths import TEMP
+    from _test_paths import ROOT, TEMP
+
+
+class BuildVersionTests(unittest.TestCase):
+    def tearDown(self):
+        build_version.cache_clear()
+
+    def test_source_diagnostics_read_the_python_manifest(self):
+        with (ROOT / "tooling" / "python" / "pyproject.toml").open("rb") as manifest:
+            version = tomllib.load(manifest)["project"]["version"]
+        with tempfile.TemporaryDirectory(dir=TEMP) as temporary:
+            directory = Path(temporary)
+            append_record(directory, ROOT, {})
+            self.assertEqual(json.loads((directory / LOG_NAME).read_text(encoding="utf-8")), {"build": version})
+
+    def test_frozen_diagnostics_read_the_bundled_version(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as temporary:
+            directory = Path(temporary)
+            bundle = directory / "_internal"
+            bundle.mkdir()
+            (bundle / "termgrid-version.txt").write_text("1.2.3\n", encoding="utf-8")
+            with patch.object(sys, "_MEIPASS", str(bundle), create=True):
+                append_record(directory, directory, {})
+            self.assertEqual(json.loads((directory / LOG_NAME).read_text(encoding="utf-8")), {"build": "1.2.3"})
 
 
 class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):

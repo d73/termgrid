@@ -45,7 +45,8 @@ def main():
     parser.add_argument("--python-embed", type=Path, required=True, help="Official python-3.13.13-embed-amd64.zip")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    with (ROOT / "tooling" / "python" / "pyproject.toml").open("rb") as manifest:
+        version = tomllib.load(manifest)["project"]["version"]
     archive = args.output / f"termgrid-{version}-portable.zip"
     digest = hashlib.sha256(args.python_embed.read_bytes()).hexdigest()
     if digest != "8766a8775746235e23cf5aee5027ab1060bb981d93110577adcf3508aa0cbd55":
@@ -74,6 +75,7 @@ def main():
             source.extractall(bootstrap)
         shutil.copy2(ROOT / "backend" / "pane_bootstrap.py", bootstrap / "pane_bootstrap.py")
         write_portable_helpers(bundle)
+        (bundle / "_internal" / "termgrid-version.txt").write_text(f"{version}\n", encoding="utf-8")
         for required in (
             "termgrid.exe",
             "termgrid-service.exe",
@@ -88,8 +90,9 @@ def main():
                 raise RuntimeError(f"Portable bundle is missing {required}")
         with ZipFile(archive, "w", ZIP_DEFLATED) as output:
             output.writestr("termgrid/data/", "")
+            node_module_marker = bundle / "_internal" / "static" / "package.json"
             for path in sorted(bundle.rglob("*")):
-                if path.is_file():
+                if path.is_file() and path != node_module_marker:
                     output.write(path, Path("termgrid") / path.relative_to(bundle))
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_name(archive.name + ".sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")

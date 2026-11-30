@@ -66,8 +66,10 @@ class StartEntryTests(unittest.TestCase):
                 env.update(TERMGRID_PROFILE="generic", TERMGRID_PORT="1234", TERMGRID_DATA_DIR=str(app / "wrong-data"))
             env["TERMGRID_PYTHONW"] = pythonw if mode != "fresh" else str(app / "missing-pythonw.exe")
             env["TERMGRID_SETUP_PYTHONW"] = pythonw
-            if mode == "pending":
-                (app / ".termgrid-setup-pending").touch()
+            if mode in {"pending", "legacy_pending"}:
+                marker_dir = app / "data" if mode == "pending" else app
+                marker_dir.mkdir(exist_ok=True)
+                (marker_dir / ".termgrid-setup-pending").touch()
             result = subprocess.run(
                 [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"),
                  *(["--config", str(app / config_name)] if config_name else [])],
@@ -117,7 +119,9 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("fresh")
 
     def test_pending_setup_resumes_setup(self):
-        self.run_entry("pending")
+        for mode in ("pending", "legacy_pending"):
+            with self.subTest(mode=mode):
+                self.run_entry(mode)
 
     def test_invalid_layout_stops_before_launch(self):
         self.run_entry("normal", invalid="default.jsonc")
