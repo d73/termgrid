@@ -5,16 +5,23 @@ Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 Set env = shell.Environment("PROCESS")
 root = fs.GetParentFolderName(fs.GetParentFolderName(fs.GetParentFolderName(WScript.ScriptFullName)))
-pythonw = fs.BuildPath(root, ".venv\Scripts\pythonw.exe")
+dataDir = fs.BuildPath(root, "data")
+pythonw = fs.BuildPath(dataDir, ".venv\Scripts\pythonw.exe")
+env("PYTHONDONTWRITEBYTECODE") = "1"
 If env("TERMGRID_PYTHONW") <> "" Then
     pythonw = env("TERMGRID_PYTHONW")
 End If
-dataDir = fs.BuildPath(root, "data")
 marker = fs.BuildPath(dataDir, ".termgrid-setup-pending")
 legacyMarker = fs.BuildPath(root, ".termgrid-setup-pending")
 needsSetup = Not fs.FileExists(pythonw) Or fs.FileExists(marker) Or fs.FileExists(legacyMarker)
 If needsSetup Then
     bootstrap = env("TERMGRID_SETUP_PYTHONW")
+    If bootstrap = "" Then
+        candidate = fs.BuildPath(root, ".venv\Scripts\pythonw.exe")
+        If fs.FileExists(candidate) Then
+            If SupportsSetup(candidate, "") Then bootstrap = candidate
+        End If
+    End If
     If bootstrap = "" Then
         For Each candidateName In Array("pythonw.exe", "pyw.exe")
             If candidateName = "pyw.exe" Then pythonOptions = " -3"
@@ -60,7 +67,7 @@ End If
 shell.CurrentDirectory = root
 validationFile = fs.BuildPath(fs.GetSpecialFolder(2), fs.GetTempName())
 env("TERMGRID_VALIDATION_FILE") = validationFile
-validationResult = shell.Run(Quoted(pythonw) & pythonOptions & " -I -c " & Quoted(ValidateCode()) & " " & Quoted(root), 0, True)
+validationResult = shell.Run(Quoted(pythonw) & pythonOptions & " -I -B -c " & Quoted(ValidateCode()) & " " & Quoted(root), 0, True)
 env.Remove "TERMGRID_VALIDATION_FILE"
 If validationResult <> 0 Then
     If fs.FileExists(validationFile) Then

@@ -6,12 +6,13 @@ import sys
 import traceback
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 from backend.error_report import format_error, report
 from backend.instance_lock import InstanceBusy, InstanceLock
 
 DATA = ROOT / 'data'
-VENV = ROOT / '.venv'
+VENV = DATA / '.venv'
 MARKER = DATA / '.termgrid-setup-pending'
 LEGACY_MARKER = ROOT / MARKER.name
 FLAGS = subprocess.CREATE_NO_WINDOW
@@ -51,6 +52,7 @@ def main():
                 notice('Installing Termgrid dependencies. This may take a few minutes.')
                 python = Path(sys.executable).with_name('python.exe')
                 clean_env = os.environ.copy()
+                clean_env['PYTHONDONTWRITEBYTECODE'] = '1'
                 clean_env.pop('PYTHONPATH', None)
                 clean_env.pop('PYTHONHOME', None)
                 subprocess.run([str(python), '-m', 'venv', str(VENV)], check=True,
