@@ -1,40 +1,35 @@
 """Load the app's shared defaults without consulting user data directories."""
-import os
 from pathlib import Path
 
 from backend.jsonc import Document
-from backend.paths import app_root, bundled_config_path, configured_profile
+from backend.paths import app_root
 
 
-def load_defaults(root=None):
-    path = bundled_config_path(Path(root) if root is not None else app_root(), 'default-configs')
+def load_defaults_document(root=None):
+    path = (Path(root) if root is not None else app_root()) / 'config' / 'default.jsonc'
     try:
         document = Document(path)
         value = document.root.value
         if not isinstance(value, dict):
             raise document.error('expected an object', document.root.start)
-        for key in ('profiles', 'settings'):
-            if not isinstance(value.get(key), dict):
-                node = document.root.children.get(key)
-                raise document.error(f'{key} must be an object', (node or document.root).start)
-        return value
+        fields = document.root.children
+        for key in ('min_port', 'max_port'):
+            node = fields[key].node if key in fields else document.root
+            port = value.get(key)
+            if type(port) is not int or not 1024 <= port <= 65535:
+                raise document.error(f'{key} must be an integer between 1024 and 65535', node.start)
+        if value['min_port'] > value['max_port']:
+            raise document.error('max_port must be at least min_port', fields['max_port'].node.start)
+        if not isinstance(value.get('settings'), dict):
+            node = fields['settings'].node if 'settings' in fields else document.root
+            raise document.error('settings must be an object', node.start)
+        return document
     except (OSError, ValueError) as exc:
         raise ValueError(f'Could not load default configuration {path.resolve()}: {exc}') from exc
 
 
-def profile_defaults(profile):
-    try:
-        return load_defaults()['profiles'][profile]
-    except (KeyError, TypeError) as exc:
-        raise ValueError(f'Missing shared defaults for profile {profile!r}') from exc
-
-
-def configured_port():
-    override = os.environ.get('TERMGRID_PORT')
-    port = int(override) if override is not None else profile_defaults(configured_profile())['port']
-    if type(port) is not int or not 1 <= port <= 65535:
-        raise ValueError('TermGrid port must be between 1 and 65535')
-    return port
+def load_defaults(root=None):
+    return load_defaults_document(root).root.value
 
 
 def resolve_app_path(value, root=None):

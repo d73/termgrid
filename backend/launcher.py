@@ -10,10 +10,10 @@ import winreg
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from backend.config_defaults import configured_port
-from backend.control import instance_available, start
+from backend.control import start
+from backend.instance import Profile
 from backend.instance_lock import InstanceLock
-from backend.paths import data_root
+from backend.paths import app_root
 
 
 def chrome_path():
@@ -48,7 +48,7 @@ def open_app(url, profile):
 
 class StartupWindow:
     """Temporary loopback page; redirect only after the managed server is verified."""
-    def __init__(self, target):
+    def __init__(self, target=None):
         self.target = target
         self.path = '/' + secrets.token_urlsafe(24)
         self.state = 'starting'
@@ -99,7 +99,7 @@ class StartupWindow:
         self.thread.join()
 
 
-def main():
+def main(layout):
     from backend.error_report import report
     stream = None
     old_stdout, old_stderr = sys.stdout, sys.stderr
@@ -107,25 +107,28 @@ def main():
     splash = None
     window_opened = False
     try:
-        data = data_root()
+        profile = Profile(app_root(), layout.path, layout.profile)
+        data = profile.data
+        data.mkdir(parents=True, exist_ok=True)
         stream = (data / "launcher.log").open("a", encoding="utf-8", buffering=1)
         if sys.stdout is None:
             sys.stdout = stream
         if sys.stderr is None:
             sys.stderr = stream
-        port = configured_port()
         lock = InstanceLock(data / ".termgrid-window.lock")
-        instance_available(port)
-        splash = StartupWindow(f"http://127.0.0.1:{port}/")
+        if profile.find() is None:
+            profile.reject_legacy_generic()
+        splash = StartupWindow()
         open_app(splash.url, data / "browser-profile")
         window_opened = True
         try:
-            start(port)
+            instance = start(profile)
         except Exception as exc:
             splash.error = str(exc)
             splash.state = 'failed'
             splash.delivered.wait(5)
             raise
+        splash.target = f"http://127.0.0.1:{instance.port}/"
         splash.state = 'ready'
         splash.delivered.wait(10)
         return 0
@@ -147,4 +150,6 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from backend.launch_entry import main as launch
+
+    raise SystemExit(launch())

@@ -15,12 +15,14 @@ class LayoutConfigTests(unittest.TestCase):
         scratch = parent if parent.name.casefold() == "temp" else parent / "Temp"
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="termgrid-jsonc-", dir=scratch)))
         self.layout = self.root / "layout.jsonc"
-        self.catalog = self.root / "templates.jsonc"
+        self.catalog = self.root / 'config' / 'default.jsonc'
+        self.catalog.parent.mkdir()
         self.python = Path(sys.executable).resolve()
         self.environ = {"PATH": str(self.python.parent), "FIXTURE_PYTHON": str(self.python)}
-        self.defaults = {"profiles": {"generic": {"port": 8792, "data_dir": "${APP}/runtime"}},
+        self.defaults = {"min_port": 8791, "max_port": 8800,
                          "settings": {"fontSize": 14, "theme": "system"}}
         self.catalog.write_text('''{
+  "min_port": 8791, "max_port": 8800, "settings": {},
   // The spare recipe may refer to software absent from the machine.
   "variables": {"BASE": "${APP}", "EXE": "${FIXTURE_PYTHON}"},
   "template_types": {
@@ -45,8 +47,8 @@ class LayoutConfigTests(unittest.TestCase):
                          "workspaces": [{"workspace": "Tools", "panes": [
                              "fixture", {"template": "fixture", "names": ["Big Bird 1", "Unit 2"], "autoStart": False},
                          ]}, {"workspace": "Empty", "panes": []}]})
-        self.assertEqual(8792, cfg.port)
-        self.assertEqual(self.root / "runtime", cfg.data_dir)
+        self.assertIsNone(cfg.port)
+        self.assertEqual(self.root / 'data' / 'generic', cfg.data_dir)
         self.assertTrue(cfg.keep_running_without_browser)
         self.assertTrue(cfg.settings["saveLayoutOnEdit"])
         self.assertEqual({"fontSize": 18, "theme": "system"},
@@ -82,7 +84,8 @@ class LayoutConfigTests(unittest.TestCase):
             self.assertEqual(line, raised.exception.line)
             self.assertGreater(raised.exception.column, 1)
 
-        self.catalog.write_text('{\n  "pane_templates": {"fixture": {"template_type": "missing"}}\n}', encoding="utf-8")
+        self.catalog.write_text('{\n  "pane_templates": {"fixture": {"template_type": "missing"}},\n'
+                                '  "min_port": 8791, "max_port": 8800, "settings": {}\n}', encoding="utf-8")
         with self.assertRaisesRegex(LayoutConfigError, "unknown template type") as raised:
             self.load(source='{"workspaces":[{"workspace":"Empty","panes":[]}]}')
         self.assertEqual((self.catalog, 2), (raised.exception.path, raised.exception.line))

@@ -1,37 +1,45 @@
 import unittest
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, build_opener
 from unittest.mock import MagicMock, patch
 
 from backend import launcher
+from tests._test_paths import TEMP
 
 
 class LauncherTests(unittest.TestCase):
     def test_window_opens_before_waiting_for_server(self):
         events = []
         splash = MagicMock(url='http://127.0.0.1:12345/nonce')
-        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]) as directory:
-            with (patch.object(launcher, 'data_root', return_value=Path(directory)),
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            root = Path(directory)
+            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default')
+            with (patch.object(launcher, 'app_root', return_value=root),
                   patch.object(launcher, 'InstanceLock'),
-                  patch.object(launcher, 'instance_available', side_effect=lambda *args: events.append('preflight')),
+                  patch.object(launcher.Profile, 'find', side_effect=lambda: events.append('preflight')),
                   patch.object(launcher, 'StartupWindow', return_value=splash),
                   patch.object(launcher, 'open_app', side_effect=lambda *args: events.append('window')),
-                  patch.object(launcher, 'start', side_effect=lambda *args: events.append('server'))):
-                self.assertEqual(launcher.main(), 0)
+                  patch.object(launcher, 'start', side_effect=lambda *args: (
+                      events.append('server') or SimpleNamespace(port=8791)))):
+                self.assertEqual(launcher.main(layout), 0)
         self.assertEqual(events, ['preflight', 'window', 'server'])
         self.assertEqual(splash.state, 'ready')
+        self.assertEqual('http://127.0.0.1:8791/', splash.target)
         splash.close.assert_called_once()
 
     def test_does_not_open_browser_on_instance_conflict(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with (patch.object(launcher, 'data_root', return_value=Path(directory)),
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            root = Path(directory)
+            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default')
+            with (patch.object(launcher, 'app_root', return_value=root),
                   patch.object(launcher, 'InstanceLock'),
-                  patch.object(launcher, 'instance_available', side_effect=RuntimeError("profile collision")),
+                  patch.object(launcher.Profile, 'find', side_effect=RuntimeError('profile collision')),
                   patch("backend.error_report.report") as report,
                   patch.object(launcher, 'open_app') as open_app):
-                self.assertEqual(launcher.main(), 1)
+                self.assertEqual(launcher.main(layout), 1)
         open_app.assert_not_called()
         report.assert_called_once_with("TermGrid launch failed: profile collision")
 
@@ -40,7 +48,8 @@ class LauncherTests(unittest.TestCase):
             def redirect_request(self, *args, **kwargs):
                 return None
         opener = build_opener(NoRedirect())
-        window = launcher.StartupWindow('http://127.0.0.1:8791/')
+        window = launcher.StartupWindow()
+        window.target = 'http://127.0.0.1:8791/'
         try:
             send_header = launcher.BaseHTTPRequestHandler.send_header
 

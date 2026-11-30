@@ -4,7 +4,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -12,21 +11,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
+    from .layout_fixture import RetryTemporaryDirectory
 else:
     from _test_paths import TEMP
-
-
-
-class RetryTemporaryDirectory(tempfile.TemporaryDirectory):
-    def cleanup(self):
-        # The hidden helper can briefly retain a Windows directory handle after writing its marker.
-        for attempt in range(20):
-            try:
-                return super().cleanup()
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                time.sleep(0.1)
+    from layout_fixture import RetryTemporaryDirectory
 
 
 @unittest.skipUnless(os.name == "nt", "Windows launch scripts")
@@ -47,20 +35,21 @@ class StartEntryTests(unittest.TestCase):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
             app.mkdir()
-            for name in ("start.bat", "generic.jsonc", "default-configs.jsonc", "templates.jsonc"):
+            for name in ("start.bat", "default.jsonc"):
                 shutil.copy2(ROOT / name, app / name)
+            shutil.copytree(ROOT / 'config', app / 'config')
             shutil.copytree(ROOT / "scripts", app / "scripts")
             package = app / "backend"
             shutil.copytree(ROOT / "backend", package, ignore=shutil.ignore_patterns("__pycache__"))
             if ai:
                 (app / config_name).write_text(
-                    '{"profile":"ai","workspaces":[{"workspace":"Fixture","panes":[]}]}',
+                    '{"profile":"ai","port":8791,"workspaces":[{"workspace":"Fixture","panes":[]}]}',
                     encoding="utf-8",
                 )
             if invalid:
                 (app / invalid).write_text("{\n \"damaged\": ,\n}", encoding="utf-8")
             (package / "launcher.py").write_text(
-                "from pathlib import Path\nimport os, json\ndef main():\n"
+                "from pathlib import Path\nimport os, json\ndef main(layout):\n"
                 " root=Path.cwd()\n os.chdir(root.parent)\n tmp=root/'normal.tmp'\n"
                 " keys=('TERMGRID_PROFILE', 'TERMGRID_PORT', 'TERMGRID_DATA_DIR', 'TERMGRID_INSTANCE_CONFIG')\n"
                 " tmp.write_text(json.dumps({key: os.environ.get(key) for key in keys}))\n"
@@ -100,16 +89,12 @@ class StartEntryTests(unittest.TestCase):
             if mode == "normal":
                 import json
                 actual = json.loads(expected.read_text())
-                profile = "ai" if ai else "generic"
+                profile = "ai" if ai else "default"
                 self.assertEqual(actual["TERMGRID_PROFILE"], profile)
                 self.assertEqual(Path(actual["TERMGRID_INSTANCE_CONFIG"]),
-                                 app / (config_name if ai else "generic.jsonc"))
-                if ai:
-                    self.assertEqual(actual["TERMGRID_PORT"], "8791")
-                    self.assertEqual(Path(actual["TERMGRID_DATA_DIR"]), app / "data")
-                if not ai:
-                    self.assertEqual(actual["TERMGRID_PORT"], "8792")
-                    self.assertEqual(Path(actual["TERMGRID_DATA_DIR"]), app / "data" / "generic")
+                                 app / (config_name if ai else "default.jsonc"))
+                self.assertEqual(actual['TERMGRID_PORT'], '8791' if ai else None)
+                self.assertEqual(Path(actual['TERMGRID_DATA_DIR']), app / 'data' / profile)
 
     def test_existing_environment_launches(self):
         self.run_entry("normal")
@@ -121,7 +106,9 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("normal", config_name="ai.jsonc", inherited_generic=True)
 
     def test_old_generic_name_still_launches(self):
-        self.run_entry("normal", config_name="generic.json")
+        for name in ('generic.json', 'generic.jsonc'):
+            with self.subTest(name=name):
+                self.run_entry('normal', config_name=name)
 
     def test_existing_legacy_user_layout_still_launches(self):
         self.run_entry("normal", config_name="ai.json")
@@ -133,7 +120,7 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("pending")
 
     def test_invalid_layout_stops_before_launch(self):
-        self.run_entry("normal", invalid="generic.jsonc")
+        self.run_entry("normal", invalid="default.jsonc")
 
     def test_invalid_catalog_stops_before_first_run_setup(self):
-        self.run_entry("fresh", invalid="templates.jsonc")
+        self.run_entry("fresh", invalid="config/default.jsonc")

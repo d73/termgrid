@@ -5,6 +5,7 @@ start-on-login were enabled). Nothing is written to the registry, AppData or the
 """
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -28,20 +29,19 @@ def bundled_config_path(root: Path, stem: str) -> Path:
 
 
 def configured_profile() -> str:
-    profile = os.environ.get("TERMGRID_PROFILE")
-    if profile is not None:
-        return profile
-    return "ai" if bundled_config_path(app_root(), "ai").is_file() else "generic"
+    return os.environ.get("TERMGRID_PROFILE", "default")
 
 
-def data_root() -> Path:
-    """Writable data (settings, cache, .env, logs, control file): `<app folder>/data` unless overridden."""
-    override = os.environ.get(f"{ENV_PREFIX}_DATA_DIR")
-    if override:
-        root = Path(override)
-    else:
-        from backend.config_defaults import profile_defaults, resolve_app_path
-        defaults = profile_defaults(configured_profile())
-        root = Path(resolve_app_path(defaults['data_dir']))
-    root.mkdir(parents=True, exist_ok=True)  # raises a clear OSError if the folder is read-only
-    return root
+def profile_data_dir(root: Path, profile: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", profile):
+        raise ValueError("profile must be a simple name for its data directory")
+    if os.name == "nt":
+        profile = profile.lower()
+        if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", profile):
+            raise ValueError(f"Invalid Windows profile directory name: {profile}")
+    return root / "data" / profile
+
+
+def configured_layout_path() -> Path:
+    selected = os.environ.get("TERMGRID_INSTANCE_CONFIG")
+    return Path(selected).resolve() if selected else bundled_config_path(app_root(), configured_profile())

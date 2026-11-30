@@ -12,16 +12,16 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 PORTABLE = Path(__file__).resolve().parent
-SHIPPED_CONFIGS = ("default-configs.jsonc", "generic.jsonc", "derek.jsonc", "templates.jsonc")
+SHIPPED_CONFIGS = ("default.jsonc", "derek.jsonc", "config/default.jsonc", "config/agentchattr.jsonc")
 
 
 def write_portable_helpers(bundle):
     for filename in (*SHIPPED_CONFIGS, "restart.bat"):
-        shutil.copy2(ROOT / filename, bundle / filename)
+        destination = bundle / filename
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copy2(ROOT / filename, destination)
     select_profile = (
-        'set "TERMGRID_LAUNCH_CONFIG=%~dp0generic.jsonc"\n'
-        'if not exist "%~dp0generic.jsonc" if exist "%~dp0generic.json" '
-        'set "TERMGRID_LAUNCH_CONFIG=%~dp0generic.json"\n'
+        'set "TERMGRID_LAUNCH_CONFIG=%~dp0default.jsonc"\n'
         'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'
         'if /i "%~1"=="--config" (\n'
         '  set "TERMGRID_LAUNCH_CONFIG=%~f2"\n  shift\n  shift\n'
@@ -37,7 +37,8 @@ def write_portable_helpers(bundle):
         '@echo off\nsetlocal\n' + select_profile +
         'set "force="\nif not "%~1"=="" if /i not "%~1"=="--force" exit /b 2\nif /i "%~1"=="--force" (\n'
         '  set "force=--force"\n  shift\n)\nif not "%~1"=="" exit /b 2\n'
-        '"%~dp0termgrid-service.exe" --control stop %force%\nexit /b %errorlevel%\n', encoding="ascii")
+        '"%~dp0termgrid-service.exe" --control stop --config "%TERMGRID_LAUNCH_CONFIG%" %force%\n'
+        'exit /b %errorlevel%\n', encoding="ascii")
 
 
 def main():

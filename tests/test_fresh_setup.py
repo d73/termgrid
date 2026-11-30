@@ -12,8 +12,6 @@ import unittest
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
-from backend.launch_entry import apply_config
-
 ROOT = Path(__file__).resolve().parent.parent
 if __package__:
     from ._test_paths import TEMP
@@ -33,19 +31,20 @@ class FreshSetupTests(unittest.TestCase):
             shutil.copytree(ROOT / "backend", app / "backend", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copytree(ROOT / "scripts", app / "scripts")
             shutil.copytree(ROOT / "static", app / "static")
-            for filename in ("start.bat", "default-configs.jsonc", "requirements.lock", "templates.jsonc"):
+            shutil.copytree(ROOT / "config", app / "config")
+            for filename in ("start.bat", "requirements.lock"):
                 shutil.copy2(ROOT / filename, app / filename)
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            config = app / "generic.jsonc"
-            config.write_text(json.dumps({"profile": "generic", "port": port, "data_dir": "data/generic",
+            config = app / "default.jsonc"
+            config.write_text(json.dumps({"profile": "default", "port": port,
                                           "workspaces": [{"workspace": "Workspace", "panes": []}]}),
                               encoding="utf-8")
             # Verify that setup invokes the launcher with the expected profile.
             (app / "backend" / "launcher.py").write_text(
                 "import os\nfrom pathlib import Path\n"
-                "def main():\n"
+                "def main(layout):\n"
                 "    Path('setup-launched').write_text(os.environ['TERMGRID_PROFILE'])\n"
                 "    return 0\n",
                 encoding="utf-8",
@@ -68,7 +67,7 @@ class FreshSetupTests(unittest.TestCase):
             log_path = app / "data" / "setup.log"
             log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else "No setup log"
             self.assertTrue((app / "setup-launched").exists(), log)
-            self.assertEqual((app / "setup-launched").read_text(), "generic")
+            self.assertEqual((app / "setup-launched").read_text(), "default")
             target = app / ".venv" / "Scripts" / "python.exe"
             subprocess.run(
                 [str(target), "-c", "import fastapi,uvicorn,websockets,winpty,pyte"],
@@ -77,7 +76,7 @@ class FreshSetupTests(unittest.TestCase):
                 check=True,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
-            apply_config(config, env)
+            env["TERMGRID_INSTANCE_CONFIG"] = str(config)
             server = subprocess.Popen(
                 [str(target), "-m", "backend.service"],
                 cwd=app,
@@ -100,7 +99,7 @@ class FreshSetupTests(unittest.TestCase):
                         time.sleep(0.2)
                 else:
                     self.fail("fresh server did not start")
-                self.assertEqual(boot["profile"], "generic")
+                self.assertEqual(boot["profile"], "default")
                 self.assertEqual(boot["panes"], [])
                 self.assertEqual([workspace["name"] for workspace in boot["settings"]["workspaces"]], ["Workspace"])
             finally:

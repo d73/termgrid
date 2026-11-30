@@ -1,22 +1,16 @@
 """start / stop only the instance identified by its private control token. Never kills by port."""
 
 import argparse
-import json
 import os
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import ProxyHandler, Request, build_opener
 
-from backend.config_defaults import configured_port
-from backend.instance_lock import InstanceLock
-from backend.loopback import listening
-from backend.paths import APP_NAME, DATA_LOCK_NAME, ENV_PREFIX, app_root, data_root
-
-OPENER = build_opener(ProxyHandler({}))
+from backend.instance import START_TIMEOUT, Profile
+from backend.instance_lock import InstanceBusy, InstanceLock, lock_owner, locked
+from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, configured_layout_path
 
 
 def startup_log_details(path: Path, offset: int) -> str:
@@ -41,130 +35,155 @@ def startup_failure(reason: str, path: Path, offset: int) -> RuntimeError:
     return RuntimeError(f'{reason}\nLog: {path.resolve()}\n\nOutput from this attempt:\n{startup_log_details(path, offset)}')
 
 
-def control_request(port: int, action: str, force: bool = False) -> bool:
-    """True when the listener on `port` is our own managed instance (status) or accepted the stop."""
-    try:
-        record = json.loads((data_root() / f".{APP_NAME}-control-{port}.json").read_text(encoding="utf-8"))
-        token = record["token"]
-        selected = os.environ.get("TERMGRID_INSTANCE_CONFIG")
-        if selected:
-            owned_layout = record.get("layoutPath")
-            if (not isinstance(owned_layout, str)
-                    or Path(owned_layout).resolve() != Path(selected).resolve()):
-                return False
-        request = Request(
-            f"http://127.0.0.1:{port}/api/control/{action}" + ("?force=true" if force else ""),
-            headers={"X-Control-Token": token},
-            method="POST" if action == "stop" else "GET",
-        )
-        with OPENER.open(request, timeout=2) as response:
-            result = json.load(response)
-        if not isinstance(result, dict):
-            return False
-        return (
-            result.get("ok") is True
-            if action == "stop"
-            else (result.get("service") == APP_NAME and result.get("managed") is True)
-        )
-    except (OSError, ValueError, KeyError, TypeError, HTTPError, URLError):
-        return False
+def operation_lock(profile):
+    profile.data.mkdir(parents=True, exist_ok=True)
+    path = profile.data / ".termgrid-operation.lock"
+    deadline = time.monotonic() + START_TIMEOUT
+    while True:
+        try:
+            return InstanceLock(path, {"layoutPath": str(profile.layout)})
+        except InstanceBusy:
+            if time.monotonic() >= deadline:
+                # Use the service's identity if its lifetime lock is already held.
+                if locked(profile.lock):
+                    profile.find(deadline=deadline)
+                raise RuntimeError(
+                    f"TermGrid profile {profile.name!r} ({profile.layout}): "
+                    f"another operation did not finish within {START_TIMEOUT} seconds."
+                ) from None
+            time.sleep(0.1)
 
 
-def instance_available(port: int) -> bool:
-    """Reject port or data ownership conflicts before opening an application window."""
-    if listening(port):
-        if control_request(port, "status"):
-            return False
-        raise RuntimeError(f"Port {port} is in use by an unrecognized service; nothing was stopped.")
-    try:
-        lock = InstanceLock(data_root() / DATA_LOCK_NAME)
-    except RuntimeError as exc:
-        raise RuntimeError(f"TermGrid data directory is already in use: {data_root()}. {exc}") from exc
-    lock.close()
-    return True
-
-
-def start(port: int) -> None:
-    if not instance_available(port):
-        print(f"{APP_NAME} is already running.")
-        return
+def start_instance(profile, *, preferred=None):
+    current = profile.find()
+    if current is not None:
+        print(f"{APP_NAME} is already running on port {current.port}.")
+        return current
+    profile.reject_legacy_generic()
     pythonw = Path(sys.executable).with_name("termgrid-service.exe" if getattr(sys, "frozen", False) else "pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
         raise RuntimeError(
             f"Required executable not found: {pythonw}. Restore the application files and retry. (E_RUNTIME_MISSING)"
         )
-    log_path = data_root() / f"{APP_NAME}.log"
+    log_path = profile.data / f"{APP_NAME}.log"
     mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
     with log_path.open(mode) as log:
         log.seek(0, 2)
         log_offset = log.tell()
+        env = os.environ | {"TERMGRID_INSTANCE_CONFIG": str(profile.layout)}
+        env.pop("TERMGRID_RESTART_PORT", None)
+        if preferred is not None:
+            env["TERMGRID_RESTART_PORT"] = str(preferred)
         child = subprocess.Popen(
             [str(pythonw)] if getattr(sys, "frozen", False) else [str(pythonw), "-m", "backend.service"],
             cwd=app_root(),
-            env={**os.environ, f"{ENV_PREFIX}_PORT": str(port), f"{ENV_PREFIX}_BACKGROUND": "1"},
+            env=env,
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
             close_fds=True,
             creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
         )
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline:
-        if control_request(port, "status"):
-            print(f"{APP_NAME} started: http://127.0.0.1:{port}")
-            return
-        if child.poll() is not None:
-            raise startup_failure(f"{APP_NAME} exited during startup.", log_path, log_offset)
-        time.sleep(0.2)
-    reason = f"{APP_NAME} did not start in time on port {port}."
+    deadline = time.monotonic() + START_TIMEOUT
     try:
-        child.terminate()
-        child.wait(timeout=5)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        reason += f" Could not stop the startup process (PID {child.pid}): {exc}"
-    raise startup_failure(reason, log_path, log_offset)
+        while time.monotonic() < deadline:
+            current = profile.find(deadline=deadline)
+            if current is not None:
+                print(f"{APP_NAME} started: http://127.0.0.1:{current.port}")
+                return current
+            if child.poll() is not None:
+                raise RuntimeError(f"{APP_NAME} exited during startup.")
+            time.sleep(0.1)
+        raise RuntimeError(
+            f"TermGrid profile {profile.name!r} ({profile.layout}) did not start within {START_TIMEOUT} seconds."
+        )
+    except (RuntimeError, OSError) as error:
+        reason = str(error)
+        if child.poll() is None:
+            try:
+                child.terminate()
+                child.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                reason += f" Could not stop the startup process (PID {child.pid}): {exc}"
+        raise startup_failure(reason, log_path, log_offset) from None
 
 
-def stop(port: int, force: bool = False) -> None:
-    if not listening(port):
-        print(f"{APP_NAME} is not running on this port.")
-        return
-    if not control_request(port, "status"):
-        raise RuntimeError(f"Port {port} is not a recognized {APP_NAME} instance; nothing was stopped.")
-    if not control_request(port, "stop", force):
-        raise RuntimeError("Stop was refused. Running panes require --force; nothing was stopped.")
+def start(profile):
+    lock = operation_lock(profile)
+    try:
+        return start_instance(profile)
+    finally:
+        lock.close()
+
+
+def stop_instance(current, *, force):
+    if not current.stop(force=force):
+        raise RuntimeError(f"TermGrid instance {current.instance_id} did not accept the stop request.")
+    lock = current.record.parent / DATA_LOCK_NAME
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if not listening(port):
-            try:
-                lock = InstanceLock(data_root() / DATA_LOCK_NAME)
-            except RuntimeError:
-                pass  # The old server is still finishing its cleanup.
-            else:
-                lock.close()
-                print(f"{APP_NAME} stopped.")
-                return
-        time.sleep(0.2)
-    raise RuntimeError(f"{APP_NAME} did not stop in time; no other process was terminated.")
+        owner = lock_owner(lock).get("instanceId")
+        if not locked(lock) or (owner and owner != current.instance_id):
+            print(f"{APP_NAME} stopped.")
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f"TermGrid instance {current.instance_id} did not finish stopping within 30 seconds.")
 
 
-def main() -> int:
+def stop(profile, force=False):
+    lock = operation_lock(profile)
+    try:
+        current = profile.find() or profile.legacy_generic()
+        if current is None:
+            print(f"{APP_NAME} profile {profile.name!r} is not running.")
+        else:
+            stop_instance(current, force=force)
+    finally:
+        lock.close()
+
+
+def restart(profile, force=False):
+    lock = operation_lock(profile)
+    try:
+        current = profile.find() or profile.legacy_generic()
+        if current is not None:
+            stop_instance(current, force=force)
+        return start_instance(profile, preferred=current.port if current is not None else None)
+    finally:
+        lock.close()
+
+
+def main(argv=None) -> int:
+    from backend.layout_config import load_layout, load_layout_identity
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "stop"))
+    parser.add_argument("action", choices=("start", "stop", "status", "restart"))
     parser.add_argument("--config", type=Path, help="instance configuration to use without opening a browser")
     parser.add_argument("--force", action="store_true", help="allow stopping running panes")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
-        if args.force and args.action == "start":
-            raise ValueError("--force is available for stop")
-        if args.config is not None:
-            from backend.launch_entry import apply_config
-            apply_config(args.config, os.environ)
-        port = configured_port()
-        if args.action == "start":
-            start(port)
+        if args.force and args.action not in ("stop", "restart"):
+            raise ValueError("--force is available for stop and restart")
+        selected = args.config or os.environ.get("TERMGRID_LAUNCH_CONFIG") or configured_layout_path()
+        root = app_root()
+        if args.action in ("start", "restart"):
+            layout = load_layout(selected, root=root)
+            profile = Profile(root, layout.path, layout.profile)
         else:
-            stop(port, force=args.force)
+            path, name = load_layout_identity(selected, root=root)
+            profile = Profile(root, path, name)
+        if args.action == "start":
+            start(profile)
+        elif args.action == "restart":
+            restart(profile, force=args.force)
+        elif args.action == "stop":
+            stop(profile, force=args.force)
+        else:
+            current = profile.find() or profile.legacy_generic()
+            if current is None:
+                print(f"{APP_NAME} profile {profile.name!r} is not running.")
+            else:
+                print(f"{APP_NAME} running: http://127.0.0.1:{current.port} ({current.layout})")
         return 0
     except (ValueError, RuntimeError, OSError) as exc:
         print(str(exc), file=sys.stderr)

@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from backend.paths import app_root, bundled_config_path
+from backend.paths import app_root, configured_layout_path
 
 
 def apply_config(path, env):
@@ -14,11 +14,14 @@ def apply_config(path, env):
     layout = load_layout(path, root=app_root(), environ=env)
     env.update({
         "TERMGRID_PROFILE": layout.profile,
-        "TERMGRID_PORT": str(layout.port),
         "TERMGRID_DATA_DIR": str(layout.data_dir),
         "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "1" if layout.keep_running_without_browser else "0",
         "TERMGRID_INSTANCE_CONFIG": str(layout.path),
     })
+    if layout.port is None:
+        env.pop("TERMGRID_PORT", None)
+    else:
+        env["TERMGRID_PORT"] = str(layout.port)
     return layout
 
 
@@ -27,13 +30,13 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, help="layout to select")
     parser.add_argument("--validate", action="store_true", help="validate without starting TermGrid")
     args = parser.parse_args(argv)
-    config = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None) or bundled_config_path(app_root(), "generic")
+    config = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None) or configured_layout_path()
     try:
-        apply_config(config, os.environ)
+        layout = apply_config(config, os.environ)
         if args.validate:
             return 0
         from backend.launcher import main as launch
-        return launch()
+        return launch(layout)
     except (ImportError, OSError, ValueError) as exc:
         message = f"TermGrid configuration failed ({Path(config).resolve()}): {exc}"
         if args.validate:

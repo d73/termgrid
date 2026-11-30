@@ -3,22 +3,24 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Run `start.bat` for the empty Generic workspace in `generic.jsonc`, or
+Run `start.bat` for the empty workspace in the root `default.jsonc`, or
 `start.bat --config derek.jsonc` for Derek's 14-pane layout.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
 selected instance to shut down and requires `--force` when panes are running.
-Existing explicit `.json` layouts remain readable. If the old bundled
-`generic.json` path in the app directory is absent, it resolves to
-`generic.jsonc`.
+Existing explicit `.json` layouts remain readable. Missing old bundled
+`generic.json` and `generic.jsonc` paths in the app directory resolve to the
+root `default.jsonc`.
 
 A layout names its profile, workspaces, and panes. `name` creates one pane and
 `names` creates several from a shared recipe. A string uses the recipe key as
-the pane name. The layout loads `templates.jsonc` from its own directory unless
-its `templates` field selects a different file. Run
-`python -m backend.launch_entry --config <layout> --validate` to check both files
+the pane name. The layout's optional `template_file` selects a catalog relative
+to the layout. An absolute catalog path also works. If the selector is omitted,
+TermGrid uses the built-in Cmd, PowerShell, and Other recipes from
+`config/default.jsonc`. Existing layouts may use the legacy `templates` spelling.
+Run `python -m backend.launch_entry --config <layout> --validate` to check the configuration
 without installing dependencies, opening a browser, or starting a pane.
-The selected layout inherits profile and settings defaults from the app
-directory's `default-configs.jsonc`. Explicit layout values take precedence.
+The selected layout inherits settings from the app directory's
+`config/default.jsonc`. Explicit layout settings take precedence.
 
 The catalog owns executable paths, argument arrays, working directories and
 pane capabilities. `${name}` is the original display name and can fill one argv
@@ -26,19 +28,19 @@ element even when it contains spaces. `${APP}` is the app directory. Catalog
 variables can use the launching process's environment. Recipe `env` entries
 apply to the launched process and its children. `requires` lists paths an
 instantiated recipe needs, and `readyAfter` lists pane names that should finish
-startup first. Generic can start with an empty workspace while optional
-catalog integrations are unavailable.
+startup first. The default workspace starts empty and its shell recipes require
+no AgentChattr integration.
 
-The shipped Generic and Derek layouts use ports 8792 and 8793 respectively
-and separate data directories. The workspace grid and pane definitions come from
-the selected layout. Logs and the Chrome user-data directory live beneath that
-profile's data directory. TermGrid checks the selected layout and the
-instance's private control token before stopping it.
+TermGrid stores data in `data/<profile>` under the application directory. The
+default layout uses the automatic range `min_port` through `max_port` from
+`config/default.jsonc`. Derek's layout fixes its port at 8793. A fixed port must
+be available for the instance to start. The workspace grid and pane definitions
+come from the selected layout. Logs and Chrome user data live beneath that
+profile's data directory. TermGrid checks the selected layout and private
+control token before stopping an instance.
 
-Browser performance diagnostics are stored locally in `diagnostics.jsonl` in
-the selected profile's effective data directory. If the layout sets `data_dir`
-or the service uses a `TERMGRID_DATA_DIR` override, look in that directory
-instead. TermGrid keeps the current log and one previous copy
+Browser performance diagnostics are stored locally in
+`data/<profile>/diagnostics.jsonl`. TermGrid keeps the current log and one previous copy
 (`diagnostics.jsonl.1`), up to 256 KiB each. Entries include the browser and
 server UTC timestamps, a random page-load ID, a pane count, renderer or
 long-task details, and the local app version when available. Diagnostics
@@ -97,10 +99,8 @@ the normal desktop have not been verified. An isolated full launch confirmed tha
 panes stayed running and four wrappers registered with a separate test chat.
 If a terminal write remains blocked even after its process is stopped, its input gate
 stays held and that pane cannot be restarted until the write returns.
-The AI layout leaves Orch stopped until requested. Derek's layout starts Orch
-automatically. Both layouts wait for the main Codex pane before starting its
-worker group. Generic opens an empty workspace with catalog recipes available
-through Add Pane.
+Derek's Codex workers wait for the Prime pane before starting. The default
+layout opens an empty workspace with its shell recipes available through Add Pane.
 
 Agent prompt injection waits between bracketed paste and Enter: the default base
 is 2 seconds plus 1 second per 1,000 characters, capped at an extra 8 seconds.

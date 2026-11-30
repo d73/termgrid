@@ -1,0 +1,117 @@
+"""Verify the shared defaults and layout-specific catalog in source and portable copies."""
+
+import json
+import shutil
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from backend.config_defaults import load_defaults
+from backend.layout_config import LayoutConfigError, load_layout, load_layout_identity
+from scripts.portable.build_portable import write_portable_helpers
+from tests._test_paths import ROOT, TEMP
+
+
+class CatalogConfigMigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
+        self.defaults = self.root / 'config' / 'default.jsonc'
+        self.defaults.parent.mkdir()
+        self.write_defaults()
+
+    def write_defaults(self, **changes):
+        defaults = {'min_port': 8791, 'max_port': 8800, 'settings': {'fontSize': 17, 'theme': 'system'},
+                    'pane_templates': {}}
+        self.defaults.write_text('// Shared defaults\n' + json.dumps(defaults | changes, indent=2), encoding='utf-8-sig')
+
+    def layout(self, name='profile.jsonc', **fields):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = {'profile': 'fixture', 'workspaces': [{'workspace': 'Fixture', 'panes': []}]}
+        path.write_text(json.dumps(raw | fields, indent=2), encoding='utf-8')
+        return path
+
+    def catalog(self, name, executable, cwd):
+        catalog = self.root / name
+        catalog.parent.mkdir(parents=True, exist_ok=True)
+        catalog.write_text(json.dumps({'pane_templates': {'fixture-shell': {'executable': executable, 'cwd': cwd}}}),
+                           encoding='utf-8')
+        return catalog
+
+    def test_implicit_default_layout_has_built_in_shells_without_creating_a_pane(self):
+        for fixture in (ROOT, self.root / 'portable'):
+            with self.subTest(fixture=fixture):
+                if fixture != ROOT:
+                    fixture.mkdir()
+                    write_portable_helpers(fixture)
+                layout = load_layout(fixture / 'default.jsonc', root=fixture)
+                recipes = {item['id']: item for item in layout.catalog.metadata}
+                self.assertEqual([], layout.panes)
+                self.assertEqual({'cmd', 'powershell', 'other'}, set(recipes))
+                self.assertTrue(recipes['other']['other'])
+                self.assertTrue(recipes['other']['configurable'])
+                self.assertEqual(fixture / 'config' / 'default.jsonc', layout.catalog.path)
+
+    def test_selected_catalog_replaces_built_ins_and_keeps_catalog_relative_paths(self):
+        source = self.root / 'catalogs'
+        (source / 'bin').mkdir(parents=True)
+        (source / 'work').mkdir()
+        exe = source / 'bin' / 'child.exe'
+        exe.touch()
+        self.write_defaults(pane_templates={'built-in': {'executable': str(exe), 'cwd': str(source)}})
+        catalog = self.catalog('catalogs/custom.jsonc', './bin/child.exe', './work')
+        spaces = [{'workspace': 'Fixture', 'panes': ['fixture-shell']}]
+        for field in ('template_file', 'templates'):
+            with self.subTest(field=field):
+                layout = self.layout('profiles/legacy.json', workspaces=spaces, settings={'theme': 'dark'},
+                                     **{field: '../catalogs/custom.jsonc'})
+                selected = load_layout(layout, root=self.root)
+                self.assertEqual(catalog, selected.catalog.path)
+                self.assertEqual({'fixture-shell'}, {item['id'] for item in selected.catalog.metadata})
+                self.assertEqual([str(exe)], selected.panes[0]['command'])
+                self.assertEqual(str(source / 'work'), selected.panes[0]['cwd'])
+                self.assertEqual({'fontSize': 17, 'theme': 'dark'},
+                                 {name: selected.settings[name] for name in ('fontSize', 'theme')})
+                self.assertEqual(self.root / 'data' / 'fixture', selected.data_dir)
+                self.assertIsNone(selected.port)
+
+    def test_app_anchored_recipe_resolves_identically_after_catalog_moves(self):
+        (self.root / 'bin').mkdir()
+        (self.root / 'work').mkdir()
+        (self.root / 'bin' / 'child.exe').touch()
+        original = self.catalog('catalog.jsonc', '${APP}/bin/child.exe', '${APP}/work')
+        moved = self.root / 'config' / 'relocated.jsonc'
+        shutil.copy2(original, moved)
+        spaces = [{'workspace': 'Fixture', 'panes': ['fixture-shell']}]
+        with_original = load_layout(self.layout(template_file='catalog.jsonc', workspaces=spaces), root=self.root)
+        with_moved = load_layout(self.layout(template_file='./config/relocated.jsonc', workspaces=spaces), root=self.root)
+        self.assertEqual(with_original.panes[0]['command'], with_moved.panes[0]['command'])
+        self.assertEqual(with_original.panes[0]['cwd'], with_moved.panes[0]['cwd'])
+
+    def test_catalog_errors_leave_control_identity_available(self):
+        bad_path = self.layout(template_file='./config/missing.jsonc')
+        self.assertEqual((bad_path, 'fixture'), load_layout_identity(bad_path, root=self.root))
+        with self.assertRaises(LayoutConfigError) as missing:
+            load_layout(bad_path, root=self.root)
+        self.assertEqual(bad_path, missing.exception.path)
+        self.assertGreater(missing.exception.line, 1)
+        self.assertIn('template_file', str(missing.exception))
+        self.assertIn(str(self.root / 'config' / 'missing.jsonc'), str(missing.exception))
+
+        with self.assertRaisesRegex(LayoutConfigError, 'template_file') as recipe:
+            load_layout(self.layout(workspaces=[{'workspace': 'Fixture', 'panes': ['missing-recipe']}]), root=self.root)
+        self.assertEqual(bad_path, recipe.exception.path)
+        self.assertIn('missing-recipe', str(recipe.exception))
+        with self.assertRaisesRegex(LayoutConfigError, 'template_file'):
+            load_layout(self.layout(template_file='first.jsonc', templates='second.jsonc'), root=self.root)
+
+    def test_port_range_includes_both_endpoints_and_names_invalid_defaults(self):
+        self.write_defaults(min_port=18799, max_port=18799)
+        defaults = load_defaults(self.root)
+        self.assertEqual((18799, 18799), (defaults['min_port'], defaults['max_port']))
+        for changes in ({'min_port': True}, {'min_port': 1023}, {'max_port': 65536},
+                        {'min_port': 8801}, {'max_port': None}, {'min_port': 8791.0}):
+            with self.subTest(changes=changes):
+                self.write_defaults(**changes)
+                with self.assertRaisesRegex(ValueError, r'default\.jsonc:\d+:\d+:'):
+                    load_defaults(self.root)
