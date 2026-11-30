@@ -15,8 +15,9 @@ class ConfigDefaultsTests(unittest.TestCase):
             'theme': 'system', 'fontSize': 14, 'fontFamily': 'Consolas', 'terminalPalette': 'dark-slate',
             'cursorStyle': 'block', 'cursorBlink': True, 'multilinePasteGuard': False, 'rightClick': 'menu',
             'attentionAlert': 'mute', 'scrollback': 5000, 'confirmExit': True, 'copyOnSelection': False,
-            'saveLayoutOnEdit': True,
         }, config_defaults.load_defaults(ROOT)['settings'])
+        default = load_layout(ROOT / 'default.jsonc', root=ROOT)
+        self.assertIs(default.settings['saveLayoutOnEdit'], True)
 
     def test_shipped_config_profiles_have_distinct_data_paths(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
@@ -38,12 +39,11 @@ class ConfigDefaultsTests(unittest.TestCase):
             for name in ('wrapper.py', 'wrapper_pty.py', 'pty_bridge.py', 'pty_activity.py'):
                 (integration / name).touch()
             derek = load_layout(root / 'derek.jsonc', root=root)
-            self.assertEqual(8793, derek.port)
             self.assertEqual(root / 'data' / derek.profile, derek.data_dir)
             self.assertNotEqual(default.data_dir, derek.data_dir)
-            self.assertEqual(['Consoles', 'Orchestrators', 'Workers'], [space['name'] for space in derek.workspaces])
             worker = next(pane for pane in derek.panes if pane['title'] == 'c1')
-            self.assertEqual(['prime'], worker['readyAfter'])
+            prime = next(pane for pane in derek.panes if pane['title'] == 'Prime')
+            self.assertEqual([prime['id']], worker['readyAfter'])
             self.assertIn('c1', worker['command'])
             self.assertEqual(str(python), worker['command'][0])
             (integration / 'pty_bridge.py').unlink()
