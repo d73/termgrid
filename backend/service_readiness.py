@@ -66,7 +66,7 @@ async def wait_for_service(service):
     timeout = service["timeoutSeconds"]
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
-    detail = "request timed out"
+    detail = None
     while (remaining := deadline - loop.time()) > 0:
         try:
             async with asyncio.timeout(min(remaining, REQUEST_TIMEOUT)):
@@ -74,12 +74,13 @@ async def wait_for_service(service):
                 if detail is None:
                     return None
         except TimeoutError:
-            detail = "request timed out"
+            # Keep the last definite reason; a cut-off final attempt says nothing new.
+            detail = detail or "request timed out"
         except OSError:
             detail = "could not connect to the readiness endpoint"
         except (ValueError, h11.ProtocolError, RecursionError):
             detail = "invalid readiness URL or response"
         await asyncio.sleep(min(service["intervalSeconds"], max(0, deadline - loop.time())))
     name = service["name"]
-    return (f"Service {name} did not become ready within {timeout:g}s ({check['url']}, {detail}). "
+    return (f"Service {name} did not become ready within {timeout:g}s ({check['url']}, {detail or 'request timed out'}). "
             f"Start {name} and retry.")
