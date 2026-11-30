@@ -1,6 +1,5 @@
 """UAC-launched terminal helper. Only the verified TermGrid process can connect."""
 import ctypes
-import secrets
 import sys
 import threading
 from ctypes import wintypes
@@ -34,7 +33,7 @@ def run(address, parent_pid, bootstrap_exe, bootstrap_script, package_path=''):
     if package_path:
         sys.path.append(package_path)
     from winpty import PtyProcess
-    from backend.winjob import Gate, Job
+    from backend.winjob import spawn_gated_pty
 
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -61,11 +60,10 @@ def run(address, parent_pid, bootstrap_exe, bootstrap_script, package_path=''):
             raise ValueError('Invalid terminal command')
         if not isinstance(cwd, str) or not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
             raise ValueError('Invalid terminal environment')
-        event_name = 'Local\\termgrid-admin-' + secrets.token_hex(16)
-        job, gate = Job(), Gate(event_name)
-        process = PtyProcess.spawn([bootstrap_exe, '-I', bootstrap_script, event_name, *command], cwd=cwd, dimensions=(30, 100), env=env)
-        job.assign(process.pid)
-        gate.release()
+        process, job, gate = spawn_gated_pty(
+            PtyProcess.spawn, [bootstrap_exe, '-I', bootstrap_script], command,
+            cwd=cwd, env=env, event_prefix='termgrid-admin-',
+        )
         emit({'type': 'ready'})
         def read_output():
             try:

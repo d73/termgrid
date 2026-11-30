@@ -20,19 +20,16 @@ class PortableHelpersTest(unittest.TestCase):
             for name in ('default.jsonc', 'derek.jsonc', 'config/agentchattr.jsonc', 'config/default.jsonc'):
                 self.assertEqual((ROOT / name).read_bytes(), (bundle / name).read_bytes())
                 self.assertFalse((bundle / Path(name).with_suffix('.json')).exists())
-            for name in ("start.bat", "stop.bat"):
-                script = (bundle / name).read_text()
-                self.assertIn("--config", script)
-                self.assertIn("TERMGRID_LAUNCH_CONFIG", script)
-                self.assertIn('"TERMGRID_LAUNCH_CONFIG=%~dp0default.jsonc"', script)
             start = (bundle / "start.bat").read_text()
+            self.assertIn("--config", start)
+            self.assertIn('"TERMGRID_LAUNCH_CONFIG=%~dp0default.jsonc"', start)
             self.assertLess(start.index("--validate"), start.index('start ""'))
             self.assertIn("if errorlevel 1 exit /b 1", start)
-            restart = (bundle / "restart.bat").read_text()
-            self.assertIn('"%~dp0termgrid-service.exe" --control restart --config "%config%" %force%', restart)
-            self.assertIn('call "%~dp0start.bat" --config "%config%"', restart)
-            self.assertIn('if not defined config set "config=%~dp0default.jsonc"', restart)
-            self.assertIn('if not "%result%"=="0" exit /b %result%', restart)
+            self.assertIn('control.bat" portable-stop %*', (bundle / "stop.bat").read_text())
+            self.assertIn('control.bat" restart %*', (bundle / "restart.bat").read_text())
+            for name in ("control.bat", "interactive-console.ps1"):
+                path = Path("scripts/setup") / name
+                self.assertEqual((ROOT / path).read_bytes(), (bundle / path).read_bytes())
 
 
 if __name__ == "__main__":

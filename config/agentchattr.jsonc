@@ -27,6 +27,16 @@
         "${AGENTCHATTR_DIR}/pty_activity.py"
       ]
     },
+    "codex_wrapper": {
+      "template_type": "ai_wrapper",
+      "icon": "codex",
+      "badge": {
+        "colors": [
+          "#10a37f"
+        ],
+        "iconFile": "assets/badges/codex.svg"
+      }
+    },
     "command_shell": {
       "kind": "shell",
       "shellType": "cmd",
@@ -86,15 +96,8 @@
       }
     },
     "codex-leader": {
-      "icon": "codex",
-      "badge": {
-        "colors": [
-          "#10a37f"
-        ],
-        "iconFile": "assets/badges/codex.svg"
-      },
+      "template_type": "codex_wrapper",
       "label": "Prime",
-      "template_type": "ai_wrapper",
       "args": [
         "${AGENTCHATTR_DIR}/wrapper.py",
         "codex",
@@ -106,14 +109,7 @@
       ]
     },
     "codex-worker": {
-      "icon": "codex",
-      "badge": {
-        "colors": [
-          "#10a37f"
-        ],
-        "iconFile": "assets/badges/codex.svg"
-      },
-      "template_type": "ai_wrapper",
+      "template_type": "codex_wrapper",
       "args": [
         "${AGENTCHATTR_DIR}/wrapper.py",
         "codex",

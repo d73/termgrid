@@ -120,56 +120,27 @@ class Pane:
             spawn = PtyProcess.spawn
         else:
             spawn = self.spawn
-        # Gate the bootstrap until it is in its kill-on-close job: otherwise a
-        # fast child can create descendants before assignment.
-        from backend.winjob import Gate, Job
+        from backend.winjob import spawn_gated_pty
 
-        name = "Local\\termgrid-" + secrets.token_hex(16)
-        job, gate, process = None, None, None
-        try:
-            job, gate = Job(), Gate(name)
-            if getattr(sys, "frozen", False):
-                root = Path(sys.executable).parent
-                bootstrap_command = [
-                    str(root / "_bootstrap" / "python.exe"),
-                    str(root / "_bootstrap" / "pane_bootstrap.py"),
-                ]
-            else:
-                python = Path(sys.executable)
-                if python.name.lower() == "pythonw.exe":
-                    python = python.with_name("python.exe")
-                bootstrap_command = [str(python), str(Path(__file__).with_name("pane_bootstrap.py"))]
-            command, environment = self.terminal_launch(generation)
-            environment.update(self.bridge_env)
-            cwd = self.definition["cwd"]
-            spawn_command = [*bootstrap_command, name, *command]
-            process = spawn(
-                spawn_command,
-                cwd=cwd,
-                dimensions=(30, 100),
-                env=environment,
-            )
-            job.assign(process.pid)
-            gate.release()
-        except Exception:
-            if job:
-                job.close()
-            if process:
-                process.close(force=True)
-            if gate:
-                gate.close()
-            raise
-        self.process, self.job, self.session_generation = process, job, generation
-        self.running_elevated = False
-        self.status = "running"
-        self.screen = ScreenModel()
-        self.exit_code = None
-        self.buffer.clear()
-        self.buffer_size = 0
-        self.reader = threading.Thread(target=self._reader, args=(self.process, job, gate, self.screen), daemon=True)
-        self.reader.start()
-        self.monitor = threading.Thread(target=self._monitor, args=(self.process, job), daemon=True)
-        self.monitor.start()
+        if getattr(sys, "frozen", False):
+            root = Path(sys.executable).parent
+            bootstrap_command = [
+                str(root / "_bootstrap" / "python.exe"),
+                str(root / "_bootstrap" / "pane_bootstrap.py"),
+            ]
+        else:
+            python = Path(sys.executable)
+            if python.name.lower() == "pythonw.exe":
+                python = python.with_name("python.exe")
+            bootstrap_command = [str(python), str(Path(__file__).with_name("pane_bootstrap.py"))]
+        command, environment = self.terminal_launch(generation)
+        environment.update(self.bridge_env)
+
+        process, job, gate = spawn_gated_pty(
+            spawn, bootstrap_command, command, cwd=self.definition["cwd"], env=environment,
+            event_prefix="termgrid-",
+        )
+        self._attach_session(process, job, gate, generation, elevated=False)
 
     def _start_elevated(self, generation):
         from backend.elevated_process import ElevatedProcess, HelperJob, NoGate
@@ -177,9 +148,12 @@ class Pane:
         command, environment = self.terminal_launch(generation)
         process = ElevatedProcess(self.definition | {"command": command}, environment)
         job, gate = HelperJob(process), NoGate()
+        self._attach_session(process, job, gate, generation, elevated=True)
+
+    def _attach_session(self, process, job, gate, generation, *, elevated):
         self.process, self.job, self.session_generation = process, job, generation
-        self.status = 'running'
-        self.running_elevated = True
+        self.running_elevated = elevated
+        self.status = "running"
         self.screen = ScreenModel()
         self.exit_code = None
         self.buffer.clear()

@@ -210,6 +210,17 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(LayoutConfigError, "expected an array"):
             self.load_service_catalog(catalog, ["console"])
 
+    def test_default_tiling_has_shared_geometry_in_declaration_order(self):
+        fixture = Path(__file__).with_name("fixtures") / "tiling-geometry.json"
+        cases = json.loads(fixture.read_text(encoding="utf-8"))
+        for name, slots in cases.items():
+            with self.subTest(name=name):
+                ids = [f"p{i}" for i in range(len(slots), 0, -1)]
+                panes = [{"template": "fixture", "names": ids}] if ids else []
+                layout = self.load({"workspaces": [{"workspace": "Tools", "panes": panes}]}).workspaces[0]["layout"]
+                self.assertEqual(ids, list(layout))
+                self.assertEqual(slots, [[rect["x"], rect["y"], rect["w"], rect["h"]] for rect in layout.values()])
+
     def test_comment_preserving_layout_edit_and_round_trip(self):
         source = '\ufeff' + '''/* Keep the file header. */
 {
