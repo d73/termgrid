@@ -2,8 +2,12 @@ import asyncio
 import threading
 import time
 import unittest
+from importlib.util import find_spec
+from unittest.mock import Mock, patch
 
+from backend import service
 from backend.bridge import PaneBridge, read_frame, write_frame
+from backend.panes import Pane
 
 
 class FakePane:
@@ -90,3 +94,75 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             writer.close()
             await writer.wait_closed()
+
+    async def test_missing_model_returns_invalid_screen_without_disconnect(self):
+        self.pane.screen = None
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        try:
+            await write_frame(writer, {"type": "hello", "token": self.bridge.token})
+            self.assertEqual(await read_frame(reader), {"type": "ready"})
+            await write_frame(writer, {"type": "screen"})
+            self.assertEqual(await read_frame(reader), {"type": "screen", "valid": False, "rows": []})
+            self.pane.screen = self.pane
+            await write_frame(writer, {"type": "screen"})
+            self.assertEqual(await read_frame(reader), {"type": "screen", "valid": True, "rows": ["visible"]})
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+
+@unittest.skipUnless(find_spec("pyte"), "optional pyte dependency not installed")
+class BridgeSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bridged_restart_has_a_fresh_screen_and_applies_setting_changes(self):
+        pane = Pane({"id": "test", "title": "Test", "role": "shell", "command": ["test"],
+                     "cwd": ".", "ptyBridge": True}, asyncio.get_running_loop(), spawn=Mock())
+
+        def spawn_with_output(text):
+            process = Mock(exitstatus=0, fileobj=None, _server=None)
+            process.read.side_effect = [text, EOFError()]
+            process.isalive.return_value = False
+            return process, Mock(), Mock()
+
+        with (patch.object(service, "PANES", {"test": pane}), patch.object(service, "LAYOUT", None),
+              patch("backend.winjob.spawn_gated_pty", side_effect=[
+                  spawn_with_output("first session"), spawn_with_output("second session"),
+                  spawn_with_output("bridge disabled"),
+              ])):
+            try:
+                await service.pane_action("test", "start")
+                first_model = pane.screen
+                await self.assert_screen_contains(pane, "first session")
+
+                await service.pane_action("test", "restart")
+                self.assertIsNot(pane.screen, first_model)
+                await self.assert_screen_contains(pane, "second session", absent="first session")
+
+                pane.definition["ptyBridge"] = False
+                await self.assert_screen_contains(pane, "second session")
+                await service.pane_action("test", "restart")
+                self.assertIsNone(pane.screen)
+                self.assertIsNone(pane.bridge)
+            finally:
+                if pane.bridge:
+                    await pane.bridge.close()
+
+    async def assert_screen_contains(self, pane, text, *, absent=None):
+        port = int(pane.bridge_env["TERMGRID_BRIDGE_PORT"])
+        async with asyncio.timeout(3):
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            try:
+                await write_frame(writer, {"type": "hello", "token": pane.bridge.token})
+                self.assertEqual(await read_frame(reader), {"type": "ready"})
+                while True:
+                    await write_frame(writer, {"type": "screen"})
+                    snapshot = await read_frame(reader)
+                    if snapshot["valid"]:
+                        break
+                    await asyncio.sleep(0.01)
+                rows = "\n".join(snapshot["rows"])
+                self.assertIn(text, rows)
+                if absent:
+                    self.assertNotIn(absent, rows)
+            finally:
+                writer.close()
+                await writer.wait_closed()

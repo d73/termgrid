@@ -62,7 +62,7 @@ class Pane:
         self.monitor = None
         self.bridge = None
         self.bridge_env = {}
-        self.screen = ScreenModel()
+        self.screen = None
         self.running_elevated = False
 
     def snapshot(self):
@@ -157,14 +157,14 @@ class Pane:
     def _attach_session(self, process, job, gate, generation, *, elevated):
         self.process, self.job, self.session_generation = process, job, generation
         self.running_elevated = elevated
+        self.screen = ScreenModel() if self.definition.get("ptyBridge") is True else None
         self.status = "running"
-        self.screen = ScreenModel()
         self.exit_code = None
         self.buffer.clear()
         self.buffer_size = 0
         session = (
             self.parser_diagnostics.start_session(self.definition["id"], generation)
-            if self.parser_diagnostics is not None else None
+            if self.screen is not None and self.parser_diagnostics is not None else None
         )
         self.reader = threading.Thread(
             target=self._reader, args=(process, job, gate, self.screen, session), daemon=True,
@@ -188,10 +188,11 @@ class Pane:
                     continue
                 data = text.encode("utf-8", errors="replace")
                 # pyte parses on the pane reader thread, not the asyncio loop.
-                if session is None:
-                    screen.feed(data)
-                else:
-                    session.feed(screen, data)
+                if screen is not None:
+                    if session is None:
+                        screen.feed(data)
+                    else:
+                        session.feed(screen, data)
                 self.loop.call_soon_threadsafe(self._publish, data)
         except (EOFError, OSError, RuntimeError):
             pass
@@ -266,7 +267,8 @@ class Pane:
         if self.status == "running":
             with self.lock:
                 self.process.setwinsize(rows, cols)
-                self.screen.resize(cols, rows)
+                if self.screen is not None:
+                    self.screen.resize(cols, rows)
 
     def inject(self, text):
         # Untrusted chat text must not contain terminal control characters or
