@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from backend.jsonc import Document
-from backend.paths import app_root, bundled_config_path
+from backend.paths import app_root, bundled_config_path, configured_profile
 
 
 def load_defaults(root=None):
@@ -31,7 +31,7 @@ def profile_defaults(profile):
 
 def configured_port():
     override = os.environ.get('TERMGRID_PORT')
-    port = int(override) if override is not None else profile_defaults(os.environ.get('TERMGRID_PROFILE', 'ai'))['port']
+    port = int(override) if override is not None else profile_defaults(configured_profile())['port']
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError('TermGrid port must be between 1 and 65535')
     return port

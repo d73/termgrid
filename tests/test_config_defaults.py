@@ -1,10 +1,11 @@
+import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend import config_defaults
+from backend import config_defaults, paths
 from backend.jsonc import Document
 from backend.layout_config import load_layout
 from tests._test_paths import TEMP
@@ -78,3 +79,22 @@ class ConfigDefaultsTests(unittest.TestCase):
             with self.assertRaises(ValueError) as error:
                 config_defaults.load_defaults(root)
             self.assertIn(f"{current}:2:14:", str(error.exception))
+
+    def test_raw_profile_defaults_to_generic_after_retirement(self):
+        with (tempfile.TemporaryDirectory(dir=TEMP) as directory,
+              patch.dict(os.environ, clear=True),
+              patch.object(paths, "app_root", return_value=Path(directory)),
+              patch.object(config_defaults, "app_root", return_value=Path(directory))):
+            root = Path(directory)
+            shutil.copy2(ROOT / "default-configs.jsonc", root)
+            self.assertEqual("generic", paths.configured_profile())
+            self.assertEqual(8792, config_defaults.configured_port())
+            self.assertEqual(root / "data" / "generic", paths.data_root())
+
+            with patch.dict(os.environ, {"TERMGRID_PROFILE": "ai"}):
+                self.assertEqual("ai", paths.configured_profile())
+                self.assertEqual(8791, config_defaults.configured_port())
+
+            (root / "ai.json").write_text("{}", encoding="utf-8")
+            self.assertEqual("ai", paths.configured_profile())
+            self.assertEqual(8791, config_defaults.configured_port())
