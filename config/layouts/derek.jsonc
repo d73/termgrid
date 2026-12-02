@@ -12,17 +12,20 @@
 
 {
   "profile": "derek-agentchattr",
-  "template_file": "../agentchattr.jsonc",
+  "template_file": "./config/agentchattr.jsonc",
   "workspaces": [
     {
       "workspace": "Consoles",
       "panes": [
-        "cmd",
         {
-          "name": "PowerShell",
-          "template": "powershell"
+		  "name": "Powershell A",
+		  "template": "powershell",
+		},
+        {
+          "name": "PowerShell B",
+          "template": "powershell",
         }
-      ]
+      ],
     },
     {
       "workspace": "Leaders",
@@ -57,6 +60,6 @@
       "maximized": null
     }
   ],
-  "activeWorkspace": "workspace-2f963b14f1db5f1498431471ee5482bd",
-  "settings": {"rightClick": "paste", "confirmExit": false, "terminalPalette": "match-app",  "copyOnSelection": true,  "theme": "system",  "saveLayoutOnEdit": false }
+  "activeWorkspace": "workspace-591aaa8fcc1851e8957c1c6866b7d615",
+  "settings": {"rightClick": "paste", "confirmExit": false, "terminalPalette": "match-app",  "copyOnSelection": true,  "theme": "system",  "saveLayoutOnEdit": false,  "cursorStyle": "bar" }
 }
