@@ -50,6 +50,12 @@ def layouts_dir(root: Path) -> Path:
     return root / "config" / "layouts"
 
 
+def legacy_layout_for(root: Path, current: Path) -> Path | None:
+    if current.parent == layouts_dir(root) and os.path.normcase(current.name) in SHIPPED_LAYOUTS:
+        return root / current.name
+    return None
+
+
 def logs_dir(root: Path, profile: str | None = None) -> Path:
     logs = root / "data" / "logs"
     return logs if profile is None else logs / profile_data_dir(root, profile).name
@@ -91,7 +97,7 @@ def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Pat
     if migrate:
         from backend.path_migration import migrate_files
 
-        migrate_files(root, [(old, current)])
+        migrate_files(root, [(old, current)], report_conflicts=True)
     return current if current.exists() or not old.exists() else old
 
 

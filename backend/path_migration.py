@@ -41,12 +41,14 @@ def move_if_available(old, destination):
     return True
 
 
-def migrate_files(root, moves, *, with_rotation=()):
+def migrate_files(root, moves, *, with_rotation=(), report_conflicts=False):
     notes = []
 
     def attempt(old, destination):
         try:
             moved = move_if_available(old, destination)
+            if report_conflicts and not moved and old.is_file() and destination.exists():
+                notes.append(f"Kept both {old} and {destination}")
         except OSError as exc:
             notes.append(f"Could not move {old} to {destination} ({type(exc).__name__})")
             return None

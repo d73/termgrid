@@ -5,9 +5,11 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from backend import launch_entry, path_migration
+from backend.instance import Profile
 from backend.path_migration import migrate_logs
 from backend.paths import layouts_dir, logs_dir, runtime_log_path, select_layout
 from tests._test_paths import ROOT, TEMP
@@ -54,7 +56,25 @@ class PathMigrationTests(unittest.TestCase):
         self.assertEqual(destination, select_layout(self.root, old, migrate=True))
         self.assertEqual("old", old.read_text())
         self.assertEqual("current", destination.read_text())
-        self.assertFalse(logs_dir(self.root).exists())
+        log = (logs_dir(self.root) / "launcher.log").read_text()
+        self.assertIn(f"Kept both {old} and {destination}", log)
+
+    def test_only_shipped_layout_controls_match_an_old_instance(self):
+        legacy = self.root / "derek.jsonc"
+        current = layouts_dir(self.root) / legacy.name
+        running = SimpleNamespace(layout=legacy)
+        with (patch("backend.instance.locked", return_value=True),
+              patch("backend.instance.live_records", return_value=[running])):
+            profile = Profile(self.root, current, "fixture")
+            with self.assertRaisesRegex(RuntimeError, "is in use by layout"):
+                profile.find()
+            self.assertIs(running, profile.find(allow_legacy_layout=True))
+            external = Profile(self.root, self.root / "external" / legacy.name, "fixture")
+            with self.assertRaisesRegex(RuntimeError, "is in use by layout"):
+                external.find(allow_legacy_layout=True)
+            running.layout = self.root / "external" / legacy.name
+            with self.assertRaisesRegex(RuntimeError, "is in use by layout"):
+                profile.find(allow_legacy_layout=True)
 
     def test_log_move_preserves_conflicting_files_and_reports_success_once(self):
         legacy = self.root / "debug.log"

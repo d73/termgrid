@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from backend.instance_lock import lock_owner, locked
-from backend.paths import DATA_LOCK_NAME, profile_data_dir
+from backend.paths import DATA_LOCK_NAME, legacy_layout_for, profile_data_dir
 
 START_TIMEOUT = 15
 CONTROL_FILE = re.compile(r"\.termgrid-control-([1-9][0-9]{0,4})\.json")
@@ -37,12 +37,13 @@ class Profile:
     def lock(self):
         return self.data / DATA_LOCK_NAME
 
-    def find(self, *, deadline=None):
+    def find(self, *, deadline=None, allow_legacy_layout=False):
         if deadline is None:
             deadline = time.monotonic() + START_TIMEOUT
+        legacy_layout = legacy_layout_for(self.root, self.layout) if allow_legacy_layout else None
         while locked(self.lock):
             for instance in live_records(self.data, deadline):
-                if instance.layout != self.layout:
+                if instance.layout != self.layout and instance.layout != legacy_layout:
                     raise RuntimeError(
                         f"TermGrid profile {self.name!r} is in use by layout {instance.layout}. "
                         f"Selected layout: {self.layout}."
