@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 from backend.error_report import MAX_ERROR_LINE, format_error
-from backend.paths import app_root, configured_layout_path
+from backend.path_migration import migrate_logs
+from backend.paths import app_root, logs_dir, select_layout
 
 
 def apply_config(path, env):
@@ -28,11 +29,17 @@ def apply_config(path, env):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, help="layout to select")
+    parser.add_argument("--config", help="layout to select")
     parser.add_argument("--validate", action="store_true", help="validate without starting TermGrid")
     args = parser.parse_args(argv)
-    config = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None) or configured_layout_path()
+    root = app_root()
+    selected = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None)
+    base = None if args.config else os.environ.pop("TERMGRID_CONFIG_CALLER_DIR", None)
+    config = select_layout(root, selected, base=base)
     try:
+        if not args.validate:
+            migrate_logs(root)
+            config = select_layout(root, config, migrate=True)
         layout = apply_config(config, os.environ)
         if args.validate:
             return 0
@@ -57,9 +64,9 @@ def main(argv=None):
             return 1
         from backend.error_report import report
 
-        log_dir = app_root() / "data"
+        log_dir = logs_dir(root)
         try:
-            log_dir.mkdir(exist_ok=True)
+            log_dir.mkdir(parents=True, exist_ok=True)
             with (log_dir / "launcher.log").open("a", encoding="utf-8") as log:
                 print(message, file=log)
         except OSError as log_error:

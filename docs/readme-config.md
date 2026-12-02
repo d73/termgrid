@@ -35,7 +35,7 @@ Sources of truth: [backend/layout_config.py](backend/layout_config.py) (layouts 
 
 | Kind | Location | Purpose |
 |---|---|---|
-| **Layout** | Application root: `default.jsonc`, `derek.jsonc`, `<your-name>.jsonc` | Selected with `--config`. Declares workspaces and panes, plus optional settings overrides. One per profile. |
+| **Layout** | Shipped in `config/layouts/` as `default.jsonc` and `derek.jsonc` | Selected with `--config`. Declares workspaces and panes, plus optional settings overrides. One per profile. |
 | **Shared defaults** | `config/default.jsonc` | Always loaded. Supplies the port range, default settings, and the fallback template catalog. |
 | **Template catalog** | `config/agentchattr.jsonc`, or any file named by `template_file` | Defines reusable pane recipes (`pane_templates`), plus `template_types`, `variables` and `services`. |
 
@@ -103,7 +103,7 @@ Root-level `*.jsonc` files passed with `--config`. Allowed top-level fields (any
 {
   "profile": "my-profile",
   "port": 8795,
-  "template_file": "./config/agentchattr.jsonc",
+  "template_file": "../agentchattr.jsonc",
   "keep_running_without_browser": false,
   "workspaces": [
     { "workspace": "Consoles", "panes": ["cmd", { "name": "PowerShell", "template": "powershell" }] }
@@ -410,16 +410,16 @@ Layout entry from `derek.jsonc`:
 
 ## 13. Selecting and validating a layout
 
-Start with a layout (the default is `./default.jsonc`):
+Start with a layout (the default is `config/layouts/default.jsonc`):
 
 ```powershell
-.\start.bat --config derek.jsonc
+.\start.bat --config .\config\layouts\derek.jsonc
 ```
 
 Check a layout without starting TermGrid:
 
 ```powershell
-python -m backend.launch_entry --config derek.jsonc --validate
+python -m backend.launch_entry --config config/layouts/derek.jsonc --validate
 ```
 
 **Minimal layout using the built-in templates from `config/default.jsonc`:**

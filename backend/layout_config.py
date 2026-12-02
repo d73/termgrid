@@ -14,7 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 from backend.config_defaults import load_defaults_document
 from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError  # noqa: PLC0414 - public re-export
-from backend.paths import app_root, profile_data_dir, static_root
+from backend.paths import app_root, layout_catalog_path, profile_data_dir, static_root
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
@@ -673,7 +673,7 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
     if selector is None and override is None:
         document = defaults_document or load_defaults_document(root)
         return Catalog(document.path, root, environ, defaults_document=document)
-    path = override or resolve_path(selector.text(), location.document.path.parent)
+    path = override or layout_catalog_path(root, location.document.path, selector.text())
     try:
         return Catalog(path, root, environ, stock_document=defaults_document)
     except LayoutConfigError as exc:

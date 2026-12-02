@@ -16,11 +16,13 @@ from threading import Lock
 from fastapi import HTTPException
 from starlette.requests import ClientDisconnect
 
+from backend.paths import DIAGNOSTICS_LOG, PARSER_DIAGNOSTICS_LOG
+
 BODY_LIMIT = 1024
 LOG_LIMIT = 256 * 1024
 MAX_PENDING_WRITES = 8
-LOG_NAME = "diagnostics.jsonl"
-PARSER_LOG_NAME = "screen-parser.jsonl"
+LOG_NAME = DIAGNOSTICS_LOG
+PARSER_LOG_NAME = PARSER_DIAGNOSTICS_LOG
 PARSER_DIAGNOSTICS_ENV = "TERMGRID_SCREEN_PARSER_DIAGNOSTICS"
 PARSER_INTERVAL = 30
 # Allow old and replacement readers to overlap during a restart.

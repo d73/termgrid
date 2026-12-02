@@ -60,7 +60,7 @@ class ControlScriptsTests(unittest.TestCase):
             result = self.run_batch(app, 'stop.bat', '--force')
             self.assertEqual(result.returncode, 0, result.stderr)
             args = json.loads((app / 'result.json').read_text())
-            self.assertEqual(args, ['stop', '--config', str(app / 'default.jsonc'), '--force'])
+            self.assertEqual(args, ['stop', '--config', 'default.jsonc', '--force'])
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--config').returncode, 0)
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--force', 'extra').returncode, 0)
 
@@ -90,7 +90,7 @@ class ControlScriptsTests(unittest.TestCase):
             (app / 'start-args.txt').unlink()
             with patch.dict(os.environ, {'TEST_CONTROL_RESULT': '0'}):
                 self.assertEqual(self.run_batch(app, 'restart.bat').returncode, 0)
-            default = str(app / 'default.jsonc')
+            default = 'default.jsonc'
             self.assertEqual(json.loads((app / 'result.json').read_text()), ['restart', '--config', default])
             self.assertIn(default, (app / 'start-args.txt').read_text())
             (app / 'start-args.txt').unlink()

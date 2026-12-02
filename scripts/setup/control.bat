@@ -5,11 +5,12 @@ shift /1
 for %%I in ("%~dp0..\..") do set "app=%%~fI"
 set "TERMGRID_INTERACTIVE=0"
 if "%action%"=="stop" call :check_console
-set "config=%app%\default.jsonc"
+set "TERMGRID_CONFIG_CALLER_DIR=%CD%"
+set "config=default.jsonc"
 set "force="
 if /i "%~1"=="--config" if "%~2"=="" goto usage
 if /i "%~1"=="--config" (
-  set "config=%~f2"
+  set "config=%~2"
   shift /1
   shift /1
 )

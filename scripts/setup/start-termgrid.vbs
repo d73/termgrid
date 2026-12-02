@@ -1,11 +1,12 @@
 Option Explicit
 Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, entry, candidate
-Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logPath, offset
+Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logDir, logPath, offset
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 Set env = shell.Environment("PROCESS")
 root = fs.GetParentFolderName(fs.GetParentFolderName(fs.GetParentFolderName(WScript.ScriptFullName)))
 dataDir = fs.BuildPath(root, "data")
+logDir = fs.BuildPath(dataDir, "logs")
 pythonw = fs.BuildPath(dataDir, ".venv\Scripts\pythonw.exe")
 env("PYTHONDONTWRITEBYTECODE") = "1"
 If env("TERMGRID_PYTHONW") <> "" Then
@@ -36,14 +37,15 @@ If needsSetup Then
         ' Another launcher may have created the directory after the check.
         On Error Resume Next
         If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
+        If Not fs.FolderExists(logDir) Then fs.CreateFolder logDir
         On Error GoTo 0
-        Set logFile = fs.OpenTextFile(fs.BuildPath(dataDir, "launcher.log"), 8, True)
+        logPath = fs.BuildPath(logDir, "launcher.log")
+        Set logFile = fs.OpenTextFile(logPath, 8, True)
         logFile.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
         logFile.Close
         WScript.StdErr.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
         If env("TERMGRID_INTERACTIVE") = "1" Then
             popupText = "Setup needs Python 3.12 or newer:" & vbCrLf & vbTab & "Log: "
-            logPath = fs.BuildPath(dataDir, "launcher.log")
             If Len(logPath) <= 113 Then
                 popupText = popupText & logPath
             Else

@@ -24,7 +24,8 @@ from backend.instance import START_TIMEOUT, Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
-from backend.paths import app_root, configured_layout_path, profile_data_dir, static_root
+from backend.path_migration import migrate_logs
+from backend.paths import app_root, configured_layout_path, logs_dir, profile_data_dir, select_layout, static_root
 from backend.ports import claim_port
 from backend.service_readiness import ServiceUnavailable, wait_for_service
 from backend.state_io import write_text
@@ -232,7 +233,9 @@ async def lifespan(_app):
     PRESENCE = Presence()
     PANES.clear()
     loop = asyncio.get_running_loop()
-    parser = ParserDiagnostics(DATA, ROOT, loop) if os.environ.get(PARSER_DIAGNOSTICS_ENV) == "1" else None
+    parser = None
+    if os.environ.get(PARSER_DIAGNOSTICS_ENV) == "1":
+        parser = ParserDiagnostics(logs_dir(ROOT, LAYOUT.config.profile), ROOT, loop)
     _app.state.parser_diagnostics = parser
     for definition in LAYOUT.config.panes:
         pane = Pane(definition, loop, instance_id=INSTANCE_ID, parser_diagnostics=parser)
@@ -320,7 +323,7 @@ async def control_status():
 
 @app.post("/api/diagnostics")
 async def report_diagnostic(request: Request):
-    return await DIAGNOSTICS.report(request, DATA, ROOT)
+    return await DIAGNOSTICS.report(request, logs_dir(ROOT, layout_runtime().config.profile), ROOT)
 
 
 @app.post("/api/control/stop")
@@ -828,14 +831,12 @@ def main():
     import uvicorn
 
     global DATA, PORT, SHUTDOWN, CONTROL_TOKEN
-    selected = LayoutRuntime(configured_layout_path(), ROOT)
+    migrate_logs(ROOT)
+    selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT)
     profile = Profile(ROOT, selected.path, selected.config.profile)
     DATA = profile.data
     defaults = selected.config._defaults
     DATA.mkdir(parents=True, exist_ok=True)
-    if sys.stdout is None or sys.stderr is None:
-        stream = (DATA / "termgrid.log").open("a", encoding="utf-8", buffering=1)
-        sys.stdout = sys.stderr = stream
     if not (WEB / "index.html").is_file():
         raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
     preferred = os.environ.pop("TERMGRID_RESTART_PORT", "")
@@ -853,6 +854,12 @@ def main():
             break
     control_path = None
     try:
+        migrate_logs(ROOT, profile.name)
+        log_dir = logs_dir(ROOT, profile.name)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        if sys.stdout is None or sys.stderr is None:
+            stream = (log_dir / "termgrid.log").open("a", encoding="utf-8", buffering=1)
+            sys.stdout = sys.stderr = stream
         for stale in control_files(DATA):
             stale.unlink(missing_ok=True)
         with claim_port(

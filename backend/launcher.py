@@ -13,7 +13,8 @@ from pathlib import Path
 from backend.control import start
 from backend.instance import Profile
 from backend.instance_lock import InstanceLock
-from backend.paths import app_root
+from backend.path_migration import migrate_logs
+from backend.paths import app_root, logs_dir
 
 
 def chrome_path():
@@ -110,14 +111,17 @@ def main(layout):
         profile = Profile(app_root(), layout.path, layout.profile)
         data = profile.data
         data.mkdir(parents=True, exist_ok=True)
-        stream = (data / "launcher.log").open("a", encoding="utf-8", buffering=1)
+        lock = InstanceLock(data / ".termgrid-window.lock")
+        # Detect a conflicting or unready profile owner before opening the browser.
+        if profile.find() is None:
+            migrate_logs(profile.root, profile.name)
+        log_dir = logs_dir(profile.root, profile.name)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        stream = (log_dir / "launcher.log").open("a", encoding="utf-8", buffering=1)
         if sys.stdout is None:
             sys.stdout = stream
         if sys.stderr is None:
             sys.stderr = stream
-        lock = InstanceLock(data / ".termgrid-window.lock")
-        # Detect a conflicting or unready profile owner before opening the browser.
-        profile.find()
         splash = StartupWindow()
         open_app(splash.url, data / "browser-profile")
         window_opened = True

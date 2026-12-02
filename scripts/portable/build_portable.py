@@ -12,7 +12,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 PORTABLE = Path(__file__).resolve().parent
-SHIPPED_CONFIGS = ("default.jsonc", "derek.jsonc", "config/default.jsonc", "config/agentchattr.jsonc")
+SHIPPED_CONFIGS = (
+    "config/layouts/default.jsonc", "config/layouts/derek.jsonc", "config/default.jsonc", "config/agentchattr.jsonc",
+)
 WINDOWS_CONTROL_FILES = ("restart.bat", "scripts/setup/control.bat", "scripts/setup/interactive-console.ps1")
 
 
@@ -22,14 +24,15 @@ def write_portable_helpers(bundle):
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / filename, destination)
     select_profile = (
-        'set "TERMGRID_LAUNCH_CONFIG=%~dp0default.jsonc"\n'
+        'set "TERMGRID_CONFIG_CALLER_DIR=%CD%"\n'
+        'set "TERMGRID_LAUNCH_CONFIG=default.jsonc"\n'
         'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'
         'if /i "%~1"=="--config" (\n'
-        '  set "TERMGRID_LAUNCH_CONFIG=%~f2"\n  shift\n  shift\n'
+        '  set "TERMGRID_LAUNCH_CONFIG=%~2"\n  shift\n  shift\n'
         ')\n'
     )
     (bundle / "start.bat").write_text(
-        '@echo off\nsetlocal\n' + select_profile +
+        '@echo off\nsetlocal DisableDelayedExpansion\n' + select_profile +
         'if not "%~1"=="" exit /b 2\n'
         '"%~dp0termgrid-service.exe" --validate\n'
         'if errorlevel 1 exit /b 1\n'

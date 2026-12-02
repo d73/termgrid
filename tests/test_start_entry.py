@@ -22,25 +22,32 @@ class StartEntryTests(unittest.TestCase):
     def test_missing_config_reports_resolved_path_without_waiting_when_hidden(self):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             missing = Path(directory) / "missing config.json"
+            env = os.environ | {"TERMGRID_SETUP_PYTHONW": str(Path(sys.executable).with_name("pythonw.exe"))}
             result = subprocess.run(
                 [os.environ["ComSpec"], "/d", "/c", str(ROOT / "start.bat"), "--config", missing.name],
-                cwd=directory, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+                cwd=directory, env=env, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(str(missing), result.stderr.decode(errors="replace"))
             self.assertNotIn("Press Enter", result.stderr.decode(errors="replace"))
 
-    def run_entry(self, mode, config_name=None, inherited_generic=False, invalid=None):
+    def run_entry(self, mode, config_name=None, inherited_generic=False, invalid=None, *, bare=False):
         ai = config_name == "ai.jsonc"
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
             app.mkdir()
-            for name in ("start.bat", "default.jsonc"):
-                shutil.copy2(ROOT / name, app / name)
+            shutil.copy2(ROOT / "start.bat", app / "start.bat")
             shutil.copytree(ROOT / 'config', app / 'config')
             shutil.copytree(ROOT / "scripts", app / "scripts")
             package = app / "backend"
             shutil.copytree(ROOT / "backend", package, ignore=shutil.ignore_patterns("__pycache__"))
+            if config_name == "derek.jsonc":
+                integration = app.parent / 'agentchattr'
+                python = integration / '.venv' / 'Scripts' / 'python.exe'
+                python.parent.mkdir(parents=True)
+                python.touch()
+                for name in ('wrapper.py', 'wrapper_pty.py', 'pty_bridge.py', 'pty_activity.py'):
+                    (integration / name).touch()
             if ai:
                 (app / config_name).write_text(
                     '{"profile":"ai","port":8791,"workspaces":[{"workspace":"Fixture","panes":[]}]}',
@@ -52,7 +59,8 @@ class StartEntryTests(unittest.TestCase):
                 "from pathlib import Path\nimport os, json\ndef main(layout):\n"
                 " root=Path.cwd()\n os.chdir(root.parent)\n tmp=root/'normal.tmp'\n"
                 " keys=('TERMGRID_PROFILE', 'TERMGRID_PORT', 'TERMGRID_DATA_DIR', 'TERMGRID_INSTANCE_CONFIG')\n"
-                " tmp.write_text(json.dumps({key: os.environ.get(key) for key in keys}))\n"
+                " tmp.write_text(json.dumps({key: os.environ.get(key) for key in keys}"
+                " | {'catalog': str(layout.catalog.path)}))\n"
                 " tmp.replace(root/'normal')\n return 0\n", encoding="utf-8",
             )
             (app / "scripts" / "setup" / "setup-termgrid.pyw").write_text("from pathlib import Path\nimport os\nroot=Path.cwd()\nos.chdir(root.parent)\n(root/'setup').touch()\n", encoding="utf-8")
@@ -70,10 +78,12 @@ class StartEntryTests(unittest.TestCase):
                 marker_dir = app / "data"
                 marker_dir.mkdir(exist_ok=True)
                 (marker_dir / ".termgrid-setup-pending").touch()
+            config_arg = config_name if bare else str(app / config_name) if config_name else None
             result = subprocess.run(
                 [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"),
-                 *(["--config", str(app / config_name)] if config_name else [])],
-                cwd=app, env=env, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+                 *(["--config", config_arg] if config_arg else [])],
+                cwd=app.parent if bare else app, env=env, capture_output=True, timeout=10,
+                creationflags=subprocess.CREATE_NO_WINDOW,
             )
             if invalid:
                 self.assertEqual(result.returncode, 1)
@@ -91,15 +101,24 @@ class StartEntryTests(unittest.TestCase):
             if mode == "normal":
                 import json
                 actual = json.loads(expected.read_text())
+                shipped = app / "config" / "layouts"
+                if config_name == "derek.jsonc":
+                    self.assertEqual("derek-agentchattr", actual["TERMGRID_PROFILE"])
+                    self.assertEqual(shipped / config_name, Path(actual["TERMGRID_INSTANCE_CONFIG"]))
+                    self.assertEqual(app / "config" / "agentchattr.jsonc", Path(actual["catalog"]))
+                    return
                 profile = "ai" if ai else "default"
                 self.assertEqual(actual["TERMGRID_PROFILE"], profile)
                 self.assertEqual(Path(actual["TERMGRID_INSTANCE_CONFIG"]),
-                                 app / (config_name if ai else "default.jsonc"))
+                                 app / config_name if ai else shipped / "default.jsonc")
                 self.assertEqual(actual['TERMGRID_PORT'], '8791' if ai else None)
                 self.assertEqual(Path(actual['TERMGRID_DATA_DIR']), app / 'data' / profile)
 
     def test_existing_environment_launches(self):
         self.run_entry("normal")
+
+    def test_desktop_shortcut_resolves_bare_derek_layout_and_relative_catalog(self):
+        self.run_entry("normal", config_name="derek.jsonc", bare=True)
 
     def test_ai_launcher_preserves_default_environment(self):
         self.run_entry("normal", config_name="ai.jsonc")
@@ -114,7 +133,7 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("pending")
 
     def test_invalid_layout_stops_before_launch(self):
-        self.run_entry("normal", invalid="default.jsonc")
+        self.run_entry("normal", invalid="config/layouts/default.jsonc")
 
     def test_invalid_catalog_stops_before_first_run_setup(self):
         self.run_entry("fresh", invalid="config/default.jsonc")

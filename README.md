@@ -3,8 +3,9 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Run `start.bat` for the empty workspace in the root `default.jsonc`, or
-`start.bat --config derek.jsonc` for Derek's 14-pane layout.
+Run `start.bat` for the empty workspace in `config/layouts/default.jsonc`, or
+`start.bat --config config/layouts/derek.jsonc` for Derek's layout.
+The older `start.bat --config derek.jsonc` invocation also works.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
 selected instance to shut down and requires `--force` when panes are running.
 
@@ -18,6 +19,7 @@ Run `python -m backend.launch_entry --config <layout> --validate` to check the c
 without installing dependencies, opening a browser, or starting a pane.
 The selected layout inherits settings from the app directory's
 `config/default.jsonc`. Explicit layout settings take precedence.
+See the [configuration reference](docs/readme-config.md) for layout and catalog options.
 
 The catalog owns executable paths, argument arrays, working directories and
 pane capabilities. `${name}` is the original display name and can fill one argv
@@ -29,15 +31,15 @@ startup first. The default workspace starts empty and its shell recipes require
 no AgentChattr integration.
 
 Set `profile` in the selected JSONC layout to choose the data directory
-`data/<profile>` under the application directory. Logs and Chrome user data
-live there. To choose a fixed port, set `port` in the layout. Derek's layout
-sets it to 8793. Leave `port` unset to select an available port automatically
+`data/<profile>` under the application directory. Chrome user data lives there.
+Launcher and service logs go to `data/logs/<profile>/`. Set `port` in the
+layout to choose a fixed port. Leave it unset to select an available port automatically
 from `min_port` through `max_port` in `config/default.jsonc`. A fixed port must
 be available for the instance to start. TermGrid checks the selected layout
 and private control token before stopping an instance.
 
 Browser performance diagnostics are stored locally in
-`data/<profile>/diagnostics.jsonl`. TermGrid keeps the current log and one previous copy
+`data/logs/<profile>/diagnostics.jsonl`. TermGrid keeps the current log and one previous copy
 (`diagnostics.jsonl.1`), up to 256 KiB each. Entries include the browser and
 server UTC timestamps, a random page-load ID, a pane count, renderer or
 long-task details, and the local app version when available. Diagnostics
@@ -46,7 +48,7 @@ contain no terminal output or user commands and are never uploaded.
 Set `TERMGRID_SCREEN_PARSER_DIAGNOSTICS=1` in the TermGrid server process environment
 to measure terminal screen parsing. The server writes CPU and wall time, interval
 length (all in nanoseconds), bytes and calls by pane ID and session generation to
-`data/<profile>/screen-parser.jsonl`. It writes an interval every 30 seconds and
+`data/logs/<profile>/screen-parser.jsonl`. It writes an interval every 30 seconds and
 a final partial interval when a pane session or the server exits. The log retains
 up to two 256 KiB files, with records limited to 1024 bytes. The measurements are
 disabled by default.
@@ -55,7 +57,7 @@ To repeat the performance baseline on Windows, run
 `python -m tests.benchmark_screen_parser --panes 13` from the repository root,
 then repeat with `--panes 21`. The benchmark needs the server dependencies,
 Playwright and Chrome. It uses a disposable profile and synthetic PTY output in
-the three workspaces from `derek.jsonc`. Use `--expect-unbridged-disabled` when
+the three workspaces from `config/layouts/derek.jsonc`. Use `--expect-unbridged-disabled` when
 testing the optimization that skips parsing for unbridged panes.
 
 ### Exact pane recovery
@@ -76,7 +78,7 @@ Allow at least 15 seconds for the stop request. Keep the control token private.
 
 A source checkout creates a private `data/.venv` on first launch. It searches PATH
 for Python 3.12 or newer, or uses the explicit `TERMGRID_SETUP_PYTHONW` path.
-Setup installs the pinned dependencies and writes progress to `data/setup.log`.
+Setup installs the pinned dependencies and writes progress to `data/logs/setup.log`.
 The normal launcher opens a standalone Chrome app window and accepts
 `TERMGRID_BROWSER_PATH` for an alternate compatible browser executable.
 `python -m backend.control start --config <layout>` starts the backend without

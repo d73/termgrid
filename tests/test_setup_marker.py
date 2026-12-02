@@ -55,7 +55,7 @@ class SetupMarkerTests(unittest.TestCase):
         self.assertEqual(self.install.call_count, 2)
         self.launch.assert_called_once()
         self.report.assert_not_called()
-        self.assertTrue((self.data / "setup.log").is_file())
+        self.assertTrue((self.data / "logs" / "setup.log").is_file())
         self.assertFalse(self.marker.exists())
 
     def test_install_failure_keeps_marker_until_success(self):

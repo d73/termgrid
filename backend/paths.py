@@ -12,6 +12,9 @@ from pathlib import Path
 APP_NAME = "termgrid"
 ENV_PREFIX = APP_NAME.upper()  # TERMGRID_PORT, TERMGRID_DATA_DIR, ...
 DATA_LOCK_NAME = f".{APP_NAME}-instance.lock"
+SHIPPED_LAYOUTS = ("default.jsonc", "derek.jsonc")
+DIAGNOSTICS_LOG = "diagnostics.jsonl"
+PARSER_DIAGNOSTICS_LOG = "screen-parser.jsonl"
 
 
 def app_root() -> Path:
@@ -43,6 +46,48 @@ def profile_data_dir(root: Path, profile: str) -> Path:
     return root / "data" / profile
 
 
+def layouts_dir(root: Path) -> Path:
+    return root / "config" / "layouts"
+
+
+def logs_dir(root: Path, profile: str | None = None) -> Path:
+    logs = root / "data" / "logs"
+    return logs if profile is None else logs / profile_data_dir(root, profile).name
+
+
+def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Path:
+    """Resolve known shipped paths and keep other explicit paths relative to the caller."""
+    if selected is None:
+        override = os.environ.get("TERMGRID_INSTANCE_CONFIG")
+        selected = Path(override).resolve() if override else root / f"{configured_profile()}.jsonc"
+    path = Path(selected)
+    if os.fspath(selected) == path.name and os.path.normcase(path.name) in SHIPPED_LAYOUTS:
+        path = root / path.name
+    path = ((Path(base) if base else Path.cwd()) / path).resolve()
+    name = os.path.normcase(path.name)
+    if path.parent == root and name in ("generic.json", "generic.jsonc") and not path.exists():
+        path = root / "default.jsonc"
+        name = path.name
+    if name not in SHIPPED_LAYOUTS or path.parent not in (root, layouts_dir(root)):
+        return path
+    old = root / name
+    current = layouts_dir(root) / name
+    if migrate:
+        from backend.path_migration import migrate_files
+
+        migrate_files(root, [(old, current)])
+    return current if current.exists() or not old.exists() else old
+
+
 def configured_layout_path() -> Path:
-    selected = os.environ.get("TERMGRID_INSTANCE_CONFIG")
-    return Path(selected).resolve() if selected else app_root() / f"{configured_profile()}.jsonc"
+    return select_layout(app_root())
+
+
+def layout_catalog_path(root: Path, layout: Path, selector: str) -> Path:
+    path = (layout.parent / selector).resolve()
+    # A legacy layout was rooted at the app directory before its bytes were moved.
+    if layout.parent == layouts_dir(root) and layout.name in SHIPPED_LAYOUTS and not path.exists():
+        legacy = (root / selector).resolve()
+        if legacy.is_file():
+            return legacy
+    return path

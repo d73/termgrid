@@ -1,23 +1,17 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 set "TERMGRID_INTERACTIVE=0"
 for /f %%I in ('""%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\interactive-console.ps1""') do set "TERMGRID_INTERACTIVE=%%I"
 set "TERMGRID_LAUNCH_CONFIG="
+set "TERMGRID_CONFIG_CALLER_DIR=%CD%"
 if "%~1"=="" (
-  set "TERMGRID_LAUNCH_CONFIG=%~dp0default.jsonc"
+  set "TERMGRID_LAUNCH_CONFIG=default.jsonc"
 ) else (
   if /i not "%~1"=="--config" goto usage
   if "%~2"=="" goto usage
   if not "%~3"=="" goto usage
-  set "TERMGRID_LAUNCH_CONFIG=%~f2"
-  if not exist "%~f2" (
-    if /i "%~f2"=="%~dp0generic.json" if exist "%~dp0default.jsonc" goto launch
-    if /i "%~f2"=="%~dp0generic.jsonc" if exist "%~dp0default.jsonc" goto launch
-    "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0scripts\setup\missing-config.ps1"
-    exit /b 1
-  )
+  set "TERMGRID_LAUNCH_CONFIG=%~2"
 )
-:launch
 "%SystemRoot%\System32\cscript.exe" //B //Nologo "%~dp0scripts\setup\start-termgrid.vbs"
 exit /b %errorlevel%
 :usage

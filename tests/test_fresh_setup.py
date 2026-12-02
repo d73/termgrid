@@ -33,7 +33,7 @@ class FreshSetupTests(unittest.TestCase):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            config = app / "default.jsonc"
+            config = app / "config" / "layouts" / "default.jsonc"
             config.write_text(json.dumps({
                 "profile": "default", "port": port, "keep_running_without_browser": True,
                 "workspaces": [{"workspace": "Workspace", "panes": []}],
@@ -74,7 +74,7 @@ class FreshSetupTests(unittest.TestCase):
                 deadline = time.monotonic() + 95
                 while not marker.exists() and time.monotonic() < deadline:
                     time.sleep(0.2)
-                log_path = app / "data" / "setup.log"
+                log_path = app / "data" / "logs" / "setup.log"
                 log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else "No setup log"
                 self.assertTrue(marker.exists(), log)
                 self.assertEqual(Path(marker.read_text()), target)

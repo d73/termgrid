@@ -17,8 +17,8 @@ class StartupDetailsTests(unittest.TestCase):
             with self.subTest(exited=exited), tempfile.TemporaryDirectory(dir=TEMP) as directory:
                 root = Path(directory)
                 profile = Profile(root, root / 'default.jsonc', 'fixture')
-                profile.data.mkdir(parents=True)
-                path = profile.data / 'termgrid.log'
+                path = root / 'data' / 'logs' / 'fixture' / 'termgrid.log'
+                path.parent.mkdir(parents=True)
                 path.write_text('previous run\n')
                 child = Mock()
                 child.poll.return_value = 1 if exited else None

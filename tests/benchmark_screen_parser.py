@@ -27,7 +27,7 @@ MARKER = re.compile(rb"PARSER_TICK:(\d{19})")
 
 
 def fixture(directory, pane_count, port):
-    source = Document(ROOT / "derek.jsonc").root.value["workspaces"]
+    source = Document(ROOT / "config" / "layouts" / "derek.jsonc").root.value["workspaces"]
     workspaces, recipes = [], {}
     mask = {}
     for workspace in source:

@@ -12,7 +12,7 @@
 
 {
   "profile": "derek-agentchattr",
-  "template_file": "./config/agentchattr.jsonc",
+  "template_file": "../agentchattr.jsonc",
   "workspaces": [
     {
       "workspace": "Consoles",

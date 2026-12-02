@@ -11,7 +11,8 @@ from pathlib import Path
 from backend.error_report import format_error
 from backend.instance import START_TIMEOUT, Profile
 from backend.instance_lock import InstanceBusy, InstanceLock, lock_owner, locked
-from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, configured_layout_path
+from backend.path_migration import migrate_logs
+from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, logs_dir, select_layout
 
 
 def startup_log_details(path: Path, offset: int) -> str:
@@ -65,7 +66,9 @@ def start_instance(profile, *, preferred=None):
         raise RuntimeError(
             f"Required executable not found: {pythonw}. Restore the application files and retry. (E_RUNTIME_MISSING)"
         )
-    log_path = profile.data / f"{APP_NAME}.log"
+    migrate_logs(profile.root, profile.name)
+    log_path = logs_dir(profile.root, profile.name) / f"{APP_NAME}.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
     with log_path.open(mode) as log:
         log.seek(0, 2)
@@ -158,15 +161,19 @@ def main(argv=None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("start", "stop", "status", "restart"))
-    parser.add_argument("--config", type=Path, help="instance configuration to use without opening a browser")
+    parser.add_argument("--config", help="instance configuration to use without opening a browser")
     parser.add_argument("--force", action="store_true", help="allow stopping running panes")
     args = parser.parse_args(argv)
     try:
         if args.force and args.action not in ("stop", "restart"):
             raise ValueError("--force is available for stop and restart")
-        selected = args.config or os.environ.get("TERMGRID_LAUNCH_CONFIG") or configured_layout_path()
         root = app_root()
-        if args.action in ("start", "restart"):
+        starting = args.action in ("start", "restart")
+        selected = args.config or os.environ.get("TERMGRID_LAUNCH_CONFIG")
+        if starting:
+            migrate_logs(root)
+        selected = select_layout(root, selected, base=os.environ.get("TERMGRID_CONFIG_CALLER_DIR"), migrate=starting)
+        if starting:
             layout = load_layout(selected, root=root)
             profile = Profile(root, layout.path, layout.profile)
         else:

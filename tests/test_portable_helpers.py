@@ -15,14 +15,16 @@ class PortableHelpersTest(unittest.TestCase):
             self.assertFalse((bundle / "restart-ai.bat").exists())
             self.assertFalse((bundle / 'ai.jsonc').exists())
             self.assertFalse((bundle / 'ai.json').exists())
-            for name in ('generic.jsonc', 'generic.json', 'templates.jsonc', 'default-configs.jsonc'):
+            for name in ('default.jsonc', 'derek.jsonc', 'generic.jsonc', 'generic.json', 'templates.jsonc',
+                         'default-configs.jsonc'):
                 self.assertFalse((bundle / name).exists())
-            for name in ('default.jsonc', 'derek.jsonc', 'config/agentchattr.jsonc', 'config/default.jsonc'):
+            for name in ('config/layouts/default.jsonc', 'config/layouts/derek.jsonc', 'config/agentchattr.jsonc',
+                         'config/default.jsonc'):
                 self.assertEqual((ROOT / name).read_bytes(), (bundle / name).read_bytes())
                 self.assertFalse((bundle / Path(name).with_suffix('.json')).exists())
             start = (bundle / "start.bat").read_text()
             self.assertIn("--config", start)
-            self.assertIn('"TERMGRID_LAUNCH_CONFIG=%~dp0default.jsonc"', start)
+            self.assertIn('"TERMGRID_LAUNCH_CONFIG=default.jsonc"', start)
             self.assertLess(start.index("--validate"), start.index('start ""'))
             self.assertIn("if errorlevel 1 exit /b 1", start)
             self.assertIn('control.bat" portable-stop %*', (bundle / "stop.bat").read_text())

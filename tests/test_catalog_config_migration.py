@@ -45,7 +45,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
                 if fixture != ROOT:
                     fixture.mkdir()
                     write_portable_helpers(fixture)
-                layout = load_layout(fixture / 'default.jsonc', root=fixture)
+                layout = load_layout(fixture / 'config' / 'layouts' / 'default.jsonc', root=fixture)
                 recipes = {item['id']: item for item in layout.catalog.metadata}
                 self.assertEqual([], layout.panes)
                 self.assertEqual({'cmd', 'powershell', 'other'}, set(recipes))
@@ -70,8 +70,8 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         powershell.chmod(0o755)
         environ = {'COMSPEC': comspec, 'USERPROFILE': str(self.root),
                    'LOCALAPPDATA': str(self.root), 'PATH': str(powershell.parent)}
-        default = load_layout(app / 'default.jsonc', root=app, environ=environ)
-        derek_path = app / 'derek.jsonc'
+        default = load_layout(app / 'config' / 'layouts' / 'default.jsonc', root=app, environ=environ)
+        derek_path = app / 'config' / 'layouts' / 'derek.jsonc'
         agent = load_layout(derek_path, root=app, environ=environ)
         self.assertEqual(app / 'config' / 'agentchattr.jsonc', agent.catalog.path)
         shell_names = {'cmd', 'powershell', 'other'}
