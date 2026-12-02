@@ -1,8 +1,28 @@
 """Move known files at startup without replacing an existing destination."""
 
+import logging
 import os
 
-from backend.paths import APP_NAME, DIAGNOSTICS_LOG, PARSER_DIAGNOSTICS_LOG, logs_dir, profile_data_dir
+from backend.paths import (
+    APP_NAME,
+    DIAGNOSTICS_LOG,
+    PARSER_DIAGNOSTICS_LOG,
+    logs_dir,
+    profile_data_dir,
+    runtime_log_path,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def open_runtime_log(path, mode="a", **kwargs):
+    """Keep startup working even if a deferred log also denies writes."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path.open(mode, **kwargs)
+    except OSError as exc:
+        logger.warning("Could not open %s (%s)", path, type(exc).__name__)
+        return open(os.devnull, mode, **kwargs)
 
 
 def move_if_available(old, destination):
@@ -22,24 +42,37 @@ def move_if_available(old, destination):
 
 
 def migrate_files(root, moves, *, with_rotation=()):
-    moved = []
+    notes = []
+
+    def attempt(old, destination):
+        try:
+            moved = move_if_available(old, destination)
+        except OSError as exc:
+            notes.append(f"Could not move {old} to {destination} ({type(exc).__name__})")
+            return None
+        if moved:
+            notes.append(f"Moved {old} to {destination}")
+        return moved
+
     try:
         for old, destination in moves:
-            if not move_if_available(old, destination):
-                continue
-            moved.append((old, destination))
-            if old.name in with_rotation:
+            if attempt(old, destination) and old.name in with_rotation:
                 previous = old.with_name(old.name + ".1")
                 previous_destination = destination.with_name(destination.name + ".1")
-                if move_if_available(previous, previous_destination):
-                    moved.append((previous, previous_destination))
+                if attempt(previous, previous_destination) is None:
+                    # Keep the base available at the old path so the pair can be retried.
+                    attempt(destination, old)
     finally:
-        if moved:
-            log_dir = logs_dir(root)
-            log_dir.mkdir(parents=True, exist_ok=True)
-            with (log_dir / "launcher.log").open("a", encoding="utf-8") as log:
-                for old, destination in moved:
-                    print(f"Moved {old} to {destination}", file=log)
+        if notes:
+            try:
+                log_path = runtime_log_path(root, "launcher.log")
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                with log_path.open("a", encoding="utf-8") as log:
+                    for note in notes:
+                        print(note, file=log)
+            except OSError:
+                for note in notes:
+                    logger.warning("%s", note)
 
 
 def migrate_logs(root, profile=None):

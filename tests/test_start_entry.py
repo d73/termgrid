@@ -87,7 +87,8 @@ class StartEntryTests(unittest.TestCase):
             )
             if invalid:
                 self.assertEqual(result.returncode, 1)
-                self.assertIn(f"{app / invalid}:2:".encode(), result.stderr)
+                diagnostics = "".join(line.lstrip() for line in result.stderr.decode(errors="replace").splitlines())
+                self.assertIn(f"{app / invalid}:2:", diagnostics)
                 self.assertFalse((app / "normal").exists())
                 self.assertFalse((app / "setup").exists())
                 return

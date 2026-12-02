@@ -327,7 +327,7 @@ main()
                 adjacent = request(adjacent_path, headers=control_headers)
                 self.assertEqual(original["instanceId"], control["instanceId"])
                 self.assertTrue(original["running"] and adjacent["running"])
-                (app / "data" / "logs" / "generic" / "diagnostics.jsonl").mkdir()
+                (app / "data" / "logs" / "generic" / "diagnostics.jsonl").mkdir(parents=True, exist_ok=True)
                 with self.assertRaises(urllib.error.HTTPError) as unavailable:
                     request("/api/diagnostics", {
                         "event": "renderer_startup", "timestamp": "2026-11-30T00:14:00.000Z",

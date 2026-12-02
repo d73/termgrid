@@ -11,8 +11,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 from backend.error_report import format_error, report  # noqa: E402
 from backend.instance_lock import InstanceBusy, InstanceLock  # noqa: E402
-from backend.path_migration import migrate_logs  # noqa: E402
-from backend.paths import app_root, logs_dir  # noqa: E402
+from backend.path_migration import migrate_logs, open_runtime_log  # noqa: E402
+from backend.paths import app_root, runtime_log_path  # noqa: E402
 
 ROOT = app_root()
 DATA = ROOT / 'data'
@@ -40,10 +40,8 @@ def main():
         return 0  # Another first launch is already installing.
     try:
         migrate_logs(ROOT)
-        log_dir = logs_dir(ROOT)
-        log_dir.mkdir(parents=True, exist_ok=True)
-        log_path = log_dir / 'setup.log'
-        with log_path.open('a', encoding='utf-8', buffering=1) as log:
+        log_path = runtime_log_path(ROOT, 'setup.log')
+        with open_runtime_log(log_path, encoding='utf-8', buffering=1) as log:
             try:
                 if sys.version_info < (3, 12):
                     raise RuntimeError('Setup requires Python 3.12 or newer.')

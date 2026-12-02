@@ -103,6 +103,7 @@ def append_record(directory, root, record, *, name=LOG_NAME):
     line = json.dumps(record, separators=(",", ":")).encode("utf-8") + b"\n"
     if len(line) > BODY_LIMIT:
         return
+    directory.mkdir(parents=True, exist_ok=True)
     path = directory / name
     try:
         size = path.stat().st_size

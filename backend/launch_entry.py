@@ -7,7 +7,7 @@ from pathlib import Path
 
 from backend.error_report import MAX_ERROR_LINE, format_error
 from backend.path_migration import migrate_logs
-from backend.paths import app_root, logs_dir, select_layout
+from backend.paths import app_root, runtime_log_path, select_layout
 
 
 def apply_config(path, env):
@@ -64,13 +64,13 @@ def main(argv=None):
             return 1
         from backend.error_report import report
 
-        log_dir = logs_dir(root)
+        log_path = runtime_log_path(root, "launcher.log")
         try:
-            log_dir.mkdir(parents=True, exist_ok=True)
-            with (log_dir / "launcher.log").open("a", encoding="utf-8") as log:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("a", encoding="utf-8") as log:
                 print(message, file=log)
         except OSError as log_error:
-            message = format_error(message, f"Could not write {log_dir / 'launcher.log'}: {log_error}")
+            message = format_error(message, f"Could not write {log_path}: {log_error}")
         report(message)
         return 1
 

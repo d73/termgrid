@@ -55,6 +55,22 @@ def logs_dir(root: Path, profile: str | None = None) -> Path:
     return logs if profile is None else logs / profile_data_dir(root, profile).name
 
 
+def runtime_log_path(root: Path, name: str, profile: str | None = None) -> Path:
+    """Keep appending to deferred legacy logs until they can be relocated."""
+    current = logs_dir(root, profile) / name
+    legacy_dir = root / "data" if profile is None else profile_data_dir(root, profile)
+    legacy = legacy_dir / name
+    try:
+        if current.exists():
+            return current
+    except OSError:
+        return current
+    try:
+        return legacy if legacy.is_file() else current
+    except OSError:
+        return legacy
+
+
 def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Path:
     """Resolve known shipped paths and keep other explicit paths relative to the caller."""
     if selected is None:

@@ -1,6 +1,6 @@
 Option Explicit
 Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, entry, candidate
-Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logDir, logPath, offset
+Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logDir, logPath, legacyLog, offset
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 Set env = shell.Environment("PROCESS")
@@ -34,15 +34,19 @@ If needsSetup Then
         Next
     End If
     If bootstrap = "" Or Not fs.FileExists(bootstrap) Or Not SupportsSetup(bootstrap, pythonOptions) Then
-        ' Another launcher may have created the directory after the check.
+        logPath = fs.BuildPath(logDir, "launcher.log")
+        legacyLog = fs.BuildPath(dataDir, "launcher.log")
+        If Not fs.FileExists(logPath) And fs.FileExists(legacyLog) Then logPath = legacyLog
+        ' Diagnostics may be unavailable if another process has the log open.
         On Error Resume Next
         If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
-        If Not fs.FolderExists(logDir) Then fs.CreateFolder logDir
-        On Error GoTo 0
-        logPath = fs.BuildPath(logDir, "launcher.log")
+        If logPath <> legacyLog And Not fs.FolderExists(logDir) Then fs.CreateFolder logDir
         Set logFile = fs.OpenTextFile(logPath, 8, True)
-        logFile.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
-        logFile.Close
+        If IsObject(logFile) Then
+            logFile.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
+            logFile.Close
+        End If
+        On Error GoTo 0
         WScript.StdErr.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
         If env("TERMGRID_INTERACTIVE") = "1" Then
             popupText = "Setup needs Python 3.12 or newer:" & vbCrLf & vbTab & "Log: "

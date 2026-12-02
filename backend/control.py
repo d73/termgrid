@@ -11,8 +11,8 @@ from pathlib import Path
 from backend.error_report import format_error
 from backend.instance import START_TIMEOUT, Profile
 from backend.instance_lock import InstanceBusy, InstanceLock, lock_owner, locked
-from backend.path_migration import migrate_logs
-from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, logs_dir, select_layout
+from backend.path_migration import migrate_logs, open_runtime_log
+from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, logs_dir, runtime_log_path, select_layout
 
 
 def startup_log_details(path: Path, offset: int) -> str:
@@ -67,10 +67,15 @@ def start_instance(profile, *, preferred=None):
             f"Required executable not found: {pythonw}. Restore the application files and retry. (E_RUNTIME_MISSING)"
         )
     migrate_logs(profile.root, profile.name)
-    log_path = logs_dir(profile.root, profile.name) / f"{APP_NAME}.log"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    mode = "wb" if log_path.exists() and log_path.stat().st_size > 2 * 1024 * 1024 else "ab"
-    with log_path.open(mode) as log:
+    log_path = runtime_log_path(profile.root, f"{APP_NAME}.log", profile.name)
+    mode = "ab"
+    if log_path.parent == logs_dir(profile.root, profile.name):
+        try:
+            if log_path.stat().st_size > 2 * 1024 * 1024:
+                mode = "wb"
+        except OSError:
+            pass
+    with open_runtime_log(log_path, mode) as log:
         log.seek(0, 2)
         log_offset = log.tell()
         env = os.environ | {"TERMGRID_INSTANCE_CONFIG": str(profile.layout)}

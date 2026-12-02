@@ -1,13 +1,16 @@
 import os
+import shutil
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from backend import launch_entry
+from backend import launch_entry, path_migration
 from backend.path_migration import migrate_logs
-from backend.paths import layouts_dir, logs_dir, select_layout
-from tests._test_paths import TEMP
+from backend.paths import layouts_dir, logs_dir, runtime_log_path, select_layout
+from tests._test_paths import ROOT, TEMP
 
 
 class PathMigrationTests(unittest.TestCase):
@@ -77,6 +80,121 @@ class PathMigrationTests(unittest.TestCase):
         log = (logs_dir(self.root) / "launcher.log").read_text()
         self.assertTrue(log.startswith("launcher history\n"))
         self.assertEqual(2, log.count("Moved "))
+
+    def test_locked_legacy_log_still_allows_launch_and_later_moves(self):
+        (self.root / "config").mkdir()
+        (self.root / "config" / "default.jsonc").write_text('{"min_port": 8791, "max_port": 8800, "settings": {}}')
+        layout = layouts_dir(self.root) / "default.jsonc"
+        layout.parent.mkdir()
+        layout.write_text('{"workspaces": [{"workspace": "Fixture", "panes": []}]}')
+        locked = self.root / "data" / "launcher.log"
+        locked.parent.mkdir()
+        locked.write_bytes(b"locked history\n")
+        other = self.root / "debug.log"
+        other.write_bytes(b"debug history\n")
+        move = path_migration.move_if_available
+
+        def move_with_lock(old, destination):
+            if old == locked:
+                raise PermissionError("simulated sharing violation")
+            return move(old, destination)
+
+        with (patch.object(launch_entry, "app_root", return_value=self.root),
+              patch.object(path_migration, "move_if_available", side_effect=move_with_lock),
+              patch("backend.error_report.report"),
+              patch("backend.launcher.main", return_value=0) as launch,
+              patch.dict(os.environ, {}, clear=True)):
+            self.assertEqual(0, launch_entry.main(["--config", str(layout)]))
+
+        self.assertEqual(layout, launch.call_args.args[0].path)
+        self.assertEqual(locked, runtime_log_path(self.root, "launcher.log"))
+        deferred = locked.read_bytes()
+        self.assertTrue(deferred.startswith(b"locked history\n"))
+        self.assertIn(b"PermissionError", deferred)
+        self.assertNotIn(b"simulated sharing violation", deferred)
+        destination = logs_dir(self.root) / locked.name
+        self.assertFalse(destination.exists())
+        self.assertEqual(b"debug history\n", (logs_dir(self.root) / "debug.log").read_bytes())
+        self.assertFalse(other.exists())
+        with (patch.object(launch_entry, "app_root", return_value=self.root),
+              patch("backend.launcher.main", return_value=0), patch.dict(os.environ, {}, clear=True)):
+            self.assertEqual(0, launch_entry.main(["--config", str(layout)]))
+        self.assertFalse(locked.exists())
+        self.assertEqual(destination, runtime_log_path(self.root, "launcher.log"))
+        self.assertTrue(destination.read_bytes().startswith(deferred))
+
+    def test_bare_derek_layout_from_launcher_cli_without_wsh(self):
+        app = self.root / "termgrid"
+        shutil.copytree(ROOT / "backend", app / "backend", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "config", app / "config")
+        integration = self.root / "agentchattr"
+        python = integration / ".venv" / "Scripts" / "python.exe"
+        python.parent.mkdir(parents=True)
+        python.touch()
+        for name in ("wrapper.py", "wrapper_pty.py", "pty_bridge.py", "pty_activity.py"):
+            (integration / name).touch()
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "pwsh.exe").touch(mode=0o755)
+        env = os.environ | {
+            "PATH": str(bin_dir) + os.pathsep + os.environ.get("PATH", ""),
+            "COMSPEC": sys.executable,
+            "TERMGRID_LAUNCH_CONFIG": "derek.jsonc",
+            "TERMGRID_CONFIG_CALLER_DIR": str(self.root),
+        }
+        env.pop("TERMGRID_VALIDATION_FILE", None)
+        command = (
+            "import os, sys; from backend.launch_entry import main; "
+            "status = main(['--validate']); "
+            "sys.exit(status) if status else print(os.environ['TERMGRID_INSTANCE_CONFIG'])"
+        )
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", command], cwd=app, env=env, text=True, capture_output=True,
+            timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(str(layouts_dir(app) / "derek.jsonc"), result.stdout.strip())
+
+    def test_locked_rotated_log_leaves_the_pair_available_for_retry(self):
+        old_dir = self.root / "data" / "fixture"
+        old_dir.mkdir(parents=True)
+        old = old_dir / "diagnostics.jsonl"
+        rotated = old.with_name(old.name + ".1")
+        old.write_bytes(b"current\n")
+        rotated.write_bytes(b"previous\n")
+        move = path_migration.move_if_available
+
+        def move_with_lock(source, destination):
+            if source == rotated:
+                raise PermissionError("simulated sharing violation")
+            return move(source, destination)
+
+        with patch.object(path_migration, "move_if_available", side_effect=move_with_lock):
+            migrate_logs(self.root, "fixture")
+
+        self.assertEqual(old, runtime_log_path(self.root, old.name, "fixture"))
+        self.assertTrue(rotated.exists())
+        migrate_logs(self.root, "fixture")
+        destination = logs_dir(self.root, "fixture")
+        self.assertEqual(b"current\n", (destination / old.name).read_bytes())
+        self.assertEqual(b"previous\n", (destination / rotated.name).read_bytes())
+        self.assertFalse(old.exists())
+        self.assertFalse(rotated.exists())
+
+    def test_a_deferred_layout_still_runs_normal_validation(self):
+        old = self.root / "default.jsonc"
+        old.write_text("invalid layout", encoding="utf-8")
+        with (patch.object(launch_entry, "app_root", return_value=self.root),
+              patch.object(path_migration, "move_if_available", side_effect=PermissionError),
+              patch("backend.error_report.report") as report,
+              patch("backend.launcher.main") as launch,
+              patch.dict(os.environ, {}, clear=True)):
+            self.assertEqual(1, launch_entry.main(["--config", str(old)]))
+
+        launch.assert_not_called()
+        self.assertIn(str(old), report.call_args.args[0])
+        self.assertIn("Expecting value", report.call_args.args[0])
+        self.assertTrue(old.is_file())
 
     def test_only_missing_root_generic_paths_alias_default(self):
         current = layouts_dir(self.root) / "default.jsonc"
