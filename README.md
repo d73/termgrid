@@ -13,7 +13,7 @@ A layout names its profile, workspaces, and panes. `name` creates one pane and
 `names` creates several from a shared recipe. A string uses the recipe key as
 the pane name. The layout's optional `template_file` selects a catalog relative
 to the layout. An absolute catalog path also works. If the selector is omitted,
-TermGrid uses the built-in Cmd, PowerShell, and Other recipes from
+TermGrid offers PowerShell first, followed by cmd and Other, using the recipes in
 `config/default.jsonc`. Existing layouts may use the legacy `templates` spelling.
 Run `python -m backend.launch_entry --config <layout> --validate` to check the configuration
 without installing dependencies, opening a browser, or starting a pane.

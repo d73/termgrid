@@ -68,9 +68,19 @@ try:
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
         assert page.locator('.empty-cancel').count() == 0
+        assert page.locator('.empty-choices button').all_text_contents() == ['PowerShell', 'cmd', 'Other']
         page.locator('.empty-choices').get_by_role('button', name='PowerShell').click()
         assert page.get_by_label('Shell', exact=True).input_value() == 'powershell'
         assert page.locator('.agent-reopen').count() == 0
+        page.locator('.dialog button[value="cancel"]').click()
+        page.locator('[data-action="add-workspace"]').click()
+        workspace = page.get_by_label('Workspace name')
+        workspace.fill('New terminal')
+        workspace.press('Enter')
+        first_shell = page.get_by_role('button', name='Add PowerShell', exact=True)
+        assert first_shell.evaluate('button => button === document.activeElement')
+        first_shell.press('Enter')
+        assert page.get_by_label('Shell', exact=True).input_value() == 'powershell'
         assert not errors, errors
         browser.close()
         print('PASS: launchpad selection, cancel, themes, drag-in and no reopen controls')

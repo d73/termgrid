@@ -1309,6 +1309,7 @@ function openAddPane(preselected = null, newWorkspace = null) {
     catch (error) { showNotice(error.message || 'Could not add pane. Try again. (E_PANE_CREATE)'); }
   }, { once: true });
   dialog.showModal();
+  if (preselected === null) shellPicker.firstElementChild?.focus();
 }
 
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => openAddPane());

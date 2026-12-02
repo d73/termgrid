@@ -41,10 +41,7 @@
     }
   },
   "pane_templates": {
-    "cmd": {
-      "template_type": "command_shell",
-      "label": "cmd"
-    },
+    // List shells in the order they should appear when creating a pane.
     "powershell": {
       "label": "PowerShell",
       "icon": "terminal",
@@ -60,6 +57,10 @@
       "args": [
         "-NoExit"
       ]
+    },
+    "cmd": {
+      "template_type": "command_shell",
+      "label": "cmd"
     },
     "other": {
       "template_type": "command_shell",

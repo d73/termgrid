@@ -48,7 +48,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
                 layout = load_layout(fixture / 'config' / 'layouts' / 'default.jsonc', root=fixture)
                 recipes = {item['id']: item for item in layout.catalog.metadata}
                 self.assertEqual([], layout.panes)
-                self.assertEqual({'cmd', 'powershell', 'other'}, set(recipes))
+                self.assertEqual(['powershell', 'cmd', 'other'], list(recipes))
                 self.assertTrue(recipes['other']['other'])
                 self.assertTrue(recipes['other']['configurable'])
                 self.assertEqual(fixture / 'config' / 'default.jsonc', layout.catalog.path)
@@ -81,6 +81,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
 
         metadata = {item['id']: item for item in agent.catalog.metadata}
         self.assertEqual(shell_names | agent_names, metadata.keys())
+        self.assertEqual(['powershell', 'cmd', 'other'], [name for name in metadata if name in shell_names])
 
         for name in shell_names:
             with self.subTest(shell=name):
@@ -96,6 +97,14 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         self.assertTrue(cmd['autoStart'])
         self.assertTrue(other['other'])
         self.assertFalse(other['autoStart'])
+
+        powershell.rename(powershell.with_name('powershell.exe'))
+        self.assertEqual(str(powershell.with_name('powershell.exe')),
+                         default.catalog.resolve('powershell', 'PowerShell')['command'][0])
+        powershell.with_name('powershell.exe').unlink()
+        with self.assertRaisesRegex(LayoutConfigError, 'executable not found'):
+            default.catalog.resolve('powershell', 'PowerShell')
+        self.assertEqual(cmd, default.catalog.resolve('cmd', 'Command Prompt'))
 
         for recipe, icon, label in (
             ('claude', 'claude', 'Claude'),

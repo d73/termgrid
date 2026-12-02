@@ -21,8 +21,10 @@ try:
         assert page.get_by_role('button', name='Create cmd pane').count() == 1
         assert page.get_by_role('button', name='Create Other pane').count() == 1
         shell_row = page.locator('.shell-picker')
-        assert shell_row.locator('button').all_text_contents() == ['cmd', 'PowerShell', 'Other']
+        assert shell_row.locator('button').all_text_contents() == ['PowerShell', 'cmd', 'Other']
         assert page.get_by_role('button', name='Create PowerShell pane').count() == 1
+        assert page.get_by_role('button', name='Create PowerShell pane').evaluate(
+            'button => button === document.activeElement')
         assert page.get_by_role('radio', name='Builder').count() == 1
         dialog = page.locator('.add-pane-dialog')
         assert dialog.bounding_box()['width'] == 410
