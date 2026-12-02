@@ -12,7 +12,7 @@
 
 {
   "profile": "derek-agentchattr",
-  "template_file": "./config/agentchattr.jsonc",
+  "template_file": "./config/agentchattr.config.jsonc",
   "workspaces": [
     {
       "workspace": "Consoles",
@@ -61,5 +61,5 @@
     }
   ],
   "activeWorkspace": "workspace-591aaa8fcc1851e8957c1c6866b7d615",
-  "settings": {"rightClick": "paste", "confirmExit": false, "terminalPalette": "match-app",  "copyOnSelection": true,  "theme": "system",  "saveLayoutOnEdit": false,  "cursorStyle": "bar" }
+  "settings": {"rightClick": "paste", "confirmExit": false, "terminalPalette": "dark-slate",  "copyOnSelection": true,  "theme": "dark",  "saveLayoutOnEdit": false,  "cursorStyle": "bar" }
 }

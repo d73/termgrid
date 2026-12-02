@@ -1,0 +1,125 @@
+/*
+	TEMPLATE: dChatroom AI agents
+
+	${APP} is the TermGrid application directory.
+	${CHATROOM_DIR} is declared in variables below. It can point anywhere.
+	${name} is the pane's display name. For a group, it is one entry from names.
+	${name} is substituted as one argument, preserving capitals and spaces.
+	${COMSPEC}, ${USERPROFILE}, and ${LOCALAPPDATA} are Windows environment variables.
+	findOnPath searches the listed executables in order. An explicit executable path also works.
+	A template base supplies shared fields. Each recipe supplies the full argument array.
+*/
+
+{
+  "extends": {
+    "pane_templates": ["powershell", "cmd", "other"]
+  },
+  "variables": {
+    "CHATROOM_DIR": "${APP}/../dChatroom"
+  },
+  "template_types": {
+    "ai_wrapper": {
+      "executable": "${CHATROOM_DIR}/.venv/Scripts/python.exe",
+      "cwd": "${CHATROOM_DIR}",
+      "autoStart": true,
+      "ptyBridge": true,
+      "requires": [
+        "${CHATROOM_DIR}/wrapper.py",
+        "${CHATROOM_DIR}/wrapper_pty.py",
+        "${CHATROOM_DIR}/pty_bridge.py",
+        "${CHATROOM_DIR}/pty_activity.py"
+      ]
+    },
+    "codex_wrapper": {
+      "template_type": "ai_wrapper",
+      "icon": "codex",
+      "badge": {
+        "colors": [
+          "#10a37f"
+        ],
+        "iconFile": "assets/badges/codex.svg"
+      }
+    }
+  },
+  "pane_templates": {
+    "claude": {
+      "icon": "claude",
+      "badge": {
+        "colors": [
+          "#da7756"
+        ],
+        "iconFile": "assets/badges/claude.svg"
+      },
+      "label": "Claude",
+      "template_type": "ai_wrapper",
+      "args": [
+        "${CHATROOM_DIR}/wrapper.py",
+        "claude",
+        "--name",
+        "${name}",
+        "--role",
+        "leader"
+      ],
+      "pathPrepend": [
+        "${USERPROFILE}/.local/bin"
+      ]
+    },
+    "antigravity": {
+      "icon": "antigravity",
+      "badge": {
+        "colors": [
+          "#4285f4",
+          "#00bfa5"
+        ],
+        "iconFile": "assets/badges/antigravity.svg"
+      },
+      "label": "Agy",
+      "template_type": "ai_wrapper",
+      "args": [
+        "${CHATROOM_DIR}/wrapper.py",
+        "antigravity",
+        "--name",
+        "${name}",
+        "--role",
+        "leader"
+      ],
+      "pathPrepend": [
+        "${LOCALAPPDATA}/agy/bin"
+      ],
+      "env": { // Adds these variables to the process' environment
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
+      }
+    },
+    "codex-leader": {
+      "template_type": "codex_wrapper",
+      "label": "Prime",
+      "args": [
+        "${CHATROOM_DIR}/wrapper.py",
+        "codex",
+        "--name",
+        "${name}",
+        "--role",
+        "leader",
+        "--",
+        "--no-daemon",
+        "--approve-for-me"
+      ]
+    },
+    "codex-worker": {
+      "template_type": "codex_wrapper",
+      "args": [
+        "${CHATROOM_DIR}/wrapper.py",
+        "codex",
+        "--name",
+        "${name}",
+        "--role",
+        "Worker",
+		"--color",
+		"hex:F0F8FF",
+        "--",
+        "--no-daemon",
+        "--approve-for-me"
+      ]
+    }
+  }
+}
