@@ -2,7 +2,7 @@
 import { MockTransport } from './mock.js';
 import { formatError, ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
-import { place, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled } from './grid.js';
+import { place, swap, snapEdge, clampViewport, fitsDrop, autoRetile, addRetiled, removeRetiled, readingOrder } from './grid.js';
 import { paneBadge, paneChoiceIndex, paneChoices, suggestPaneName } from './pane-options.js';
 import { confirmExitNeeded } from './exit-confirm.js';
 import { installSelectionCopy } from './selection-copy.js';
@@ -54,6 +54,9 @@ const icons = {
   import: 'M12 16V4 M8 8l4-4 4 4 M4 18v3h16v-3',
   check: 'M4 12l5 5L20 6',
   edit: 'M4 20l4-1 11-11-3-3L5 16z M14 7l3 3',
+  'auto-retile': 'M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z',
+  columns: 'M3 4h4v16H3z M10 4h4v16h-4z M17 4h4v16h-4z',
+  rows: 'M4 3h16v4H4z M4 10h16v4H4z M4 17h16v4H4z',
 };
 function svgIcon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -120,6 +123,57 @@ function button(label, glyph, action, destructive = false) {
 }
 
 function workspace() { return state.settings.workspaces[selected]; }
+const layoutStyles = {
+  'auto-retile': ['Auto-retile', 'Automatic grid with freeform resize'],
+  columns: ['Columns', 'Equal-width panes with horizontal overflow'],
+  rows: ['Rows', 'Equal-height panes with vertical overflow'],
+};
+const workspaceMinimums = {
+  minColumnWidthPx: { label: 'Min column width', defaultPx: 360, style: 'columns' },
+  minRowHeightPx: { label: 'Min row height', defaultPx: 220, style: 'rows' },
+};
+const retileButton = document.querySelector('[data-action="retile"]');
+const retileLabel = retileButton.getAttribute('aria-label');
+const layoutGroup = document.querySelector('.layout-styles');
+
+function layoutStyle(space = workspace()) { return space.layoutStyle ?? 'auto-retile'; }
+
+function selectLayoutStyle(style) {
+  if (!state) return;
+  const space = workspace();
+  const savedStyle = style === 'auto-retile' ? undefined : style;
+  if (savedStyle === space.layoutStyle) return;
+  if (savedStyle === undefined) {
+    delete space.layoutStyle;
+  } else {
+    space.layoutStyle = savedStyle;
+  }
+  renderPositions();
+  scheduleFit();
+  scheduleSave();
+  showNotice(`${space.name} layout set to ${layoutStyles[style][0]}`);
+}
+
+const styleButtons = Object.entries(layoutStyles).map(([style, [label, description]]) => {
+  const control = button(label, style, () => selectLayoutStyle(style));
+  control.setAttribute('role', 'radio');
+  control.dataset.tooltip = `${label} · ${description}`;
+  layoutGroup.append(control);
+  return control;
+});
+layoutGroup.after(button('Workspace minimum pane sizes', 'behavior', openWorkspaceMinimums));
+layoutGroup.addEventListener('keydown', event => {
+  const index = styleButtons.indexOf(event.target);
+  if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const last = styleButtons.length - 1;
+  const next = { ArrowLeft: (index + last) % styleButtons.length, ArrowRight: (index + 1) % styleButtons.length,
+    Home: 0, End: last }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  styleButtons[next].click();
+  styleButtons[next].focus();
+});
+
 function addPaneToWorkspace(space, id) {
   space.layout = addRetiled(space.layout, id);
   space.maximized = null;
@@ -384,12 +438,143 @@ document.addEventListener('keydown', event => {
 }, true);
 
 function renderPositions() {
-  for (const tile of grid.querySelectorAll('.tile')) {
-    const rect = workspace().layout[tile.dataset.pane];
-    if (!rect) continue;
-    tile.style.gridColumn = `${rect.x + 1} / span ${rect.w}`;
-    tile.style.gridRow = `${rect.y + 1} / span ${rect.h}`;
+  const space = workspace(), style = layoutStyle(space);
+  const fixed = style !== 'auto-retile';
+  const ordered = fixed ? readingOrder(space.layout) : [];
+  const slots = new Map(ordered.map((id, index) => [id, index + 1]));
+  const minimum = style === 'columns' ? 'minColumnWidthPx' : 'minRowHeightPx';
+  const previousStyle = grid.dataset.layoutStyle;
+  if (fixed) {
+    grid.dataset.layoutStyle = style;
+    grid.style.setProperty('--slot-count', Math.max(1, ordered.length));
+    const minPx = ordered.length ? space[minimum] ?? workspaceMinimums[minimum].defaultPx : 0;
+    grid.style.setProperty('--slot-min', `${minPx}px`);
+  } else {
+    delete grid.dataset.layoutStyle;
   }
+  if (grid.dataset.layoutStyle !== previousStyle) grid.scrollTo(0, 0);
+  const activeIndex = Object.keys(layoutStyles).indexOf(style);
+  styleButtons.forEach((control, index) => {
+    control.setAttribute('aria-checked', String(index === activeIndex));
+    control.tabIndex = index === activeIndex ? 0 : -1;
+  });
+  retileButton.disabled = !fixed && !Object.keys(space.layout).length;
+  retileButton.setAttribute('aria-disabled', String(fixed || retileButton.disabled));
+  retileButton.dataset.tooltip = fixed
+    ? `Auto-retile unavailable in ${layoutStyles[style][0]} mode. Switch to Auto-retile first.`
+    : retileLabel;
+  for (const tile of grid.querySelectorAll('.tile')) {
+    const id = tile.dataset.pane;
+    const rect = space.layout[id];
+    if (!rect) continue;
+    if (fixed) {
+      tile.style.gridColumn = style === 'columns' ? slots.get(id) : 1;
+      tile.style.gridRow = style === 'rows' ? slots.get(id) : 1;
+    } else {
+      tile.style.gridColumn = `${rect.x + 1} / span ${rect.w}`;
+      tile.style.gridRow = `${rect.y + 1} / span ${rect.h}`;
+    }
+    const title = tile.querySelector('.tile-title').textContent;
+    const shortcuts = fixed
+      ? `Alt and ${style === 'columns' ? 'Left or Right' : 'Up or Down'} arrow keys swap panes`
+      : 'Alt and arrow keys move; Alt Shift and arrow keys resize';
+    tile.querySelector('.tile-head').setAttribute('aria-label', `${title}: ${shortcuts}`);
+  }
+}
+
+function openWorkspaceMinimums() {
+  if (!state || dialog.open) return;
+  const space = workspace();
+  const form = dialog.querySelector('form');
+  const body = dialog.querySelector('.dialog-body');
+  const save = dialog.querySelector('[value="confirm"]');
+  form.noValidate = true;
+  dialog.returnValue = '';
+  body.replaceChildren();
+  body.className = 'dialog-body workspace-minimums';
+  dialog.querySelector('.dialog-title').textContent = `${space.name} · Minimum pane sizes`;
+  save.textContent = 'Save';
+
+  const fields = Object.entries(workspaceMinimums).map(([key, { label, defaultPx, style }]) => {
+    const row = document.createElement('div');
+    row.className = 'workspace-minimum-row';
+    const caption = document.createElement('label');
+    caption.htmlFor = key;
+    caption.textContent = label;
+    const hint = document.createElement('small');
+    hint.id = `${key}-hint`;
+    hint.textContent = `Default ${defaultPx} px · ${layoutStyles[style][0]} only`;
+    caption.append(hint);
+
+    const value = document.createElement('div');
+    value.className = 'workspace-minimum-value';
+    const input = document.createElement('input');
+    input.id = key;
+    input.type = 'number';
+    input.min = '1';
+    input.step = '1';
+    input.required = true;
+    input.value = space[key] ?? defaultPx;
+    input.setAttribute('aria-describedby', hint.id);
+    const unit = document.createElement('span');
+    unit.textContent = 'px';
+    value.append(input, unit);
+
+    const error = document.createElement('div');
+    error.id = `${key}-error`;
+    error.className = 'workspace-minimum-error';
+    error.hidden = true;
+    error.setAttribute('role', 'status');
+    const validate = () => {
+      const pixels = input.valueAsNumber;
+      const valid = Number.isSafeInteger(pixels) && pixels > 0;
+      error.hidden = valid;
+      error.textContent = valid ? '' : 'Enter a positive whole number of pixels.';
+      input.setAttribute('aria-invalid', String(!valid));
+      input.setAttribute('aria-describedby', valid ? hint.id : `${hint.id} ${error.id}`);
+      return valid;
+    };
+    let resetRequested = false;
+    const reset = button(`Reset ${label.toLowerCase()} to ${defaultPx} px`, 'reset', () => {
+      input.value = defaultPx;
+      resetRequested = true;
+      validate();
+    });
+    input.addEventListener('input', () => { resetRequested = false; validate(); });
+    row.append(caption, value, reset, error);
+    body.append(row);
+    return {
+      input,
+      validate,
+      apply() {
+        if (resetRequested) delete space[key];
+        else if (Object.hasOwn(space, key) || input.valueAsNumber !== defaultPx) space[key] = input.valueAsNumber;
+      },
+    };
+  });
+
+  const validate = event => {
+    if (event.submitter?.value !== 'confirm') return;
+    const invalid = fields.filter(field => !field.validate());
+    if (invalid.length) {
+      event.preventDefault();
+      invalid[0].input.focus();
+    }
+  };
+  form.addEventListener('submit', validate);
+  dialog.addEventListener('close', () => {
+    form.noValidate = false;
+    form.removeEventListener('submit', validate);
+    body.className = 'dialog-body';
+    save.textContent = 'Confirm';
+    if (dialog.returnValue !== 'confirm' || workspace() !== space) return;
+    for (const field of fields) field.apply();
+    renderPositions();
+    scheduleFit();
+    scheduleSave();
+  }, { once: true });
+  dialog.showModal();
+  fields[0].input.focus();
 }
 
 function scheduleFit() {
@@ -695,6 +880,8 @@ function integerRect(rect) {
 }
 
 function pointerResize(event, id, direction) {
+  const space = workspace();
+  if (layoutStyle(space) !== 'auto-retile') return;
   event.preventDefault();
   event.stopPropagation();
   const origin = workspace().layout[id];
@@ -703,6 +890,7 @@ function pointerResize(event, id, direction) {
   if (!integerRect(origin) || ![startX, startY].every(Number.isFinite) || !measureGrid()) return;
   dragging = id;
   const move = moveEvent => {
+    if (workspace() !== space || layoutStyle(space) !== 'auto-retile') return;
     const geometry = measureGrid();
     if (!geometry || ![moveEvent.clientX, moveEvent.clientY].every(Number.isFinite)) return;
     const dx = Math.round((moveEvent.clientX - startX) / geometry.stepX);
@@ -734,6 +922,9 @@ function pointerDrag(event, pane, tile, head) {
   event.preventDefault();
   head.focus({ preventScroll: true });
   const startX = event.clientX, startY = event.clientY;
+  const source = workspace(), style = layoutStyle(source);
+  const fixed = style !== 'auto-retile';
+  const stillCurrent = () => workspace() === source && layoutStyle(source) === style;
   if (![startX, startY].every(Number.isFinite)) return;
   const rect = tile.getBoundingClientRect();
   const offsetX = startX - rect.left, offsetY = startY - rect.top;
@@ -745,9 +936,9 @@ function pointerDrag(event, pane, tile, head) {
   const move = e => {
     if (!active && Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
     clearTarget(); target = null;
-    if (![e.clientX, e.clientY].every(Number.isFinite)) return;
-    const geometry = measureGrid();
-    if (!geometry) return;
+    if (!stillCurrent() || ![e.clientX, e.clientY].every(Number.isFinite)) return;
+    const geometry = fixed ? null : measureGrid();
+    if (!fixed && !geometry) return;
     if (!active) {
       active = true; dragging = pane.id; tile.classList.add('origin-placeholder');
       pill = document.createElement('div'); pill.className = 'drag-pill';
@@ -760,6 +951,14 @@ function pointerDrag(event, pane, tile, head) {
     if (tab && Number(tab.dataset.workspaceIndex) !== selected) {
       tab.classList.add('drop-target'); target = { type: 'tab', index: Number(tab.dataset.workspaceIndex) }; return;
     }
+    const other = under?.closest('.tile');
+    const swapTarget = other && other !== tile && source.layout[other.dataset.pane];
+    if (fixed) {
+      if (swapTarget) {
+        other.classList.add('swap-target'); target = { type: 'swap', id: other.dataset.pane };
+      }
+      return;
+    }
     const { bounds, left, top, stepX, stepY } = geometry;
     if (e.clientX < bounds.left || e.clientX > bounds.right || e.clientY < bounds.top || e.clientY > bounds.bottom) return;
     const distances = [['left', e.clientX - bounds.left], ['right', bounds.right - e.clientX],
@@ -770,8 +969,7 @@ function pointerDrag(event, pane, tile, head) {
       preview = document.createElement('div'); preview.className = `edge-preview edge-${edge}`;
       preview.setAttribute('aria-hidden', 'true'); preview.textContent = '⊞'; grid.append(preview); return;
     }
-    const other = under?.closest('.tile');
-    if (other && other !== tile && workspace().layout[other.dataset.pane]) {
+    if (swapTarget) {
       other.classList.add('swap-target'); target = { type: 'swap', id: other.dataset.pane }; return;
     }
     const next = { ...workspace().layout[pane.id],
@@ -791,7 +989,7 @@ function pointerDrag(event, pane, tile, head) {
     window.removeEventListener('blur', cancel);
     if (!active) return;
     clearTarget(); pill.remove(); tile.classList.remove('origin-placeholder');
-    if (e.type !== 'pointercancel' && e.type !== 'blur' && target && measureGrid()) {
+    if (e.type === 'pointerup' && target && stillCurrent() && (fixed || measureGrid())) {
       if (target.type === 'tab') {
         const space = state.settings.workspaces[target.index];
         removePaneFromWorkspace(workspace(), pane.id);
@@ -841,7 +1039,6 @@ function refreshPaneTitle(pane) {
   const tile = tiles.get(pane.id);
   if (!tile) return;
   tile.querySelector('.tile-title').textContent = paneName(pane);
-  tile.querySelector('.tile-head').setAttribute('aria-label', `${paneName(pane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
 }
 
 function applyUpdatedPane(pane, updated) {
@@ -955,7 +1152,6 @@ function tileFor(pane) {
   const head = document.createElement('header');
   head.className = 'tile-head';
   head.tabIndex = 0;
-  head.setAttribute('aria-label', `${paneName(pane)}: Alt and arrow keys move; Alt Shift and arrow keys resize`);
   const recipe = paneChoices(state).find(choice => choice.id === pane.template);
   const icon = recipe ? recipeBadge(recipe) : document.createElement('span');
   if (recipe) {
@@ -1010,9 +1206,27 @@ function tileFor(pane) {
     }
     if (!event.altKey || !event.key.startsWith('Arrow')) return;
     event.preventDefault();
-    const rect = { ...workspace().layout[pane.id] };
+    const space = workspace(), style = layoutStyle(space);
     const dx = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     const dy = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (style !== 'auto-retile') {
+      if (event.shiftKey) {
+        showNotice(`Pane sizes are equal in ${layoutStyles[style][0]} mode.`);
+        return;
+      }
+      const offset = style === 'columns' ? dx : dy;
+      if (!offset) return;
+      const ordered = readingOrder(space.layout);
+      const other = ordered[ordered.indexOf(pane.id) + offset];
+      if (!other) return;
+      space.layout = swap(space.layout, pane.id, other);
+      renderPositions();
+      head.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      scheduleSave();
+      scheduleFit();
+      return;
+    }
+    const rect = { ...space.layout[pane.id] };
     if (event.shiftKey) { rect.w += dx; rect.h += dy; } else { rect.x += dx; rect.y += dy; }
     changeRect(pane.id, rect);
   });
@@ -1030,7 +1244,6 @@ function tileFor(pane) {
 }
 
 function render() {
-  document.querySelector('[data-action="retile"]').disabled = !Object.keys(workspace().layout).length;
   grid.replaceChildren();
   updateTabs();
   for (const pane of state.panes) {
@@ -1129,6 +1342,11 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function retile() {
+  if (!state) return;
+  if (layoutStyle() !== 'auto-retile') {
+    showNotice(retileButton.dataset.tooltip);
+    return;
+  }
   if (!Object.keys(workspace().layout).length) return;
   const space = workspace(), before = structuredClone(space.layout), maximized = space.maximized;
   space.layout = autoRetile(space.layout);
@@ -1146,7 +1364,9 @@ function retile() {
     scheduleSave(); render(); notice.hidden = true; clearTimeout(noticeTimer);
   };
 }
-document.querySelector('[data-action="retile"]').addEventListener('click', retile);
+retileButton.addEventListener('click', () => {
+  if (retileButton.getAttribute('aria-disabled') !== 'true') retile();
+});
 document.addEventListener('keydown', event => {
   if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !dialog.open && !paneLayoutPending) {
     event.preventDefault(); event.stopPropagation();
@@ -1353,7 +1573,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     </section>
     <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>
       <div class="settings-section-head"><strong>Shortcuts</strong></div>
-      <dl class="settings-shortcuts"><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></dt><dd>Retile panes</dd><dt><kbd>Alt</kbd> + <kbd>Arrow</kbd></dt><dd>Move focused pane</dd><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Arrow</kbd></dt><dd>Resize focused pane</dd><dt><kbd>F</kbd></dt><dd>Maximize or restore focused pane</dd><dt><kbd>Esc</kbd></dt><dd>Close dialog or restore maximized pane</dd></dl>
+      <dl class="settings-shortcuts"><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></dt><dd>Retile panes in Auto-retile</dd><dt><kbd>Alt</kbd> + <kbd>Arrow</kbd></dt><dd>Move focused pane in Auto-retile or swap along the layout axis in Columns or Rows</dd><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Arrow</kbd></dt><dd>Resize focused pane in Auto-retile</dd><dt><kbd>F</kbd></dt><dd>Maximize or restore focused pane</dd><dt><kbd>Esc</kbd></dt><dd>Close dialog or restore maximized pane</dd></dl>
     </section>
     <div class="settings-utility-status" role="status" aria-live="polite"></div>
     <div class="settings-reset-confirm" hidden><span>Reset all settings to defaults?</span><button type="button" class="settings-reset-cancel">Cancel</button><button type="button" class="settings-reset-accept">Reset</button></div>

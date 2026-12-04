@@ -3,9 +3,13 @@ export const COLUMNS = 12;
 export const MIN_WIDTH = 3;
 export const MIN_HEIGHT = 3;
 
+export function readingOrder(layout) {
+  return Object.keys(layout).sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+}
+
 // Fill the viewport in reading order; beyond 16 panes use scrollable rows.
 export function autoRetile(layout) {
-  const ids = Object.keys(layout).sort((a, b) => layout[a].y - layout[b].y || layout[a].x - layout[b].x);
+  const ids = readingOrder(layout);
   if (!ids.length) return {};
   const cols = ids.length <= 3 ? ids.length : ids.length === 4 ? 2 : ids.length <= 6 ? 3 : 4;
   const rows = Math.ceil(ids.length / cols), result = {};

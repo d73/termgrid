@@ -3,7 +3,7 @@
 from copy import deepcopy
 import secrets
 
-from backend.layout_config import auto_tile, load_layout, serialize_layout
+from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, serialize_layout
 from backend.state_io import write_text
 
 
@@ -116,6 +116,14 @@ class LayoutRuntime:
                 edited['panes'] = entries
             if previous is None or layout != previous['layout']:
                 edited['layout'] = layout
+            for key in WORKSPACE_LAYOUT_OPTIONS:
+                if key not in space:
+                    edited.pop(key, None)
+                elif space[key] != (previous or {}).get(key):
+                    if key == 'layoutStyle' and space[key] == 'auto-retile':
+                        edited.pop(key, None)
+                        continue
+                    edited[key] = space[key]
             maximized = space.get('maximized')
             if maximized != (previous or {}).get('maximized'):
                 edited['maximized'] = maximized

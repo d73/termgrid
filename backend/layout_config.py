@@ -591,13 +591,32 @@ def workspace_geometry(fields, pane_ids):
     return rectangles
 
 
+WORKSPACE_LAYOUT_OPTIONS = ("layoutStyle", "minColumnWidthPx", "minRowHeightPx")
+
+
+def workspace_layout_option_error(key, value):
+    if key == "layoutStyle":
+        if value not in ("auto-retile", "columns", "rows"):
+            return "layoutStyle must be auto-retile, columns or rows"
+    elif type(value) is not int or not 1 <= value <= 2**53 - 1:
+        return f"{key} must be a positive whole-pixel value within the safe integer range"
+    return None
+
+
 def resolve_workspaces(location, catalog):
     panes, workspaces = [], []
     pane_names, pane_ids, space_names, space_ids = set(), set(), set(), set()
     locations = {}
     for workspace in location.elements():
         fields = workspace.members()
-        check_keys(fields, {"id", "workspace", "panes", "layout", "maximized"})
+        check_keys(fields, {"id", "workspace", "panes", "layout", "maximized", *WORKSPACE_LAYOUT_OPTIONS})
+        options = {}
+        for key in WORKSPACE_LAYOUT_OPTIONS:
+            if key in fields:
+                value = fields[key].value
+                if error := workspace_layout_option_error(key, value):
+                    raise fields[key].error(error)
+                options[key] = value
         title = require(fields, "workspace", workspace)
         name = title.text()
         space_id = validate_id(fields["id"]) if "id" in fields else make_id(name, "workspace")
@@ -625,7 +644,7 @@ def resolve_workspaces(location, catalog):
         maximized = fields["maximized"].value if "maximized" in fields else None
         if maximized is not None and maximized not in ordered:
             raise fields["maximized"].error("maximized must reference a pane ID in this workspace")
-        workspaces.append({"id": space_id, "name": name, "layout": layout, "maximized": maximized})
+        workspaces.append({"id": space_id, "name": name, "layout": layout, "maximized": maximized, **options})
     if not workspaces:
         raise location.error("a layout needs at least one workspace")
 

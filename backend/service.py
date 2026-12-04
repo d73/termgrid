@@ -22,6 +22,7 @@ from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, Diagnostics, ParserDiagn
 from backend.error_report import format_error
 from backend.instance import START_TIMEOUT, Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
+from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, workspace_layout_option_error
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.panes import Pane, enqueue_client, starts_automatically
 from backend.path_migration import migrate_logs, open_runtime_log
@@ -473,6 +474,9 @@ def validate_settings(settings):
             raise ValueError("Workspace IDs and pane placements must be unique")
         if space.get("maximized") is not None and space["maximized"] not in layout:
             raise ValueError("Maximized pane must belong to its workspace")
+        for key in WORKSPACE_LAYOUT_OPTIONS:
+            if key in space and (error := workspace_layout_option_error(key, space[key])):
+                raise ValueError(f"Workspace {space['name']!r}: {error}")
         workspace_ids.add(space_id)
         placed.update(layout)
     if settings.get("activeWorkspaceId") is not None and settings["activeWorkspaceId"] not in workspace_ids:
