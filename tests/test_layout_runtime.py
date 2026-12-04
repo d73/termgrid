@@ -148,6 +148,51 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.layout.read_bytes(), external)
             self.assertEqual((await service.bootstrap())['panes'], boot['panes'])
 
+    async def test_workspace_layout_options_are_independent_and_follow_layout_save(self):
+        async with service.lifespan(service.app):
+            boot = await service.bootstrap()
+            settings = boot['settings']
+            workers, notes = settings['workspaces']
+            canonical = workers['layout'].copy()
+            workers.update(layoutStyle='columns', minColumnWidthPx=405, minRowHeightPx=255)
+            notes['layoutStyle'] = 'rows'
+            settings['saveLayoutOnEdit'] = False
+            draft = await service.put_settings({'settings': settings, 'revision': boot['revision']})
+            self.assertEqual(draft['settings']['workspaces'], [workers, notes])
+            self.assertNotIn('layoutStyle', self.persisted().raw['workspaces'][0])
+            with self.assertRaises(HTTPException) as stale:
+                await service.put_settings({'settings': settings, 'revision': boot['revision']})
+            self.assertEqual(stale.exception.detail['code'], 'layout_conflict')
+
+            settings['saveLayoutOnEdit'] = True
+            saved = await service.put_settings({'settings': settings, 'revision': draft['revision']})
+            self.assertEqual(self.persisted().workspaces, [workers, notes])
+            self.assertTrue(self.layout.read_text(encoding='utf-8').startswith('// Keep this layout note.'))
+            workers['layoutStyle'] = 'auto-retile'
+            del workers['minColumnWidthPx']
+            reset = await service.put_settings({'settings': settings, 'revision': saved['revision']})
+            reset_worker = reset['settings']['workspaces'][0]
+            self.assertEqual(reset_worker['layout'], canonical)
+            self.assertEqual(reset_worker['minRowHeightPx'], 255)
+            self.assertNotIn('layoutStyle', reset_worker)
+            self.assertNotIn('minColumnWidthPx', reset_worker)
+        async with service.lifespan(service.app):
+            self.assertEqual((await service.bootstrap())['settings']['workspaces'], [reset_worker, notes])
+
+    async def test_invalid_workspace_layout_options_do_not_change_the_revision(self):
+        async with service.lifespan(service.app):
+            boot = await service.bootstrap()
+            settings = boot['settings']
+            workspace = settings['workspaces'][0]
+            for key, value in [('layoutStyle', 'grid'), ('minColumnWidthPx', True), ('minRowHeightPx', 1.5)]:
+                with self.subTest(key=key), self.assertRaises(HTTPException) as invalid:
+                    await service.put_settings({'settings': settings | {
+                        'workspaces': [workspace | {key: value}, settings['workspaces'][1]],
+                    }, 'revision': boot['revision']})
+                self.assertEqual(invalid.exception.status_code, 400)
+                self.assertIn(key, invalid.exception.detail)
+            self.assertEqual((await service.bootstrap())['revision'], boot['revision'])
+
     async def test_closing_a_workspace_preserves_ownership_of_its_running_pane(self):
         async with service.lifespan(service.app):
             boot = await service.bootstrap()

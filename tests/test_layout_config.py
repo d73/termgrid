@@ -437,6 +437,17 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(LayoutConfigError, "unknown pane template"):
             serialize_layout(cfg, edited)
 
+    def test_workspace_layout_options_use_located_validation(self):
+        for key, value in [
+            ("layoutStyle", "diagonal"), ("layoutStyle", None),
+            ("minColumnWidthPx", True), ("minColumnWidthPx", 0),
+            ("minRowHeightPx", -1), ("minRowHeightPx", 220.5),
+            ("minRowHeightPx", 2**53),
+        ]:
+            location = rf"layout\.jsonc:\d+:\d+: {key}"
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(LayoutConfigError, location):
+                self.load({"workspaces": [{"workspace": "Tools", "panes": [], key: value}]})
+
     @unittest.skipUnless(os.name == "nt", "Windows shell environment")
     def test_catalog_environment_lookup_is_case_insensitive_on_windows(self):
         self.environ["fixture_python"] = self.environ.pop("FIXTURE_PYTHON")
