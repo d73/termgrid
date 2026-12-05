@@ -73,7 +73,7 @@ def verify(browser, app, shipped, personal, port):
     original = shipped.read_bytes()
     with run_server(app, port) as (base, control):
         assert Path(control('status')['layoutPath']) == shipped
-        assert not personal.exists()
+        assert not personal.parent.exists()
         first, stale = browser.new_page(), browser.new_page()
         for page in (first, stale):
             with page.expect_response('**/api/bootstrap'):
@@ -118,8 +118,7 @@ if __name__ == '__main__':
             port = listener.getsockname()[1]
         app = isolated_app(Path(directory).resolve())
         layouts = app / 'config' / 'layouts'
-        layouts.mkdir(exist_ok=True)
-        shipped = layouts / 'default.jsonc'
+        shipped = app / 'config' / 'default.jsonc'
         personal = layouts / 'default.local.jsonc'
         shipped.write_text('// Disposable shipped layout\n' + json.dumps({
             'profile': 'default', 'port': port, 'keep_running_without_browser': True,

@@ -172,6 +172,7 @@ class StartupHookTests(unittest.TestCase):
         self.assertFalse((self.root / "data").exists())
         try:
             invoke("start")
+            personal.parent.mkdir(exist_ok=True)
             personal.write_bytes(shipped.read_bytes())
             invoke("start")
             self.assertIn(str(shipped), invoke("status"))

@@ -35,40 +35,40 @@ Sources of truth: [backend/layout_config.py](../backend/layout_config.py) (layou
 
 | Kind | Location | Purpose |
 |---|---|---|
-| **Layout** | Shipped startup layout at `config/layouts/default.jsonc`, annotated example at `config/example.config.jsonc`, and operator layouts such as `config/layouts/default.local.jsonc` | Selected with `--config`. Declares workspaces and panes, plus optional settings overrides. One per profile. |
-| **Shared defaults** | `config/default.jsonc` | Always loaded. Supplies the port range, default settings, and the fallback template catalog. |
-| **Template catalog** | `config/default.jsonc` by default, or the file named by `template_file` | Defines reusable pane recipes (`pane_templates`), plus `template_types`, `variables` and `services`. |
+| **Layout** | Shipped startup layout at `config/default.jsonc`, annotated example at `config/example.config.jsonc`, and operator layouts such as `config/layouts/default.local.jsonc` | Selected with `--config`. Declares workspaces and panes, plus optional settings overrides. One per profile. |
+| **Shared defaults** | `config/default.template.jsonc` | Always loaded. Supplies the port range, default settings, and the fallback template catalog. |
+| **Template catalog** | `config/default.template.jsonc` by default, or the file named by `template_file` | Defines reusable pane recipes (`pane_templates`), plus `template_types`, `variables` and `services`. |
 
 ## 3. How a user layout depends on `./config`
 
-A layout never stands alone: it **always** reads `config/default.jsonc`, and it reads **exactly one** template catalog.
+A layout never stands alone: it **always** reads `config/default.template.jsonc`, and it reads **exactly one** template catalog.
 
 ```
 config/layouts/my-profile.jsonc ──template_file──▶ config/my-templates.jsonc
                │
-               └──always────────────────────────▶ config/default.jsonc
+               └──always────────────────────────▶ config/default.template.jsonc
 
-config/layouts/default.jsonc (no template_file) ──▶ config/default.jsonc
+config/default.jsonc (no template_file) ──▶ config/default.template.jsonc
 ```
 
 | What | Source |
 |---|---|
-| `min_port` / `max_port` | `config/default.jsonc`, always. A layout cannot set these. |
+| `min_port` / `max_port` | `config/default.template.jsonc`, always. A layout cannot set these. |
 | `port` | Layout `port` if given, else the first free port in `min_port..max_port`. |
-| `settings` | `config/default.jsonc` `settings`, then layout `settings` override them key by key (shallow merge). |
-| `saveLayoutOnEdit` | Layout settings, else `config/default.jsonc` settings, else `true`. |
-| `pane_templates`, `template_types`, `variables`, `services` | Layout **without** `template_file`: `config/default.jsonc`. Layout **with** `template_file`: that file, plus any stock entries it names in `extends`. |
+| `settings` | `config/default.template.jsonc` `settings`, then layout `settings` override them key by key (shallow merge). |
+| `saveLayoutOnEdit` | Layout settings, else `config/default.template.jsonc` settings, else `true`. |
+| `pane_templates`, `template_types`, `variables`, `services` | Layout **without** `template_file`: `config/default.template.jsonc`. Layout **with** `template_file`: that file, plus any stock entries it names in `extends`. |
 | `${APP}` | The application root folder (where `start.bat` lives). |
 | Data directory | `<APP>/data/<profile>`. Not configurable. |
 
-> **`template_file` replaces the default catalog; it does not merge with it.** If a layout sets `template_file`, the templates in `config/default.jsonc` (`cmd`, `powershell`, `other`, `command_shell`) are **not** available to it unless the catalog asks for them with [`extends`](#extends-reuse-stock-templates). Nothing is inherited implicitly, so new stock templates never appear in your pane picker on their own.
+> **A layout can explicitly select the built-in catalog.** If a layout selects a different file, the templates in `config/default.template.jsonc` (`cmd`, `powershell`, `other`, `command_shell`) are **not** available to it unless the catalog asks for them with [`extends`](#extends-reuse-stock-templates). Nothing is inherited implicitly, so new stock templates never appear in your pane picker on their own.
 >
-> Settings and the port range still come from `config/default.jsonc` even when `template_file` is set.
+> Settings and the port range still come from `config/default.template.jsonc` even when `template_file` is set.
 
 **Settings merge example**
 
 ```jsonc
-// config/default.jsonc
+// config/default.template.jsonc
 "settings": { "theme": "system", "fontSize": 14, "rightClick": "menu", "copyOnSelection": false /* ... */ }
 
 // config/layouts/my-profile.jsonc
@@ -92,13 +92,13 @@ Select a layout JSONC file with `--config`. Allowed top-level fields (anything e
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `profile` | string | layout file name without extension (`my-profile.jsonc` → `my-profile`) | Selects the data directory `<APP>/data/<profile>` and identifies the running instance. 1–48 of `[A-Za-z0-9_-]`. Lower-cased on Windows; device names (`con`, `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`) are rejected. |
-| `port` | integer 1–65535 | auto from `config/default.jsonc` range | Fixed HTTP port, tried on its own. |
-| `template_file` | string | `config/default.jsonc` is the catalog | Path (relative to this layout) of the template catalog. |
+| `port` | integer 1–65535 | auto from `config/default.template.jsonc` range | Fixed HTTP port, tried on its own. |
+| `template_file` | string | `config/default.template.jsonc` is the catalog | Path (relative to this layout) of the template catalog. |
 | `keep_running_without_browser` | boolean | `false` | Keep the server running after the last browser tab closes. |
 | `startup_cmd` | nonempty array of strings | omitted | Run an executable once before a new profile instance starts its panes. |
 | `workspaces` | array | **required** | At least one [workspace](#4a-workspace-object). |
 | `activeWorkspace` | string | first workspace's ID | **ID** (not name) of the workspace shown first. The browser editor writes this for you. |
-| `settings` | object | `{}` | Overrides of `config/default.jsonc` settings. See [4c](#4c-settings). `version`, `workspaces` and `activeWorkspaceId` are reserved and rejected. |
+| `settings` | object | `{}` | Overrides of `config/default.template.jsonc` settings. See [4c](#4c-settings). `version`, `workspaces` and `activeWorkspaceId` are reserved and rejected. |
 
 ```jsonc
 {
@@ -176,7 +176,7 @@ An element of a workspace's `panes`. Three forms:
 
 ### 4c. Settings
 
-Used in layout `settings` and `config/default.jsonc` `settings`. The allowed values below are the ones the Settings dialog and settings import accept. Only `saveLayoutOnEdit` is checked when a layout loads, so keep the others within these values by hand.
+Used in layout `settings` and `config/default.template.jsonc` `settings`. The allowed values below are the ones the Settings dialog and settings import accept. Only `saveLayoutOnEdit` is checked when a layout loads, so keep the others within these values by hand.
 
 | Key | Allowed values | Default | Description |
 |---|---|---|---|
@@ -194,7 +194,7 @@ Used in layout `settings` and `config/default.jsonc` `settings`. The allowed val
 | `copyOnSelection` | boolean | `false` | Copy selected terminal text automatically. |
 | `saveLayoutOnEdit` | boolean | `true` | `true`: edits made in the browser (panes, workspaces, layout, settings) are written back into the layout file. `false`: only `settings` is written; workspace and pane edits last until restart. |
 
-## 5. Shared defaults reference (`config/default.jsonc`)
+## 5. Shared defaults reference (`config/default.template.jsonc`)
 
 Allowed top-level fields: `min_port`, `max_port`, `settings`, `variables`, `template_types`, `pane_templates`, `services`.
 
@@ -212,7 +212,7 @@ The file named by a layout's `template_file`. Allowed top-level fields: `extends
 
 | Field | Type | Description |
 |---|---|---|
-| `extends` | object | Optional. Names stock entries to reuse from `config/default.jsonc`; see [below](#extends-reuse-stock-templates). |
+| `extends` | object | Optional. Names stock entries to reuse from `config/default.template.jsonc`; see [below](#extends-reuse-stock-templates). |
 | `variables` | object name → string | Usable as `${NAME}`. Names match `[A-Za-z_][A-Za-z0-9_]*`; `APP` and `name` are reserved. Values may reference other variables and environment variables. |
 | `template_types` | object name → partial recipe | Bases used through `template_type`. Types can inherit from other types; cycles are errors. Not shown in the UI. |
 | `pane_templates` | object name → recipe | Required for selected catalogs without `extends`. The names layouts put in `template` and the Add Pane picker shows. After inheritance every pane template must have `executable`. |
@@ -240,7 +240,7 @@ The file named by a layout's `template_file`. Allowed top-level fields: `extends
 
 ### `extends`: reuse stock templates
 
-A catalog selected through `template_file` can reuse named entries from `config/default.jsonc`. The array form inherits stock definitions as written.
+A catalog selected through `template_file` can reuse named entries from `config/default.template.jsonc`. The array form inherits stock definitions as written.
 
 ```jsonc
 {
@@ -264,25 +264,25 @@ For `pane_templates` and `template_types`, you can also map each stock name to a
 }
 ```
 
-- **Source.** `config/default.jsonc` supplies the stock entries and disallows `extends`, so catalog inheritance cannot chain.
+- **Source.** `config/default.template.jsonc` supplies the stock entries and disallows `extends`, so catalog inheritance cannot chain.
 - **Selection.** `pane_templates` and `template_types` accept an array of unique names or a `{name: overrides}` object. `variables` and `services` accept arrays of unique names. The picker shows locally defined pane templates first, followed by pane templates inherited through `extends`.
 - **Field overrides.** Override objects accept normal recipe fields except `template_type`. The merge is shallow. Each override replaces the whole field value, including arrays and objects. An empty object inherits the entry unchanged.
 - **Dependencies.** The loader follows the selected pane templates' and types' `template_type` chains. It imports stock variables referenced by selected or imported entries, including services and overrides, and follows references transitively through variable values. For example, `cmd` brings in `command_shell`. Dependencies do not add picker entries. Environment values expand in the extending catalog's environment. Environment variables and the built-ins `${APP}` and `${name}` do not trigger stock imports.
 - **Local definitions.** A local entry replaces an array selection or imported dependency of the same name as a whole. A name selected through an override object cannot also be defined locally. Local variables take precedence over imported stock variables.
 - **Relative paths.** Relative paths in inherited recipes resolve from the extending catalog's folder.
-- **Omitting `extends`.** A selected catalog loads as a self-contained catalog. A layout without `template_file` uses `config/default.jsonc` as its catalog.
+- **Omitting `extends`.** A selected catalog loads as a self-contained catalog. A layout without `template_file` uses `config/default.template.jsonc` as its catalog.
 
 The loader reports these errors with the file, line, and column.
 
-- `extends` in `config/default.jsonc`.
+- `extends` in `config/default.template.jsonc`.
 - A top-level `extends` value that is not an object, an unknown section, an invalid section value, or a non-string name in an array.
-- A duplicate array name or a name missing from the matching section of `config/default.jsonc`.
+- A duplicate array name or a name missing from the matching section of `config/default.template.jsonc`.
 - An override value that is not an object, an unknown override field, or a field value of the wrong type.
 - `template_type` in an override.
 - A name that has both an override object and a local definition.
 - A pane template that still lacks `executable` after inheritance.
 
-Errors in inherited fields point to the stock definition. Errors in override fields point to the override. Errors raised while loading a selected catalog also identify the layout's `template_file` selector. The `extends` error in `config/default.jsonc` is reported when the shared defaults are loaded, before the layout selects a catalog.
+Errors in inherited fields point to the stock definition. Errors in override fields point to the override. Errors raised while loading a selected catalog also identify the layout's `template_file` selector. The `extends` error in `config/default.template.jsonc` is reported when the shared defaults are loaded, before the layout selects a catalog.
 
 **Inheritance** (`template_type`) is a shallow merge: child fields replace parent fields entirely (arrays and objects are not combined).
 
@@ -433,11 +433,11 @@ A sample pane entry in a personal layout that selects its own catalog:
    }
    ```
 
-7. Settings: `config/default.jsonc` settings, overridden by the layout's settings.
+7. Settings: `config/default.template.jsonc` settings, overridden by the layout's settings.
 
 ## 13. Selecting and validating a layout
 
-Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/layouts/default.jsonc` on first run. The first persistent browser edit to the shipped layout creates the local copy. TermGrid validates that copy on startup and reports its path if it cannot load it.
+Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/default.jsonc` on first run. If an older copy of the shipped layout remains at `config/layouts/default.jsonc`, the new shipped path takes precedence. You can still select the older copy by passing its path to `--config`. The first persistent browser edit to the shipped layout creates the local copy. TermGrid validates that copy on startup and reports its path if it cannot load it.
 
 An explicit `--config` chooses that layout. Relative command-line paths are based on the caller's working directory. The legacy `--config default.jsonc` spelling selects the shipped layout after the root file has moved. Supply the same explicit argument to stop or restart an instance.
 
@@ -448,7 +448,7 @@ python -m backend.launch_entry --config config/example.config.jsonc --validate
 
 The example uses the built-in shell catalog. It opens a workspace with a Command Prompt pane that starts on demand. Validation checks the layout and its catalog before startup.
 
-**Minimal layout using the built-in templates from `config/default.jsonc`:**
+**Minimal layout using the built-in templates from `config/default.template.jsonc`:**
 
 ```jsonc
 {
@@ -457,7 +457,7 @@ The example uses the built-in shell catalog. It opens a workspace with a Command
 }
 ```
 
-**Minimal layout with its own catalog** (no merge with `config/default.jsonc` unless the catalog uses `extends`):
+**Minimal layout with its own catalog** (no merge with `config/default.template.jsonc` unless the catalog uses `extends`):
 
 ```jsonc
 // mine.jsonc

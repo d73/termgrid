@@ -14,6 +14,7 @@ APP_NAME = "termgrid"
 ENV_PREFIX = APP_NAME.upper()  # TERMGRID_PORT, TERMGRID_DATA_DIR, ...
 DATA_LOCK_NAME = f".{APP_NAME}-instance.lock"
 DEFAULT_LAYOUT = "default.jsonc"
+DEFAULT_TEMPLATE = "default.template.jsonc"
 PERSONAL_DEFAULT_LAYOUT = "default.local.jsonc"
 BARE_LAYOUT_ALIASES = (DEFAULT_LAYOUT, "derek.jsonc")
 LEGACY_LAYOUTS = (*BARE_LAYOUT_ALIASES, "dchatroom.jsonc")
@@ -87,7 +88,20 @@ def _checked_default(root: Path, name: str) -> Path:
 
 
 def shipped_default_layout(root: Path) -> Path:
-    return _checked_default(root, DEFAULT_LAYOUT)
+    root = Path(root).resolve()
+    path = root / "config" / DEFAULT_LAYOUT
+    _checked_layout_exists(root, path)
+    return path
+
+
+def shared_defaults_path(root: Path) -> Path:
+    return root / "config" / DEFAULT_TEMPLATE
+
+
+def checked_shared_defaults_path(root: Path) -> Path:
+    path = shared_defaults_path(root)
+    _checked_layout_exists(root, path)
+    return path
 
 
 def personal_default_layout(root: Path) -> Path:
@@ -101,10 +115,10 @@ def legacy_layout_for(root: Path, current: Path) -> Path | None:
     return None
 
 
-def shipped_default_predecessor(root: Path, current: Path) -> Path | None:
+def shipped_default_predecessors(root: Path, current: Path) -> tuple[Path, ...]:
     if current == layouts_dir(root) / PERSONAL_DEFAULT_LAYOUT:
-        return layouts_dir(root) / DEFAULT_LAYOUT
-    return None
+        return root / "config" / DEFAULT_LAYOUT, layouts_dir(root) / DEFAULT_LAYOUT
+    return ()
 
 
 def logs_dir(root: Path, profile: str | None = None) -> Path:
@@ -128,14 +142,20 @@ def runtime_log_path(root: Path, name: str, profile: str | None = None) -> Path:
         return legacy
 
 
-def _select_named_layout(root: Path, name: str) -> Path:
+def _select_named_layout(root: Path, name: str, requested: Path) -> Path:
     old = root / name
     current = layouts_dir(root) / name
     old_exists = _checked_layout_exists(root, old)
     current_exists = _checked_layout_exists(root, current)
     if old_exists and current_exists:
         raise ValueError(f"Conflicting layout paths: {old} and {current}. Both files exist.")
-    return old if old_exists else current
+    if old_exists:
+        return old
+    if name == DEFAULT_LAYOUT and (requested != current or not current_exists):
+        shipped = shipped_default_layout(root)
+        if not current_exists or shipped.is_file():
+            return shipped
+    return current
 
 
 def _canonical_named_layout(root: Path, path: Path) -> Path | None:
@@ -147,6 +167,8 @@ def _canonical_named_layout(root: Path, path: Path) -> Path | None:
             # Leave config/layouts unresolved so their junctions remain visible.
             if parent.parent.parent.resolve() == root:
                 return layouts_dir(root) / name
+    if name == DEFAULT_LAYOUT and Path(parent.name) == Path("config") and parent.parent.resolve() == root:
+        return root / "config" / name
     if name in (*LEGACY_LAYOUTS, *LEGACY_GENERIC_LAYOUTS) and parent.resolve() == root:
         return root / name
     return None
@@ -175,6 +197,8 @@ def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Pat
         raise ValueError(f"{requested}: redirected or escaping layout path")
 
     name = path.name
+    if path == root / "config" / DEFAULT_LAYOUT:
+        return shipped_default_layout(root)
     if name in LEGACY_GENERIC_LAYOUTS:
         if _checked_layout_exists(root, path):
             return path
@@ -182,7 +206,7 @@ def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Pat
     if name == PERSONAL_DEFAULT_LAYOUT:
         return personal_default_layout(root)
 
-    chosen = _select_named_layout(root, name)
+    chosen = _select_named_layout(root, name, path)
     if implicit_default:
         personal = layouts_dir(root) / PERSONAL_DEFAULT_LAYOUT
         if _checked_layout_exists(root, personal):
@@ -194,12 +218,20 @@ def configured_layout_path() -> Path:
     return select_layout(app_root())
 
 
+def resolve_catalog_path(root: Path, requested: Path) -> Path:
+    path = requested.resolve()
+    shared = shared_defaults_path(root)
+    if path == shared and Path(os.path.abspath(requested)) != shared:
+        raise ValueError(f"{requested}: redirected path to the built-in template catalog")
+    return path
+
+
 def layout_catalog_path(root: Path, layout: Path, selector: str) -> Path:
-    path = (layout.parent / selector).resolve()
+    path = resolve_catalog_path(root, layout.parent / selector)
     # A legacy layout was rooted at the app directory before its bytes were moved.
     if (layout.parent == layouts_dir(root)
             and os.path.normcase(layout.name) in BARE_LAYOUT_ALIASES and not path.exists()):
-        legacy = (root / selector).resolve()
+        legacy = resolve_catalog_path(root, root / selector)
         if legacy.is_file():
             return legacy
     return path

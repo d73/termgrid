@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from backend.instance_lock import lock_owner, locked
-from backend.paths import DATA_LOCK_NAME, legacy_layout_for, profile_data_dir, shipped_default_predecessor
+from backend.paths import DATA_LOCK_NAME, legacy_layout_for, profile_data_dir, shipped_default_predecessors
 from backend.startup_hook import HOOK_TIMEOUT
 
 START_TIMEOUT = 15
@@ -47,7 +47,7 @@ class Profile:
     def find(self, *, deadline=None, allow_legacy_layout=False):
         if deadline is None:
             deadline = time.monotonic() + self.startup_timeout
-        compatible = {self.layout, shipped_default_predecessor(self.root, self.layout)}
+        compatible = {self.layout, *shipped_default_predecessors(self.root, self.layout)}
         if allow_legacy_layout:
             compatible.add(legacy_layout_for(self.root, self.layout))
         while locked(self.lock):

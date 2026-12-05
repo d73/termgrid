@@ -16,7 +16,9 @@ from uuid import NAMESPACE_URL, uuid5
 from backend.config_defaults import load_defaults_document
 from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError  # noqa: PLC0414 - public re-export
-from backend.paths import app_root, layout_catalog_path, profile_data_dir, static_root
+from backend.paths import (
+    app_root, layout_catalog_path, profile_data_dir, resolve_catalog_path, shared_defaults_path, static_root,
+)
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
@@ -244,7 +246,7 @@ def select_catalog_entries(section, selection, stock, local):
         if name in selected:
             raise location.error(f"duplicate name {name!r} in extends.{section}")
         if name not in stock:
-            raise location.error(f"extends.{section}: {name!r} is not defined in config/default.jsonc")
+            raise location.error(f"extends.{section}: {name!r} is not defined in config/default.template.jsonc")
         entry = stock[name]
         if with_overrides:
             if name in local:
@@ -772,6 +774,9 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
         document = defaults_document or load_defaults_document(root)
         return Catalog(document.path, root, environ, defaults_document=document)
     path = override or layout_catalog_path(root, location.document.path, selector.text())
+    if path == shared_defaults_path(root):
+        document = defaults_document or load_defaults_document(root)
+        return Catalog(document.path, root, environ, defaults_document=document)
     try:
         return Catalog(path, root, environ, stock_document=defaults_document)
     except LayoutConfigError as exc:
@@ -801,7 +806,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         "profile", "port", "template_file", "workspaces", "settings", "activeWorkspace",
         "keep_running_without_browser", "startup_cmd",
     })
-    override = Path(catalog_path).resolve() if catalog_path is not None else None
+    override = resolve_catalog_path(root, Path(catalog_path)) if catalog_path is not None else None
     defaults_document = load_defaults_document(root) if defaults is None else None
     if defaults_document is not None:
         defaults = defaults_document.root.value

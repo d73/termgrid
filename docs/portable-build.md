@@ -37,11 +37,17 @@ if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
 $zip
 ```
 
-The last line prints the ZIP's full path. The output directory contains `termgrid-<version>-portable.zip` and its `.sha256` companion. To check an extracted copy before opening a window, extract the ZIP into a fresh folder and run these commands from its `termgrid` subfolder. Both should exit with code 0.
+The last line prints the ZIP's full path. The output directory contains `termgrid-<version>-portable.zip` and its `.sha256` companion. Extract the ZIP into a fresh folder and run this check from its `termgrid` subfolder. The loop validates both layouts and reports which layout failed if either exits with an error.
 
 ```powershell
-.\termgrid-service.exe --validate --config .\config\default.jsonc
-.\termgrid-service.exe --validate --config .\config\example.config.jsonc
+foreach ($layout in 'default.jsonc', 'example.config.jsonc') {
+    $check = Start-Process -FilePath .\termgrid.exe `
+        -ArgumentList '--validate', '--config', ".\config\$layout" `
+        -WindowStyle Hidden -Wait -PassThru
+    if ($check.ExitCode -ne 0) {
+        throw "Validation failed for $layout"
+    }
+}
 ```
 
 ## Run the portable copy

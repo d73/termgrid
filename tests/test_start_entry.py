@@ -42,12 +42,14 @@ class StartEntryTests(unittest.TestCase):
             package = app / "backend"
             shutil.copytree(ROOT / "backend", package, ignore=shutil.ignore_patterns("__pycache__"))
             if config_name == "derek.jsonc":
-                integration = app.parent / 'agentchattr'
-                python = integration / '.venv' / 'Scripts' / 'python.exe'
-                python.parent.mkdir(parents=True)
-                python.touch()
-                for name in ('wrapper.py', 'wrapper_pty.py', 'pty_bridge.py', 'pty_activity.py'):
-                    (integration / name).touch()
+                layouts = app / "config" / "layouts"
+                layouts.mkdir()
+                (layouts / config_name).write_text(
+                    '{"profile":"derek-agentchattr","template_file":"../agentchattr.jsonc",'
+                    '"workspaces":[{"workspace":"Fixture","panes":[]}]}',
+                    encoding="utf-8",
+                )
+                (app / "config" / "agentchattr.jsonc").write_text('{"pane_templates":{}}', encoding="utf-8")
             if ai:
                 (app / config_name).write_text(
                     '{"profile":"ai","port":8791,"workspaces":[{"workspace":"Fixture","panes":[]}]}',
@@ -111,7 +113,7 @@ class StartEntryTests(unittest.TestCase):
                 profile = "ai" if ai else "default"
                 self.assertEqual(actual["TERMGRID_PROFILE"], profile)
                 self.assertEqual(Path(actual["TERMGRID_INSTANCE_CONFIG"]),
-                                 app / config_name if ai else shipped / "default.jsonc")
+                                 app / config_name if ai else app / "config" / "default.jsonc")
                 self.assertEqual(actual['TERMGRID_PORT'], '8791' if ai else None)
                 self.assertEqual(Path(actual['TERMGRID_DATA_DIR']), app / 'data' / profile)
 
@@ -134,7 +136,7 @@ class StartEntryTests(unittest.TestCase):
         self.run_entry("pending")
 
     def test_invalid_layout_stops_before_launch(self):
-        self.run_entry("normal", invalid="config/layouts/default.jsonc")
+        self.run_entry("normal", invalid="config/default.jsonc")
 
     def test_invalid_catalog_stops_before_first_run_setup(self):
-        self.run_entry("fresh", invalid="config/default.jsonc")
+        self.run_entry("fresh", invalid="config/default.template.jsonc")

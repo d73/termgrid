@@ -28,7 +28,7 @@ class PathMigrationTests(unittest.TestCase):
         destination = layouts_dir(self.root) / old.name
         catalog = self.root / "config" / "legacy.jsonc"
         catalog.parent.mkdir()
-        (catalog.parent / "default.jsonc").write_text('{"min_port": 8791, "max_port": 8800, "settings": {}}')
+        (catalog.parent / "default.template.jsonc").write_text('{"min_port": 8791, "max_port": 8800, "settings": {}}')
         catalog.write_text('{"pane_templates": {}}')
         payload = b'{"template_file": "./config/legacy.jsonc", "workspaces": [{"workspace": "Old", "panes": []}]}'
         old.write_bytes(payload)
@@ -52,7 +52,7 @@ class PathMigrationTests(unittest.TestCase):
     def test_exists_and_absent_layout_cases(self):
         old = self.root / "default.jsonc"
         destination = layouts_dir(self.root) / old.name
-        self.assertEqual(destination, select_layout(self.root, old, migrate=True))
+        self.assertEqual(shipped_default_layout(self.root), select_layout(self.root, old, migrate=True))
         self.assertFalse(destination.parent.exists())
         destination.parent.mkdir(parents=True)
         old.write_text("old")
@@ -67,9 +67,9 @@ class PathMigrationTests(unittest.TestCase):
     def test_default_precedence_and_explicit_selection(self):
         shipped = shipped_default_layout(self.root)
         personal = personal_default_layout(self.root)
-        self.assertEqual(layouts_dir(self.root) / "default.jsonc", shipped)
+        self.assertEqual(self.root / "config" / "default.jsonc", shipped)
         self.assertEqual(layouts_dir(self.root) / "default.local.jsonc", personal)
-        shipped.parent.mkdir(parents=True)
+        personal.parent.mkdir(parents=True)
         shipped.touch()
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(shipped, select_layout(self.root))
@@ -81,6 +81,24 @@ class PathMigrationTests(unittest.TestCase):
             with patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(shipped)}):
                 self.assertEqual(shipped, select_layout(self.root))
         self.assertFalse((self.root / "data").exists())
+
+    def test_relocated_default_wins_over_a_stale_shipped_layout(self):
+        shipped = shipped_default_layout(self.root)
+        previous = layouts_dir(self.root) / shipped.name
+        previous.parent.mkdir(parents=True)
+        old_layout = b'{"workspaces":[{"workspace":"Previous","panes":[]}]}'
+        previous.write_bytes(old_layout)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(previous, select_layout(self.root))
+            shipped.write_bytes(b'{"workspaces":[{"workspace":"Shipped","panes":[]}]}')
+            self.assertEqual(shipped, select_layout(self.root))
+            self.assertEqual(shipped, select_layout(self.root, "default.jsonc"))
+            self.assertEqual(shipped, select_layout(self.root, self.root / "generic.json"))
+            self.assertEqual(previous, select_layout(self.root, previous))
+            personal = personal_default_layout(self.root)
+            personal.write_bytes(b'{"profile":"default","workspaces":[{"workspace":"Personal","panes":[]}]}')
+            self.assertEqual(personal, select_layout(self.root))
+        self.assertEqual(old_layout, previous.read_bytes())
 
     def test_dchatroom_alias_stays_under_root_and_preserves_external_selection(self):
         current = layouts_dir(self.root) / "dchatroom.jsonc"
@@ -263,7 +281,7 @@ class PathMigrationTests(unittest.TestCase):
 
     def test_locked_legacy_log_still_allows_launch_and_later_moves(self):
         (self.root / "config").mkdir()
-        (self.root / "config" / "default.jsonc").write_text('{"min_port": 8791, "max_port": 8800, "settings": {}}')
+        (self.root / "config" / "default.template.jsonc").write_text('{"min_port": 8791, "max_port": 8800, "settings": {}}')
         layout = layouts_dir(self.root) / "default.jsonc"
         layout.parent.mkdir()
         layout.write_text('{"workspaces": [{"workspace": "Fixture", "panes": []}]}')
@@ -307,12 +325,11 @@ class PathMigrationTests(unittest.TestCase):
         app = self.root / "termgrid"
         shutil.copytree(ROOT / "backend", app / "backend", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(ROOT / "config", app / "config")
-        integration = self.root / "agentchattr"
-        python = integration / ".venv" / "Scripts" / "python.exe"
-        python.parent.mkdir(parents=True)
-        python.touch()
-        for name in ("wrapper.py", "wrapper_pty.py", "pty_bridge.py", "pty_activity.py"):
-            (integration / name).touch()
+        layouts_dir(app).mkdir()
+        (layouts_dir(app) / "derek.jsonc").write_text(
+            '{"profile":"fixture","workspaces":[{"workspace":"Fixture","panes":[]}]}',
+            encoding="utf-8",
+        )
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         (bin_dir / "pwsh.exe").touch(mode=0o755)
@@ -376,7 +393,7 @@ class PathMigrationTests(unittest.TestCase):
         self.assertTrue(old.is_file())
 
     def test_only_missing_root_generic_paths_alias_default(self):
-        current = layouts_dir(self.root) / "default.jsonc"
+        current = shipped_default_layout(self.root)
         self.assertEqual(current, select_layout(self.root, self.root / "generic.json"))
         old_generic = self.root / "generic.json"
         old_generic.touch()

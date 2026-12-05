@@ -16,7 +16,7 @@ class ConfigDefaultsTests(unittest.TestCase):
             'cursorStyle': 'block', 'cursorBlink': True, 'multilinePasteGuard': False, 'rightClick': 'menu',
             'attentionAlert': 'mute', 'scrollback': 5000, 'confirmExit': True, 'copyOnSelection': False,
         }, config_defaults.load_defaults(ROOT)['settings'])
-        default = load_layout(paths.layouts_dir(ROOT) / 'default.jsonc', root=ROOT)
+        default = load_layout(paths.shipped_default_layout(ROOT), root=ROOT)
         self.assertIs(default.settings['saveLayoutOnEdit'], True)
 
     def test_shipped_config_profiles_have_distinct_data_paths(self):
@@ -24,41 +24,29 @@ class ConfigDefaultsTests(unittest.TestCase):
             folder = Path(directory)
             root = folder / 'termgrid'
             shutil.copytree(ROOT / 'config', root / 'config')
-            default = load_layout(paths.layouts_dir(root) / 'default.jsonc', root=root)
+            default = load_layout(paths.shipped_default_layout(root), root=root)
             self.assertEqual([], default.panes)
             self.assertIsNone(default.port)
             self.assertEqual(root / 'data' / 'default', default.data_dir)
 
-            integration = folder / 'agentchattr'
-            python = integration / '.venv' / 'Scripts' / 'python.exe'
-            python.parent.mkdir(parents=True)
-            python.touch()
-            for name in ('wrapper.py', 'wrapper_pty.py', 'pty_bridge.py', 'pty_activity.py'):
-                (integration / name).touch()
-            derek_path = paths.layouts_dir(root) / 'derek.jsonc'
-            derek = load_layout(derek_path, root=root)
-            self.assertEqual(root / 'data' / derek.profile, derek.data_dir)
-            self.assertNotEqual(default.data_dir, derek.data_dir)
-            worker = next(pane for pane in derek.panes if pane['title'] == 'c1')
-            prime = next(pane for pane in derek.panes if pane['title'] == 'Prime')
-            self.assertEqual([prime['id']], worker['readyAfter'])
-            self.assertIn('c1', worker['command'])
-            self.assertEqual(str(python), worker['command'][0])
-            (integration / 'pty_bridge.py').unlink()
-            with self.assertRaisesRegex(ValueError, r'agentchattr\.jsonc:.*pty_bridge\.py'):
-                load_layout(derek_path, root=root)
+            example = load_layout(root / 'config' / 'example.config.jsonc', root=root)
+            self.assertEqual(root / 'data' / 'example', example.data_dir)
+            self.assertNotEqual(default.data_dir, example.data_dir)
+            self.assertEqual('cmd', example.panes[0]['shellType'])
 
     def test_missing_defaults_report_path(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
+            (root / 'config').mkdir()
+            shutil.copyfile(ROOT / 'config' / 'default.jsonc', root / 'config' / 'default.jsonc')
             with self.assertRaises(ValueError) as error:
                 config_defaults.load_defaults(root)
-            self.assertIn(str(root / 'config' / 'default.jsonc'), str(error.exception))
+            self.assertIn(str(root / 'config' / 'default.template.jsonc'), str(error.exception))
 
     def test_malformed_defaults_identify_source_position(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
-            current = root / 'config' / 'default.jsonc'
+            current = root / 'config' / 'default.template.jsonc'
             current.parent.mkdir()
             current.write_text('// Shared defaults\n{"min_port": }', encoding='utf-8-sig')
             with self.assertRaises(ValueError) as error:
@@ -70,7 +58,7 @@ class ConfigDefaultsTests(unittest.TestCase):
               patch.dict('os.environ', clear=True), patch.object(paths, 'app_root', return_value=Path(directory))):
             root = Path(directory)
             self.assertEqual('default', paths.configured_profile())
-            self.assertEqual(paths.layouts_dir(root) / 'default.jsonc', paths.configured_layout_path())
+            self.assertEqual(paths.shipped_default_layout(root), paths.configured_layout_path())
             (root / 'custom.json').write_text('{}', encoding='utf-8')
             with patch.dict('os.environ', {'TERMGRID_PROFILE': 'custom'}):
                 self.assertEqual(root / 'custom.jsonc', paths.configured_layout_path())

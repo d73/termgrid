@@ -44,15 +44,15 @@ class LayoutRuntime:
 
     def check_disk(self):
         path = self.disk_config.path
+        self.check_personal_target(path)
         try:
-            self.check_personal_target(path)
             selector = self.disk_config.raw.get('template_file')
             selected_catalog = (self.catalog_path if selector is None
                                 else layout_catalog_path(self.root, path, selector))
             unchanged = (path.read_bytes() == self.layout_bytes
                          and selected_catalog == self.catalog_path
                          and selected_catalog.read_bytes() == self.catalog_bytes)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise LayoutConflict('The layout or catalog became unreadable. Restart TermGrid after restoring it.') from exc
         if not unchanged:
             raise LayoutConflict('The layout or catalog was edited on disk. Restart TermGrid to load the changes.')
@@ -138,24 +138,27 @@ class LayoutRuntime:
 
     def save_preset(self, persisted):
         path = self.disk_config.path
-        if path.name == DEFAULT_LAYOUT and path.parent in (self.root, layouts_dir(self.root)):
-            if path == shipped_default_layout(self.root):
-                target = self.personal_target()
-                persisted.setdefault('profile', self.disk_config.profile)
-                copy = rebuild_layout(self.disk_config, persisted, path=target)
-                if copy.catalog.path != self.catalog_path:
-                    raise LayoutConflict(f'The personal layout would select a different catalog: {target}')
+        if path == self.root / 'config' / DEFAULT_LAYOUT or path == layouts_dir(self.root) / DEFAULT_LAYOUT:
+            if path.parent == self.root / 'config':
+                shipped_default_layout(self.root)
+            target = self.personal_target()
+            persisted.setdefault('profile', self.disk_config.profile)
+            copy = rebuild_layout(self.disk_config, persisted, path=target)
+            if copy.catalog.path != self.catalog_path:
+                raise LayoutConflict(f'The personal layout would select a different catalog: {target}')
 
-                def check_first_save():
-                    self.check_disk()
-                    self.check_personal_target(target)
+            def check_first_save():
+                self.check_disk()
+                self.check_personal_target(target)
 
-                check_first_save()
-                try:
-                    write_bytes(target, copy.source.encode('utf-8'), before_replace=check_first_save, replace=False)
-                except FileExistsError as exc:
-                    raise LayoutConflict(f'The personal layout already exists. Restart TermGrid to load it: {target}') from exc
-                return copy
+            check_first_save()
+            target.parent.mkdir(exist_ok=True)
+            self.check_personal_target(target)
+            try:
+                write_bytes(target, copy.source.encode('utf-8'), before_replace=check_first_save, replace=False)
+            except FileExistsError as exc:
+                raise LayoutConflict(f'The personal layout already exists. Restart TermGrid to load it: {target}') from exc
+            return copy
         candidate = rebuild_layout(self.disk_config, persisted)
         write_text(path, candidate.source, before_replace=self.check_disk)
         return candidate

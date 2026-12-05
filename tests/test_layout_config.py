@@ -22,7 +22,7 @@ class LayoutConfigTests(unittest.TestCase):
         scratch = parent if parent.name.casefold() == "temp" else parent / "Temp"
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="termgrid-jsonc-", dir=scratch)))
         self.layout = self.root / "layout.jsonc"
-        self.catalog = self.root / 'config' / 'default.jsonc'
+        self.catalog = self.root / 'config' / 'default.template.jsonc'
         self.catalog.parent.mkdir()
         self.python = Path(sys.executable).resolve()
         self.environ = {"PATH": str(self.python.parent), "FIXTURE_PYTHON": str(self.python)}
@@ -132,7 +132,7 @@ class LayoutConfigTests(unittest.TestCase):
             ({"extends": {"variables": {}}}, "expected an array"),
             ({"extends": {"services": [1]}}, "expected text"),
             ({"extends": {"pane_templates": ["missing"]}},
-             "extends.pane_templates: 'missing' is not defined in config/default.jsonc"),
+             "extends.pane_templates: 'missing' is not defined in config/default.template.jsonc"),
             ({"extends": {"pane_templates": ["fixture", "fixture"]}}, "duplicate name 'fixture' in extends.pane_templates"),
             ({"extends": {"pane_templates": {"fixture": []}}}, "expected an object"),
             ({"extends": {"pane_templates": {"fixture": {"template_type": "base"}}}},
@@ -173,16 +173,16 @@ class LayoutConfigTests(unittest.TestCase):
 
     def test_extends_is_rejected_in_shared_defaults(self):
         self.catalog.write_text('{"min_port":8791,"max_port":8800,"settings":{},\n  "extends": {}}', encoding="utf-8")
-        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.jsonc") as raised:
+        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.template.jsonc") as raised:
             self.load({"workspaces": [{"workspace": "Tools", "panes": []}]})
         self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
         catalog = self.root / "selected.jsonc"
         catalog.write_text('{"pane_templates": {}}', encoding="utf-8")
         self.layout.write_text('{"template_file": "selected.jsonc", "workspaces": []}', encoding="utf-8")
-        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.jsonc") as raised:
+        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.template.jsonc") as raised:
             load_layout(self.layout, root=self.root, environ=self.environ)
         self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
-        self.assertEqual("extends is not allowed in config/default.jsonc", raised.exception.message)
+        self.assertEqual("extends is not allowed in config/default.template.jsonc", raised.exception.message)
 
     def test_catalog_extends_loads_from_portable_copy(self):
         self.load_catalog({"extends": {"pane_templates": ["fixture"]}})

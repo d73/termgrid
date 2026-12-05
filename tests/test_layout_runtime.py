@@ -287,9 +287,9 @@ class PersonalLayoutTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP))).resolve()
         self.layouts = self.root / 'config' / 'layouts'
-        self.layouts.mkdir(parents=True)
-        shutil.copyfile(ROOT / 'config' / 'default.jsonc', self.layouts.parent / 'default.jsonc')
-        self.shipped = self.layouts / 'default.jsonc'
+        self.layouts.parent.mkdir()
+        shutil.copyfile(ROOT / 'config' / 'default.template.jsonc', self.layouts.parent / 'default.template.jsonc')
+        self.shipped = self.layouts.parent / 'default.jsonc'
         self.shipped.write_text('// Keep the shipped note.\n{"workspaces":[{"workspace":"Empty","panes":[]}]}\n',
                                 encoding='utf-8')
         self.personal = self.layouts / 'default.local.jsonc'
@@ -350,6 +350,7 @@ class PersonalLayoutTests(unittest.TestCase):
 
     def test_invalid_personal_file_is_reported_and_preserved(self):
         invalid = b'{broken config'
+        self.layouts.mkdir()
         self.personal.write_bytes(invalid)
         self.assertEqual(select_layout(self.root), self.personal)
         with self.assertRaises(LayoutConfigError) as error:
