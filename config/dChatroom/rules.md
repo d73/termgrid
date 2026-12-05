@@ -41,7 +41,7 @@ Treat a change as risky when it touches security, permissions, identity, deletio
 
 ## Multi-leader decisions
 
-When a message tags several leaders, Prime posts a draft. Each tagged leader explicitly agrees or names a concrete change, and Prime reports the consensus to Derek.
+When a message tags several leaders, Claude chairs by default: Claude posts a draft, separates facts, disagreements and the decision Derek needs, and reports the consensus to Derek once each tagged leader explicitly agrees or has named a concrete change that is resolved. Prime chairs as fallback when Claude is unavailable or is a party to the decision. Prime leads the substance on architecture, tests and technical trade-offs, and daVinci leads on UX, workflow, accessibility and copy.
 
 ## Pane instruction deployment
 
