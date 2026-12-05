@@ -108,7 +108,13 @@ function showNotice(message) {
   notice.hidden = false;
   if (!/\((E_[A-Z_]+|layout_conflict)\)/.test(message)) noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
 }
-notice.querySelector('.notice-close').addEventListener('click', () => { clearTimeout(noticeTimer); notice.hidden = true; });
+function dismissNotice() {
+  const focusWasInNotice = notice.contains(document.activeElement);
+  clearTimeout(noticeTimer);
+  notice.hidden = true;
+  if (focusWasInNotice) tabs.querySelector('.tab[aria-selected="true"]')?.focus();
+}
+notice.querySelector('.notice-close').addEventListener('click', dismissNotice);
 
 function button(label, glyph, action, destructive = false) {
   const item = document.createElement('button');
@@ -184,7 +190,7 @@ function selectWorkspace(index) {
   revealedWorkspaceId = null; editingWorkspaceId = null;
   selected = index;
   state.settings.activeWorkspaceId = workspace().id;
-  scheduleSave();
+  if (state.settings.saveLayoutOnEdit !== false && !layoutConflict) scheduleSave();
   render();
 }
 function scheduleSave() {
@@ -193,14 +199,17 @@ function scheduleSave() {
   writeLayout(revision => generation === settingsGeneration ? transport.saveSettings(settings, revision) : null, settings).catch(error => {
     if (generation !== settingsGeneration) return;
     settingsGeneration += 1;
-    applySavedSettings(savedSettings);
+    applySavedSettings(savedSettings, workspace().id);
     showNotice(formatError('Settings could not be saved:', error.message, '(E_SETTINGS_SAVE)'));
   });
 }
 
 function applySavedSettings(settings, workspaceId = settings.activeWorkspaceId) {
   state.settings = structuredClone(settings);
-  selected = Math.max(0, state.settings.workspaces.findIndex(space => space.id === workspaceId));
+  const requested = state.settings.workspaces.findIndex(space => space.id === workspaceId);
+  const saved = state.settings.workspaces.findIndex(space => space.id === settings.activeWorkspaceId);
+  selected = requested >= 0 ? requested : Math.max(0, saved);
+  state.settings.activeWorkspaceId = workspace().id;
   revealedWorkspaceId = null;
   editingWorkspaceId = null;
   applyTheme(state.settings.theme || 'system');
@@ -432,7 +441,10 @@ document.addEventListener('pointerdown', event => {
   editingWorkspaceId = null; revealedWorkspaceId = null; updateTabs();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && revealedWorkspaceId && !editingWorkspaceId) {
+  if (event.key !== 'Escape') return;
+  if (notice.contains(event.target)) {
+    event.preventDefault(); event.stopPropagation(); dismissNotice();
+  } else if (revealedWorkspaceId && !editingWorkspaceId) {
     event.stopPropagation(); revealedWorkspaceId = null; updateTabs();
   }
 }, true);
