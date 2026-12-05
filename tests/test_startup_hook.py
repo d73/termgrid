@@ -1,0 +1,161 @@
+"""Test profile startup with real hidden hooks and no browser or terminal children."""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+from contextlib import redirect_stderr
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import control, launch_entry, service, startup_hook
+from backend.instance import START_TIMEOUT
+from backend.jsonc import Document
+from backend.layout_config import load_layout
+from tests._test_paths import TEMP
+from tests.layout_fixture import RetryTemporaryDirectory, isolated_app, write_layout
+from tests.test_profile_isolation import free_port
+
+
+class StartupHookTests(unittest.TestCase):
+    def setUp(self):
+        self.parent = Path(self.enterContext(RetryTemporaryDirectory(prefix="profile fixture ", dir=TEMP)))
+        self.root = isolated_app(self.parent)
+        self.workspace = self.parent / "Temp" / "starter" / "temp"
+        self.layout = write_layout(
+            self.parent, [{"workspace": "Test", "panes": ["starter"]}],
+            recipes={"starter": {"executable": sys.executable, "paneWorkspace": True,
+                                 "cwd": str(self.workspace.parent), "autoStart": True}},
+        )
+        self.script = self.root / "fixture command.py"
+        self.command = [sys.executable, self.script.name, "one argument & literal"]
+        self.transitions = self.root / "transitions.txt"
+        self.enterContext(patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(self.layout)}))
+        self.enterContext(patch.object(launch_entry, "app_root", return_value=self.root))
+        self.enterContext(patch.object(control, "app_root", return_value=self.root))
+        self.enterContext(patch.multiple(service, ROOT=self.root, WEB=self.root / "static",
+                                        DATA=service.DATA, PORT=None, CONTROL_TOKEN=None, SHUTDOWN=None))
+
+    def configure(self, source, command=None):
+        self.script.write_text(source, encoding="utf-8")
+        layout = Document(self.layout).root.value
+        layout["startup_cmd"] = self.command if command is None else command
+        self.layout.write_text(json.dumps(layout), encoding="utf-8")
+
+    def test_hook_provisions_workspace_before_one_automatic_start(self):
+        self.configure(
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            f"assert Path.cwd() == Path({str(self.root)!r})\n"
+            f"assert Path(os.environ['TERMGRID_INSTANCE_CONFIG']) == Path({str(self.layout)!r})\n"
+            "assert sys.argv[1:] == ['one argument & literal']\n"
+            f"Path({str(self.workspace)!r}).mkdir(parents=True)\n"
+            "with Path('transitions.txt').open('a') as trace:\n"
+            "    trace.write('hook\\n')\n"
+        )
+
+        async def automatic(panes):
+            self.assertEqual(1, len(panes))
+            self.assertTrue(self.workspace.is_dir())
+            with self.transitions.open("a", encoding="utf-8") as trace:
+                trace.write("pane\n")
+
+        async def serve():
+            async with service.lifespan(service.app):
+                await asyncio.sleep(0)
+
+        with (patch("uvicorn.Server") as server,
+              patch.object(service, "claim_port") as port,
+              patch.object(service, "start_automatic", side_effect=automatic)):
+            server.return_value.run.side_effect = lambda **_: asyncio.run(serve())
+            port.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 8792)
+            service.main()
+
+        self.assertEqual(["hook", "pane"], self.transitions.read_text(encoding="utf-8").splitlines())
+
+    def test_validation_preparation_and_control_preflight_do_not_execute(self):
+        self.configure("raise AssertionError('validation ran the hook')\n")
+        self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--validate"]))
+        with patch.object(control, "start") as start:
+            self.assertEqual(0, control.main(["start", "--config", str(self.layout)]))
+            self.assertEqual(START_TIMEOUT + startup_hook.HOOK_TIMEOUT, start.call_args.args[0].startup_timeout)
+        self.assertFalse(self.workspace.exists())
+        self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--prepare-workspaces"]))
+        self.assertTrue(self.workspace.is_dir())
+
+    def test_failure_timeout_and_unprovisioned_workspace_stop_before_service(self):
+        cases = (
+            ("import sys; print('sync diagnostic', file=sys.stderr); sys.exit(7)", 10,
+             r"(?s)startup_cmd exited with code 7.*sync diagnostic"),
+            ("import time; time.sleep(20)", 0.5, "startup_cmd timed out after 0.5 seconds"),
+            ("pass", 10, "working directory does not exist"),
+        )
+        for source, timeout, diagnostic in cases:
+            with (self.subTest(source=source),
+                  patch.object(startup_hook, "HOOK_TIMEOUT", timeout),
+                  patch.object(service, "claim_port") as claim):
+                self.configure(source)
+                with self.assertRaisesRegex((RuntimeError, ValueError), diagnostic):
+                    service.main()
+                claim.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "the managed launcher uses pythonw.exe")
+    def test_control_start_reuse_and_restart_run_once_per_new_instance(self):
+        self.layout = write_layout(self.parent, [{"workspace": "Test", "panes": []}],
+                                   port=free_port(), keep_running=True)
+        self.configure("with open('transitions.txt', 'a') as trace: trace.write('hook\\n')\n")
+
+        def invoke(action, *options):
+            return subprocess.run(
+                [sys.executable, "-B", "-m", "backend.control", action,
+                 "--config", str(self.layout), *options],
+                cwd=self.root, env=os.environ | {"PYTHONDONTWRITEBYTECODE": "1"},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=55,
+            )
+
+        try:
+            for action, expected_runs in (("start", 1), ("start", 1), ("restart", 2)):
+                result = invoke(action)
+                self.assertEqual(0, result.returncode, f"{result.stdout}\n{result.stderr}")
+                self.assertEqual(["hook"] * expected_runs,
+                                 self.transitions.read_text(encoding="utf-8").splitlines())
+        finally:
+            result = invoke("stop", "--force")
+            self.assertEqual(0, result.returncode, f"{result.stdout}\n{result.stderr}")
+
+    @unittest.skipUnless(os.name == "nt", "the hook process tree is contained by a Windows Job Object")
+    def test_timeout_stops_descendants(self):
+        started = self.root / "descendant-started"
+        late = self.root / "descendant-finished"
+        child = ("import time; from pathlib import Path; "
+                 f"Path({str(started)!r}).touch(); "
+                 f"time.sleep(3); Path({str(late)!r}).touch()")
+        self.configure(
+            "import subprocess, sys, time\n"
+            f"subprocess.Popen([sys.executable, '-c', {child!r}], creationflags=subprocess.CREATE_NO_WINDOW)\n"
+            "time.sleep(10)\n"
+        )
+        with patch.object(startup_hook, "HOOK_TIMEOUT", 2):
+            with self.assertRaisesRegex(RuntimeError, "startup_cmd timed out"):
+                service.main()
+        self.assertTrue(started.is_file(), "the descendant must start before the timeout")
+        time.sleep(2)
+        self.assertFalse(late.exists(), "a timed-out descendant must not continue running")
+
+    def test_requires_argv_and_refuses_recursive_launch(self):
+        for invalid in ('"a shell command"', '[]', '[42]', '[""]'):
+            with self.subTest(argv=invalid):
+                self.configure("pass", command=json.loads(invalid))
+                with self.assertRaisesRegex(ValueError, "expected|startup_cmd"):
+                    load_layout(self.layout, root=self.root)
+        self.configure("pass")
+        with patch.dict(os.environ, {startup_hook.HOOK_ACTIVE: "1"}), redirect_stderr(StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "inside a startup hook"):
+                service.main()
+            self.assertEqual(1, control.main(["restart", "--config", str(self.layout)]))
+            self.assertEqual(0, launch_entry.main(["--validate"]))

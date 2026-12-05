@@ -595,6 +595,7 @@ class LayoutConfig:
     port: int | None
     data_dir: Path
     keep_running_without_browser: bool
+    startup_cmd: tuple[str, ...]
     panes: list
     workspaces: list
     settings: dict
@@ -758,7 +759,7 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
-                prepare_workspaces=False):
+                prepare_workspaces=False, allow_missing_workspaces=None):
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
     path = Path(layout_path).resolve()
@@ -770,7 +771,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     fields = location.members()
     check_keys(fields, {
         "profile", "port", "template_file", "workspaces", "settings", "activeWorkspace",
-        "keep_running_without_browser",
+        "keep_running_without_browser", "startup_cmd",
     })
     override = Path(catalog_path).resolve() if catalog_path is not None else None
     defaults_document = load_defaults_document(root) if defaults is None else None
@@ -792,7 +793,16 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     keep_running = fields["keep_running_without_browser"].value if "keep_running_without_browser" in fields else False
     if type(keep_running) is not bool:
         raise fields["keep_running_without_browser"].error("keep_running_without_browser must be a boolean")
-    workspace_setup = [] if prepare_workspaces else None
+    startup_cmd = ()
+    if "startup_cmd" in fields:
+        command = fields["startup_cmd"]
+        argv = command.elements()
+        if not argv:
+            raise command.error("startup_cmd must contain an executable")
+        startup_cmd = tuple(arg.text(allow_empty=index > 0) for index, arg in enumerate(argv))
+    if allow_missing_workspaces is None:
+        allow_missing_workspaces = bool(startup_cmd)
+    workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
     panes, workspaces = resolve_workspaces(require(fields, "workspaces", location), catalog, workspace_setup)
     active = fields["activeWorkspace"].value if "activeWorkspace" in fields else workspaces[0]["id"]
     if not any(active == workspace["id"] for workspace in workspaces):
@@ -805,9 +815,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if type(settings["saveLayoutOnEdit"]) is not bool:
         raise raw_settings.get("saveLayoutOnEdit", location).error("saveLayoutOnEdit must be a boolean")
     settings.update(version=1, workspaces=workspaces, activeWorkspaceId=active)
-    if workspace_setup is not None:
+    if prepare_workspaces:
         for paths, cwd_location in workspace_setup:
             for path in paths:
                 check_workspace_directory(path, cwd_location, create=True)
     return LayoutConfig(path, document.source, document.root.value, profile, port, data_dir, keep_running,
-                        panes, workspaces, settings, catalog, document, defaults, override)
+                        startup_cmd, panes, workspaces, settings, catalog, document, defaults, override)

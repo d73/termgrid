@@ -95,6 +95,7 @@ Root-level `*.jsonc` files passed with `--config`. Allowed top-level fields (any
 | `port` | integer 1–65535 | auto from `config/default.jsonc` range | Fixed HTTP port, tried on its own. |
 | `template_file` | string | `config/default.jsonc` is the catalog | Path (relative to this layout) of the template catalog. |
 | `keep_running_without_browser` | boolean | `false` | Keep the server running after the last browser tab closes. |
+| `startup_cmd` | nonempty array of strings | omitted | Run an executable once before a new profile instance starts its panes. |
 | `workspaces` | array | **required** | At least one [workspace](#4a-workspace-object). |
 | `activeWorkspace` | string | first workspace's ID | **ID** (not name) of the workspace shown first. The browser editor writes this for you. |
 | `settings` | object | `{}` | Overrides of `config/default.jsonc` settings. See [4c](#4c-settings). `version`, `workspaces` and `activeWorkspaceId` are reserved and rejected. |
@@ -111,6 +112,31 @@ Root-level `*.jsonc` files passed with `--config`. Allowed top-level fields (any
   "settings": { "rightClick": "paste" }
 }
 ```
+
+### Startup command
+
+Use one JSON string per argument. The first element is a local executable path (a
+`.exe` on Windows). An absolute path is used directly. A relative path is resolved
+from the TermGrid application folder, which is also the command's working directory.
+TermGrid passes the arguments directly to the executable. Spaces within an argument
+need only normal JSON quoting. The command receives the absolute selected layout path
+as `TERMGRID_INSTANCE_CONFIG`.
+
+```jsonc
+"startup_cmd": ["./data/.venv/Scripts/python.exe", "./scripts/example hook.py", "one argument"]
+```
+
+TermGrid waits up to 30 seconds. A timeout, failure to start, or nonzero exit prevents
+pane startup and reports the cause with recent command output when available. The
+command runs hidden on Windows. Use a foreground command that waits for any work it
+starts before returning. On Windows, TermGrid stops the command's process tree on
+timeout. Starts that reuse an already running profile skip the hook.
+
+Validation and workspace preparation inspect configuration without executing the
+command. With a hook configured, validation allows missing managed pane workspace
+directories so the command can provision them. Startup checks those directories again
+before opening the service. Keep the command and its arguments in a trusted local
+profile and keep secrets out of its arguments and environment.
 
 ### 4a. Workspace object
 

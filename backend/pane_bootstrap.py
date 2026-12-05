@@ -1,4 +1,4 @@
-"""Wait for the parent to place this process in a Job Object before starting a pane."""
+"""Wait for the parent to place this process in a Job Object before starting a command."""
 
 import ctypes
 import os
@@ -21,6 +21,12 @@ try:
         sys.exit(1)
 finally:
     k.CloseHandle(event)
+if sys.argv[2] == "--hidden":
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    sys.exit(subprocess.call(sys.argv[3:], startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW,
+                             stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr))
 raw_cmd = os.environ.pop("TERMGRID_CMD_RAW", None)
 if raw_cmd is not None:
     # cmd /s removes the outer pair; its own parser handles the raw inner syntax.

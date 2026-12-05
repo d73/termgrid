@@ -12,9 +12,9 @@ class LayoutConflict(ValueError):
 
 
 class LayoutRuntime:
-    def __init__(self, path, root):
+    def __init__(self, path, root, *, allow_missing_workspaces=False):
         self.root = root
-        self.config = load_layout(path, root=self.root)
+        self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)
         self.path = self.config.path
         self.disk_config = self.config
         self.layout_bytes = self.config.source.encode('utf-8')
@@ -24,7 +24,7 @@ class LayoutRuntime:
         self.revision = secrets.token_urlsafe(18)
 
     def load(self, source):
-        candidate = load_layout(self.path, root=self.root, source=source)
+        candidate = load_layout(self.path, root=self.root, source=source, allow_missing_workspaces=False)
         if candidate.catalog.path != self.catalog_path or candidate.catalog.source.encode('utf-8') != self.catalog_bytes:
             raise LayoutConflict('The template catalog changed. Restart TermGrid to load it.')
         return candidate

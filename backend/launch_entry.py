@@ -8,6 +8,7 @@ from pathlib import Path
 from backend.error_report import MAX_ERROR_LINE, format_error
 from backend.path_migration import migrate_logs
 from backend.paths import app_root, runtime_log_path, select_layout
+from backend.startup_hook import reject_recursive_launch
 
 
 def apply_config(path, env):
@@ -48,6 +49,7 @@ def main(argv=None):
             load_layout(config, root=root, prepare_workspaces=True)
             return 0
         if not args.validate:
+            reject_recursive_launch()
             migrate_logs(root)
             config = select_layout(root, config, migrate=True)
         layout = apply_config(config, os.environ)
@@ -55,7 +57,7 @@ def main(argv=None):
             return 0
         from backend.launcher import main as launch
         return launch(layout)
-    except (ImportError, OSError, ValueError) as exc:
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:
         path = Path(config).resolve()
         headline = f"TermGrid configuration failed ({path}):"
         if len(headline) <= MAX_ERROR_LINE:
