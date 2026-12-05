@@ -25,6 +25,7 @@ class PaneInstructionTests(unittest.TestCase):
             (self.config / default).write_bytes((ROOT / "config" / default).read_bytes())
         self.layout = self.root / "layout.jsonc"
         self.temp = self.parent / "Temp"
+        self.scratch = self.temp / "Scratch"
         self.masters = self.config / "profile"
         self.masters.mkdir()
         self.catalog = self.masters / "config.jsonc"
@@ -220,7 +221,7 @@ class PaneInstructionTests(unittest.TestCase):
         select_tech("Deneb")
         self.assertEqual(3, self.command("check")[0])
         self.assertEqual(1, self.command()[0])
-        backup, = (paths[0].parent / "temp" / "instructions-backup").iterdir()
+        backup, = (paths[0].parent / "instructions-backup").iterdir()
         self.assertEqual(edited, paths[0].read_bytes())
         self.assertEqual(edited, backup.read_bytes())
         self.assertEqual(second, paths[1].read_bytes())
@@ -290,16 +291,91 @@ class PaneInstructionTests(unittest.TestCase):
                 signature = hashlib.sha256(body).hexdigest()
                 self.assertEqual(f"<!-- TermGrid instructions: master=bf9802c sha256={signature} -->".encode(), header)
                 self.assertEqual(f"{role} role\n\nShared rules\n".encode(), body)
-                self.assertTrue((path.parent / "temp").is_dir())
+                self.assertTrue((self.scratch / pane).is_dir())
         self.assertFalse((self.temp / "Console").exists())
         with patch.object(pane_instructions, "write_bytes") as writer:
             self.assertEqual(0, self.command()[0])
         writer.assert_not_called()
         self.assertEqual(0, self.command("check")[0])
 
+    def test_rule17_shared_fixture_preserves_legacy_and_current_files(self):
+        self.write_layout([{"template": "codex", "names": ["First", "Second"]}])
+        sentinels = {
+            self.temp / "First" / "temp" / "keep.txt": b"Legacy scratch",
+            self.temp / "First" / "temp" / "instructions-backup" / "keep.bak": b"Legacy backup",
+            self.scratch / "Second" / "keep.txt": b"Current scratch",
+        }
+        for path, content in sentinels.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+
+        def snapshot():
+            return {path.relative_to(self.temp): (path.stat().st_mtime_ns,
+                    path.read_bytes() if path.is_file() else None) for path in self.temp.rglob("*")}
+
+        before = snapshot()
+        self.assertEqual(3, self.command("check")[0])
+        self.assertEqual(before, snapshot())
+        self.assertEqual(0, self.command()[0])
+        panes = load_layout(self.layout, root=self.root).panes
+        self.assertEqual([self.temp / "First", self.temp / "Second"], [Path(pane["cwd"]) for pane in panes])
+        for name in ("First", "Second"):
+            self.assertTrue((self.temp / name / "AGENTS.md").is_file())
+            self.assertTrue((self.scratch / name).is_dir())
+        self.assertEqual(0, self.command("check")[0])
+        before = snapshot()
+        self.assertEqual(0, self.command()[0])
+        self.assertEqual(before, snapshot())
+
+        for name in ("First", "Second"):
+            instruction = self.temp / name / "AGENTS.md"
+            edited = instruction.read_bytes() + name.encode() + b" hand edits\n"
+            instruction.write_bytes(edited)
+        before = snapshot()
+        self.assertEqual(3, self.command("check")[0])
+        self.assertEqual(before, snapshot())
+        self.assertEqual(1, self.command()[0])
+        for name in ("First", "Second"):
+            instruction = self.temp / name / "AGENTS.md"
+            backup, = (instruction.parent / "instructions-backup").iterdir()
+            expected = before[instruction.relative_to(self.temp)][1]
+            self.assertEqual(expected, instruction.read_bytes())
+            self.assertEqual(expected, backup.read_bytes())
+        self.assertEqual(sentinels, {path: path.read_bytes() for path in sentinels})
+
+    def test_checks_missing_scratch_with_current_instructions_without_creating_it(self):
+        self.assertEqual(0, self.command()[0])
+        scratch = self.scratch / "First"
+        scratch.rmdir()
+        status, output = self.command("check")
+        self.assertEqual(3, status)
+        self.assertIn(f"Missing scratch directory: {scratch}", output)
+        self.assertFalse(scratch.exists())
+        self.assertEqual(0, self.command()[0])
+        self.assertEqual(0, self.command("check")[0])
+
+    def test_rejects_scratch_file_and_mixed_case_pane_name_before_writing(self):
+        self.temp.mkdir()
+        self.scratch.write_bytes(b"Operator file")
+        for mode in ("check", "sync"):
+            with self.subTest(mode=mode):
+                status, output = self.command(mode)
+                self.assertEqual(1, status)
+                self.assertIn("working directory is not a directory", output)
+                self.assertEqual([self.scratch], list(self.temp.iterdir()))
+                self.assertEqual(b"Operator file", self.scratch.read_bytes())
+        self.scratch.unlink()
+        self.write_layout([{"template": "codex", "names": ["First", "sCrAtCh"]}])
+        for mode in ("check", "sync"):
+            with self.subTest(mode=mode):
+                status, output = self.command(mode)
+                self.assertEqual(1, status)
+                self.assertIn("invalid pane workspace folder name", output)
+                self.assertEqual([], list(self.temp.iterdir()))
+
     def test_new_pane_and_rule_change_leave_scratch_untouched(self):
         self.assertEqual(0, self.command()[0])
-        scratch = self.temp / "First" / "temp" / "working.txt"
+        scratch = self.scratch / "First" / "working.txt"
         scratch.write_text("keep", encoding="utf-8")
         self.write_layout([{"template": "codex", "names": ["First", "New"]}])
         (self.masters / "rules.md").write_text("Updated rules", encoding="utf-8")
@@ -318,11 +394,11 @@ class PaneInstructionTests(unittest.TestCase):
         original = b"Hand authored\r\n"
         hand_authored.write_bytes(original)
         self.assertEqual(3, self.command("check")[0])
-        self.assertFalse((workspace / "temp").exists())
+        self.assertFalse((self.scratch / workspace.name).exists())
         status, output = self.command()
         self.assertEqual(1, status)
         self.assertIn(str(hand_authored), output)
-        backup_dir = workspace / "temp" / "instructions-backup"
+        backup_dir = workspace / "instructions-backup"
         backup, = backup_dir.iterdir()
         self.assertIn(str(backup), output)
         self.assertEqual(original, backup.read_bytes())
@@ -372,7 +448,7 @@ class PaneInstructionTests(unittest.TestCase):
                     self.assertEqual(1, status)
                     self.assertIn("Expected a regular instruction file", " ".join(response.split()))
                     self.assertFalse((self.temp / "First").exists())
-                    self.assertFalse((workspace / "temp").exists())
+                    self.assertFalse((self.scratch / workspace.name).exists())
                     self.assertTrue(destination.is_junction())
                     self.assertEqual([original], list(outside.iterdir()))
                     self.assertEqual(b"Outside the pane workspace", original.read_bytes())
@@ -382,12 +458,11 @@ class PaneInstructionTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows junction")
     def test_rejects_backup_junction_before_creating_more_workspaces(self):
         workspace = self.temp / "First"
-        scratch = workspace / "temp"
-        scratch.mkdir(parents=True)
+        workspace.mkdir(parents=True)
         (workspace / "AGENTS.md").write_bytes(b"Protected")
         outside = self.parent / "outside"
         outside.mkdir()
-        junction = scratch / "instructions-backup"
+        junction = workspace / "instructions-backup"
         completed = subprocess.run(
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(outside)],
             capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -418,7 +493,8 @@ class PaneInstructionTests(unittest.TestCase):
             self.assertEqual(1, self.command()[0])
         workspace = self.temp / "First"
         self.assertEqual(b"manual", (workspace / "AGENTS.md").read_bytes())
-        self.assertEqual({"AGENTS.md", "temp"}, {path.name for path in workspace.iterdir()})
+        self.assertEqual({"AGENTS.md"}, {path.name for path in workspace.iterdir()})
+        self.assertTrue((self.scratch / "First").is_dir())
 
     def test_explicit_config_required(self):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:

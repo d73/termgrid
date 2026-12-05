@@ -26,11 +26,12 @@ class StartupHookTests(unittest.TestCase):
     def setUp(self):
         self.parent = Path(self.enterContext(RetryTemporaryDirectory(prefix="profile fixture ", dir=TEMP)))
         self.root = isolated_app(self.parent)
-        self.workspace = self.parent / "Temp" / "starter" / "temp"
+        self.cwd = self.parent / "Temp" / "starter"
+        self.scratch = self.parent / "Temp" / "Scratch" / "starter"
         self.layout = write_layout(
             self.parent, [{"workspace": "Test", "panes": ["starter"]}],
             recipes={"starter": {"executable": sys.executable, "paneWorkspace": True,
-                                 "cwd": str(self.workspace.parent), "autoStart": True}},
+                                 "cwd": str(self.cwd), "autoStart": True}},
         )
         self.script = self.root / "fixture command.py"
         self.command = [sys.executable, self.script.name, "one argument & literal"]
@@ -54,14 +55,16 @@ class StartupHookTests(unittest.TestCase):
             f"assert Path.cwd() == Path({str(self.root)!r})\n"
             f"assert Path(os.environ['TERMGRID_INSTANCE_CONFIG']) == Path({str(self.layout)!r})\n"
             "assert sys.argv[1:] == ['one argument & literal']\n"
-            f"Path({str(self.workspace)!r}).mkdir(parents=True)\n"
+            f"Path({str(self.cwd)!r}).mkdir(parents=True)\n"
+            f"Path({str(self.scratch)!r}).mkdir(parents=True)\n"
             "with Path('transitions.txt').open('a') as trace:\n"
             "    trace.write('hook\\n')\n"
         )
 
         async def automatic(panes):
             self.assertEqual(1, len(panes))
-            self.assertTrue(self.workspace.is_dir())
+            self.assertEqual(self.cwd, Path(panes[0].definition["cwd"]))
+            self.assertTrue(self.scratch.is_dir())
             with self.transitions.open("a", encoding="utf-8") as trace:
                 trace.write("pane\n")
 
@@ -84,9 +87,11 @@ class StartupHookTests(unittest.TestCase):
         with patch.object(control, "start") as start:
             self.assertEqual(0, control.main(["start", "--config", str(self.layout)]))
             self.assertEqual(START_TIMEOUT + startup_hook.HOOK_TIMEOUT, start.call_args.args[0].startup_timeout)
-        self.assertFalse(self.workspace.exists())
+        self.assertFalse(self.cwd.exists())
+        self.assertFalse(self.scratch.exists())
         self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--prepare-workspaces"]))
-        self.assertTrue(self.workspace.is_dir())
+        self.assertTrue(self.cwd.is_dir())
+        self.assertTrue(self.scratch.is_dir())
 
     def test_expanded_hook_keeps_argument_boundaries_and_rejects_pane_scope(self):
         self.enterContext(patch.dict(os.environ, {
@@ -139,7 +144,8 @@ class StartupHookTests(unittest.TestCase):
             with self.subTest(edit=edit.__name__):
                 with self.assertRaisesRegex(ValueError, "working directory does not exist"):
                     edit(preflight, updated)
-        self.assertFalse(self.workspace.exists())
+        self.assertFalse(self.cwd.exists())
+        self.assertFalse(self.scratch.exists())
 
     @unittest.skipUnless(os.name == "nt", "the managed launcher uses pythonw.exe")
     def test_control_start_reuse_and_restart_run_once_per_new_instance(self):

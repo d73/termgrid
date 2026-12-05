@@ -1,4 +1,4 @@
-"""Prepare and validate the shipped dChatroom profile without launching any AI CLI."""
+"""Prepare and validate an isolated managed-pane profile without launching any AI CLI."""
 
 import json
 import os
@@ -16,27 +16,30 @@ from backend import launch_entry
 from backend.jsonc import Document
 from backend.layout_config import LayoutConfigError, load_layout
 from tests._test_paths import ROOT, TEMP
+from tests.layout_fixture import write_layout
 
 
-@unittest.skipUnless(os.name == "nt", "the shipped dChatroom profile targets Windows")
+@unittest.skipUnless(os.name == "nt", "the workspace fixture checks Windows path and junction behavior")
 class PaneWorkspaceTests(unittest.TestCase):
     def setUp(self):
         self.parent = Path(self.enterContext(TemporaryDirectory(dir=TEMP))).resolve()
         self.root = self.parent / "TermGrid"
         config = self.root / "config"
         config.mkdir(parents=True)
+        shutil.copyfile(ROOT / "config" / "default.template.jsonc", config / "default.template.jsonc")
         self.temp = self.parent / "Temp"
-        self.layout = self.root / "dchatroom.jsonc"
-        shutil.copyfile(ROOT / "dchatroom.jsonc", self.layout)
-        shutil.copyfile(ROOT / "config" / "default.jsonc", config / "default.jsonc")
-        shutil.copytree(ROOT / "config" / "dChatroom", config / "dChatroom")
-        self.dchatroom = self.parent / "dChatroom"
-        for required in (".venv/Scripts/python.exe", "wrapper.py",
-                         "dchatroom/wrappers/wrapper_pty.py", "dchatroom/common/pty_bridge.py",
-                         "dchatroom/wrappers/pty_activity.py"):
-            path = self.dchatroom / required
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch()
+        self.scratch = self.temp / "Scratch"
+        self.layout = write_layout(
+            self.parent, [{"workspace": "Test", "panes": [
+                {"name": "Console", "template": "terminal"},
+                {"name": "First", "template": "codex-worker"},
+                {"name": "Second", "template": "codex-worker"},
+            ]}], recipes={
+                "terminal": {"executable": sys.executable, "role": "shell", "cwd": str(self.parent)},
+                "codex-worker": {"executable": sys.executable, "paneWorkspace": True,
+                                 "cwd": "${APP}/../Temp/${name}"},
+            },
+        )
         self.enterContext(patch.object(launch_entry, "app_root", return_value=self.root))
         self.enterContext(patch.dict("sys.modules", {"backend.launcher": None}))
 
@@ -53,29 +56,18 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.assertEqual(0, self.prepare())
         self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--validate"]))
         panes = load_layout(self.layout, root=self.root).panes
-        consoles = {"Powershell A", "PowerShell B"}
-        ai_names = {"Claude", "daVinci", "Prime", *(f"c{i}" for i in range(1, 9))}
-        self.assertEqual(ai_names, {path.name for path in self.temp.iterdir()})
-        for pane in panes:
-            name = pane["title"]
-            if name in consoles:
-                self.assertEqual(self.parent, Path(pane["cwd"]))
-                self.assertNotIn("--inherit-cwd", pane["command"])
-                continue
-            self.assertEqual(self.temp / name, Path(pane["cwd"]))
-            self.assertTrue((self.temp / name / "temp").is_dir())
-            args = pane["command"][2:]
-            wrapper_args = args[:args.index("--")] if "--" in args else args
-            self.assertIn("--inherit-cwd", wrapper_args)
-            self.assertEqual(name, wrapper_args[wrapper_args.index("--name") + 1])
+        self.assertEqual({"First", "Second", "Scratch"}, {path.name for path in self.temp.iterdir()})
+        self.assertEqual({"First", "Second"}, {path.name for path in self.scratch.iterdir()})
+        self.assertEqual({"Console": self.parent, "First": self.temp / "First", "Second": self.temp / "Second"},
+                         {pane["title"]: Path(pane["cwd"]) for pane in panes})
 
-        for name in ("c1", "c2"):
+        for name in ("First", "Second"):
             (self.temp / name / "AGENTS.md").write_text(f"Guidance for {name}", encoding="utf-8")
-        scratch = self.temp / "c1" / "temp" / "scratch.txt"
-        scratch.write_text("keep", encoding="utf-8")
+        scratch = self.scratch / "Second" / "keep.txt"
+        scratch.write_bytes(b"Keep scratch")
         self.assertEqual(0, self.prepare())
-        self.assertEqual("keep", scratch.read_text(encoding="utf-8"))
-        for name in ("c1", "c2"):
+        self.assertEqual(b"Keep scratch", scratch.read_bytes())
+        for name in ("First", "Second"):
             pane = next(pane for pane in panes if pane["title"] == name)
             result = subprocess.run(
                 [sys.executable, "-I", "-c", "from pathlib import Path; print(Path('AGENTS.md').read_text())"],
@@ -86,13 +78,14 @@ class PaneWorkspaceTests(unittest.TestCase):
 
     def test_rejects_unsafe_name_and_cwd_override_before_writing(self):
         document = Document(self.layout).root.value
-        entries = document["workspaces"][2]["panes"]
+        entries = document["workspaces"][0]["panes"]
         for name, override, error in (
             ("../outside", {}, "invalid pane workspace"),
             ("nested/../c9", {}, "invalid pane workspace"),
             ("COM1.txt", {}, "invalid pane workspace"),
             ("c9.", {}, "invalid pane workspace"),
             ("c9:stream", {}, "invalid pane workspace"),
+            ("sCrAtCh", {}, "invalid pane workspace"),
             ("c9", {"cwd": str(self.parent / "outside")}, "pane workspace must use"),
             ("c9", {"paneWorkspace": False}, "can only be set in a catalog"),
         ):
@@ -106,7 +99,7 @@ class PaneWorkspaceTests(unittest.TestCase):
     def test_rejects_directory_junctions_in_each_workspace_component(self):
         target = self.parent / "outside"
         target.mkdir()
-        for link in (self.temp, self.temp / "c2", self.temp / "c2" / "temp"):
+        for link in (self.temp, self.temp / "Second", self.scratch, self.scratch / "Second"):
             with self.subTest(link=link):
                 link.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run(
@@ -117,6 +110,20 @@ class PaneWorkspaceTests(unittest.TestCase):
                     with self.assertRaisesRegex(LayoutConfigError, "symlink or junction"):
                         load_layout(self.layout, root=self.root, prepare_workspaces=True)
                     self.assertEqual([], list(target.iterdir()))
-                    self.assertFalse((self.temp / "Claude").exists())
+                    self.assertFalse((self.temp / "First").exists())
                 finally:
                     link.rmdir()
+
+    def test_rejects_regular_files_in_scratch_paths_before_preparing_any_pane(self):
+        for path in (self.scratch, self.scratch / "Second"):
+            with self.subTest(path=path):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"Operator file")
+                try:
+                    with self.assertRaisesRegex(LayoutConfigError, "working directory is not a directory"):
+                        load_layout(self.layout, root=self.root, prepare_workspaces=True)
+                    self.assertEqual(b"Operator file", path.read_bytes())
+                    self.assertFalse((self.temp / "First").exists())
+                    self.assertFalse((self.temp / "Second").exists())
+                finally:
+                    path.unlink()

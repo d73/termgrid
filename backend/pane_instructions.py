@@ -136,7 +136,7 @@ def generated(content):
 
 @dataclass
 class Instruction:
-    paths: tuple[Path, Path, Path]
+    paths: tuple[Path, Path, Path, Path]
     destination: Path
     desired: bytes
     previous: bytes | None
@@ -177,7 +177,7 @@ def plan(layout):
     workspaces = set()
     for pane, mapping in panes:
         paths = pane_workspace_paths(catalog.root, pane["title"], Path(pane["cwd"]), catalog.location)
-        _, workspace, scratch = paths
+        _, workspace, _, _ = paths
         if workspace in workspaces:
             raise catalog.location.error(f"Multiple managed panes use instruction workspace {workspace}")
         workspaces.add(workspace)
@@ -204,7 +204,7 @@ def plan(layout):
         previous = regular_file_bytes(destination)
         item = Instruction(paths, destination, desired, previous)
         if previous is not None and not generated(previous):
-            backup_directory = scratch / "instructions-backup"
+            backup_directory = workspace / "instructions-backup"
             check_workspace_directory(backup_directory, catalog.location)
             item.backup = backup_directory / f"{destination.name}.{digest(previous)}.bak"
             saved = regular_file_bytes(item.backup)
