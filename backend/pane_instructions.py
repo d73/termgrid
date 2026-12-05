@@ -15,6 +15,7 @@ from backend.state_io import write_bytes
 STAMP = re.compile(rb"<!-- TermGrid instructions: master=(?:[0-9a-f]{7,40}(?:-modified)?|unversioned) "
                    rb"sha256=([0-9a-f]{64}) -->")
 NAME_REFERENCE = re.compile(r"(?<!\$)\$\{(?:name|job_title\.([A-Za-z][A-Za-z0-9_-]*))\}")
+BRACED_TEXT = re.compile(r"\$\{|[{}]")
 WORKER_TITLES = {f"Worker{number}": f"worker{number}" for number in range(1, 9)}
 
 
@@ -66,21 +67,57 @@ def master_revision(directory, names):
     return "unversioned"
 
 
+def name_references(text):
+    # Pair braces first so a nested token cannot be mistaken for a top-level reference.
+    ends = {}
+    openings = []
+    for marker in BRACED_TEXT.finditer(text):
+        if marker[0] == "${":
+            start = marker.start()
+            ends[start] = None
+            openings.append(start)
+        elif marker[0] == "{" and openings:
+            openings.append(None)
+        elif marker[0] == "}" and openings:
+            start = openings.pop()
+            if start is not None:
+                ends[start] = marker.end()
+
+    cursor = 0
+    for start, end in ends.items():
+        if start < cursor:
+            continue
+        if end is None:
+            # Leave an unclosed fragment alone and resume on the next line.
+            newline = text.find("\n", start)
+            cursor = len(text) if newline == -1 else newline + 1
+            continue
+        cursor = end
+        match = NAME_REFERENCE.fullmatch(text, start, end)
+        if match:
+            yield match
+
+
 def render_names(text, path, name, job_titles):
-    def replace(match):
+    parts = []
+    cursor = 0
+    for match in name_references(text):
+        offset = match.start()
+        parts.append(text[cursor:offset])
         alias = match[1]
         if alias is None:
-            return name
-        matches = job_titles.get(alias, [])
-        if len(matches) == 1:
-            return matches[0]
-        problem = "ambiguous" if matches else "unknown"
-        offset = match.start()
-        line = text.count("\n", 0, offset) + 1
-        column = offset - text.rfind("\n", 0, offset)
-        raise ValueError(f"{path}:{line}:{column}: {problem} job title reference {match[0]}")
-
-    return NAME_REFERENCE.sub(replace, text)
+            parts.append(name)
+        else:
+            matches = job_titles.get(alias, [])
+            if len(matches) != 1:
+                problem = "ambiguous" if matches else "unknown"
+                line = text.count("\n", 0, offset) + 1
+                column = offset - text.rfind("\n", 0, offset)
+                raise ValueError(f"{path}:{line}:{column}: {problem} job title reference {match[0]}")
+            parts.append(matches[0])
+        cursor = match.end()
+    parts.append(text[cursor:])
+    return "".join(parts)
 
 
 def render(directory, master, text, rules, revision, name, job_titles):

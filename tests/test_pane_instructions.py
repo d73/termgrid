@@ -187,6 +187,29 @@ class PaneInstructionTests(unittest.TestCase):
                 finally:
                     path.write_bytes(original)
 
+    def test_preserves_nested_braced_expressions_before_expanding_separate_tokens(self):
+        for literal in (
+            "${other.${name}}",
+            "$${prefix:${name}}",
+            "${job_title.${name}}",
+            "${other:{${nested:${job_title.Missing}}}}",
+            "${other:\n${name}\n}",
+        ):
+            with self.subTest(literal=literal):
+                self.assertEqual(
+                    f"{literal} Achilles and Hercules",
+                    pane_instructions.render_names(
+                        literal + " ${name} and ${job_title.Tech}",
+                        self.masters / "rules.md", "Achilles", {"Tech": ["Hercules"]},
+                    ),
+                )
+        self.assertEqual(
+            "${unclosed:${name}\nAchilles",
+            pane_instructions.render_names(
+                "${unclosed:${name}\n${name}", self.masters / "rules.md", "Achilles", {},
+            ),
+        )
+
     def test_checks_without_writes_and_generates_all_provider_files(self):
         self.assertEqual(3, self.command("check")[0])
         self.assertFalse(self.temp.exists())
