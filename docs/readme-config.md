@@ -294,7 +294,7 @@ Example: `ai_wrapper` → `codex_wrapper` → `codex-worker` → `{ "readyAfter"
 
 ## 7. Pane recipe fields
 
-Valid in `template_types`, `pane_templates`, and as per-pane overrides in a layout. `${...}` substitution applies to every text field except `startupCommand`. `template_type` is only valid in catalogs, not in layouts.
+Valid in `template_types`, `pane_templates`, and as per-pane overrides in a layout. Substitution applies to string values. The pane's `startupCommand` is literal shell source. `template_type` is only valid in catalogs.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -313,7 +313,7 @@ Valid in `template_types`, `pane_templates`, and as per-pane overrides in a layo
 | `kind` | `"shell"` \| `"pane"` | `"shell"` if `role` is `"shell"`, else `"pane"` | Shells get the terminal badge and appear in shell choices. |
 | `role` | string (free text) | `"shell"` for kind `shell`, else `"custom"` | Shell-only features (`startupCommand`, `elevated`, shell configuration) require role `"shell"`. |
 | `shellType` | string; `"cmd"` \| `"powershell"` are recognized | — | Used by `startupCommand` and elevated mode. |
-| `startupCommand` | string (may be empty or multi-line; **not** `${}`-expanded) | — | Run when a shell starts. cmd: passed via `TERMGRID_CMD_RAW`. powershell: appended as `-Command <text>`. |
+| `startupCommand` | string (may be empty or multi-line) | — | Run when a shell starts. TermGrid passes the decoded text unchanged to cmd via `TERMGRID_CMD_RAW` or to PowerShell as `-Command <text>`. |
 | `elevated` | boolean | `false` | Run as administrator. Only for role `"shell"` with `shellType` `"cmd"` or `"powershell"`, not `other`, not `configuredShell`. |
 | `configurable` | boolean | `false` | Offer this shell in the shell-configuration dialog. |
 | `other` | boolean | `false` | Marks the "Other" card: start a custom command. |
@@ -341,11 +341,15 @@ Use exactly one approach: `iconFile`, or `fillPath` and/or `strokePath`.
 | Variable | Meaning |
 |---|---|
 | `${APP}` | Application root folder. |
-| `${name}` | The pane's display name (one element of `names` for groups). Substituted inside a single argument, so spaces and capitals are kept. Only valid in pane recipes, not in `variables` or service URLs. |
+| `${name}` | The final pane name. Available only in the pane's recipe and overrides, including its instruction mapping. |
 | `${MYVAR}` | A catalog `variables` entry. |
 | `${COMSPEC}`, `${USERPROFILE}`, `${LOCALAPPDATA}`, … | Any environment variable (case-insensitive on Windows). |
 
-Unknown names, cycles and a malformed `${` are errors. There is no escaping and no default-value syntax. Variables live in the catalog, so a layout's per-pane overrides can use the catalog's variables.
+TermGrid expands JSONC string values, including array entries and nested settings. Object keys, numbers, booleans and null keep their original types and values. The layout's `template_file` selector can use `${APP}` and environment variables because it resolves before the catalog is loaded. Elsewhere, built-ins take precedence over declared catalog variables, which take precedence over the process environment. Catalog variables can refer to other declared variables. Pane and group names resolve before `${name}` becomes available.
+
+Each argument stays one argument, even when a substitution contains spaces. Expansion never invokes a shell or recursively interprets text inserted from the environment or a pane name. `$name` stays literal. Write `$${variable}` to pass a literal `${variable}` to a shell or tool. Unknown references, cycles and malformed placeholders report their source location. Saving through the editor preserves unchanged expressions.
+
+The profile's `startup_cmd` uses global scope for each argument and launches the validated executable directly. The pane's `startupCommand` goes to its shell unchanged. Within `startupCommand`, use the shell's own variable and escaping syntax, including PowerShell expressions such as `${env:PATH}`.
 
 ```jsonc
 "variables": { "TOOLS": "${APP}/../tools", "PY": "${TOOLS}/.venv/Scripts/python.exe" }

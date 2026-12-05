@@ -5,7 +5,7 @@ import ntpath
 import os
 import re
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from ipaddress import ip_address
 from pathlib import Path, PureWindowsPath
 from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISLNK
@@ -14,6 +14,9 @@ from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
 from backend.config_defaults import load_defaults_document
+from backend.config_expansion import (
+    DEFER_PANE_NAME, IDENTIFIER, EnvironmentText, environment, expand, external_variable, tokens,
+)
 from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError  # noqa: PLC0414 - public re-export
 from backend.paths import (
@@ -22,7 +25,6 @@ from backend.paths import (
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
-VARIABLE = re.compile(r"\$\{([^{}]*)\}")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable", "paneWorkspace"}
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
 RECIPE_FIELDS = BOOLEANS | TEXT | {
@@ -36,26 +38,37 @@ CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 class Field:
     document: Document
     node: Node
+    trail: tuple = field(default=(), kw_only=True)
 
     @property
     def value(self):
         return self.node.value
 
     def at(self, key):
-        return Field(self.document, child(self.node, key))
+        return Field(self.document, child(self.node, key), trail=(*self.trail, key))
 
     def error(self, message):
+        if self.trail:
+            message = ".".join(map(str, self.trail)) + ": " + message
         return self.document.error(message, self.node.start)
+
+    @property
+    def deferred(self):
+        return isinstance(self.node, ExpandedString) and self.node.deferred
+
+    def describe(self, value):
+        return "(expanded environment value)" if isinstance(self.value, EnvironmentText) else str(value)
 
     def members(self):
         if not isinstance(self.value, dict):
             raise self.error("expected an object")
-        return {key: Field(self.document, entry.node) for key, entry in self.node.children.items()}
+        return {key: self.at(key) for key in self.node.children}
 
     def elements(self):
         if not isinstance(self.value, list):
             raise self.error("expected an array")
-        return [Field(self.document, entry.node) for entry in self.node.children]
+        return [Field(self.document, entry.node, trail=(*self.trail, index))
+                for index, entry in enumerate(self.node.children)]
 
     def text(self, *, allow_empty=False, multiline=False):
         value = self.value
@@ -64,6 +77,32 @@ class Field:
         if "\0" in value or (not multiline and any(ord(char) < 32 for char in value)):
             raise self.error("text contains a control character")
         return value
+
+
+@dataclass
+class ExpandedString(Node):
+    deferred: bool = False
+
+
+def resolve_field(location, lookup):
+    """Resolve value nodes while keeping their authored source ranges and literal keys."""
+    value = location.value
+    if isinstance(value, str):
+        if "${" not in value:
+            return location
+        value, deferred = expand(value, lambda key: lookup(key, location), location.error)
+        return replace(location, node=ExpandedString(value, location.node.start, location.node.end, deferred=deferred))
+    if isinstance(value, dict):
+        fields = {key: resolve_field(item, lookup) for key, item in location.members().items()}
+        children = {key: replace(entry, node=fields[key].node) for key, entry in location.node.children.items()}
+        value = {key: item.value for key, item in fields.items()}
+    elif isinstance(value, list):
+        fields = [resolve_field(item, lookup) for item in location.elements()]
+        children = [replace(entry, node=item.node) for entry, item in zip(location.node.children, fields, strict=True)]
+        value = [item.value for item in fields]
+    else:
+        return location
+    return Field(location.document, replace(location.node, value=value, children=children), trail=location.trail)
 
 
 @dataclass(frozen=True)
@@ -78,14 +117,15 @@ def section_members(fields, section):
     return fields[section].members() if section in fields else {}
 
 
-def variable_references(value):
+def variable_references(location):
+    value = location.value
     if isinstance(value, str):
-        yield from VARIABLE.findall(value)
+        yield from (key for _, key, escaped in tokens(value, location.error) if key is not None and not escaped)
     elif isinstance(value, dict):
-        for item in value.values():
+        for item in location.members().values():
             yield from variable_references(item)
     elif isinstance(value, list):
-        for item in value:
+        for item in location.elements():
             yield from variable_references(item)
 
 
@@ -114,11 +154,13 @@ def pane_workspace_paths(root, name, cwd, location):
     if (reserved_windows_name(name) or name in {".", ".."} or name.endswith((" ", "."))
             or any(char in name for char in '<>:"/\\|?*')
             or "\x7f" in name):
-        raise location.error(f"invalid pane workspace folder name: {name!r}")
+        shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else repr(name)
+        raise location.error(f"invalid pane workspace folder name: {shown}")
     temp_root = root.parent / "Temp"
     workspace = temp_root / name
     if cwd != workspace:
-        raise location.error(f"pane workspace must use {workspace}")
+        shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else workspace
+        raise location.error(f"pane workspace must use {shown}")
     return temp_root, workspace, workspace / "temp"
 
 
@@ -168,14 +210,6 @@ def validate_service_url(url, location):
         raise location.error("service check URL must use HTTP and a numeric loopback address without credentials")
 
 
-def uses_pane_name(value):
-    if isinstance(value, str):
-        return "${name}" in value
-    if isinstance(value, dict):
-        return any(uses_pane_name(item) for item in value.values())
-    return isinstance(value, list) and any(uses_pane_name(item) for item in value)
-
-
 def auto_tile(ids):
     """Match the browser's default 12-column grid."""
     count = len(ids)
@@ -214,7 +248,7 @@ def serialize_layout(config, updated_raw):
     """Patch the selected layout's source and validate the complete candidate before return."""
     source = patch(config._document, updated_raw, array_identity=layout_identity)
     load_layout(config.path, config._catalog_override, root=config.catalog.root,
-                environ=config.catalog.environ, defaults=config._defaults, source=source,
+                environ=config.catalog.environ, defaults=config._defaults_document or config._defaults, source=source,
                 allow_missing_workspaces=False)
     return source
 
@@ -225,12 +259,36 @@ def rebuild_layout(config, updated_raw, *, path=None, allow_missing_workspaces=F
         raise ValueError('The template catalog cannot be changed by a runtime edit')
     source = patch(config._document, updated_raw, array_identity=layout_identity)
     return load_layout(path or config.path, config._catalog_override, root=config.catalog.root,
-                       environ=config.catalog.environ, defaults=config._defaults, source=source,
+                       environ=config.catalog.environ, defaults=config._defaults_document or config._defaults, source=source,
                        allow_missing_workspaces=allow_missing_workspaces,
                        catalog_snapshot=config.catalog if path is None else None)
 
 
-def select_catalog_entries(section, selection, stock, local):
+class Bindings:
+    def __init__(self, root, environ, variables):
+        self.root, self.environ, self.variables = root, environ, variables
+        self.values = {}
+
+    def lookup(self, key, location, name=None, stack=()):
+        if key == "name" and name is not None:
+            return name
+        if key not in {"APP", "name"} and key in self.variables:
+            if key in stack:
+                raise location.error(f"circular variable reference: {' → '.join((*stack, key))}")
+            if key not in self.values:
+                variable = self.variables[key]
+                variable.text()
+                self.values[key] = resolve_field(
+                    variable, lambda dependency, field: self.lookup(dependency, field, None, (*stack, key)),
+                ).value
+            return self.values[key]
+        return external_variable(key, self.root, self.environ, location.error)
+
+    def resolve(self, location, name=None):
+        return resolve_field(location, lambda key, field: self.lookup(key, field, name))
+
+
+def select_catalog_entries(section, selection, stock, local, bindings):
     recipe_section = section in {"pane_templates", "template_types"}
     if recipe_section and isinstance(selection.value, dict):
         names = selection.members().items()
@@ -238,7 +296,7 @@ def select_catalog_entries(section, selection, stock, local):
     else:
         if recipe_section and not isinstance(selection.value, list):
             raise selection.error("expected an array or an object")
-        names = ((item.text(allow_empty=True), item) for item in selection.elements())
+        names = ((bindings.resolve(item).text(allow_empty=True), item) for item in selection.elements())
         with_overrides = False
 
     selected = {}
@@ -255,12 +313,12 @@ def select_catalog_entries(section, selection, stock, local):
             if "template_type" in overrides:
                 raise overrides["template_type"].error("template_type cannot be overridden in extends")
             check_keys(overrides, RECIPE_FIELDS)
-            entry = ExtendedRecipe(entry.document, entry.node, overrides)
+            entry = ExtendedRecipe(entry.document, entry.node, overrides, trail=entry.trail)
         selected[name] = local.get(name, entry)
     return selected
 
 
-def resolve_catalog_extends(extends, stock_document, variables, types, recipes, services):
+def resolve_catalog_extends(extends, stock_document, variables, types, recipes, services, root, environ):
     selections = extends.members()
     for section, location in selections.items():
         if section not in CATALOG_SECTIONS:
@@ -268,17 +326,19 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
     stock_fields = Field(stock_document, stock_document.root).members()
     stock = {section: section_members(stock_fields, section) for section in CATALOG_SECTIONS}
     local = dict(zip(CATALOG_SECTIONS, (variables, types, recipes, services)))
-    selected = {section: select_catalog_entries(section, item, stock[section], local[section])
+    selectors = Bindings(root, environ, variables)
+    selected = {section: select_catalog_entries(section, item, stock[section], local[section], selectors)
                 for section, item in selections.items()}
     variables = selected.get("variables", {}) | variables
     types = selected.get("template_types", {}) | types
 
     # Walk selected entries and their dependencies without exposing additional pane templates.
-    pending_recipes = list(selected.get("pane_templates", {}).values())
+    pending_recipes = [*selected.get("pane_templates", {}).values(), *recipes.values()]
     pending_types = list(selected.get("template_types", {}))
     pending_variables = list(selected.get("variables", {}))
+    inherited_bindings = Bindings(root, environ, stock["variables"] | variables)
     for service in selected.get("services", {}).values():
-        pending_variables.extend(variable_references(service.value))
+        pending_variables.extend(variable_references(service))
 
     visited_types = set()
     while pending_recipes or pending_types:
@@ -296,9 +356,9 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
             recipe = types[name]
         for key, location in recipe.members().items():
             if key == "template_type":
-                pending_types.append(location.text())
-            elif key not in {"startupCommand", "badge", "requiresServices"}:
-                pending_variables.extend(variable_references(location.value))
+                pending_types.append(inherited_bindings.resolve(location).text())
+            if key != "startupCommand":
+                pending_variables.extend(variable_references(location))
 
     visited_variables = {"APP", "name"}
     while pending_variables:
@@ -310,7 +370,7 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
             if name not in stock["variables"]:
                 continue
             variables[name] = stock["variables"][name]
-        pending_variables.extend(variable_references(variables[name].value))
+        pending_variables.extend(variable_references(variables[name]))
 
     return variables, types, recipes | selected.get("pane_templates", {}), selected.get("services", {}) | services
 
@@ -338,65 +398,53 @@ class Catalog:
             services = section_members(fields, "services")
             self.variables, self.types, recipes, services = resolve_catalog_extends(
                 extends, stock_document or load_defaults_document(root), self.variables, self.types, recipes, services,
+                root, environ,
             )
-        self._bindings = {}
+        self.bindings = Bindings(root, environ, self.variables)
         for name, location in self.variables.items():
-            if name in {"APP", "name"} or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            if name in {"APP", "name"} or not IDENTIFIER.fullmatch(name):
                 raise location.error(f"invalid or reserved variable name {name!r}")
-            self.variable(name, location, None, ())
+            self.bindings.lookup(name, location)
         if extends is None:
             services = section_members(fields, "services")
         self._services = self.resolve_services(services)
         self._types = {name: self.inherit(location, (name,)) for name, location in self.types.items()}
         self._recipes = {name: self.inherit(location, ()) for name, location in recipes.items()}
+        previews = {}
         for name, recipe in self._recipes.items():
             require(recipe, "executable", recipes[name])
-            self.check_recipe(recipe)
+            previews[name] = self.resolved_recipe(recipe, DEFER_PANE_NAME)
         for recipe in self._types.values():
-            self.check_recipe(recipe)
+            self.resolved_recipe(recipe, DEFER_PANE_NAME)
         self.templates = {name: {key: location.value for key, location in recipe.items()}
                           for name, recipe in self._recipes.items()}
         self.metadata = [{"id": name, "label": recipe.get("label", name), "icon": recipe.get("icon"),
                           **({"badge": recipe["badge"]} if "badge" in recipe else {}),
                           "kind": recipe.get("kind", "shell" if recipe.get("role") == "shell" else "pane"),
                           "autoStart": recipe.get("autoStart", True),
-                          "usesPaneName": any(uses_pane_name(value) for key, value in recipe.items()
-                                              if key not in {"badge", "startupCommand"}),
+                          "usesPaneName": any("name" in variable_references(location)
+                                              for key, location in self._recipes[name].items()
+                                              if key != "startupCommand"),
                           "configurable": recipe.get("configurable", False), "other": recipe.get("other", False)}
-                         for name, recipe in self.templates.items()]
+                         for name, fields in previews.items()
+                         for recipe in [{key: location.value for key, location in fields.items()}]]
 
-    def variable(self, key, location, name, stack):
-        if key == "APP":
-            return str(self.root)
-        if key == "name":
-            if name is None:
-                raise location.error("${name} is only available in a pane recipe")
-            return name
-        if key in stack:
-            raise location.error(f"circular variable reference: {' → '.join((*stack, key))}")
-        if key in self.variables:
-            if key not in self._bindings:
-                variable = self.variables[key]
-                self._bindings[key] = self.expand(variable.text(), variable, None, (*stack, key))
-            return self._bindings[key]
-        env_key = key.upper() if os.name == "nt" else key
-        if env_key not in self.environ:
-            raise location.error(f"unknown variable {key!r}")
-        return self.environ[env_key]
-
-    def expand(self, text, location, name, stack=()):
-        if "${" in VARIABLE.sub("", text):
-            raise location.error("invalid variable syntax")
-        return VARIABLE.sub(lambda match: self.variable(match[1], location, name, stack), text)
+    def resolved_recipe(self, recipe, name):
+        # This field is shell source. Its syntax belongs to the selected shell.
+        fields = {key: location if key == "startupCommand" else self.bindings.resolve(location, name)
+                  for key, location in recipe.items()}
+        self.check_recipe(fields)
+        return fields
 
     def inherit(self, location, stack):
         fields = location.members()
         parent = fields.pop("template_type", None)
         if parent is None:
             return fields
+        parent = self.bindings.resolve(parent)
         name = parent.text()
         if name not in self.types:
-            raise parent.error(f"unknown template type {name!r}")
+            raise parent.error(f"unknown template type {parent.describe(repr(name))}")
         if name in stack:
             raise parent.error(f"circular template type: {' → '.join((*stack, name))}")
         return self.inherit(self.types[name], (*stack, name)) | fields
@@ -406,7 +454,7 @@ class Catalog:
         for name, service in entries.items():
             if not ID.fullmatch(name):
                 raise service.error(f"invalid service name {name!r}")
-            fields = service.members()
+            fields = self.bindings.resolve(service).members()
             check_keys(fields, {"check", "timeoutSeconds", "intervalSeconds"})
             check_location = require(fields, "check", service)
             check = check_location.members()
@@ -415,7 +463,7 @@ class Catalog:
             if check_type.value != "httpJson":
                 raise check_type.error("service check type must be 'httpJson'")
             url_location = require(check, "url", check_location)
-            url = self.expand(url_location.text(), url_location, None)
+            url = url_location.text()
             validate_service_url(url, url_location)
             expect = require(check, "expect", check_location)
             if not expect.members():
@@ -442,48 +490,49 @@ class Catalog:
         for key, location in fields.items():
             if key in BOOLEANS and type(location.value) is not bool:
                 raise location.error(f"{key} must be a boolean")
-            if key == "kind" and location.value not in ("shell", "pane"):
+            if key == "kind" and not location.deferred and location.value not in ("shell", "pane"):
                 raise location.error("kind must be 'shell' or 'pane'")
             if key == "readyTimeout" and (type(location.value) is not int or location.value < 1):
                 raise location.error("readyTimeout must be a positive number of seconds")
             if key in TEXT:
                 command = key == "startupCommand"
-                text = location.text(allow_empty=command, multiline=command)
-                if not command:
-                    self.expand(text, location, "name")
+                location.text(allow_empty=command, multiline=command)
             elif key in {"args", "pathPrepend", "readyAfter", "requires"}:
                 entries = [location] if key == "readyAfter" and isinstance(location.value, str) else location.elements()
                 for entry in entries:
-                    self.expand(entry.text(allow_empty=key == "args", multiline=key == "args"), entry, "name")
+                    entry.text(allow_empty=key == "args", multiline=key == "args")
             elif key == "requiresServices":
                 for entry in location.elements():
                     name = entry.text()
-                    if name not in self._services:
-                        raise entry.error(f"unknown service {name!r}")
+                    if not entry.deferred and name not in self._services:
+                        raise entry.error(f"unknown service {entry.describe(repr(name))}")
             elif key == "env":
                 for name, entry in location.members().items():
                     if not name or "=" in name or "\0" in name:
                         raise entry.error("invalid environment variable name")
-                    self.expand(entry.text(allow_empty=True, multiline=True), entry, "name")
+                    entry.text(allow_empty=True, multiline=True)
             elif key == "executable":
-                self.executable_candidates(location, "name")
+                self.executable_candidates(location)
             elif key == "instructions":
                 instruction = location.members()
                 check_keys(instruction, {"master", "destination"})
                 master = require(instruction, "master", location)
                 name = master.text()
-                if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*\.md", name)
-                        or name.casefold() == "rules.md" or reserved_windows_name(name)):
+                if (not master.deferred and (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*\.md", name)
+                        or name.casefold() == "rules.md" or reserved_windows_name(name))):
                     raise master.error("instruction master must be a role Markdown basename beside the catalog")
                 destination = require(instruction, "destination", location)
-                if destination.text() not in {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}:
+                if destination.text() not in {"AGENTS.md", "CLAUDE.md", "GEMINI.md"} and not destination.deferred:
                     raise destination.error("instruction destination must be AGENTS.md, CLAUDE.md or GEMINI.md")
             elif key == "badge":
                 badge = location.members()
                 check_keys(badge, {"colors", "fillPath", "strokePath", "iconFile"})
                 colors = require(badge, "colors", location).elements()
-                if not 1 <= len(colors) <= 2 or any(not re.fullmatch(r"#[0-9a-fA-F]{6}", color.text()) for color in colors):
+                if not 1 <= len(colors) <= 2:
                     raise location.error("badge colors must contain one or two six-digit hex colors")
+                for color in colors:
+                    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color.text()) and not color.deferred:
+                        raise color.error("badge colors must contain one or two six-digit hex colors")
                 inline_paths = badge.keys() & {"fillPath", "strokePath"}
                 if "iconFile" in badge:
                     icon = badge["iconFile"]
@@ -497,6 +546,8 @@ class Catalog:
 
     def check_badge_icon_file(self, location):
         value = location.text()
+        if location.deferred:
+            return
         if not BADGE_ICON_FILE.fullmatch(value):
             raise location.error("badge iconFile must use assets/badges/<name>.svg")
         try:
@@ -507,16 +558,22 @@ class Catalog:
         if not resolved.is_relative_to(static / "assets" / "badges"):
             raise location.error("badge iconFile resolves outside static/assets/badges")
 
-    def executable_candidates(self, location, name):
+    def executable_candidates(self, location):
         value = location.value
         if isinstance(value, str):
-            return [self.expand(location.text(), location, name)]
+            return [location.text()]
         fields = location.members()
         check_keys(fields, {"findOnPath"})
         candidates = require(fields, "findOnPath", location).elements()
         if not candidates:
             raise location.error("findOnPath needs at least one executable")
-        return [self.expand(item.text(), item, name) for item in candidates]
+        return [item.text() for item in candidates]
+
+    def instruction_fields(self, pane):
+        recipe = self._recipes[pane["template"]]
+        if "instructions" not in recipe:
+            return None
+        return self.bindings.resolve(recipe["instructions"], pane["title"]).members()
 
     def resolve(self, template, name, *, overrides=None, pane_id=None):
         """Resolve a catalog recipe for Add Pane. No process is launched."""
@@ -527,7 +584,7 @@ class Catalog:
 
     def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None):
         if not isinstance(template, str) or template not in self._recipes:
-            raise location.error(f"unknown pane template {template!r} in catalog {self.path}. "
+            raise location.error(f"unknown pane template {location.describe(repr(template))} in catalog. "
                                  "Check the template name or select a catalog with 'template_file'.")
         if (not isinstance(name, str) or not name.strip() or any(ord(char) < 32 for char in name)):
             raise location.error("pane name must be nonempty text without control characters")
@@ -537,15 +594,12 @@ class Catalog:
         for key in ("paneWorkspace", "instructions"):
             if key in overrides:
                 raise overrides[key].error(f"{key} can only be set in a catalog recipe")
-        self.check_recipe(overrides)
-        recipe = self._recipes[template] | overrides
+        recipe = self.resolved_recipe(self._recipes[template] | overrides, name)
 
         def value(key, default):
             item = recipe.get(key)
             if item is None:
                 return default
-            if key != "startupCommand" and isinstance(item.value, str):
-                return self.expand(item.value, item, name)
             return item.value
 
         def items(key):
@@ -553,7 +607,7 @@ class Catalog:
             if item is None:
                 return []
             entries = [item] if isinstance(item.value, str) else item.elements()
-            return [self.expand(entry.value, entry, name) for entry in entries]
+            return [entry.value for entry in entries]
 
         base = self.path.parent
         cwd_location = recipe.get("cwd", location)
@@ -572,19 +626,19 @@ class Catalog:
         else:
             cwd = resolve_path(raw_cwd, base)
             if not cwd.is_dir():
-                raise cwd_location.error(f"working directory does not exist: {cwd}")
+                raise cwd_location.error(f"working directory does not exist: {cwd_location.describe(cwd)}")
         if "requires" in recipe:
             for item in recipe["requires"].elements():
-                required_path = resolve_path(self.expand(item.value, item, name), base)
+                required_path = resolve_path(item.value, base)
                 if not required_path.exists():
-                    raise item.error(f"required path does not exist: {required_path}")
+                    raise item.error(f"required path does not exist: {item.describe(required_path)}")
         path_prepend = [str(resolve_path(entry, base)) for entry in items("pathPrepend")]
         env_fields = recipe["env"].members() if "env" in recipe else {}
-        env = {key: self.expand(item.value, item, name) for key, item in env_fields.items()}
+        env = {key: item.value for key, item in env_fields.items()}
         env_path = next((value for key, value in env.items() if key.upper() == "PATH"), self.environ.get("PATH", ""))
         search = os.pathsep.join([*path_prepend, *env_path.split(os.pathsep)])
         executable_field = recipe["executable"]
-        candidates = self.executable_candidates(executable_field, name)
+        candidates = self.executable_candidates(executable_field)
         executable = None
         for candidate in candidates:
             if Path(candidate).is_absolute() or "/" in candidate or "\\" in candidate:
@@ -596,7 +650,10 @@ class Catalog:
                 executable = str(Path(match).resolve())
                 break
         if executable is None:
-            raise executable_field.error(f"executable not found: {', '.join(candidates)}")
+            locations = ([executable_field] if isinstance(executable_field.value, str)
+                         else executable_field.at("findOnPath").elements())
+            raise executable_field.error("executable not found: " + ", ".join(
+                item.describe(candidate) for item, candidate in zip(locations, candidates, strict=True)))
         kind = value("kind", "shell" if value("role", "custom") == "shell" else "pane")
         pane = {"id": pane_id, "title": name, "template": template, "kind": kind,
                 "role": value("role", "shell" if kind == "shell" else "custom"),
@@ -629,19 +686,24 @@ class LayoutConfig:
     panes: list
     workspaces: list
     settings: dict
+    settings_defaults: dict
     catalog: Catalog
     _document: Document = field(repr=False)
     _defaults: dict = field(repr=False)
+    _defaults_document: Document | None = field(repr=False)
     _catalog_override: Path | None = field(repr=False)
+    catalog_selector: str | None = field(repr=False)
+    pane_sources: dict = field(repr=False)
 
 
-def pane_entries(location):
+def pane_entries(location, bindings):
     if isinstance(location.value, str):
+        location = bindings.resolve(location)
         name = location.text()
         return name, [location], None, {}, location
     fields = location.members()
     check_keys(fields, RECIPE_FIELDS | {"id", "name", "names", "template"})
-    template = require(fields, "template", location)
+    template = bindings.resolve(require(fields, "template", location))
     entry_id = fields.pop("id", None)
     single, group = fields.pop("name", None), fields.pop("names", None)
     if (single is None) == (group is None) or (group is not None and entry_id is not None):
@@ -650,7 +712,8 @@ def pane_entries(location):
     if not names:
         raise group.error("names needs at least one pane name")
     fields.pop("template")
-    return template.text(), names, validate_id(entry_id) if entry_id else None, fields, template
+    return (template.text(), [bindings.resolve(member) for member in names],
+            validate_id(bindings.resolve(entry_id)) if entry_id else None, fields, template)
 
 
 def workspace_geometry(fields, pane_ids):
@@ -688,41 +751,46 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
     panes, workspaces = [], []
     pane_names, pane_ids, space_names, space_ids = set(), set(), set(), set()
     locations = {}
+    sources = {}
     for workspace in location.elements():
         fields = workspace.members()
         check_keys(fields, {"id", "workspace", "panes", "layout", "maximized", *WORKSPACE_LAYOUT_OPTIONS})
         options = {}
         for key in WORKSPACE_LAYOUT_OPTIONS:
             if key in fields:
-                value = fields[key].value
+                option = catalog.bindings.resolve(fields[key])
+                value = option.value
                 if error := workspace_layout_option_error(key, value):
-                    raise fields[key].error(error)
+                    raise option.document.error(error, option.node.start)
                 options[key] = value
-        title = require(fields, "workspace", workspace)
+        title = catalog.bindings.resolve(require(fields, "workspace", workspace))
         name = title.text()
-        space_id = validate_id(fields["id"]) if "id" in fields else make_id(name, "workspace")
+        space_id = validate_id(catalog.bindings.resolve(fields["id"])) if "id" in fields else make_id(name, "workspace")
         if name.casefold() in space_names or space_id.casefold() in space_ids:
-            raise title.error(f"duplicate workspace name or ID: {name!r}")
+            raise title.error(f"duplicate workspace name or ID: {title.describe(repr(name))}")
         space_names.add(name.casefold())
         space_ids.add(space_id.casefold())
         ordered = []
         for entry in require(fields, "panes", workspace).elements():
-            template, names, explicit_id, overrides, reference = pane_entries(entry)
-            for member in names:
+            template, names, explicit_id, overrides, reference = pane_entries(entry, catalog.bindings)
+            for index, member in enumerate(names):
                 title = member.text()
                 pane_id = explicit_id or make_id(title, "pane")
                 if title.casefold() in pane_names or pane_id.casefold() in pane_ids:
-                    raise member.error(f"duplicate pane name or ID: {title!r}")
+                    raise member.error(f"duplicate pane name or ID: {member.describe(repr(title))}")
                 if len(panes) >= 32:
                     raise member.error("a layout can contain at most 32 panes")
                 pane = catalog._resolve(template, title, overrides, pane_id, reference, workspace_setup)
                 pane_names.add(title.casefold())
                 pane_ids.add(pane_id.casefold())
                 locations[pane_id] = overrides.get("readyAfter", catalog._recipes[template].get("readyAfter", entry))
+                sources[pane_id] = (entry.value, index)
                 ordered.append(pane_id)
                 panes.append(pane)
+        if "layout" in fields:
+            fields["layout"] = catalog.bindings.resolve(fields["layout"])
         layout = workspace_geometry(fields, ordered)
-        maximized = fields["maximized"].value if "maximized" in fields else None
+        maximized = catalog.bindings.resolve(fields["maximized"]).value if "maximized" in fields else None
         if maximized is not None and maximized not in ordered:
             raise fields["maximized"].error("maximized must reference a pane ID in this workspace")
         workspaces.append({"id": space_id, "name": name, "layout": layout, "maximized": maximized, **options})
@@ -750,7 +818,7 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
     done = set()
     for pane_id in pane_by_id:
         visit(pane_id, set(), done)
-    return panes, workspaces
+    return panes, workspaces, sources
 
 
 def layout_profile(path, fields, location):
@@ -765,15 +833,32 @@ def load_layout_identity(path):
     path = Path(path).resolve()
     document = Document(path)
     location = Field(document, document.root)
-    return path, layout_profile(path, location.members(), location)
+    fields = location.members()
+    profile = fields.get("profile")
+    if profile is not None and isinstance(profile.value, str) and "${" in profile.value:
+        root = app_root()
+        environ = environment()
+        catalog = load_selected_catalog(fields, location, None, root, environ, None)
+        fields["profile"] = catalog.bindings.resolve(profile)
+    return path, layout_profile(path, fields, location)
+
+
+def catalog_selector(fields, root, environ):
+    selector = fields.get("template_file")
+    return Bindings(root, environ, {}).resolve(selector) if selector is not None else None
 
 
 def load_selected_catalog(fields, location, override, root, environ, defaults_document):
-    selector = fields.get("template_file")
+    selector = catalog_selector(fields, root, environ)
     if selector is None and override is None:
         document = defaults_document or load_defaults_document(root)
         return Catalog(document.path, root, environ, defaults_document=document)
-    path = override or layout_catalog_path(root, location.document.path, selector.text())
+    try:
+        path = override or layout_catalog_path(root, location.document.path, selector.text())
+    except (OSError, RuntimeError, ValueError):
+        if selector is not None and isinstance(selector.node, ExpandedString):
+            raise selector.error("cannot resolve expanded template_file") from None
+        raise
     if path == shared_defaults_path(root):
         document = defaults_document or load_defaults_document(root)
         return Catalog(document.path, root, environ, defaults_document=document)
@@ -782,6 +867,8 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
     except LayoutConfigError as exc:
         field_name = "'template_file' field" if selector is not None else "catalog override"
         if isinstance(exc.__cause__, (OSError, UnicodeError)):
+            if selector is not None and isinstance(selector.node, ExpandedString):
+                raise selector.error("cannot read template catalog from expanded 'template_file' field") from None
             raise (selector or location).error(f"cannot read template catalog {path} from {field_name}:\n"
                                                f"{exc.message}") from exc
         if selector is None:
@@ -796,9 +883,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
     path = Path(layout_path).resolve()
-    environ = dict(os.environ if environ is None else environ)
-    if os.name == "nt":
-        environ = {key.upper(): value for key, value in environ.items()}
+    environ = environment(environ)
     document = Document(path, source)
     location = Field(document, document.root)
     fields = location.members()
@@ -807,7 +892,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         "keep_running_without_browser", "startup_cmd",
     })
     override = resolve_catalog_path(root, Path(catalog_path)) if catalog_path is not None else None
-    defaults_document = load_defaults_document(root) if defaults is None else None
+    defaults_document = load_defaults_document(root) if defaults is None else defaults if isinstance(defaults, Document) else None
     if defaults_document is not None:
         defaults = defaults_document.root.value
     catalog = catalog_snapshot
@@ -815,6 +900,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         catalog = load_selected_catalog(fields, location, override, root, environ, defaults_document)
     if not isinstance(defaults, dict):
         raise location.error("expected configuration defaults to be an object")
+    selector = catalog_selector(fields, root, environ)
+    fields = {key: catalog.bindings.resolve(item) if key not in {"template_file", "workspaces"} else item
+              for key, item in fields.items()}
     profile = layout_profile(path, fields, location)
     port = None
     if "port" in fields:
@@ -838,14 +926,21 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if allow_missing_workspaces is None:
         allow_missing_workspaces = bool(startup_cmd)
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
-    panes, workspaces = resolve_workspaces(require(fields, "workspaces", location), catalog, workspace_setup)
+    panes, workspaces, pane_sources = resolve_workspaces(require(fields, "workspaces", location), catalog, workspace_setup)
     active = fields["activeWorkspace"].value if "activeWorkspace" in fields else workspaces[0]["id"]
     if not any(active == workspace["id"] for workspace in workspaces):
         raise fields.get("activeWorkspace", location).error("activeWorkspace must reference a workspace ID")
     raw_settings = fields["settings"].members() if "settings" in fields else {}
     for reserved in {"version", "workspaces", "activeWorkspaceId"} & raw_settings.keys():
         raise raw_settings[reserved].error(f"settings cannot override derived field {reserved!r}")
-    settings = defaults.get("settings", {}) | {key: item.value for key, item in raw_settings.items()}
+    default_settings = defaults.get("settings", {})
+    if default_settings:
+        stock = defaults_document or Document(path, json.dumps({"settings": default_settings}))
+        stock_fields = Field(stock, stock.root).at("settings")
+        default_bindings = (Bindings(root, environ, section_members(Field(stock, stock.root).members(), "variables"))
+                            if defaults_document is not None else catalog.bindings)
+        default_settings = default_bindings.resolve(stock_fields).value
+    settings = default_settings | {key: item.value for key, item in raw_settings.items()}
     settings.setdefault("saveLayoutOnEdit", True)
     if type(settings["saveLayoutOnEdit"]) is not bool:
         raise raw_settings.get("saveLayoutOnEdit", location).error("saveLayoutOnEdit must be a boolean")
@@ -855,4 +950,5 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
             for path in paths:
                 check_workspace_directory(path, cwd_location, create=True)
     return LayoutConfig(path, document.source, document.root.value, profile, port, data_dir, keep_running,
-                        startup_cmd, panes, workspaces, settings, catalog, document, defaults, override)
+                        startup_cmd, panes, workspaces, settings, default_settings, catalog, document, defaults, defaults_document,
+                        override, selector.text() if selector is not None else None, pane_sources)
