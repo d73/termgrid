@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -361,18 +362,32 @@ class PaneInstructionTests(unittest.TestCase):
             {"template": "codex", "name": "First"},
             {"template": "workspace-only", "name": "Second"},
         ])
-        blocker = self.scratch / "Second"
-        blocker.parent.mkdir(parents=True)
-        blocker.write_bytes(b"Operator file")
-        before = {path: path.stat().st_mtime_ns for path in self.temp.rglob("*")}
+
+        def snapshot(root):
+            return {
+                path.relative_to(root): (path.stat().st_mtime_ns, path.read_bytes() if path.is_file() else None)
+                for path in root.rglob("*")
+            }
 
         for mode in ("check", "sync"):
             with self.subTest(mode=mode):
-                status, output = self.command(mode)
+                fixture = self.parent / mode
+                app = fixture / self.root.name
+                shutil.copytree(self.root, app)
+                blocker = fixture / "Temp" / "Scratch" / "Second"
+                blocker.parent.mkdir(parents=True)
+                blocker.write_bytes(b"Operator file")
+                before = snapshot(fixture)
+
+                with (patch.object(launch_entry, "app_root", return_value=app),
+                      patch.object(self, "layout", app / self.layout.name)):
+                    status, output = self.command(mode)
+
                 self.assertEqual(1, status, output)
-                self.assertEqual(before, {path: path.stat().st_mtime_ns for path in self.temp.rglob("*")})
-                self.assertFalse((self.temp / "First").exists())
-                self.assertFalse((self.temp / "Second").exists())
+                self.assertIn("".join(str(blocker).split()), "".join(output.split()))
+                self.assertEqual(before, snapshot(fixture))
+                self.assertFalse((fixture / "Temp" / "First").exists())
+                self.assertFalse((fixture / "Temp" / "Second").exists())
                 self.assertEqual(b"Operator file", blocker.read_bytes())
 
     def test_rejects_scratch_file_and_mixed_case_pane_name_before_writing(self):
