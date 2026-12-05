@@ -13,9 +13,9 @@ class LayoutConflict(ValueError):
 
 
 class LayoutRuntime:
-    def __init__(self, path, root):
+    def __init__(self, path, root, *, allow_missing_workspaces=False):
         self.root = root
-        self.config = load_layout(path, root=self.root)
+        self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)
         self.path = self.config.path
         self.disk_config = self.config
         self.layout_bytes = self.config.source.encode('utf-8')
