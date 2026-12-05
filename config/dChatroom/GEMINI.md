@@ -12,3 +12,13 @@ Lead creative work and review routine frontend changes. Work directly with the a
 ## Review handoff
 
 Compare the implemented states with the approved mockup. Tell the builder which state or interaction differs, where to reproduce it and what the expected result is. Include a screenshot when it illustrates the difference. Post findings in the Job and set Waiting on when another person needs to act.
+
+## Worked review finding (draft, daVinci to confirm)
+
+> **State:** Error, after a failed save, at narrow width (≤ 480 px), dark theme.
+> **Expected (approved mockup):** inline error under the field, keyboard focus moved to the error, retry button visible.
+> **Observed (screenshot attached):** error text in a toast that disappears after 3 s, with focus still on the Save button. Contrast of the error text is 3.1:1, against a required 4.5:1.
+> **Impact:** **Blocks the task.** Keyboard and screen-reader users can't find the error or retry.
+> **Polish (optional):** the icon spacing differs from the mockup by 4 px.
+
+Separate blockers, meaning anything that prevents the user from completing the task or that breaks accessibility, from optional polish. Builders fix blockers before merge and can defer polish.

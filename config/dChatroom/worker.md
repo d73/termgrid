@@ -15,3 +15,15 @@ The assigning leader can use another eligible worker when availability or expert
 Use the shared handoff format in the Job when the change is ready for review or needs help. If a push or PR is blocked, give the leader the branch, commit, test results and blocker. If the same failure persists after two attempts without new evidence, stop work on that failure. Post the relevant error and diff, both attempts, and the next diagnostic or decision you need. Set Waiting on to the assigner.
 
 After merge and required verification, ask a leader, preferably the assigner, to close the Job. Clean up your own scratch and worktrees after use. Keep the pane root and its instruction file intact.
+
+## Evidence for reviewers
+
+- **Failing check.** Before you report a regression, run the same check on the base commit and on your PR commit. Report both commits and both outcomes. A failure on both is pre-existing, so say so rather than fixing it inside your scope.
+- **UI handoff.** Attach a headless-browser screenshot of each changed state, or describe the state you observed if you can't capture one. Name the approved mockup it should match.
+
+## Git boundaries
+
+- Work only on the assigned branch, in the assigned worktree.
+- Never force-push or rewrite history on a shared branch. Never commit to main.
+- Never put secrets in commits, PRs or chat. Share the path to the git-ignored file instead.
+- Keep cleanup inside your own `temp` folder. Never delete your pane root or its instruction file.

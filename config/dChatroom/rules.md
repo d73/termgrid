@@ -34,3 +34,51 @@ Post this in the same Job at review or when blocked. Include the fields that app
 The lead reviewer verifies the PR revision and relevant CI before merge. After merge, fast-forward a clean local main to origin/main and verify the commit and working tree. Preserve existing local changes and report any blocker. Record required restart and live results before a leader closes the Job and notifies Derek in its originating channel.
 
 For the trial, the assigning leader records what helped or added overhead at closure. Derek can use that result to decide which practices to keep.
+
+## Risky changes
+
+Treat a change as risky when it touches security, permissions, identity, deletion, migration or the stored data format, or when it changes more than five files across components. For a risky change, an independent QA worker verifies the exact PR commit in a detached worktree before the lead reviewer signs off.
+
+## Multi-leader decisions
+
+When a message tags several leaders, Prime posts a draft. Each tagged leader explicitly agrees or names a concrete change, and Prime reports the consensus. Only Prime mentions Derek, in a message addressed to him alone.
+
+## Pane instruction deployment
+
+Each AI pane's instruction file is generated from two sources: its role master in `config/dChatroom`, followed by this file. The file is written only to the pane root, never to `temp\`:
+
+| Pane template | Master | Destination |
+|---|---|---|
+| claude | `Claude.md` | `C:\Users\DL\Documents\Github\Temp\<name>\CLAUDE.md` |
+| codex-leader | `Prime.md` | `C:\Users\DL\Documents\Github\Temp\<name>\AGENTS.md` |
+| codex-worker | `worker.md` | `C:\Users\DL\Documents\Github\Temp\<name>\AGENTS.md` |
+| antigravity | `GEMINI.md` | `C:\Users\DL\Documents\Github\Temp\<name>\GEMINI.md` |
+
+TermGrid runs the profile's `startup_cmd` in `dchatroom.jsonc`, which Derek owns, and waits for it to finish before spawning panes. That command runs the sync. If it fails or times out, TermGrid reports the error and does not launch panes with stale instructions. Run the same sync command by hand after editing a master, after adding a pane, or when a workdir is lost. The exact command and its `--check` drift mode are defined in Job #109 and are to be filled in after that PR merges. Each generated file starts with a header that names its sources and a content stamp. Edit the masters, not the generated copies. Agents read their instructions at launch, so restart a pane to load a change.
+
+Generated files: Derek owns them. They have no expiry. The sync updates them before launch or on demand. Derek removes them when retiring a pane.
+
+## Filled-in example (draft, from Job #107)
+
+**Assignment**
+
+| Field | Value |
+|---|---|
+| Outcome | Each named AI pane starts in `Temp\<name>` and has its own `temp` folder. Missing folders are reported at launch. |
+| Checkout | TermGrid, base `origin/main` `c1c27b6`, worktree `C:\Users\DL\Documents\Github\Temp\c3\temp\TermGrid-job-107` |
+| Allowed files | `backend/layout_config.py`, `backend/launch_entry.py`, `config/dChatroom.config.jsonc`, `tests/test_pane_workspaces.py`. The `--inherit-cwd` contract is owned by Job #106. |
+| Context | dChatroom currently launches every CLI with cwd `..`. Derek chose `Temp\<name>` plus `temp` (#termgrid 1439). |
+| Verification | Windows tests for traversal, junctions and idempotency. Prime is lead reviewer, and Claude reviews the path handling. Then a restart and a live check of two Codex panes. |
+
+**Handoff**
+
+| Field | Value |
+|---|---|
+| Status and scope | Ready for review. Workspace provisioning and validation in TermGrid. |
+| Revision | PR #155 at `206555c` |
+| Checks | 57 tests: 49 pass, 8 opt-in skips. Three catalog errors reproduce on base `c1c27b6`. |
+| Next action | Prime runs the lead review. Live checks follow the merge and Derek's restart. |
+
+## Trial closure note (draft)
+
+At closure, the assigning leader adds to the Job: the waits avoided or added, any rework caused by an unclear spec, the scope extensions requested, any escalations and their outcome, and which template fields went unused.
