@@ -28,8 +28,8 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.temp = self.parent / "Temp"
         self.layout = self.root / "dchatroom.jsonc"
         shutil.copyfile(ROOT / "dchatroom.jsonc", self.layout)
-        for name in ("default.jsonc", "dChatroom.config.jsonc"):
-            shutil.copyfile(ROOT / "config" / name, config / name)
+        shutil.copyfile(ROOT / "config" / "default.jsonc", config / "default.jsonc")
+        shutil.copytree(ROOT / "config" / "dChatroom", config / "dChatroom")
         self.dchatroom = self.parent / "dChatroom"
         for required in (".venv/Scripts/python.exe", "wrapper.py",
                          "dchatroom/wrappers/wrapper_pty.py", "dchatroom/common/pty_bridge.py",
