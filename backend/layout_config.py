@@ -357,7 +357,8 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
         for key, location in recipe.members().items():
             if key == "template_type":
                 pending_types.append(inherited_bindings.resolve(location).text())
-            pending_variables.extend(variable_references(location))
+            if key != "startupCommand":
+                pending_variables.extend(variable_references(location))
 
     visited_variables = {"APP", "name"}
     while pending_variables:
@@ -422,13 +423,16 @@ class Catalog:
                           "kind": recipe.get("kind", "shell" if recipe.get("role") == "shell" else "pane"),
                           "autoStart": recipe.get("autoStart", True),
                           "usesPaneName": any("name" in variable_references(location)
-                                              for location in self._recipes[name].values()),
+                                              for key, location in self._recipes[name].items()
+                                              if key != "startupCommand"),
                           "configurable": recipe.get("configurable", False), "other": recipe.get("other", False)}
                          for name, fields in previews.items()
                          for recipe in [{key: location.value for key, location in fields.items()}]]
 
     def resolved_recipe(self, recipe, name):
-        fields = {key: self.bindings.resolve(location, name) for key, location in recipe.items()}
+        # This field is shell source. Its syntax belongs to the selected shell.
+        fields = {key: location if key == "startupCommand" else self.bindings.resolve(location, name)
+                  for key, location in recipe.items()}
         self.check_recipe(fields)
         return fields
 
@@ -440,7 +444,7 @@ class Catalog:
         parent = self.bindings.resolve(parent)
         name = parent.text()
         if name not in self.types:
-            raise parent.error(f"unknown template type {parent.describe(name)}")
+            raise parent.error(f"unknown template type {parent.describe(repr(name))}")
         if name in stack:
             raise parent.error(f"circular template type: {' → '.join((*stack, name))}")
         return self.inherit(self.types[name], (*stack, name)) | fields

@@ -88,6 +88,33 @@ class StartupHookTests(unittest.TestCase):
         self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--prepare-workspaces"]))
         self.assertTrue(self.workspace.is_dir())
 
+    def test_expanded_hook_keeps_argument_boundaries_and_rejects_pane_scope(self):
+        self.enterContext(patch.dict(os.environ, {
+            "TG_TEST_HOOK_PY": sys.executable,
+            "TG_TEST_HOOK_ARG": "one argument & literal",
+        }))
+        receipt = self.root / "hook-argv.json"
+        self.configure(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            f"Path({str(receipt)!r}).write_text(json.dumps(sys.argv[1:]), encoding='utf-8')\n",
+            ["${TG_TEST_HOOK_PY}", "${APP}/fixture command.py", "${TG_TEST_HOOK_ARG}", "$${name}"],
+        )
+        source = self.layout.read_bytes()
+        self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--validate"]))
+        self.assertFalse(receipt.exists())
+        layout = load_layout(self.layout, root=self.root)
+        layout.data_dir.mkdir(parents=True, exist_ok=True)
+        startup_hook.run_startup_hook(layout, self.root)
+        self.assertEqual(["one argument & literal", "${name}"], json.loads(receipt.read_bytes()))
+        self.assertEqual(source, self.layout.read_bytes())
+
+        invalid = layout.raw | {"startup_cmd": ["${name}"]}
+        self.layout.write_text(json.dumps(invalid), encoding="utf-8")
+        with redirect_stderr(StringIO()) as errors:
+            self.assertEqual(1, launch_entry.main(["--config", str(self.layout), "--validate"]))
+        self.assertIn("startup_cmd.0", errors.getvalue())
+
     def test_failure_timeout_and_unprovisioned_workspace_stop_before_service(self):
         cases = (
             ("import sys; print('sync diagnostic', file=sys.stderr); sys.exit(7)", 10,
