@@ -1,5 +1,6 @@
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import unittest
@@ -11,7 +12,10 @@ from unittest.mock import patch
 from backend import launch_entry, path_migration
 from backend.instance import Profile
 from backend.path_migration import migrate_logs
-from backend.paths import layouts_dir, logs_dir, runtime_log_path, select_layout
+from backend.paths import (
+    layouts_dir, logs_dir, personal_default_layout, profile_data_dir, runtime_log_path,
+    select_layout, shipped_default_layout,
+)
 from tests._test_paths import ROOT, TEMP
 
 
@@ -19,7 +23,7 @@ class PathMigrationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
 
-    def test_validation_leaves_legacy_layout_in_place_and_start_moves_its_bytes(self):
+    def test_validation_and_start_keep_legacy_only_layout_at_its_original_path(self):
         old = self.root / "derek.jsonc"
         destination = layouts_dir(self.root) / old.name
         catalog = self.root / "config" / "legacy.jsonc"
@@ -39,11 +43,11 @@ class PathMigrationTests(unittest.TestCase):
             self.assertEqual(0, launch_entry.main(args))
 
         layout = launch.call_args.args[0]
-        self.assertEqual(destination, layout.path)
+        self.assertEqual(old, layout.path)
         self.assertEqual(catalog, layout.catalog.path)
-        self.assertEqual(payload, destination.read_bytes())
-        self.assertFalse(old.exists())
-        self.assertIn(f"Moved {old} to {destination}", (logs_dir(self.root) / "launcher.log").read_text())
+        self.assertEqual(payload, old.read_bytes())
+        self.assertFalse(destination.exists())
+        self.assertFalse((self.root / "data").exists())
 
     def test_exists_and_absent_layout_cases(self):
         old = self.root / "default.jsonc"
@@ -53,13 +57,154 @@ class PathMigrationTests(unittest.TestCase):
         destination.parent.mkdir(parents=True)
         old.write_text("old")
         destination.write_text("current")
-        self.assertEqual(destination, select_layout(self.root, old, migrate=True))
+        with self.assertRaisesRegex(ValueError, "Conflicting layout paths") as error:
+            select_layout(self.root, old, migrate=True)
+        self.assertIn(str(old), str(error.exception))
+        self.assertIn(str(destination), str(error.exception))
         self.assertEqual("old", old.read_text())
         self.assertEqual("current", destination.read_text())
-        log = (logs_dir(self.root) / "launcher.log").read_text()
-        self.assertIn(f"Kept both {old} and {destination}", log)
 
-    def test_only_shipped_layout_controls_match_an_old_instance(self):
+    def test_default_precedence_and_explicit_selection(self):
+        shipped = shipped_default_layout(self.root)
+        personal = personal_default_layout(self.root)
+        self.assertEqual(layouts_dir(self.root) / "default.jsonc", shipped)
+        self.assertEqual(layouts_dir(self.root) / "default.local.jsonc", personal)
+        shipped.parent.mkdir(parents=True)
+        shipped.touch()
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(shipped, select_layout(self.root))
+            personal.touch()
+            self.assertEqual(personal, select_layout(self.root))
+            self.assertEqual(shipped, select_layout(self.root, "default.jsonc"))
+            self.assertEqual(shipped, select_layout(self.root, shipped))
+            self.assertEqual(personal, select_layout(self.root, personal))
+            with patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(shipped)}):
+                self.assertEqual(shipped, select_layout(self.root))
+        self.assertFalse((self.root / "data").exists())
+
+    def test_dchatroom_alias_stays_under_root_and_preserves_external_selection(self):
+        current = layouts_dir(self.root) / "dchatroom.jsonc"
+        current.parent.mkdir(parents=True)
+        current.touch()
+        external = self.root / "caller" / "dchatroom.jsonc"
+        external.parent.mkdir()
+        external.touch()
+        self.assertEqual(current, select_layout(self.root, self.root / current.name))
+        self.assertEqual(current, select_layout(self.root, current))
+        for selected in ("dchatroom.jsonc", "./dchatroom.jsonc"):
+            self.assertEqual(external, select_layout(self.root, selected, base=external.parent))
+        (self.root / current.name).touch()
+        with self.assertRaisesRegex(ValueError, "Conflicting layout paths"):
+            select_layout(self.root, current)
+
+    def test_symlink_at_old_name_or_alias_destination_is_rejected(self):
+        layouts_dir(self.root).mkdir(parents=True)
+        for link in (self.root / "dchatroom.jsonc", layouts_dir(self.root) / "dchatroom.jsonc",
+                     layouts_dir(self.root) / "default.local.jsonc"):
+            with self.subTest(link=link):
+                try:
+                    link.symlink_to(self.root / "missing target.jsonc")
+                except OSError as error:
+                    self.skipTest(f"symlinks unavailable: {error}")
+                try:
+                    with self.assertRaisesRegex(ValueError, "redirected layout path") as error:
+                        select_layout(self.root, link)
+                    self.assertIn(str(link), str(error.exception))
+                finally:
+                    link.unlink()
+
+    def test_symbolic_link_metadata_is_rejected_without_resolving_target(self):
+        layout = layouts_dir(self.root) / "dchatroom.jsonc"
+        layout.parent.mkdir(parents=True)
+        lstat = Path.lstat
+
+        def inspect(path):
+            if path == layout:
+                return SimpleNamespace(st_mode=stat.S_IFLNK)
+            return lstat(path)
+
+        with patch.object(Path, "lstat", inspect):
+            with self.assertRaisesRegex(ValueError, "redirected layout path") as error:
+                select_layout(self.root, self.root / layout.name)
+        self.assertIn(str(layout), str(error.exception))
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory junction")
+    def test_junction_components_are_rejected_even_if_inside_app_root(self):
+        outside = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
+        inside = self.root / "inside"
+        inside.mkdir()
+        (self.root / "config").mkdir()
+        for link, target in ((layouts_dir(self.root), inside), (layouts_dir(self.root), outside)):
+            with self.subTest(target=target):
+                result = subprocess.run(
+                    ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                    capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=10,
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                try:
+                    with self.assertRaisesRegex(ValueError, "redirected layout path") as error:
+                        select_layout(self.root, self.root / "dchatroom.jsonc")
+                    self.assertIn(str(link), str(error.exception))
+                    with self.assertRaisesRegex(ValueError, "redirected layout path"):
+                        personal_default_layout(self.root)
+                finally:
+                    link.rmdir()
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory junction")
+    def test_alternate_app_root_spelling_keeps_conflict_and_component_checks(self):
+        parent = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
+
+        def junction(link, target):
+            result = subprocess.run(
+                ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=10,
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.addCleanup(link.rmdir)
+
+        alternate_root = parent / "alternate"
+        junction(alternate_root, self.root)
+        old = self.root / "dchatroom.jsonc"
+        current = layouts_dir(self.root) / old.name
+        current.parent.mkdir(parents=True)
+        current.touch()
+        old.touch()
+        alternate_old = alternate_root / old.name
+        alternate_current = layouts_dir(alternate_root) / old.name
+        for requested in (alternate_old, alternate_current):
+            with self.subTest(requested=requested):
+                with self.assertRaisesRegex(ValueError, "Conflicting layout paths") as error:
+                    select_layout(self.root, requested)
+                self.assertIn(str(old), str(error.exception))
+                self.assertIn(str(current), str(error.exception))
+
+        old.unlink()
+        self.assertEqual(current, select_layout(self.root, alternate_old))
+        self.assertEqual(current, select_layout(self.root, alternate_current))
+        external = parent / "external"
+        external.mkdir()
+        self.assertEqual(external / old.name, select_layout(self.root, external / old.name))
+
+        current.unlink()
+        current.parent.rmdir()
+        junction(current.parent, external)
+        for requested in (alternate_old, alternate_current):
+            with self.subTest(requested=requested):
+                with self.assertRaisesRegex(ValueError, "redirected layout path") as error:
+                    select_layout(self.root, requested)
+                self.assertIn(str(current.parent), str(error.exception))
+
+    @unittest.skipUnless(os.name == "nt", "Windows profile name rules")
+    def test_windows_profile_casing_preserves_lock_and_rejects_device_names(self):
+        shipped = shipped_default_layout(self.root)
+        with patch.dict(os.environ, {"TERMGRID_PROFILE": "DEFAULT"}, clear=True):
+            self.assertEqual(shipped, select_layout(self.root))
+        self.assertEqual(profile_data_dir(self.root, "default"), profile_data_dir(self.root, "DEFAULT"))
+        with patch.dict(os.environ, {"TERMGRID_PROFILE": "CON"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "Invalid Windows profile directory name"):
+                select_layout(self.root)
+
+    def test_known_layout_controls_match_an_old_instance(self):
         legacy = self.root / "derek.jsonc"
         current = layouts_dir(self.root) / legacy.name
         running = SimpleNamespace(layout=legacy)
@@ -75,6 +220,21 @@ class PathMigrationTests(unittest.TestCase):
             running.layout = self.root / "external" / legacy.name
             with self.assertRaisesRegex(RuntimeError, "is in use by layout"):
                 profile.find(allow_legacy_layout=True)
+
+    def test_running_shipped_default_matches_only_its_personal_successor(self):
+        shipped = Profile(self.root, shipped_default_layout(self.root), "default")
+        personal = Profile(self.root, personal_default_layout(self.root), "default")
+        external = Profile(self.root, self.root / "external" / personal.layout.name, "default")
+        running = SimpleNamespace(layout=shipped.layout)
+        with (patch("backend.instance.locked", return_value=True),
+              patch("backend.instance.live_records", return_value=[running])):
+            self.assertEqual(shipped.lock, personal.lock)
+            self.assertIs(running, personal.find())
+            with self.assertRaisesRegex(RuntimeError, "is in use by layout"):
+                external.find(allow_legacy_layout=True)
+            running.layout = personal.layout
+            with self.assertRaisesRegex(RuntimeError, "is in use by layout"):
+                shipped.find()
 
     def test_log_move_preserves_conflicting_files_and_reports_success_once(self):
         legacy = self.root / "debug.log"
@@ -201,11 +361,10 @@ class PathMigrationTests(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertFalse(rotated.exists())
 
-    def test_a_deferred_layout_still_runs_normal_validation(self):
+    def test_a_legacy_only_layout_still_runs_normal_validation(self):
         old = self.root / "default.jsonc"
         old.write_text("invalid layout", encoding="utf-8")
         with (patch.object(launch_entry, "app_root", return_value=self.root),
-              patch.object(path_migration, "move_if_available", side_effect=PermissionError),
               patch("backend.error_report.report") as report,
               patch("backend.launcher.main") as launch,
               patch.dict(os.environ, {}, clear=True)):

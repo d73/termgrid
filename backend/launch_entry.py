@@ -46,8 +46,9 @@ def main(argv=None):
     root = app_root()
     selected = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None)
     base = None if args.config else os.environ.pop("TERMGRID_CONFIG_CALLER_DIR", None)
-    config = select_layout(root, selected, base=base)
+    config = None
     try:
+        config = select_layout(root, selected, base=base)
         if instruction_mode:
             from backend.pane_instructions import sync_instructions
 
@@ -69,12 +70,15 @@ def main(argv=None):
         from backend.launcher import main as launch
         return launch(layout)
     except (ImportError, OSError, ValueError, RuntimeError) as exc:
-        path = Path(config).resolve()
-        headline = f"TermGrid configuration failed ({path}):"
-        if len(headline) <= MAX_ERROR_LINE:
-            message = format_error(headline, exc)
+        path = config or selected
+        if path is None:
+            message = format_error("TermGrid configuration failed:", exc)
         else:
-            message = format_error("TermGrid configuration failed:", f"Layout: {path}", exc)
+            headline = f"TermGrid configuration failed ({path}):"
+            if len(headline) <= MAX_ERROR_LINE:
+                message = format_error(headline, exc)
+            else:
+                message = format_error("TermGrid configuration failed:", f"Layout: {path}", exc)
         if args.validate or args.prepare_workspaces or instruction_mode:
             error_file = None if instruction_mode else os.environ.get("TERMGRID_VALIDATION_FILE")
             if error_file:

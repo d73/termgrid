@@ -3,9 +3,10 @@
 Local-only terminal grid, under development. Real agent injection and screen-based
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
-Run `start.bat` for the empty workspace in `config/layouts/default.jsonc`, or
-`start.bat --config config/layouts/derek.jsonc` for Derek's layout.
-The older `start.bat --config derek.jsonc` invocation also works.
+Run `start.bat` from a fresh source checkout or extracted portable bundle to open
+an empty workspace with the built-in shell templates. The first saved edit to the
+shipped layout goes to `config/layouts/default.local.jsonc`, which unqualified
+starts select on later runs. Pass `--config` to choose a specific layout.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
 selected instance to shut down and requires `--force` when panes are running.
 
@@ -19,7 +20,9 @@ Run `python -m backend.launch_entry --config <layout> --validate` to check the c
 without installing dependencies, opening a browser, or starting a pane.
 The selected layout inherits settings from the app directory's
 `config/default.jsonc`. Explicit layout settings take precedence.
-See the [configuration reference](docs/readme-config.md) for layout and catalog options.
+Try `start.bat --config config/example.config.jsonc` for an annotated layout that
+uses the built-in catalog. See the [configuration reference](docs/readme-config.md)
+for types, defaults, path bases and precedence.
 
 The catalog owns executable paths, argument arrays, working directories and
 pane capabilities. `${name}` is the original display name and can fill one argv
@@ -32,12 +35,13 @@ no AgentChattr integration.
 
 ### dChatroom pane workspaces
 
-The dChatroom profile requires a dChatroom wrapper that supports `--inherit-cwd`.
-From the TermGrid checkout, prepare the folders before starting the profile:
+Use these commands after restoring your personal dChatroom layout and catalog.
+The profile requires a dChatroom wrapper that supports `--inherit-cwd`. From the
+TermGrid checkout, prepare the folders before starting the profile:
 
 ```powershell
-python -m backend.launch_entry --config .\dchatroom.jsonc --prepare-workspaces
-.\start.bat --config .\dchatroom.jsonc
+python -m backend.launch_entry --config .\config\layouts\dchatroom.jsonc --prepare-workspaces
+.\start.bat --config .\config\layouts\dchatroom.jsonc
 ```
 
 Repeat preparation after editing the profile on disk to add or rename an AI pane. Each named AI
@@ -60,8 +64,8 @@ and recipes without the entry are skipped.
 Run these commands from the TermGrid directory with its Python interpreter:
 
 ```powershell
-python -m backend.launch_entry --config .\dchatroom.jsonc --sync-instructions
-python -m backend.launch_entry --config .\dchatroom.jsonc --check-instructions
+python -m backend.launch_entry --config .\config\layouts\dchatroom.jsonc --sync-instructions
+python -m backend.launch_entry --config .\config\layouts\dchatroom.jsonc --check-instructions
 ```
 
 Use the sync command in a profile's startup hook to prepare the instructions

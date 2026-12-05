@@ -1,72 +1,16 @@
-// Shared defaults for values omitted by a TermGrid layout.
+/*
+	NAME: default config
+
+	README:
+	This config is selected if there is no --config $filename option on the command line
+	It creates a workspace called "Workspace" and prompts you to add a pane
+*/
 {
-  // Inclusive range for automatic allocation. Use integers from 1024 to 65535.
-  // An explicit layout port is tried on its own.
-  "min_port": 8791,
-  "max_port": 8800,
-  "settings": {
-    // Application color scheme. "system", "light", or "dark".
-    "theme": "system",
-    // Terminal text size in pixels. The Settings dialog accepts integers from 10 to 32.
-    "fontSize": 14,
-    // Terminal typeface. "Consolas", "Cascadia Mono", "JetBrains Mono", "Fira Code", or "monospace".
-    "fontFamily": "Consolas",
-    // Terminal colors. "dark-slate", "match-app", "high-contrast", or "light".
-    "terminalPalette": "dark-slate",
-    // Cursor shape. "block", "bar", or "underline".
-    "cursorStyle": "block",
-    // Blink the terminal cursor.
-    "cursorBlink": true,
-    // Ask before pasting multiple lines into a pane.
-    "multilinePasteGuard": false,
-    // Right-click behavior. "menu" or "paste".
-    "rightClick": "menu",
-    // Terminal bell behavior. "mute", "visual", or "bell".
-    "attentionAlert": "mute",
-    // Lines retained per terminal. The Settings dialog accepts integers from 100 to 100000.
-    "scrollback": 5000,
-    // Ask before closing or reloading the browser when a pane is placed in a workspace.
-    "confirmExit": true,
-    // Copy selected terminal text automatically.
-    "copyOnSelection": false
-  },
-  "template_types": {
-    "command_shell": {
-      "icon": "terminal",
-      "kind": "shell",
-      "shellType": "cmd",
-      "configurable": true,
-      "executable": "${COMSPEC}",
-      "args": ["/d", "/s", "/q", "/k"]
+  "profile": "default",
+  "workspaces": [
+    {
+      "workspace": "Workspace",
+      "panes": []
     }
-  },
-  "pane_templates": {
-    // List shells in the order they should appear when creating a pane.
-    "powershell": {
-      "label": "PowerShell",
-      "icon": "terminal",
-      "kind": "shell",
-      "shellType": "powershell",
-      "configurable": true,
-      "executable": {
-        "findOnPath": [
-          "pwsh.exe",
-          "powershell.exe"
-        ]
-      },
-      "args": [
-        "-NoExit"
-      ]
-    },
-    "cmd": {
-      "template_type": "command_shell",
-      "label": "cmd"
-    },
-    "other": {
-      "template_type": "command_shell",
-      "label": "Other",
-      "other": true,
-      "autoStart": false
-    }
-  }
+  ]
 }

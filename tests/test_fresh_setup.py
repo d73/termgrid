@@ -26,8 +26,11 @@ class FreshSetupTests(unittest.TestCase):
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
             app.mkdir()
-            for name in ("backend", "scripts", "static", "config"):
+            for name in ("backend", "scripts", "static"):
                 shutil.copytree(ROOT / name, app / name, ignore=shutil.ignore_patterns("__pycache__"))
+            for name in ("config/default.jsonc", "config/layouts/default.jsonc", "config/example.config.jsonc"):
+                (app / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, app / name)
             for name in ("start.bat", "stop.bat", "restart.bat"):
                 shutil.copy2(ROOT / name, app / name)
             with socket.socket() as sock:
@@ -53,6 +56,7 @@ class FreshSetupTests(unittest.TestCase):
             )
             env = os.environ.copy()
             for name in ("PYTHONPATH", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE",
+                         "TERMGRID_DATA_DIR", "TERMGRID_INSTANCE_CONFIG", "TERMGRID_PROFILE", "TERMGRID_PORT",
                          "TERMGRID_SETUP_PYTHONW", "TERMGRID_PYTHONW"):
                 env.pop(name, None)
 
@@ -69,8 +73,8 @@ class FreshSetupTests(unittest.TestCase):
             env["TERMGRID_SETUP_PYTHONW"] = str(Path(sys.executable).with_name("pythonw.exe"))
             target = app / "data" / ".venv"
             marker = app / "setup-launched"
-            try:
-                batch("start.bat")
+
+            def assert_started(expected_workspace):
                 deadline = time.monotonic() + 95
                 while not marker.exists() and time.monotonic() < deadline:
                     time.sleep(0.2)
@@ -82,16 +86,33 @@ class FreshSetupTests(unittest.TestCase):
                     boot = json.load(response)
                 self.assertEqual(boot["profile"], "default")
                 self.assertEqual(boot["panes"], [])
-                self.assertEqual([workspace["name"] for workspace in boot["settings"]["workspaces"]], ["Workspace"])
+                self.assertEqual([workspace["name"] for workspace in boot["settings"]["workspaces"]],
+                                 [expected_workspace])
                 marker.unlink()
+
+            try:
+                batch("start.bat")
+                assert_started("Workspace")
                 batch("restart.bat", "--force")
-                deadline = time.monotonic() + 20
-                while not marker.exists() and time.monotonic() < deadline:
-                    time.sleep(0.2)
-                self.assertTrue(marker.exists(), "restart did not invoke the launcher")
-                self.assertEqual(Path(marker.read_text()), target)
+                assert_started("Workspace")
                 batch("stop.bat", "--force")
+
+                personal = config.with_name("default.local.jsonc")
+                personal.write_text(config.read_text(encoding="utf-8").replace('"Workspace"', '"Personal"'),
+                                    encoding="utf-8")
+                batch("start.bat")
+                assert_started("Personal")
+                batch("restart.bat", "--force")
+                assert_started("Personal")
+                batch("stop.bat", "--force")
+
+                batch("start.bat", "--config", "default.jsonc")
+                assert_started("Workspace")
+                batch("restart.bat", "--config", "default.jsonc", "--force")
+                assert_started("Workspace")
+                batch("stop.bat", "--config", "default.jsonc", "--force")
                 self.assertFalse(list((app / "backend").rglob("__pycache__")))
                 self.assertFalse(list((app / "scripts").rglob("__pycache__")))
             finally:
                 batch("stop.bat", "--force", check=False)
+                batch("stop.bat", "--config", "default.jsonc", "--force", check=False)

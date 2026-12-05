@@ -6,13 +6,18 @@ start-on-login were enabled). Nothing is written to the registry, AppData or the
 
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
 APP_NAME = "termgrid"
 ENV_PREFIX = APP_NAME.upper()  # TERMGRID_PORT, TERMGRID_DATA_DIR, ...
 DATA_LOCK_NAME = f".{APP_NAME}-instance.lock"
-SHIPPED_LAYOUTS = ("default.jsonc", "derek.jsonc")
+DEFAULT_LAYOUT = "default.jsonc"
+PERSONAL_DEFAULT_LAYOUT = "default.local.jsonc"
+BARE_LAYOUT_ALIASES = (DEFAULT_LAYOUT, "derek.jsonc")
+LEGACY_LAYOUTS = (*BARE_LAYOUT_ALIASES, "dchatroom.jsonc")
+LEGACY_GENERIC_LAYOUTS = ("generic.json", "generic.jsonc")
 DIAGNOSTICS_LOG = "diagnostics.jsonl"
 PARSER_DIAGNOSTICS_LOG = "screen-parser.jsonl"
 
@@ -50,9 +55,55 @@ def layouts_dir(root: Path) -> Path:
     return root / "config" / "layouts"
 
 
+def _checked_layout_exists(root: Path, path: Path) -> bool:
+    """Check each component without following symbolic links or Windows junctions."""
+    if not path.is_relative_to(root):
+        raise ValueError(f"{path}: layout path escapes {root}")
+    current = root
+    for part in path.relative_to(root).parts:
+        current /= part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            raise ValueError(f"{current}: could not inspect layout path ({exc})") from exc
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError(f"{current}: redirected layout path (symbolic link or reparse point)")
+        if current == path:
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError(f"{current}: expected a regular layout file")
+        elif not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"{current}: expected a layout directory")
+    return True
+
+
+def _checked_default(root: Path, name: str) -> Path:
+    root = Path(root).resolve()
+    path = layouts_dir(root) / name
+    _checked_layout_exists(root, path)
+    return path
+
+
+def shipped_default_layout(root: Path) -> Path:
+    return _checked_default(root, DEFAULT_LAYOUT)
+
+
+def personal_default_layout(root: Path) -> Path:
+    return _checked_default(root, PERSONAL_DEFAULT_LAYOUT)
+
+
 def legacy_layout_for(root: Path, current: Path) -> Path | None:
-    if current.parent == layouts_dir(root) and os.path.normcase(current.name) in SHIPPED_LAYOUTS:
-        return root / current.name
+    name = os.path.normcase(current.name)
+    if current.parent == layouts_dir(root) and name in LEGACY_LAYOUTS:
+        return root / name
+    return None
+
+
+def shipped_default_predecessor(root: Path, current: Path) -> Path | None:
+    if current == layouts_dir(root) / PERSONAL_DEFAULT_LAYOUT:
+        return layouts_dir(root) / DEFAULT_LAYOUT
     return None
 
 
@@ -77,28 +128,66 @@ def runtime_log_path(root: Path, name: str, profile: str | None = None) -> Path:
         return legacy
 
 
-def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Path:
-    """Resolve known shipped paths and keep other explicit paths relative to the caller."""
-    if selected is None:
-        override = os.environ.get("TERMGRID_INSTANCE_CONFIG")
-        selected = Path(override).resolve() if override else root / f"{configured_profile()}.jsonc"
-    path = Path(selected)
-    if os.fspath(selected) == path.name and os.path.normcase(path.name) in SHIPPED_LAYOUTS:
-        path = root / path.name
-    path = ((Path(base) if base else Path.cwd()) / path).resolve()
-    name = os.path.normcase(path.name)
-    if path.parent == root and name in ("generic.json", "generic.jsonc") and not path.exists():
-        path = root / "default.jsonc"
-        name = path.name
-    if name not in SHIPPED_LAYOUTS or path.parent not in (root, layouts_dir(root)):
-        return path
+def _select_named_layout(root: Path, name: str) -> Path:
     old = root / name
     current = layouts_dir(root) / name
-    if migrate:
-        from backend.path_migration import migrate_files
+    old_exists = _checked_layout_exists(root, old)
+    current_exists = _checked_layout_exists(root, current)
+    if old_exists and current_exists:
+        raise ValueError(f"Conflicting layout paths: {old} and {current}. Both files exist.")
+    return old if old_exists else current
 
-        migrate_files(root, [(old, current)], report_conflicts=True)
-    return current if current.exists() or not old.exists() else old
+
+def _canonical_named_layout(root: Path, path: Path) -> Path | None:
+    """Resolve alternate spellings of the app root before checking its children."""
+    name = os.path.normcase(path.name)
+    parent = path.parent
+    if name in (*LEGACY_LAYOUTS, PERSONAL_DEFAULT_LAYOUT):
+        if Path(parent.parent.name, parent.name) == Path("config", "layouts"):
+            # Leave config/layouts unresolved so their junctions remain visible.
+            if parent.parent.parent.resolve() == root:
+                return layouts_dir(root) / name
+    if name in (*LEGACY_LAYOUTS, *LEGACY_GENERIC_LAYOUTS) and parent.resolve() == root:
+        return root / name
+    return None
+
+
+def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Path:
+    """Select a layout without moving its bytes. Keep migrate for launch callers."""
+    root = Path(root).resolve()
+    implicit_default = False
+    if selected is None:
+        override = os.environ.get("TERMGRID_INSTANCE_CONFIG")
+        if override:
+            selected = Path.cwd() / override
+        else:
+            profile = profile_data_dir(root, configured_profile()).name
+            selected = root / f"{profile}.jsonc"
+            implicit_default = profile == "default"
+    path = Path(selected)
+    if os.fspath(selected) == path.name and os.path.normcase(path.name) in BARE_LAYOUT_ALIASES:
+        path = root / path.name
+    requested = (Path(base) if base else Path.cwd()) / path
+    path = _canonical_named_layout(root, Path(os.path.abspath(requested)))
+    if path is None:
+        return requested.resolve()
+    if ".." in requested.parts and requested.resolve() != path:
+        raise ValueError(f"{requested}: redirected or escaping layout path")
+
+    name = path.name
+    if name in LEGACY_GENERIC_LAYOUTS:
+        if _checked_layout_exists(root, path):
+            return path
+        name = DEFAULT_LAYOUT
+    if name == PERSONAL_DEFAULT_LAYOUT:
+        return personal_default_layout(root)
+
+    chosen = _select_named_layout(root, name)
+    if implicit_default:
+        personal = layouts_dir(root) / PERSONAL_DEFAULT_LAYOUT
+        if _checked_layout_exists(root, personal):
+            return personal
+    return chosen
 
 
 def configured_layout_path() -> Path:
@@ -108,7 +197,8 @@ def configured_layout_path() -> Path:
 def layout_catalog_path(root: Path, layout: Path, selector: str) -> Path:
     path = (layout.parent / selector).resolve()
     # A legacy layout was rooted at the app directory before its bytes were moved.
-    if layout.parent == layouts_dir(root) and layout.name in SHIPPED_LAYOUTS and not path.exists():
+    if (layout.parent == layouts_dir(root)
+            and os.path.normcase(layout.name) in BARE_LAYOUT_ALIASES and not path.exists()):
         legacy = (root / selector).resolve()
         if legacy.is_file():
             return legacy

@@ -1,11 +1,25 @@
 """Keep one selected layout and its browser revision consistent with disk."""
 
 from copy import deepcopy
+from hashlib import sha256
+import json
+import logging
+from pathlib import Path
 import secrets
 
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, rebuild_layout
-from backend.paths import layout_catalog_path
-from backend.state_io import write_text
+from backend.paths import (
+    DEFAULT_LAYOUT,
+    PERSONAL_DEFAULT_LAYOUT,
+    layout_catalog_path,
+    layouts_dir,
+    personal_default_layout,
+    shipped_default_layout,
+)
+from backend.state_io import write_bytes, write_text
+
+
+log = logging.getLogger(__name__)
 
 
 class LayoutConflict(ValueError):
@@ -13,23 +27,29 @@ class LayoutConflict(ValueError):
 
 
 class LayoutRuntime:
-    def __init__(self, path, root, *, allow_missing_workspaces=False):
-        self.root = root
+    def __init__(self, path, root, *, allow_missing_workspaces=False, session_dir=None):
+        self.root = Path(root).resolve()
         self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)
+        # The control record identifies the launch path for the lifespan of the instance.
         self.path = self.config.path
         self.disk_config = self.config
         self.layout_bytes = self.config.source.encode('utf-8')
         self.catalog_path = self.config.catalog.path
         self.catalog_bytes = self.config.catalog.source.encode('utf-8')
         self.check_disk()
+        self.session_path = (session_dir or self.config.data_dir) / 'layout-session.json'
+        self.config = self.restore_session(allow_missing_workspaces)
+        self.last_selection = self.selection(self.config)
         self.revision = secrets.token_urlsafe(18)
 
     def check_disk(self):
+        path = self.disk_config.path
         try:
+            self.check_personal_target(path)
             selector = self.disk_config.raw.get('template_file')
             selected_catalog = (self.catalog_path if selector is None
-                                else layout_catalog_path(self.root, self.path, selector))
-            unchanged = (self.path.read_bytes() == self.layout_bytes
+                                else layout_catalog_path(self.root, path, selector))
+            unchanged = (path.read_bytes() == self.layout_bytes
                          and selected_catalog == self.catalog_path
                          and selected_catalog.read_bytes() == self.catalog_bytes)
         except OSError as exc:
@@ -44,29 +64,143 @@ class LayoutRuntime:
     def settings(self):
         return deepcopy({'saveLayoutOnEdit': True, **self.config.settings})
 
+    @staticmethod
+    def selection(config):
+        return {
+            'activeWorkspaceId': config.settings['activeWorkspaceId'],
+            'maximized': {space['id']: space['maximized'] for space in config.workspaces},
+        }
+
+    @staticmethod
+    def session_identity(config):
+        return {'version': 1, 'layout': str(config.path),
+                'layoutHash': sha256(config.source.encode('utf-8')).hexdigest()}
+
+    def restore_session(self, allow_missing_workspaces):
+        config = self.disk_config
+        try:
+            record = json.loads(self.session_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return config
+        if not isinstance(record, dict) or any(
+            record.get(key) != value for key, value in self.session_identity(config).items()
+        ):
+            return config
+        raw = deepcopy(config.raw)
+        active = record.get('activeWorkspaceId')
+        if active != config.settings['activeWorkspaceId'] and any(space['id'] == active for space in config.workspaces):
+            raw['activeWorkspace'] = active
+        maximized = record.get('maximized')
+        if isinstance(maximized, dict):
+            for entry, workspace in zip(raw['workspaces'], config.workspaces, strict=True):
+                selected = maximized.get(workspace['id'], workspace['maximized'])
+                if selected != workspace['maximized'] and (
+                    selected is None or isinstance(selected, str) and selected in workspace['layout']
+                ):
+                    entry['maximized'] = selected
+        if raw == config.raw:
+            return config
+        return rebuild_layout(config, raw, allow_missing_workspaces=allow_missing_workspaces)
+
+    def preset_raw(self, candidate):
+        """Save the edited geometry and preferences with the existing startup preset."""
+        raw = deepcopy(candidate.raw)
+        if 'profile' in self.disk_config.raw:
+            raw['profile'] = self.disk_config.raw['profile']
+        before = {space['id']: entry for space, entry in
+                  zip(self.disk_config.workspaces, self.disk_config.raw['workspaces'], strict=True)}
+        startup = self.disk_config.settings['activeWorkspaceId']
+        first = candidate.workspaces[0]['id']
+        if not any(space['id'] == startup for space in candidate.workspaces):
+            startup = first
+        if 'activeWorkspace' in self.disk_config.raw or startup != first:
+            raw['activeWorkspace'] = startup
+        else:
+            raw.pop('activeWorkspace', None)
+        for entry, space in zip(raw['workspaces'], candidate.workspaces, strict=True):
+            old = before.get(space['id'], {})
+            maximized = old.get('maximized')
+            if 'maximized' in old and (maximized is None or maximized in space['layout']):
+                entry['maximized'] = maximized
+            else:
+                entry.pop('maximized', None)
+        return raw
+
+    def check_personal_target(self, path):
+        if path == layouts_dir(self.root) / PERSONAL_DEFAULT_LAYOUT and self.personal_target() != path:
+            raise LayoutConflict(f'The personal layout path changed: {path}')
+
+    def personal_target(self):
+        try:
+            return personal_default_layout(self.root)
+        except (OSError, ValueError) as exc:
+            raise LayoutConflict(str(exc)) from exc
+
+    def save_preset(self, persisted):
+        path = self.disk_config.path
+        if path.name == DEFAULT_LAYOUT and path.parent in (self.root, layouts_dir(self.root)):
+            if path == shipped_default_layout(self.root):
+                target = self.personal_target()
+                persisted.setdefault('profile', self.disk_config.profile)
+                copy = rebuild_layout(self.disk_config, persisted, path=target)
+                if copy.catalog.path != self.catalog_path:
+                    raise LayoutConflict(f'The personal layout would select a different catalog: {target}')
+
+                def check_first_save():
+                    self.check_disk()
+                    self.check_personal_target(target)
+
+                check_first_save()
+                try:
+                    write_bytes(target, copy.source.encode('utf-8'), before_replace=check_first_save, replace=False)
+                except FileExistsError as exc:
+                    raise LayoutConflict(f'The personal layout already exists. Restart TermGrid to load it: {target}') from exc
+                return copy
+        candidate = rebuild_layout(self.disk_config, persisted)
+        write_text(path, candidate.source, before_replace=self.check_disk)
+        return candidate
+
+    def save_session(self, config, selection):
+        if selection == self.selection(config) and not self.session_path.exists():
+            return
+        self.session_path.parent.mkdir(parents=True, exist_ok=True)
+        record = self.session_identity(config) | selection
+        write_text(self.session_path, json.dumps(record) + '\n')
+
     def commit(self, raw, *, validate=None):
         if raw == self.config.raw:
             return
-        preferences = raw.get('settings', {})
-        persisted = raw
-        if preferences.get('saveLayoutOnEdit', self.config.settings['saveLayoutOnEdit']) is False:
+        candidate = rebuild_layout(self.config, raw)
+        save_on_edit = candidate.settings['saveLayoutOnEdit']
+        selection = self.selection(candidate) if save_on_edit else self.last_selection
+        if save_on_edit:
+            persisted = self.preset_raw(candidate)
+        else:
             persisted = deepcopy(self.disk_config.raw)
             if 'settings' in raw:
-                persisted['settings'] = deepcopy(preferences)
+                persisted['settings'] = deepcopy(raw['settings'])
             else:
                 persisted.pop('settings', None)
         writes_layout = persisted != self.disk_config.raw
-        if writes_layout:
+        if writes_layout or save_on_edit:
             self.check_disk()
-        base = self.disk_config if persisted == raw else self.config
-        candidate = rebuild_layout(base, raw)
         if validate is not None:
             validate(candidate)
         if writes_layout:
-            disk_config = candidate if persisted == raw else rebuild_layout(self.disk_config, persisted)
-            write_text(self.path, disk_config.source, before_replace=self.check_disk)
+            disk_config = self.save_preset(persisted)
             self.disk_config = disk_config
             self.layout_bytes = disk_config.source.encode('utf-8')
+        if writes_layout or selection != self.last_selection:
+            try:
+                self.save_session(self.disk_config, selection)
+            except OSError:
+                if not writes_layout:
+                    raise
+                # The preset is already on disk. Report that save as successful; its new
+                # hash prevents a stale selection record from overriding it on restart.
+                log.warning('Could not save TermGrid session selection at %s', self.session_path, exc_info=True)
+            else:
+                self.last_selection = selection
         self.config = candidate
         self.revision = secrets.token_urlsafe(18)
 

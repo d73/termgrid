@@ -1,0 +1,28 @@
+{
+  // Profile IDs select the instance and its data/<profile> directory.
+  // Omit this string to use the layout filename without its extension.
+  "profile": "example",
+
+  // An optional integer "port" selects one HTTP port. Omitting it uses the
+  // first available port in the range defined by config/default.jsonc.
+  //
+  // An optional string "template_file" selects a catalog relative to this
+  // layout's directory. For example, "./my-templates.jsonc" would load
+  // config/my-templates.jsonc if you create it. Omit it for the built-in
+  // shell templates in config/default.jsonc.
+  "template_file": "./default.template.jsonc",
+
+  // Supply at least one workspace. A pane string names a catalog template.
+  "workspaces": [
+    {
+      "workspace": "Example",
+      "panes": [
+        { "template": "cmd", "name": "Command Prompt", "autoStart": false }
+      ]
+    }
+  ],
+
+  // Settings override the shared defaults one key at a time.
+  // fontSize is an integer in pixels. The supported range is 10–32.
+  "settings": { "fontSize": 14 }
+}

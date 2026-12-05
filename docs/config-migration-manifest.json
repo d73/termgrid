@@ -1,0 +1,10 @@
+{
+  "personal": [
+    {"source": "dchatroom.jsonc", "live": "config/layouts/dchatroom.jsonc", "archive": "termgrid/config/layouts/dchatroom.jsonc"},
+    {"source": "config/layouts/derek.jsonc", "live": "config/layouts/derek.jsonc", "archive": "termgrid/config/layouts/derek.jsonc"},
+    {"source": "config/dChatroom/config.jsonc", "live": "config/dChatroom/config.jsonc", "archive": "termgrid/config/dChatroom/config.jsonc"},
+    {"source": "config/agentchattr.config.jsonc", "live": "config/agentchattr.config.jsonc", "archive": "termgrid/config/agentchattr.config.jsonc"},
+    {"source": "start-ai-dchatroom.bat", "live": "config/launchers/start-ai-dchatroom.bat", "archive": "termgrid/config/launchers/start-ai-dchatroom.bat"}
+  ],
+  "archiveIgnore": ["**/secrets/", "*.env", ".env.*", "*.local.*"]
+}

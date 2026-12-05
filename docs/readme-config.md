@@ -2,7 +2,7 @@
 
 This page covers every option, allowed value and data structure used in TermGrid configuration files.
 
-Sources of truth: [backend/layout_config.py](backend/layout_config.py) (layouts and catalogs), [backend/config_defaults.py](backend/config_defaults.py) (shared defaults), [static/settings-preferences.js](static/settings-preferences.js) (settings).
+Sources of truth: [backend/layout_config.py](../backend/layout_config.py) (layouts and catalogs), [backend/config_defaults.py](../backend/config_defaults.py) (shared defaults), [static/settings-preferences.js](../static/settings-preferences.js) (settings).
 
 **Contents**
 
@@ -35,20 +35,20 @@ Sources of truth: [backend/layout_config.py](backend/layout_config.py) (layouts 
 
 | Kind | Location | Purpose |
 |---|---|---|
-| **Layout** | Shipped in `config/layouts/` as `default.jsonc` and `derek.jsonc` | Selected with `--config`. Declares workspaces and panes, plus optional settings overrides. One per profile. |
+| **Layout** | Shipped startup layout at `config/layouts/default.jsonc`, annotated example at `config/example.config.jsonc`, and operator layouts such as `config/layouts/default.local.jsonc` | Selected with `--config`. Declares workspaces and panes, plus optional settings overrides. One per profile. |
 | **Shared defaults** | `config/default.jsonc` | Always loaded. Supplies the port range, default settings, and the fallback template catalog. |
-| **Template catalog** | `config/agentchattr.jsonc`, or any file named by `template_file` | Defines reusable pane recipes (`pane_templates`), plus `template_types`, `variables` and `services`. |
+| **Template catalog** | `config/default.jsonc` by default, or the file named by `template_file` | Defines reusable pane recipes (`pane_templates`), plus `template_types`, `variables` and `services`. |
 
 ## 3. How a user layout depends on `./config`
 
 A layout never stands alone: it **always** reads `config/default.jsonc`, and it reads **exactly one** template catalog.
 
 ```
-derek.jsonc ──template_file──▶ config/agentchattr.jsonc   (templates, variables, services)
-     │
-     └──always──────────────▶ config/default.jsonc        (ports, settings)
+config/layouts/my-profile.jsonc ──template_file──▶ config/my-templates.jsonc
+               │
+               └──always────────────────────────▶ config/default.jsonc
 
-default.jsonc (no template_file) ──▶ config/default.jsonc (ports, settings AND templates)
+config/layouts/default.jsonc (no template_file) ──▶ config/default.jsonc
 ```
 
 | What | Source |
@@ -71,7 +71,7 @@ default.jsonc (no template_file) ──▶ config/default.jsonc (ports, settings
 // config/default.jsonc
 "settings": { "theme": "system", "fontSize": 14, "rightClick": "menu", "copyOnSelection": false /* ... */ }
 
-// derek.jsonc
+// config/layouts/my-profile.jsonc
 "settings": { "rightClick": "paste", "copyOnSelection": true }
 
 // effective
@@ -87,11 +87,11 @@ default.jsonc (no template_file) ──▶ config/default.jsonc (ports, settings
 
 ## 4. Layout file reference
 
-Root-level `*.jsonc` files passed with `--config`. Allowed top-level fields (anything else is an error):
+Select a layout JSONC file with `--config`. Allowed top-level fields (anything else is an error):
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `profile` | string | layout file name without extension (`derek.jsonc` → `derek`) | Selects the data directory `<APP>/data/<profile>` and identifies the running instance. 1–48 of `[A-Za-z0-9_-]`. Lower-cased on Windows; device names (`con`, `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`) are rejected. |
+| `profile` | string | layout file name without extension (`my-profile.jsonc` → `my-profile`) | Selects the data directory `<APP>/data/<profile>` and identifies the running instance. 1–48 of `[A-Za-z0-9_-]`. Lower-cased on Windows; device names (`con`, `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`) are rejected. |
 | `port` | integer 1–65535 | auto from `config/default.jsonc` range | Fixed HTTP port, tried on its own. |
 | `template_file` | string | `config/default.jsonc` is the catalog | Path (relative to this layout) of the template catalog. |
 | `keep_running_without_browser` | boolean | `false` | Keep the server running after the last browser tab closes. |
@@ -104,7 +104,6 @@ Root-level `*.jsonc` files passed with `--config`. Allowed top-level fields (any
 {
   "profile": "my-profile",
   "port": 8795,
-  "template_file": "../agentchattr.jsonc",
   "keep_running_without_browser": false,
   "workspaces": [
     { "workspace": "Consoles", "panes": ["cmd", { "name": "PowerShell", "template": "powershell" }] }
@@ -412,13 +411,13 @@ Without `layout`, panes are auto-tiled: 1–3 panes in one row; 4 → 2×2; 5–
 
 ## 12. How a pane is resolved (worked example)
 
-Layout entry from `derek.jsonc`:
+A sample pane entry in a personal layout that selects its own catalog:
 
 ```jsonc
 { "template": "codex-worker", "readyAfter": ["Prime"], "id": "Worker1", "name": "c1" }
 ```
 
-1. `derek.jsonc` `template_file` → `config/agentchattr.jsonc` is the catalog.
+1. `config/layouts/my-profile.jsonc` selects the operator-supplied `config/my-templates.jsonc` via `"template_file": "../my-templates.jsonc"`.
 2. `pane_templates["codex-worker"]` inherits `codex_wrapper` → `ai_wrapper`.
 3. Merge: `ai_wrapper | codex_wrapper | codex-worker | { "readyAfter": ["Prime"] }`.
 4. Substitute: `${AGENTCHATTR_DIR}` = `<APP>/../agentchattr`, `${name}` = `c1`.
@@ -434,21 +433,20 @@ Layout entry from `derek.jsonc`:
    }
    ```
 
-7. Settings: `config/default.jsonc` settings, overridden by `derek.jsonc` settings.
+7. Settings: `config/default.jsonc` settings, overridden by the layout's settings.
 
 ## 13. Selecting and validating a layout
 
-Start with a layout (the default is `config/layouts/default.jsonc`):
+Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/layouts/default.jsonc` on first run. The first persistent browser edit to the shipped layout creates the local copy. TermGrid validates that copy on startup and reports its path if it cannot load it.
+
+An explicit `--config` chooses that layout. Relative command-line paths are based on the caller's working directory. The legacy `--config default.jsonc` spelling selects the shipped layout after the root file has moved. Supply the same explicit argument to stop or restart an instance.
 
 ```powershell
-.\start.bat --config .\config\layouts\derek.jsonc
+.\start.bat --config .\config\example.config.jsonc
+python -m backend.launch_entry --config config/example.config.jsonc --validate
 ```
 
-Check a layout without starting TermGrid:
-
-```powershell
-python -m backend.launch_entry --config config/layouts/derek.jsonc --validate
-```
+The example uses the built-in shell catalog. It opens a workspace with a Command Prompt pane that starts on demand. Validation checks the layout and its catalog before startup.
 
 **Minimal layout using the built-in templates from `config/default.jsonc`:**
 

@@ -4,4 +4,9 @@ __pycache__/
 .pytest_cache/
 data/
 .env
+*.env
+.env.*
 /debug.log
+
+# Personal TermGrid configuration. The legacy root paths remain local during migration.
+/config/*

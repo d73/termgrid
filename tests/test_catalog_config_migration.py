@@ -56,26 +56,44 @@ class CatalogConfigMigrationTests(unittest.TestCase):
     def test_portable_catalog_inheritance_preserves_shell_and_agent_recipes(self):
         app = self.root / 'portable'
         write_portable_helpers(app)
-        agentchattr = self.root / 'agentchattr'
-        wrapper_python = agentchattr / '.venv' / 'Scripts' / 'python.exe'
-        wrapper_python.parent.mkdir(parents=True)
-        wrapper_python.touch()
-        for script in ('wrapper.py', 'wrapper_pty.py', 'pty_bridge.py', 'pty_activity.py'):
-            (agentchattr / script).touch()
+        personal = app / 'config' / 'layouts' / 'private.jsonc'
+        catalog = app / 'config' / 'private-templates.jsonc'
+        for path in (personal, catalog, app / 'config/layouts/derek.jsonc',
+                     app / 'config/agentchattr.config.jsonc', app / 'config/agentchattr.jsonc'):
+            self.assertFalse(path.exists())
+
+        wrapper = self.root / 'fixture-agent'
+        wrapper.mkdir()
+        (wrapper / 'wrapper.py').touch()
+        self.layout(
+            personal.relative_to(self.root), template_file='../private-templates.jsonc',
+        )
+        shell_names = {'cmd', 'powershell', 'other'}
+        agent_names = {'fixture-agent'}
+        catalog.write_text(json.dumps({
+            'extends': {'pane_templates': ['powershell', 'cmd', 'other']},
+            'variables': {'FIXTURE_AGENT': str(wrapper)},
+            'template_types': {
+                'wrapper': {'executable': sys.executable, 'cwd': '${FIXTURE_AGENT}', 'ptyBridge': True},
+            },
+            'pane_templates': {
+                'fixture-agent': {
+                    'template_type': 'wrapper', 'label': 'Fixture Agent', 'icon': 'codex',
+                    'badge': {'colors': ['#10a37f'], 'iconFile': 'assets/badges/codex.svg'},
+                    'args': ['${FIXTURE_AGENT}/wrapper.py', 'fixture', '--name', '${name}'],
+                },
+            },
+        }), encoding='utf-8')
 
         comspec = str(Path(sys.executable).resolve())
         powershell = self.root / 'bin' / 'pwsh.exe'
         powershell.parent.mkdir()
         powershell.touch()
         powershell.chmod(0o755)
-        environ = {'COMSPEC': comspec, 'USERPROFILE': str(self.root),
-                   'LOCALAPPDATA': str(self.root), 'PATH': str(powershell.parent)}
+        environ = {'COMSPEC': comspec, 'PATH': str(powershell.parent)}
         default = load_layout(app / 'config' / 'layouts' / 'default.jsonc', root=app, environ=environ)
-        derek_path = app / 'config' / 'layouts' / 'derek.jsonc'
-        agent = load_layout(derek_path, root=app, environ=environ)
-        self.assertEqual(app / 'config' / 'agentchattr.jsonc', agent.catalog.path)
-        shell_names = {'cmd', 'powershell', 'other'}
-        agent_names = {'claude', 'antigravity', 'codex-leader', 'codex-worker'}
+        agent = load_layout(personal, root=app, environ=environ)
+        self.assertEqual(catalog, agent.catalog.path)
         self.assertEqual(shell_names, default.catalog.templates.keys())
         self.assertEqual(shell_names | agent_names, agent.catalog.templates.keys())
 
@@ -106,29 +124,19 @@ class CatalogConfigMigrationTests(unittest.TestCase):
             default.catalog.resolve('powershell', 'PowerShell')
         self.assertEqual(cmd, default.catalog.resolve('cmd', 'Command Prompt'))
 
-        for recipe, icon, label in (
-            ('claude', 'claude', 'Claude'),
-            ('antigravity', 'antigravity', 'Agy'),
-            ('codex-leader', 'codex', 'Prime'),
-            ('codex-worker', 'codex', 'codex-worker'),
-        ):
-            with self.subTest(recipe=recipe):
-                pane = agent.catalog.resolve(recipe, 'Unit One')
-                self.assertEqual(wrapper_python, Path(pane['command'][0]))
-                self.assertEqual(agentchattr / 'wrapper.py', Path(pane['command'][1]).resolve())
-                self.assertEqual(['--name', 'Unit One'], pane['command'][3:5])
-                self.assertEqual(str(agentchattr), pane['cwd'])
-                self.assertTrue(pane['autoStart'])
-                self.assertTrue(pane['ptyBridge'])
-                self.assertEqual(label, metadata[recipe]['label'])
-                self.assertEqual(icon, metadata[recipe]['icon'])
+        pane = agent.catalog.resolve('fixture-agent', 'Unit One')
+        self.assertEqual(Path(sys.executable).resolve(), Path(pane['command'][0]).resolve())
+        self.assertEqual(wrapper / 'wrapper.py', Path(pane['command'][1]).resolve())
+        self.assertEqual(['fixture', '--name', 'Unit One'], pane['command'][2:])
+        self.assertEqual(str(wrapper), pane['cwd'])
+        self.assertTrue(pane['autoStart'])
+        self.assertTrue(pane['ptyBridge'])
+        self.assertEqual('Fixture Agent', metadata['fixture-agent']['label'])
+        self.assertEqual('codex', metadata['fixture-agent']['icon'])
+        self.assertEqual(
+            {'colors': ['#10a37f'], 'iconFile': 'assets/badges/codex.svg'}, metadata['fixture-agent']['badge'],
+        )
 
-        for recipe in ('codex-leader', 'codex-worker'):
-            with self.subTest(badge=recipe):
-                self.assertEqual(
-                    {'colors': ['#10a37f'], 'iconFile': 'assets/badges/codex.svg'},
-                    metadata[recipe]['badge'],
-                )
 
     def test_selected_catalog_replaces_built_ins_and_keeps_catalog_relative_paths(self):
         source = self.root / 'catalogs'

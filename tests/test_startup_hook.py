@@ -16,6 +16,7 @@ from backend import control, launch_entry, service, startup_hook
 from backend.instance import START_TIMEOUT
 from backend.jsonc import Document
 from backend.layout_config import load_layout, rebuild_layout, serialize_layout
+from backend.paths import personal_default_layout, shipped_default_layout
 from tests._test_paths import TEMP
 from tests.layout_fixture import RetryTemporaryDirectory, isolated_app, write_layout
 from tests.test_profile_isolation import free_port
@@ -137,6 +138,50 @@ class StartupHookTests(unittest.TestCase):
         finally:
             result = invoke("stop", "--force")
             self.assertEqual(0, result.returncode, f"{result.stdout}\n{result.stderr}")
+
+    @unittest.skipUnless(os.name == "nt", "the managed launcher uses pythonw.exe")
+    def test_control_reuses_shipped_default_then_restarts_into_personal_copy(self):
+        shipped = shipped_default_layout(self.root)
+        personal = personal_default_layout(self.root)
+        shipped.parent.mkdir(parents=True, exist_ok=True)
+        self.layout = shipped
+        self.layout.write_text(json.dumps({
+            "profile": "default", "port": free_port(), "keep_running_without_browser": True,
+            "workspaces": [{"workspace": "Test", "panes": []}],
+        }), encoding="utf-8")
+        self.configure(
+            "import os\n"
+            "from pathlib import Path\n"
+            "with open('transitions.txt', 'a', encoding='utf-8') as trace:\n"
+            "    trace.write(Path(os.environ['TERMGRID_INSTANCE_CONFIG']).name + '\\n')\n"
+        )
+        env = os.environ.copy()
+        for key in ("TERMGRID_INSTANCE_CONFIG", "TERMGRID_LAUNCH_CONFIG", "TERMGRID_PROFILE"):
+            env.pop(key, None)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+
+        def invoke(action, *options):
+            result = subprocess.run(
+                [sys.executable, "-B", "-m", "backend.control", action, *options],
+                cwd=self.root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=55,
+            )
+            self.assertEqual(0, result.returncode, f"{result.stdout}\n{result.stderr}")
+            return result.stdout
+
+        self.assertFalse((self.root / "data").exists())
+        try:
+            invoke("start")
+            personal.write_bytes(shipped.read_bytes())
+            invoke("start")
+            self.assertIn(str(shipped), invoke("status"))
+            self.assertEqual([shipped.name], self.transitions.read_text(encoding="utf-8").splitlines())
+            invoke("restart")
+            self.assertIn(str(personal), invoke("status"))
+            self.assertEqual([shipped.name, personal.name],
+                             self.transitions.read_text(encoding="utf-8").splitlines())
+        finally:
+            invoke("stop", "--force")
 
     @unittest.skipUnless(os.name == "nt", "the hook process tree is contained by a Windows Job Object")
     def test_timeout_stops_descendants(self):

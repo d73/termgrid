@@ -6,11 +6,11 @@ for %%I in ("%~dp0..\..") do set "app=%%~fI"
 set "TERMGRID_INTERACTIVE=0"
 if "%action%"=="stop" call :check_console
 set "TERMGRID_CONFIG_CALLER_DIR=%CD%"
-set "config=default.jsonc"
+set "TERMGRID_LAUNCH_CONFIG="
 set "force="
 if /i "%~1"=="--config" if "%~2"=="" goto usage
 if /i "%~1"=="--config" (
-  set "config=%~2"
+  set "TERMGRID_LAUNCH_CONFIG=%~2"
   shift /1
   shift /1
 )
@@ -34,7 +34,7 @@ if "%TERMGRID_INTERACTIVE%"=="1" pause
 exit /b 1
 :source_control
 set "PYTHONDONTWRITEBYTECODE=1"
-"%python%" -m backend.control %action% --config "%config%" %force%
+"%python%" -m backend.control %action% %force%
 set "result=%errorlevel%"
 popd
 if not "%result%"=="0" (
@@ -44,13 +44,17 @@ if not "%result%"=="0" (
 if "%action%"=="stop" exit /b 0
 goto launch
 :portable_stop
-"%app%\termgrid-service.exe" --control stop --config "%config%" %force%
+"%app%\termgrid-service.exe" --control stop %force%
 exit /b %errorlevel%
 :portable_restart
-"%app%\termgrid-service.exe" --control restart --config "%config%" %force%
+"%app%\termgrid-service.exe" --control restart %force%
 if not "%errorlevel%"=="0" exit /b %errorlevel%
 :launch
-call "%app%\start.bat" --config "%config%"
+if defined TERMGRID_LAUNCH_CONFIG (
+  call "%app%\start.bat" --config "%TERMGRID_LAUNCH_CONFIG%"
+) else (
+  call "%app%\start.bat"
+)
 exit /b %errorlevel%
 :usage
 if "%action%"=="portable-stop" exit /b 2

@@ -217,14 +217,15 @@ def serialize_layout(config, updated_raw):
     return source
 
 
-def rebuild_layout(config, updated_raw):
+def rebuild_layout(config, updated_raw, *, path=None, allow_missing_workspaces=False):
     """Validate runtime edits using the catalog and defaults loaded at startup."""
     if updated_raw.get('template_file') != config.raw.get('template_file'):
         raise ValueError('The template catalog cannot be changed by a runtime edit')
     source = patch(config._document, updated_raw, array_identity=layout_identity)
-    return load_layout(config.path, config._catalog_override, root=config.catalog.root,
+    return load_layout(path or config.path, config._catalog_override, root=config.catalog.root,
                        environ=config.catalog.environ, defaults=config._defaults, source=source,
-                       allow_missing_workspaces=False, catalog_snapshot=config.catalog)
+                       allow_missing_workspaces=allow_missing_workspaces,
+                       catalog_snapshot=config.catalog if path is None else None)
 
 
 def select_catalog_entries(section, selection, stock, local):

@@ -13,7 +13,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 PORTABLE = Path(__file__).resolve().parent
 SHIPPED_CONFIGS = (
-    "config/layouts/default.jsonc", "config/layouts/derek.jsonc", "config/default.jsonc", "config/agentchattr.jsonc",
+    "config/default.jsonc",
+    "config/default.template.jsonc",
+    "config/example.config.jsonc",
 )
 WINDOWS_CONTROL_FILES = ("restart.bat", "scripts/setup/control.bat", "scripts/setup/interactive-console.ps1")
 
@@ -25,7 +27,7 @@ def write_portable_helpers(bundle):
         shutil.copy2(ROOT / filename, destination)
     select_profile = (
         'set "TERMGRID_CONFIG_CALLER_DIR=%CD%"\n'
-        'set "TERMGRID_LAUNCH_CONFIG=default.jsonc"\n'
+        'set "TERMGRID_LAUNCH_CONFIG="\n'
         'if /i "%~1"=="--config" if "%~2"=="" exit /b 2\n'
         'if /i "%~1"=="--config" (\n'
         '  set "TERMGRID_LAUNCH_CONFIG=%~2"\n  shift\n  shift\n'
@@ -70,6 +72,7 @@ def main():
             ],
             cwd=ROOT,
             check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
         bundle = build / "dist" / "termgrid"
         bootstrap = bundle / "_bootstrap"

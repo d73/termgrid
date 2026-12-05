@@ -93,6 +93,46 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertTrue(any(line.startswith(f"\t{self.catalog}:2:") for line in lines))
         self.assertTrue(any(line.startswith("\tselected by 'template_file' field at ") for line in lines))
 
+    def test_conflicting_alias_writes_validation_diagnostic_without_starting(self):
+        old = self.root / "dchatroom.jsonc"
+        current = paths.layouts_dir(self.root) / old.name
+        current.parent.mkdir()
+        old.touch()
+        current.touch()
+        diagnostic = self.root / "diagnostic.txt"
+        stderr = StringIO()
+        with (patch.dict(os.environ, {"TERMGRID_VALIDATION_FILE": str(diagnostic)}),
+              redirect_stderr(stderr),
+              patch("backend.launcher.main") as launch,
+              patch("backend.startup_hook.run_startup_hook") as hook):
+            self.assertEqual(1, launch_entry.main(["--config", str(old), "--validate"]))
+        self.assertEqual(stderr.getvalue().splitlines(), diagnostic.read_text(encoding="utf-16").splitlines())
+        for path in (old, current):
+            self.assertIn(str(path), stderr.getvalue())
+        hook.assert_not_called()
+        launch.assert_not_called()
+        self.assertFalse((self.root / "data").exists())
+
+    def test_invalid_personal_default_blocks_implicit_launch_and_names_the_file(self):
+        shipped = paths.shipped_default_layout(self.root)
+        shipped.parent.mkdir()
+        shipped.write_text(json.dumps({"workspaces": [{"workspace": "Shipped", "panes": []}]}))
+        personal = paths.personal_default_layout(self.root)
+        payload = (
+            b'{"profile": "default", "startup_cmd": "a shell command", '
+            b'"workspaces": [{"workspace": "User", "panes": []}]}'
+        )
+        personal.write_bytes(payload)
+        stderr = StringIO()
+        with (patch.dict(os.environ, {}, clear=True), redirect_stderr(stderr),
+              patch("backend.launcher.main") as launch):
+            self.assertEqual(1, launch_entry.main(["--validate"]))
+            self.assertEqual(0, launch_entry.main(["--validate", "--config", str(shipped)]))
+        self.assertIn(str(personal), stderr.getvalue())
+        self.assertIn("expected an array", stderr.getvalue())
+        self.assertEqual(payload, personal.read_bytes())
+        launch.assert_not_called()
+
     def test_long_layout_and_catalog_paths_wrap_without_losing_characters(self):
         nested = self.root / ("directory " * 10 + "x" * 50)
         nested.mkdir()
