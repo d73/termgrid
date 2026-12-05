@@ -30,13 +30,23 @@ def apply_config(path, env):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", help="layout to select")
-    parser.add_argument("--validate", action="store_true", help="validate without starting TermGrid")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--validate", action="store_true", help="validate without starting TermGrid")
+    action.add_argument("--prepare-workspaces", action="store_true",
+                        help="validate and create named pane workspaces without starting TermGrid")
     args = parser.parse_args(argv)
     root = app_root()
     selected = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None)
     base = None if args.config else os.environ.pop("TERMGRID_CONFIG_CALLER_DIR", None)
     config = select_layout(root, selected, base=base)
     try:
+        if args.prepare_workspaces:
+            if not args.config:
+                raise ValueError("--prepare-workspaces requires an explicit --config")
+            from backend.layout_config import load_layout
+
+            load_layout(config, root=root, prepare_workspaces=True)
+            return 0
         if not args.validate:
             migrate_logs(root)
             config = select_layout(root, config, migrate=True)
@@ -52,7 +62,7 @@ def main(argv=None):
             message = format_error(headline, exc)
         else:
             message = format_error("TermGrid configuration failed:", f"Layout: {path}", exc)
-        if args.validate:
+        if args.validate or args.prepare_workspaces:
             error_file = os.environ.get("TERMGRID_VALIDATION_FILE")
             if error_file:
                 try:

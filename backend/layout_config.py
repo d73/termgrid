@@ -1,12 +1,14 @@
 """Resolve a JSONC layout and its launch recipes without starting or writing anything."""
 
 import json
+import ntpath
 import os
 import re
 import shutil
 from dataclasses import dataclass, field
 from ipaddress import ip_address
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISLNK
 from sys import float_info
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, uuid5
@@ -19,7 +21,7 @@ from backend.paths import app_root, layout_catalog_path, profile_data_dir, stati
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
 VARIABLE = re.compile(r"\$\{([^{}]*)\}")
-BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable"}
+BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable", "paneWorkspace"}
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
 RECIPE_FIELDS = BOOLEANS | TEXT | {
     "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
@@ -99,6 +101,38 @@ def require(fields, key, parent):
 def resolve_path(value, base):
     path = Path(value)
     return (base / path).resolve()
+
+
+def pane_workspace_paths(root, name, cwd, location):
+    is_reserved = ntpath.isreserved(name) if hasattr(ntpath, "isreserved") else PureWindowsPath(name).is_reserved()
+    if (is_reserved or name in {".", ".."} or name.endswith((" ", "."))
+            or any(char in name for char in '<>:"/\\|?*')
+            or "\x7f" in name):
+        raise location.error(f"invalid pane workspace folder name: {name!r}")
+    temp_root = root.parent / "Temp"
+    workspace = temp_root / name
+    if cwd != workspace:
+        raise location.error(f"pane workspace must use {workspace}")
+    return temp_root, workspace, workspace / "temp"
+
+
+def check_workspace_directory(path, location, *, create=False):
+    if create:
+        try:
+            path.mkdir(exist_ok=True)
+        except OSError as exc:
+            raise location.error(f"could not create pane workspace directory {path}: {exc}") from exc
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
+        raise location.error(f"pane workspace directory cannot be a symlink or junction: {path}")
+    if not S_ISDIR(info.st_mode):
+        raise location.error(f"working directory is not a directory: {path}")
+    if path.resolve() != path:
+        raise location.error(f"pane workspace directory cannot use a filesystem alias: {path}")
+    return True
 
 
 def make_id(name, category):
@@ -462,7 +496,7 @@ class Catalog:
         fields = Field(synthetic, synthetic.root).members()
         return self._resolve(template, name, fields, pane_id, location)
 
-    def _resolve(self, template, name, overrides, pane_id, location):
+    def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None):
         if not isinstance(template, str) or template not in self._recipes:
             raise location.error(f"unknown pane template {template!r} in catalog {self.path}. "
                                  "Check the template name or select a catalog with 'template_file'.")
@@ -471,6 +505,8 @@ class Catalog:
         pane_id = make_id(name, "pane") if pane_id is None else pane_id
         if not isinstance(pane_id, str) or not ID.fullmatch(pane_id):
             raise location.error("invalid pane ID")
+        if "paneWorkspace" in overrides:
+            raise overrides["paneWorkspace"].error("paneWorkspace can only be set in a catalog recipe")
         self.check_recipe(overrides)
         recipe = self._recipes[template] | overrides
 
@@ -490,9 +526,23 @@ class Catalog:
             return [self.expand(entry.value, entry, name) for entry in entries]
 
         base = self.path.parent
-        cwd = resolve_path(value("cwd", str(self.root.parent)), base)
-        if not cwd.is_dir():
-            raise recipe.get("cwd", location).error(f"working directory does not exist: {cwd}")
+        cwd_location = recipe.get("cwd", location)
+        raw_cwd = value("cwd", str(self.root.parent))
+        if value("paneWorkspace", False):
+            paths = pane_workspace_paths(self.root, name, Path(os.path.abspath(base / raw_cwd)), cwd_location)
+            temp_root, cwd, _ = paths
+            for path in paths:
+                if not check_workspace_directory(path, cwd_location):
+                    if workspace_setup is None:
+                        missing = cwd if path == temp_root else path
+                        raise cwd_location.error(f"working directory does not exist: {missing}")
+                    break
+            if workspace_setup is not None:
+                workspace_setup.append((paths, cwd_location))
+        else:
+            cwd = resolve_path(raw_cwd, base)
+            if not cwd.is_dir():
+                raise cwd_location.error(f"working directory does not exist: {cwd}")
         if "requires" in recipe:
             for item in recipe["requires"].elements():
                 required_path = resolve_path(self.expand(item.value, item, name), base)
@@ -603,7 +653,7 @@ def workspace_layout_option_error(key, value):
     return None
 
 
-def resolve_workspaces(location, catalog):
+def resolve_workspaces(location, catalog, workspace_setup=None):
     panes, workspaces = [], []
     pane_names, pane_ids, space_names, space_ids = set(), set(), set(), set()
     locations = {}
@@ -634,7 +684,7 @@ def resolve_workspaces(location, catalog):
                     raise member.error(f"duplicate pane name or ID: {title!r}")
                 if len(panes) >= 32:
                     raise member.error("a layout can contain at most 32 panes")
-                pane = catalog._resolve(template, title, overrides, pane_id, reference)
+                pane = catalog._resolve(template, title, overrides, pane_id, reference, workspace_setup)
                 pane_names.add(title.casefold())
                 pane_ids.add(pane_id.casefold())
                 locations[pane_id] = overrides.get("readyAfter", catalog._recipes[template].get("readyAfter", entry))
@@ -707,7 +757,8 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
                                 f"selected by {field_name} at {origin.path}:{origin.line}:{origin.column}") from exc
 
 
-def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None):
+def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
+                prepare_workspaces=False):
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
     path = Path(layout_path).resolve()
@@ -741,7 +792,8 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     keep_running = fields["keep_running_without_browser"].value if "keep_running_without_browser" in fields else False
     if type(keep_running) is not bool:
         raise fields["keep_running_without_browser"].error("keep_running_without_browser must be a boolean")
-    panes, workspaces = resolve_workspaces(require(fields, "workspaces", location), catalog)
+    workspace_setup = [] if prepare_workspaces else None
+    panes, workspaces = resolve_workspaces(require(fields, "workspaces", location), catalog, workspace_setup)
     active = fields["activeWorkspace"].value if "activeWorkspace" in fields else workspaces[0]["id"]
     if not any(active == workspace["id"] for workspace in workspaces):
         raise fields.get("activeWorkspace", location).error("activeWorkspace must reference a workspace ID")
@@ -753,5 +805,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if type(settings["saveLayoutOnEdit"]) is not bool:
         raise raw_settings.get("saveLayoutOnEdit", location).error("saveLayoutOnEdit must be a boolean")
     settings.update(version=1, workspaces=workspaces, activeWorkspaceId=active)
+    if workspace_setup is not None:
+        for paths, cwd_location in workspace_setup:
+            for path in paths:
+                check_workspace_directory(path, cwd_location, create=True)
     return LayoutConfig(path, document.source, document.root.value, profile, port, data_dir, keep_running,
                         panes, workspaces, settings, catalog, document, defaults, override)
