@@ -141,6 +141,35 @@ class PaneInstructionTests(unittest.TestCase):
         self.assertFalse(self.temp.exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows junction")
+    def test_rejects_destination_junction_before_writing_other_panes(self):
+        workspace = self.temp / "Second"
+        workspace.mkdir(parents=True)
+        outside = self.parent / "outside"
+        outside.mkdir()
+        original = outside / "original.md"
+        original.write_bytes(b"Outside the pane workspace")
+        destination = workspace / "AGENTS.md"
+        completed = subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(destination), str(outside)],
+            capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if completed.returncode:
+            self.skipTest("junction creation failed in this environment")
+        try:
+            for mode in ("check", "sync"):
+                with self.subTest(mode=mode):
+                    status, response = self.command(mode)
+                    self.assertEqual(1, status)
+                    self.assertIn("Expected a regular instruction file", " ".join(response.split()))
+                    self.assertFalse((self.temp / "First").exists())
+                    self.assertFalse((workspace / "temp").exists())
+                    self.assertTrue(destination.is_junction())
+                    self.assertEqual([original], list(outside.iterdir()))
+                    self.assertEqual(b"Outside the pane workspace", original.read_bytes())
+        finally:
+            destination.rmdir()
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction")
     def test_rejects_backup_junction_before_creating_more_workspaces(self):
         workspace = self.temp / "First"
         scratch = workspace / "temp"

@@ -48,7 +48,8 @@ def read_master(path):
 def master_revision(directory, names):
     def git(*args):
         result = subprocess.run(
-            ["git", "--no-optional-locks", "-C", str(directory), *args, "--", *names],
+            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(directory),
+             *args, "--", *names],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
             check=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
