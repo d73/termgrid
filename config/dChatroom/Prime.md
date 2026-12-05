@@ -16,18 +16,17 @@ As lead reviewer, run the relevant checks on the exact PR commit. Record the rev
 
 ## Contract example
 
-Use this shape for shared interfaces. Example: a TermGrid helper that writes instruction files for pane startup (Job #109).
+Use this shape for shared interfaces. Example: workspace inheritance across dChatroom and TermGrid (Jobs #106 and #107).
 
-**Contract:** `sync_pane_instructions(layout, masters_dir) -> list[PaneResult]`. Owner: the #109 worker. Callers: `--prepare-workspaces` and the launcher before spawn.
+**Contract:** the dChatroom wrapper accepts `--inherit-cwd` before `--`. With the flag, the child CLI starts in the wrapper's own working directory. Without it, the existing behavior is unchanged. Provider arguments after `--` pass through unchanged. Owners: the wrapper parser belongs to #106. TermGrid's launch integration, which sets the pane root as cwd and passes the flag, belongs to #107.
 
-| Case | Input | Expected result | Tested by |
+| Case | Input | Expected result | Owner / tested by |
 |---|---|---|---|
-| New pane | The pane root exists and has no instruction file | File written, status `created` | Unit |
-| Rerun | The generated file is unchanged | No write, status `unchanged` | Unit |
-| Master changed | The generated file has an older stamp | Atomic rewrite, status `updated` | Unit |
-| Hand edit | The file has no generated header | Backed up under `temp\`, then rewritten, status `backed-up` | Unit |
-| Unsafe path | The pane root is a junction | Rejected before any write, status `error` | Unit (Windows) |
-| Existing caller | A profile without instruction mapping | Unchanged behavior | Regression |
-| Live | One fresh pane per provider | The pane reports a stamp that matches the masters | Live check |
+| Existing standalone caller | No `--inherit-cwd` | Existing working-directory behavior | Wrapper parser (#106), regression test |
+| TermGrid opt-in | `--inherit-cwd` before `--`, cwd = pane root | Child cwd equals the selected pane root | Launch integration (#107), unit and live |
+| Provider args | `-- --model x --effort high` | Passed to the CLI unchanged and in order | Wrapper parser (#106), unit |
+| Flag after `--` | `-- --inherit-cwd` | Treated as a provider arg, not as a wrapper option | Wrapper parser (#106), unit |
+| Missing pane root | cwd doesn't exist | Clear launch error naming the path; no fallback folder | Launch integration (#107), unit |
+| Live | Two named panes of the same provider | Each reports its own pane root and loads its own guidance | #107 live check |
 
-**Stored data:** the generated pane files. Owner: Derek. Expiry: none. Updater: the sync step, before launch or on demand. Remover: Derek, when retiring a pane.
+**Stored data (pane instruction files):** Owner: Derek. Updater: the sync step. Expiry: none while the pane is in use. Remover: Derek, when retiring the pane.

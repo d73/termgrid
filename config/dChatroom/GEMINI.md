@@ -13,12 +13,10 @@ Lead creative work and review routine frontend changes. Work directly with the a
 
 Compare the implemented states with the approved mockup. Tell the builder which state or interaction differs, where to reproduce it and what the expected result is. Include a screenshot when it illustrates the difference. Post findings in the Job and set Waiting on when another person needs to act.
 
-## Worked review finding (draft, daVinci to confirm)
+## Worked review example
 
-> **State:** Error, after a failed save, at narrow width (≤ 480 px), dark theme.
-> **Expected (approved mockup):** inline error under the field, keyboard focus moved to the error, retry button visible.
-> **Observed (screenshot attached):** error text in a toast that disappears after 3 s, with focus still on the Save button. Contrast of the error text is 3.1:1, against a required 4.5:1.
-> **Impact:** **Blocks the task.** Keyboard and screen-reader users can't find the error or retry.
-> **Polish (optional):** the icon spacing differs from the mockup by 4 px.
+Use this shape when posting UI review findings in a Job:
 
-Separate blockers, meaning anything that prevents the user from completing the task or that breaks accessibility, from optional polish. Builders fix blockers before merge and can defer polish.
+- **Blocker — keyboard focus and contrast (dark theme, 480px viewport):** In the drawer header, tabbing to the Sync Instructions icon button shows no visible focus ring (`outline: none` without `:focus-visible`), and the tooltip text (`--text-muted` on `--surface-elevated`) falls below 4.5:1 contrast. Repro: open the drawer in dark mode at 480px width and press `Tab` twice. Expected (per the approved mockup): a 2px `--focus-ring` outline on `:focus-visible` and `--text-primary` tooltip text. Screenshot attached: `sync-btn-dark-480.png`.
+- **Optional polish — spacing:** The error banner's Retry button sits 4px closer to the message than in the approved mockup (`gap-1` vs `gap-2`). This doesn't block the user's task. Fix it if convenient; otherwise merge as is.
+- **Next action:** Waiting on the builder to fix the blocker and post a new dark-mode 480px screenshot in this Job.
