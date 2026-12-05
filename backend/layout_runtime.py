@@ -3,7 +3,8 @@
 from copy import deepcopy
 import secrets
 
-from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, serialize_layout
+from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, rebuild_layout
+from backend.paths import layout_catalog_path
 from backend.state_io import write_text
 
 
@@ -23,16 +24,14 @@ class LayoutRuntime:
         self.check_disk()
         self.revision = secrets.token_urlsafe(18)
 
-    def load(self, source):
-        candidate = load_layout(self.path, root=self.root, source=source, allow_missing_workspaces=False)
-        if candidate.catalog.path != self.catalog_path or candidate.catalog.source.encode('utf-8') != self.catalog_bytes:
-            raise LayoutConflict('The template catalog changed. Restart TermGrid to load it.')
-        return candidate
-
     def check_disk(self):
         try:
+            selector = self.disk_config.raw.get('template_file')
+            selected_catalog = (self.catalog_path if selector is None
+                                else layout_catalog_path(self.root, self.path, selector))
             unchanged = (self.path.read_bytes() == self.layout_bytes
-                         and self.catalog_path.read_bytes() == self.catalog_bytes)
+                         and selected_catalog == self.catalog_path
+                         and selected_catalog.read_bytes() == self.catalog_bytes)
         except OSError as exc:
             raise LayoutConflict('The layout or catalog became unreadable. Restart TermGrid after restoring it.') from exc
         if not unchanged:
@@ -41,7 +40,6 @@ class LayoutRuntime:
     def check_revision(self, revision):
         if revision != self.revision:
             raise LayoutConflict('The layout changed in another tab. Reload the latest layout and retry.')
-        self.check_disk()
 
     def settings(self):
         return deepcopy({'saveLayoutOnEdit': True, **self.config.settings})
@@ -51,20 +49,24 @@ class LayoutRuntime:
             return
         preferences = raw.get('settings', {})
         persisted = raw
-        if preferences.get('saveLayoutOnEdit') is False:
+        if preferences.get('saveLayoutOnEdit', self.config.settings['saveLayoutOnEdit']) is False:
             persisted = deepcopy(self.disk_config.raw)
-            persisted['settings'] = deepcopy(preferences)
+            if 'settings' in raw:
+                persisted['settings'] = deepcopy(preferences)
+            else:
+                persisted.pop('settings', None)
+        writes_layout = persisted != self.disk_config.raw
+        if writes_layout:
+            self.check_disk()
         base = self.disk_config if persisted == raw else self.config
-        candidate = self.load(serialize_layout(base, raw))
+        candidate = rebuild_layout(base, raw)
         if validate is not None:
             validate(candidate)
-        if persisted != self.disk_config.raw:
-            disk_config = candidate if persisted == raw else self.load(serialize_layout(self.disk_config, persisted))
+        if writes_layout:
+            disk_config = candidate if persisted == raw else rebuild_layout(self.disk_config, persisted)
             write_text(self.path, disk_config.source, before_replace=self.check_disk)
             self.disk_config = disk_config
             self.layout_bytes = disk_config.source.encode('utf-8')
-        else:
-            self.check_disk()
         self.config = candidate
         self.revision = secrets.token_urlsafe(18)
 

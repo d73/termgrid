@@ -15,7 +15,7 @@ from unittest.mock import patch
 from backend import control, launch_entry, service, startup_hook
 from backend.instance import START_TIMEOUT
 from backend.jsonc import Document
-from backend.layout_config import load_layout
+from backend.layout_config import load_layout, rebuild_layout, serialize_layout
 from tests._test_paths import TEMP
 from tests.layout_fixture import RetryTemporaryDirectory, isolated_app, write_layout
 from tests.test_profile_isolation import free_port
@@ -102,6 +102,16 @@ class StartupHookTests(unittest.TestCase):
                 with self.assertRaisesRegex((RuntimeError, ValueError), diagnostic):
                     service.main()
                 claim.assert_not_called()
+
+    def test_serialization_and_runtime_rebuild_require_managed_workspace(self):
+        self.configure("raise AssertionError('layout edit ran the hook')\n")
+        preflight = load_layout(self.layout, root=self.root)
+        updated = preflight.raw | {"settings": {"fontSize": 16}}
+        for edit in (serialize_layout, rebuild_layout):
+            with self.subTest(edit=edit.__name__):
+                with self.assertRaisesRegex(ValueError, "working directory does not exist"):
+                    edit(preflight, updated)
+        self.assertFalse(self.workspace.exists())
 
     @unittest.skipUnless(os.name == "nt", "the managed launcher uses pythonw.exe")
     def test_control_start_reuse_and_restart_run_once_per_new_instance(self):

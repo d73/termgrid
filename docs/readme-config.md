@@ -119,8 +119,9 @@ Use one JSON string per argument. The first element is a local executable path (
 `.exe` on Windows). An absolute path is used directly. A relative path is resolved
 from the TermGrid application folder, which is also the command's working directory.
 TermGrid passes the arguments directly to the executable. Spaces within an argument
-need only normal JSON quoting. The command receives the absolute selected layout path
-as `TERMGRID_INSTANCE_CONFIG`.
+need only normal JSON quoting. The command inherits the TermGrid service's environment.
+TermGrid sets `TERMGRID_INSTANCE_CONFIG` to the absolute path of the selected layout
+in that environment.
 
 ```jsonc
 "startup_cmd": ["./data/.venv/Scripts/python.exe", "./scripts/example hook.py", "one argument"]

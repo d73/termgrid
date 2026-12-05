@@ -12,7 +12,7 @@
 
 {
   "profile": "derek-dchatroom",
-  "template_file": "./config/dChatroom.config.jsonc",
+  "template_file": "./config/dChatroom/config.jsonc",
   "workspaces": [
     {
       "workspace": "Consoles",
