@@ -11,18 +11,22 @@ PATH_ATTRIBUTES = {"d", "fill", "stroke", "stroke-width", "stroke-linecap", "str
 
 
 class BadgeAssetsTest(unittest.TestCase):
-    def test_shipped_badges_reference_self_contained_svg_paths(self):
-        references = set()
+    def test_shipped_configs_reference_existing_badge_assets(self):
         for filename in SHIPPED_CONFIGS:
             catalog = Document(ROOT / filename).root.value
-            for recipe in catalog.get("pane_templates", {}).values():
+            for name, recipe in catalog.get("pane_templates", {}).items():
                 badge = recipe.get("badge", {})
                 if "iconFile" in badge:
-                    self.assertRegex(badge["iconFile"], r"\Aassets/badges/[a-zA-Z0-9_-]+\.svg\Z")
-                    references.add(ROOT / "static" / badge["iconFile"])
+                    with self.subTest(config=filename, template=name):
+                        icon_file = badge["iconFile"]
+                        self.assertIsInstance(icon_file, str)
+                        self.assertRegex(icon_file, r"\Aassets/badges/[a-zA-Z0-9_-]+\.svg\Z")
+                        self.assertTrue((ROOT / "static" / icon_file).is_file(), icon_file)
 
-        self.assertTrue(references)
-        for asset in sorted(references):
+    def test_shipped_badges_are_self_contained_svg_paths(self):
+        assets = sorted(asset for asset in (ROOT / "static/assets/badges").glob("*.svg") if asset.is_file())
+        self.assertTrue(assets, "No shipped badge SVGs found")
+        for asset in assets:
             with self.subTest(asset=asset.name):
                 source = asset.read_text(encoding="utf-8")
                 self.assertNotRegex(source, r"(?i)<!(?:DOCTYPE|ENTITY)|<\?xml-stylesheet")
