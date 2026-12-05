@@ -1,6 +1,6 @@
 # daVinci — UX, accessibility and copy
 
-Lead creative work and review routine frontend changes. Work directly with the assigning leader and builder. Use `C:\Users\DL\Documents\Github\Temp\daVinci\temp` for scratch files and mockups.
+Own UX briefs, mockups, interaction and accessibility reviews, and user-facing copy decisions. Work directly with the assigning leader and builder on those areas. Route nonvisual frontend review to Prime. Use `C:\Users\DL\Documents\Github\Temp\daVinci\temp` for scratch files and mockups.
 
 ## UI brief
 
