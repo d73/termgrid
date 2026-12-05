@@ -4,7 +4,7 @@ Local-only terminal grid, under development. Real agent injection and screen-bas
 activity remain under test. Do not use it as a replacement for ConsoleZ yet.
 
 Run `start.bat` from a fresh source checkout or extracted portable bundle to open
-an empty workspace with the built-in shell templates. The first saved edit to the
+the empty workspace in `config/default.jsonc` with the built-in shell templates. The first saved edit to the
 shipped layout goes to `config/layouts/default.local.jsonc`, which unqualified
 starts select on later runs. Pass `--config` to choose a specific layout.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
@@ -15,11 +15,11 @@ A layout names its profile, workspaces, and panes. `name` creates one pane and
 the pane name. The layout's optional `template_file` selects a catalog relative
 to the layout. An absolute catalog path also works. If the selector is omitted,
 TermGrid offers PowerShell first, followed by cmd and Other, using the recipes in
-`config/default.jsonc`. Existing layouts may use the legacy `templates` spelling.
+`config/default.template.jsonc`.
 Run `python -m backend.launch_entry --config <layout> --validate` to check the configuration
 without installing dependencies, opening a browser, or starting a pane.
 The selected layout inherits settings from the app directory's
-`config/default.jsonc`. Explicit layout settings take precedence.
+`config/default.template.jsonc`. Explicit layout settings take precedence.
 Try `start.bat --config config/example.config.jsonc` for an annotated layout that
 uses the built-in catalog. See the [configuration reference](docs/readme-config.md)
 for types, defaults, path bases and precedence.
@@ -91,7 +91,7 @@ Set `profile` in the selected JSONC layout to choose the data directory
 `data/<profile>` under the application directory. Chrome user data lives there.
 Launcher and service logs go to `data/logs/<profile>/`. Set `port` in the
 layout to choose a fixed port. Leave it unset to select an available port automatically
-from `min_port` through `max_port` in `config/default.jsonc`. A fixed port must
+from `min_port` through `max_port` in `config/default.template.jsonc`. A fixed port must
 be available for the instance to start. TermGrid checks the selected layout
 and private control token before stopping an instance.
 
@@ -155,11 +155,7 @@ shipped layouts, shared defaults, and shared catalog. Any external software
 required by a pane recipe must be installed where the recipe expects it. Moving
 the application folder preserves relative recipe paths, layouts and profile data.
 
-To build the portable archive, use Windows x64 Python 3.13 with PyInstaller 6.16.0.
-From the checkout root, install the pinned TermGrid runtime dependencies with
-`python -m pip install --require-hashes --only-binary=:all: -r scripts/setup/requirements.lock`.
-Download the official `python-3.13.13-embed-amd64.zip`, then run
-`python scripts/portable/build_portable.py --python-embed <path-to-zip> --output <output-directory>`.
+See [Building the portable archive](docs/portable-build.md) for dependencies and build commands.
 
 The builder checks the embedded archive's SHA-256 and writes the portable zip and a
 matching `.sha256` file. To verify a downloaded archive in PowerShell, run

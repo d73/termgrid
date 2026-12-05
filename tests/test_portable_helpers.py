@@ -17,7 +17,8 @@ class PortableHelpersTest(unittest.TestCase):
             "config/default.jsonc":
                 b'{"profile":"default","workspaces":[{"workspace":"Workspace","panes":[]}]}\n',
             "config/default.template.jsonc":
-                b'{"pane_templates":{"cmd":{"executable":"cmd.exe"}}}\n',
+                b'{"min_port":8791,"max_port":8800,"settings":{},'
+                b'"pane_templates":{"cmd":{"executable":"cmd.exe"}}}\n',
             "config/example.config.jsonc":
                 b'{"profile":"example","template_file":"./default.template.jsonc",'
                 b'"workspaces":[{"workspace":"Example","panes":["cmd"]}]}\n',
@@ -56,10 +57,7 @@ class PortableHelpersTest(unittest.TestCase):
                 for name, content in self.public_configs.items():
                     self.assertEqual((bundle / name).read_bytes(), content)
 
-                # Isolate catalog selection from the current shared-defaults lookup.
-                example = load_layout(bundle / "config/example.config.jsonc", root=bundle, defaults={
-                    "min_port": 8791, "max_port": 8800, "settings": {},
-                })
+                example = load_layout(bundle / "config/example.config.jsonc", root=bundle)
                 self.assertEqual(example.profile, "example")
 
     def test_shared_scripts_use_the_selected_config_and_delegate_restart(self):
@@ -84,6 +82,8 @@ class PortableExampleSmokeTest(unittest.TestCase):
             build_portable.write_portable_helpers(bundle)
             example = load_layout(bundle / "config/example.config.jsonc", root=bundle)
             self.assertEqual(example.profile, "example")
+            self.assertEqual(example.catalog.path, bundle / "config/default.template.jsonc")
+            self.assertEqual(example.panes[0]["title"], "Command Prompt")
 
 
 if __name__ == "__main__":

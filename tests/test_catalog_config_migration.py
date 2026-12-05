@@ -1,7 +1,9 @@
 """Verify the shared defaults and layout-specific catalog in source and portable copies."""
 
 import json
+import os
 import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -16,7 +18,7 @@ from tests._test_paths import ROOT, TEMP
 class CatalogConfigMigrationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
-        self.defaults = self.root / 'config' / 'default.jsonc'
+        self.defaults = self.root / 'config' / 'default.template.jsonc'
         self.defaults.parent.mkdir()
         self.write_defaults()
 
@@ -45,13 +47,35 @@ class CatalogConfigMigrationTests(unittest.TestCase):
                 if fixture != ROOT:
                     fixture.mkdir()
                     write_portable_helpers(fixture)
-                layout = load_layout(fixture / 'config' / 'layouts' / 'default.jsonc', root=fixture)
+                layout = load_layout(fixture / 'config' / 'default.jsonc', root=fixture)
                 recipes = {item['id']: item for item in layout.catalog.metadata}
                 self.assertEqual([], layout.panes)
                 self.assertEqual(['powershell', 'cmd', 'other'], list(recipes))
                 self.assertTrue(recipes['other']['other'])
                 self.assertTrue(recipes['other']['configurable'])
-                self.assertEqual(fixture / 'config' / 'default.jsonc', layout.catalog.path)
+                self.assertEqual(fixture / 'config' / 'default.template.jsonc', layout.catalog.path)
+
+    def test_external_catalog_with_the_default_filename_stays_strict(self):
+        external = self.root / 'external' / self.defaults.name
+        external.parent.mkdir()
+        shutil.copyfile(self.defaults, external)
+        for selector in (f'../external/{external.name}', str(external)):
+            layout = self.layout('layouts/personal.jsonc', template_file=selector)
+            with self.subTest(selector=selector), self.assertRaisesRegex(LayoutConfigError, "unknown field 'min_port'"):
+                load_layout(layout, root=self.root)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows directory junction')
+    def test_junction_alias_does_not_select_the_builtin_catalog(self):
+        alias = self.root / 'redirected'
+        result = subprocess.run(
+            ['cmd.exe', '/d', '/c', 'mklink', '/J', str(alias), str(self.defaults.parent)],
+            capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=10,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.addCleanup(alias.rmdir)
+        layout = self.layout(template_file=f'./{alias.name}/{self.defaults.name}')
+        with self.assertRaisesRegex(ValueError, 'redirected path to the built-in template catalog'):
+            load_layout(layout, root=self.root)
 
     def test_portable_catalog_inheritance_preserves_shell_and_agent_recipes(self):
         app = self.root / 'portable'
@@ -91,7 +115,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         powershell.touch()
         powershell.chmod(0o755)
         environ = {'COMSPEC': comspec, 'PATH': str(powershell.parent)}
-        default = load_layout(app / 'config' / 'layouts' / 'default.jsonc', root=app, environ=environ)
+        default = load_layout(app / 'config' / 'default.jsonc', root=app, environ=environ)
         agent = load_layout(personal, root=app, environ=environ)
         self.assertEqual(catalog, agent.catalog.path)
         self.assertEqual(shell_names, default.catalog.templates.keys())
@@ -202,5 +226,5 @@ class CatalogConfigMigrationTests(unittest.TestCase):
                         {'min_port': 8801}, {'max_port': None}, {'min_port': 8791.0}):
             with self.subTest(changes=changes):
                 self.write_defaults(**changes)
-                with self.assertRaisesRegex(ValueError, r'default\.jsonc:\d+:\d+:'):
+                with self.assertRaisesRegex(ValueError, r'default\.template\.jsonc:\d+:\d+:'):
                     load_defaults(self.root)

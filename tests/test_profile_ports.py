@@ -37,7 +37,7 @@ class ProfilePortTests(unittest.TestCase):
         self.root = isolated_app(scratch)
         config = self.root / 'config'
         self.low, self.high = self.reserve_port_pair()
-        (config / 'default.jsonc').write_text(
+        (config / 'default.template.jsonc').write_text(
             f'// Disposable loopback range\n'
             f'{{"min_port": {self.low}, "max_port": {self.high}, "settings": {{}}, "pane_templates": {{}}}}',
             encoding='utf-8',

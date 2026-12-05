@@ -16,7 +16,7 @@ from tests._test_paths import TEMP
 class LaunchConfigTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
-        self.defaults = self.root / 'config' / 'default.jsonc'
+        self.defaults = self.root / 'config' / 'default.template.jsonc'
         self.defaults.parent.mkdir()
         self.defaults.write_text(
             '// This fixture is JSONC.\n{\n'
@@ -115,9 +115,9 @@ class LaunchConfigTests(unittest.TestCase):
 
     def test_invalid_personal_default_blocks_implicit_launch_and_names_the_file(self):
         shipped = paths.shipped_default_layout(self.root)
-        shipped.parent.mkdir()
         shipped.write_text(json.dumps({"workspaces": [{"workspace": "Shipped", "panes": []}]}))
         personal = paths.personal_default_layout(self.root)
+        personal.parent.mkdir()
         payload = (
             b'{"profile": "default", "startup_cmd": "a shell command", '
             b'"workspaces": [{"workspace": "User", "panes": []}]}'
@@ -158,7 +158,7 @@ class LaunchConfigTests(unittest.TestCase):
         for invalid in ('{"profiles": ,}', '{"profiles": {}, "settings": []}'):
             with self.subTest(invalid=invalid):
                 self.defaults.write_text(f'// Shared defaults\n{invalid}', encoding="utf-8-sig")
-                with self.assertRaisesRegex(ValueError, r'default\.jsonc:2:'):
+                with self.assertRaisesRegex(ValueError, r'default\.template\.jsonc:2:'):
                     launch_entry.apply_config(self.path, {})
 
     def test_unavailable_pane_requirements_prevent_the_whole_layout_from_starting(self):

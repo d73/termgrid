@@ -73,7 +73,7 @@ A terminal over HTTP is remote code execution if reachable, so this section is s
 
 ## 7. Lifecycle, packaging, errors
 
-- The service uses an explicit layout port or claims one in the automatic range set by `config/default.jsonc`.
+- The service uses an explicit layout port or claims one in the automatic range set by `config/default.template.jsonc`.
 - `start.bat`/`stop.bat`/`restart.bat` hidden, per template; stop touches only this instance. Stopping the server ends the panes. Closing the window with agents running shows a confirm ("N agents are running. Close and stop them?"); `stop.bat` needs `--force` when panes are running.
 - Idle shutdown is replaced by close-stops (above). As a backstop, a server with no client for the 10 s grace period exits regardless of settings.
 - Portable: layout data in `<app>/data/<profile>/`, shared configuration in `<app>/config/`, PyInstaller `--onedir` bundle.

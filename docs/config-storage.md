@@ -21,8 +21,8 @@ Paths below are relative to `C:\Users\DL\Documents\Github\TermGrid`. Every **per
 
 | Source | Proposed destination and Git ownership |
 |---|---|
-| `default.jsonc` | `config/layouts/default.jsonc`, tracked by TermGrid. This is the empty startup layout. Use a local editable copy when the user first saves a change to a shipped layout. |
-| `config/default.jsonc` | Keep tracked as the defaults and built-in template catalog. It has a different schema and purpose from the empty startup layout. |
+| `default.jsonc` | `config/default.jsonc`, tracked by TermGrid. This is the empty startup layout. Use a local editable copy when the user first saves a change to a shipped layout. |
+| `config/default.template.jsonc` | Keep tracked as the defaults and built-in template catalog. It has a different schema and purpose from the empty startup layout. |
 | New example | Track `config/example.config.jsonc`, a valid, annotated layout that runs with shipped dependencies and documents how to select an optional catalog. Reference the documented defaults for the full preference schema. |
 | `dchatroom.jsonc` | Personal `config/layouts/dchatroom.jsonc`. Rebase its catalog selector and the layout argument to instruction sync. Verify the effective launch command. |
 | `config/layouts/derek.jsonc` | Personal at its existing path. Rebase the AgentChattr catalog selector. Include this tracking-only change in the final report. |

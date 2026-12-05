@@ -28,7 +28,7 @@ class FreshSetupTests(unittest.TestCase):
             app.mkdir()
             for name in ("backend", "scripts", "static"):
                 shutil.copytree(ROOT / name, app / name, ignore=shutil.ignore_patterns("__pycache__"))
-            for name in ("config/default.jsonc", "config/layouts/default.jsonc", "config/example.config.jsonc"):
+            for name in ("config/default.jsonc", "config/default.template.jsonc", "config/example.config.jsonc"):
                 (app / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, app / name)
             for name in ("start.bat", "stop.bat", "restart.bat"):
@@ -36,7 +36,7 @@ class FreshSetupTests(unittest.TestCase):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            config = app / "config" / "layouts" / "default.jsonc"
+            config = app / "config" / "default.jsonc"
             config.write_text(json.dumps({
                 "profile": "default", "port": port, "keep_running_without_browser": True,
                 "workspaces": [{"workspace": "Workspace", "panes": []}],

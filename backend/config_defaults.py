@@ -2,13 +2,14 @@
 from pathlib import Path
 
 from backend.jsonc import Document
-from backend.paths import app_root
+from backend.paths import app_root, checked_shared_defaults_path, shared_defaults_path
 
 
 def load_defaults_document(root=None):
-    path = (Path(root) if root is not None else app_root()) / 'config' / 'default.jsonc'
+    root = Path(root).resolve() if root is not None else app_root()
+    path = shared_defaults_path(root)
     try:
-        document = Document(path)
+        document = Document(checked_shared_defaults_path(root))
         value = document.root.value
         if not isinstance(value, dict):
             raise document.error('expected an object', document.root.start)
@@ -24,9 +25,9 @@ def load_defaults_document(root=None):
             node = fields['settings'].node if 'settings' in fields else document.root
             raise document.error('settings must be an object', node.start)
     except (OSError, ValueError) as exc:
-        raise ValueError(f'Could not load default configuration {path.resolve()}: {exc}') from exc
+        raise ValueError(f'Could not load default configuration {path}: {exc}') from exc
     if 'extends' in fields:
-        raise document.error('extends is not allowed in config/default.jsonc', fields['extends'].node.start)
+        raise document.error('extends is not allowed in config/default.template.jsonc', fields['extends'].node.start)
     return document
 
 

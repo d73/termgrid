@@ -4,12 +4,12 @@
   "profile": "example",
 
   // An optional integer "port" selects one HTTP port. Omitting it uses the
-  // first available port in the range defined by config/default.jsonc.
+  // first available port in the range defined by config/default.template.jsonc.
   //
   // An optional string "template_file" selects a catalog relative to this
   // layout's directory. For example, "./my-templates.jsonc" would load
   // config/my-templates.jsonc if you create it. Omit it for the built-in
-  // shell templates in config/default.jsonc.
+  // shell templates in config/default.template.jsonc.
   "template_file": "./default.template.jsonc",
 
   // Supply at least one workspace. A pane string names a catalog template.
