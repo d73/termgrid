@@ -148,6 +148,64 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.layout.read_bytes(), external)
             self.assertEqual((await service.bootstrap())['panes'], boot['panes'])
 
+    async def test_session_navigation_uses_loaded_layout_after_external_edits(self):
+        write_layout(self.directory, [{'workspace': 'Workers', 'panes': ['terminal']},
+                                      {'workspace': 'Notes', 'panes': []}],
+                     settings={'saveLayoutOnEdit': False})
+        catalog = self.directory / 'templates.jsonc'
+        async with service.lifespan(service.app):
+            boot = await service.bootstrap()
+            settings = boot['settings']
+            first, second = [space['id'] for space in settings['workspaces']]
+            layout_bytes = self.layout.read_bytes() + b'\n// External layout edit\n'
+            catalog_bytes = b'{incomplete external catalog edit'
+            self.layout.write_bytes(layout_bytes)
+            catalog.write_bytes(catalog_bytes)
+
+            with patch('backend.layout_runtime.write_text') as write:
+                switched = await service.put_settings({'settings': settings | {'activeWorkspaceId': second},
+                                                       'revision': boot['revision']})
+                self.assertEqual(switched['settings']['activeWorkspaceId'], second)
+                self.assertNotEqual(switched['revision'], boot['revision'])
+                with self.assertRaises(HTTPException) as stale:
+                    await service.put_settings({'settings': settings, 'revision': boot['revision']})
+                self.assertEqual(stale.exception.status_code, 409)
+                self.assertIn('another tab', stale.exception.detail['message'])
+
+                back = await service.put_settings({'settings': settings, 'revision': switched['revision']})
+                self.assertEqual(back['settings']['activeWorkspaceId'], first)
+                self.assertNotEqual(back['revision'], switched['revision'])
+                for changes in ({'theme': 'dark'}, {'saveLayoutOnEdit': True}):
+                    with self.subTest(changes=changes), self.assertRaises(HTTPException) as conflict:
+                        await service.put_settings({'settings': back['settings'] | changes,
+                                                    'revision': back['revision']})
+                    self.assertEqual(conflict.exception.status_code, 409)
+                    self.assertIn('edited on disk', conflict.exception.detail['message'])
+                write.assert_not_called()
+            self.assertEqual((await service.bootstrap())['revision'], back['revision'])
+            self.assertEqual(self.layout.read_bytes(), layout_bytes)
+            self.assertEqual(catalog.read_bytes(), catalog_bytes)
+
+    async def test_navigation_with_save_enabled_rejects_external_catalog_edit(self):
+        catalog = self.directory / 'templates.jsonc'
+        async with service.lifespan(service.app):
+            boot = await service.bootstrap()
+            settings = boot['settings']
+            notes = settings['workspaces'][1]['id']
+            layout_bytes = self.layout.read_bytes()
+            catalog_bytes = catalog.read_bytes() + b'\n// External catalog edit\n'
+            catalog.write_bytes(catalog_bytes)
+
+            with patch('backend.layout_runtime.write_text') as write, self.assertRaises(HTTPException) as conflict:
+                await service.put_settings({'settings': settings | {'activeWorkspaceId': notes},
+                                            'revision': boot['revision']})
+            self.assertEqual(conflict.exception.status_code, 409)
+            self.assertIn('edited on disk', conflict.exception.detail['message'])
+            write.assert_not_called()
+            self.assertEqual((await service.bootstrap())['revision'], boot['revision'])
+            self.assertEqual(self.layout.read_bytes(), layout_bytes)
+            self.assertEqual(catalog.read_bytes(), catalog_bytes)
+
     async def test_workspace_layout_options_are_independent_and_follow_layout_save(self):
         async with service.lifespan(service.app):
             boot = await service.bootstrap()
