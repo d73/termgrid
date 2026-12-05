@@ -15,8 +15,8 @@ Compare the implemented states with the approved mockup. Tell the builder which 
 
 ## Worked review example
 
-Use this shape when posting UI review findings in a Job:
+Use this shape when posting UI review findings in a Job. The scenario below is illustrative. In a real finding, attach the actual screenshot and give measured values only when you've measured them.
 
-- **Blocker — keyboard focus and contrast (dark theme, 480px viewport):** In the drawer header, tabbing to the Sync Instructions icon button shows no visible focus ring (`outline: none` without `:focus-visible`), and the tooltip text (`--text-muted` on `--surface-elevated`) falls below 4.5:1 contrast. Repro: open the drawer in dark mode at 480px width and press `Tab` twice. Expected (per the approved mockup): a 2px `--focus-ring` outline on `:focus-visible` and `--text-primary` tooltip text. Screenshot attached: `sync-btn-dark-480.png`.
+- **Blocker — keyboard focus and contrast (dark theme, 480px viewport):** In the drawer header, tabbing to the Sync Instructions icon button shows no visible focus ring (`outline: none` without `:focus-visible`), and the tooltip text (`--text-muted` on `--surface-elevated`) appears to fall below 4.5:1 contrast (confirm it with a contrast checker before reporting a ratio). Repro: open the drawer in dark mode at 480px width and press `Tab` twice. Expected (per the approved mockup): a 2px `--focus-ring` outline on `:focus-visible` and `--text-primary` tooltip text. Attach the screenshot, for example `sync-btn-dark-480.png`.
 - **Optional polish — spacing:** The error banner's Retry button sits 4px closer to the message than in the approved mockup (`gap-1` vs `gap-2`). This doesn't block the user's task. Fix it if convenient; otherwise merge as is.
 - **Next action:** Waiting on the builder to fix the blocker and post a new dark-mode 480px screenshot in this Job.

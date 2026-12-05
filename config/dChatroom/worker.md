@@ -18,7 +18,7 @@ After merge and required verification, ask a leader, preferably the assigner, to
 
 ## Evidence for reviewers
 
-- **Failing check.** Before you report a regression, run the same check on the base commit and on your PR commit. Report both commits and both outcomes. A failure on both is pre-existing, so say so rather than fixing it inside your scope.
+- **Failing check.** Before you report a regression, run the same check on the base commit and on your PR commit. Report both commits and both outcomes. Call a failure pre-existing only when the base fails with the same signature: the same test and the same assertion or error message. A different failure on base doesn't prove that. If it is pre-existing, say so rather than fixing it inside your scope.
 - **UI handoff.** Attach a headless-browser screenshot of each changed state, or describe the state you observed if you can't capture one. Name the approved mockup it should match.
 
 ## Git boundaries

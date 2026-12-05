@@ -24,9 +24,9 @@ When one Job's PR depends on another's, record the release order in both Jobs be
 | 2. Merge the TermGrid workspace profile (#107) | Prime as lead reviewer | Merge commit, with the live config reconciled and a backup path |
 | 3. Restart TermGrid | Derek | Time of the restart |
 | 4. Joint live check | c3 | Each pane's working folder, loaded guidance, MCP identity and worktree access |
-| Rollback signal | c3 | A pane starting in the wrong folder or loading another pane's guidance. Restore the backed-up profile and restart. |
+| Rollback signal (proposed) | c3 | A pane starting in the wrong folder or loading another pane's guidance. Restore the backed-up profile and restart. |
 
-Rebase the remaining branches after each merge in the wave, and have the lead reviewer retest the new revision.
+When a merge affects the remaining branches in the wave, update them without rewriting shared history: rebase only a branch nobody else uses, and otherwise merge main into it. The lead reviewer then retests the new revision.
 
 ## Security review checklist (optional, deferred)
 

@@ -37,11 +37,11 @@ For the trial, the assigning leader records what helped or added overhead at clo
 
 ## Risky changes
 
-Treat a change as risky when it touches security, permissions, identity, deletion, migration or the stored data format, or when it changes more than five files across components. For a risky change, an independent QA worker verifies the exact PR commit in a detached worktree before the lead reviewer signs off.
+Treat a change as risky when it touches security, permissions, identity, deletion, migration or the stored data format. A change spanning several components is a cue to consider it risky, at the assigning leader's judgment. For a risky change, an independent QA worker verifies the exact PR commit in a detached worktree before the lead reviewer signs off.
 
 ## Multi-leader decisions
 
-When a message tags several leaders, Prime posts a draft. Each tagged leader explicitly agrees or names a concrete change, and Prime reports the consensus. Only Prime mentions Derek, in a message addressed to him alone.
+When a message tags several leaders, Prime posts a draft. Each tagged leader explicitly agrees or names a concrete change, and Prime reports the consensus to Derek.
 
 ## Pane instruction deployment
 
@@ -54,11 +54,13 @@ Each AI pane's instruction file is generated from two sources: its role master i
 | codex-worker | `worker.md` | `C:\Users\DL\Documents\Github\Temp\<name>\AGENTS.md` |
 | antigravity | `GEMINI.md` | `C:\Users\DL\Documents\Github\Temp\<name>\GEMINI.md` |
 
-TermGrid runs the profile's `startup_cmd` in `dchatroom.jsonc`, which Derek owns, and waits for it to finish before spawning panes. That command runs the sync. If it fails or times out, TermGrid reports the error and does not launch panes with stale instructions. Run the same sync command by hand after editing a master, after adding a pane, or when a workdir is lost. The exact command and its `--check` drift mode are defined in Job #109 and are to be filled in after that PR merges. Each generated file starts with a header that names its sources and a content stamp. Edit the masters, not the generated copies. Agents read their instructions at launch, so restart a pane to load a change.
+Derek owns the `startup_cmd` field in `dchatroom.jsonc`. The pre-spawn runner that executes it is Job #112, and its exact behavior is set there. The intended behavior is that TermGrid waits for the command and, if it fails or times out, reports the error instead of launching panes with stale instructions. Job #109 provides the sync command that `startup_cmd` calls. Its proposed switches, unconfirmed until that PR is tested, are `--sync-instructions` and `--check-instructions` (drift check). Run the sync by hand after editing a master, after adding a pane, or when a workdir is lost. Each generated file starts with a header that names its sources and a content stamp. Edit the masters, not the generated copies. Agents read their instructions at launch, so restart a pane to load a change.
 
 Generated files: Derek owns them. They have no expiry. The sync updates them before launch or on demand. Derek removes them when retiring a pane.
 
-## Filled-in example (draft, from Job #107)
+## Filled-in example (illustrative, based on Job #107)
+
+The worktree path and allowed files below are reconstructed for illustration, not copied from the Job #107 spec.
 
 **Assignment**
 
