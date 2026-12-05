@@ -10,6 +10,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from backend.instance_lock import lock_owner, locked
 from backend.paths import DATA_LOCK_NAME, legacy_layout_for, profile_data_dir
+from backend.startup_hook import HOOK_TIMEOUT
 
 START_TIMEOUT = 15
 CONTROL_FILE = re.compile(r"\.termgrid-control-([1-9][0-9]{0,4})\.json")
@@ -28,6 +29,12 @@ class Profile:
     root: Path
     layout: Path
     name: str
+    startup_timeout: int = START_TIMEOUT
+
+    @classmethod
+    def for_launch(cls, root, layout):
+        timeout = START_TIMEOUT + HOOK_TIMEOUT if layout.startup_cmd else START_TIMEOUT
+        return cls(root, layout.path, layout.profile, timeout)
 
     @property
     def data(self):
@@ -39,7 +46,7 @@ class Profile:
 
     def find(self, *, deadline=None, allow_legacy_layout=False):
         if deadline is None:
-            deadline = time.monotonic() + START_TIMEOUT
+            deadline = time.monotonic() + self.startup_timeout
         legacy_layout = legacy_layout_for(self.root, self.layout) if allow_legacy_layout else None
         while locked(self.lock):
             for instance in live_records(self.data, deadline):
@@ -55,7 +62,7 @@ class Profile:
                 instance_id = owner.get("instanceId", "unavailable")
                 raise RuntimeError(
                     f"TermGrid profile {self.name!r} ({self.layout}) did not become ready within "
-                    f"{START_TIMEOUT} seconds. Lock holder layout: {holder}. Instance ID: {instance_id}."
+                    f"the startup deadline. Lock holder layout: {holder}. Instance ID: {instance_id}."
                 )
             time.sleep(0.1)
         return None

@@ -20,7 +20,7 @@ from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, Diagnostics, ParserDiagnostics
 from backend.error_report import format_error
-from backend.instance import START_TIMEOUT, Profile, control_files
+from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, workspace_layout_option_error
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
@@ -38,6 +38,7 @@ from backend.paths import (
 )
 from backend.ports import claim_port
 from backend.service_readiness import ServiceUnavailable, wait_for_service
+from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
 from backend.tickets import Tickets
 
@@ -846,9 +847,10 @@ def main():
     import uvicorn
 
     global DATA, PORT, SHUTDOWN, CONTROL_TOKEN
+    reject_recursive_launch()
     migrate_logs(ROOT)
-    selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT)
-    profile = Profile(ROOT, selected.path, selected.config.profile)
+    selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT, allow_missing_workspaces=None)
+    profile = Profile.for_launch(ROOT, selected.config)
     DATA = profile.data
     defaults = selected.config._defaults
     DATA.mkdir(parents=True, exist_ok=True)
@@ -856,7 +858,7 @@ def main():
         raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
     preferred = os.environ.pop("TERMGRID_RESTART_PORT", "")
     preferred = int(preferred) if re.fullmatch(r"[0-9]{1,5}", preferred) else None
-    deadline = time.monotonic() + START_TIMEOUT
+    deadline = time.monotonic() + profile.startup_timeout
     while True:
         try:
             lock = InstanceLock(profile.lock, {"layoutPath": str(selected.path), "instanceId": INSTANCE_ID})
@@ -874,6 +876,13 @@ def main():
             log_path = runtime_log_path(ROOT, "termgrid.log", profile.name)
             stream = open_runtime_log(log_path, encoding="utf-8", buffering=1)
             sys.stdout = sys.stderr = stream
+        if selected.config.startup_cmd:
+            selected.check_disk()
+            run_startup_hook(selected.config, ROOT)
+            # The hook may provision workspace folders. Check the same layout again before spawning.
+            verified = LayoutRuntime(selected.path, ROOT)
+            selected.check_disk()
+            selected = verified
         for stale in control_files(DATA):
             stale.unlink(missing_ok=True)
         with claim_port(

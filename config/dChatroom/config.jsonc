@@ -53,6 +53,7 @@
       },
       "label": "Claude",
       "template_type": "ai_wrapper",
+      "instructions": {"master": "Claude.md", "destination": "CLAUDE.md"},
       "args": [
         "${CHATROOM_DIR}/wrapper.py",
         "claude",
@@ -77,6 +78,7 @@
       },
       "label": "Agy",
       "template_type": "ai_wrapper",
+      "instructions": {"master": "GEMINI.md", "destination": "GEMINI.md"},
       "args": [
         "${CHATROOM_DIR}/wrapper.py",
         "antigravity",
@@ -96,6 +98,7 @@
     "codex-leader": {
       "template_type": "codex_wrapper",
       "label": "Prime",
+      "instructions": {"master": "Prime.md", "destination": "AGENTS.md"},
       "args": [
         "${CHATROOM_DIR}/wrapper.py",
         "codex",
@@ -111,6 +114,7 @@
     },
     "codex-worker": {
       "template_type": "codex_wrapper",
+      "instructions": {"master": "worker.md", "destination": "AGENTS.md"},
       "args": [
         "${CHATROOM_DIR}/wrapper.py",
         "codex",

@@ -16,7 +16,7 @@ class LauncherTests(unittest.TestCase):
         splash = MagicMock(url='http://127.0.0.1:12345/nonce')
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
-            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default')
+            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default', startup_cmd=())
             with (patch.object(launcher, 'app_root', return_value=root),
                   patch.object(launcher, 'InstanceLock'),
                   patch.object(launcher.Profile, 'find', side_effect=lambda: events.append('preflight')),
@@ -33,7 +33,7 @@ class LauncherTests(unittest.TestCase):
     def test_does_not_open_browser_on_instance_conflict(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
-            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default')
+            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default', startup_cmd=())
             with (patch.object(launcher, 'app_root', return_value=root),
                   patch.object(launcher, 'InstanceLock'),
                   patch.object(launcher.Profile, 'find', side_effect=RuntimeError('profile collision')),

@@ -108,7 +108,7 @@ def main(layout):
     splash = None
     window_opened = False
     try:
-        profile = Profile(app_root(), layout.path, layout.profile)
+        profile = Profile.for_launch(app_root(), layout)
         data = profile.data
         data.mkdir(parents=True, exist_ok=True)
         lock = InstanceLock(data / ".termgrid-window.lock")

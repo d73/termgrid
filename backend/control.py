@@ -9,10 +9,11 @@ import time
 from pathlib import Path
 
 from backend.error_report import format_error
-from backend.instance import START_TIMEOUT, Profile
+from backend.instance import Profile
 from backend.instance_lock import InstanceBusy, InstanceLock, lock_owner, locked
 from backend.path_migration import migrate_logs, open_runtime_log
 from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, logs_dir, runtime_log_path, select_layout
+from backend.startup_hook import reject_recursive_launch
 
 
 def startup_log_details(path: Path, offset: int) -> str:
@@ -40,7 +41,7 @@ def startup_failure(reason: str, path: Path, offset: int) -> RuntimeError:
 def operation_lock(profile):
     profile.data.mkdir(parents=True, exist_ok=True)
     path = profile.data / ".termgrid-operation.lock"
-    deadline = time.monotonic() + START_TIMEOUT
+    deadline = time.monotonic() + profile.startup_timeout
     while True:
         try:
             return InstanceLock(path, {"layoutPath": str(profile.layout)})
@@ -51,7 +52,7 @@ def operation_lock(profile):
                     profile.find(deadline=deadline)
                 raise RuntimeError(
                     f"TermGrid profile {profile.name!r} ({profile.layout}): "
-                    f"another operation did not finish within {START_TIMEOUT} seconds."
+                    f"another operation did not finish within {profile.startup_timeout} seconds."
                 ) from None
             time.sleep(0.1)
 
@@ -92,7 +93,7 @@ def start_instance(profile, *, preferred=None):
             close_fds=True,
             creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
         )
-    deadline = time.monotonic() + START_TIMEOUT
+    deadline = time.monotonic() + profile.startup_timeout
     try:
         while time.monotonic() < deadline:
             current = profile.find(deadline=deadline)
@@ -103,7 +104,8 @@ def start_instance(profile, *, preferred=None):
                 raise RuntimeError(f"{APP_NAME} exited during startup.")
             time.sleep(0.1)
         raise RuntimeError(
-            f"TermGrid profile {profile.name!r} ({profile.layout}) did not start within {START_TIMEOUT} seconds."
+            f"TermGrid profile {profile.name!r} ({profile.layout}) did not start within "
+            f"{profile.startup_timeout} seconds."
         )
     except (RuntimeError, OSError) as error:
         reason = str(error)
@@ -176,11 +178,12 @@ def main(argv=None) -> int:
         starting = args.action in ("start", "restart")
         selected = args.config or os.environ.get("TERMGRID_LAUNCH_CONFIG")
         if starting:
+            reject_recursive_launch()
             migrate_logs(root)
         selected = select_layout(root, selected, base=os.environ.get("TERMGRID_CONFIG_CALLER_DIR"), migrate=starting)
         if starting:
             layout = load_layout(selected, root=root)
-            profile = Profile(root, layout.path, layout.profile)
+            profile = Profile.for_launch(root, layout)
         else:
             path, name = load_layout_identity(selected)
             profile = Profile(root, path, name)

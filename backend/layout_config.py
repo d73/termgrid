@@ -25,6 +25,7 @@ BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "c
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
 RECIPE_FIELDS = BOOLEANS | TEXT | {
     "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
+    "instructions",
 }
 CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 
@@ -103,9 +104,12 @@ def resolve_path(value, base):
     return (base / path).resolve()
 
 
+def reserved_windows_name(name):
+    return ntpath.isreserved(name) if hasattr(ntpath, "isreserved") else PureWindowsPath(name).is_reserved()
+
+
 def pane_workspace_paths(root, name, cwd, location):
-    is_reserved = ntpath.isreserved(name) if hasattr(ntpath, "isreserved") else PureWindowsPath(name).is_reserved()
-    if (is_reserved or name in {".", ".."} or name.endswith((" ", "."))
+    if (reserved_windows_name(name) or name in {".", ".."} or name.endswith((" ", "."))
             or any(char in name for char in '<>:"/\\|?*')
             or "\x7f" in name):
         raise location.error(f"invalid pane workspace folder name: {name!r}")
@@ -208,8 +212,19 @@ def serialize_layout(config, updated_raw):
     """Patch the selected layout's source and validate the complete candidate before return."""
     source = patch(config._document, updated_raw, array_identity=layout_identity)
     load_layout(config.path, config._catalog_override, root=config.catalog.root,
-                environ=config.catalog.environ, defaults=config._defaults, source=source)
+                environ=config.catalog.environ, defaults=config._defaults, source=source,
+                allow_missing_workspaces=False)
     return source
+
+
+def rebuild_layout(config, updated_raw):
+    """Validate runtime edits using the catalog and defaults loaded at startup."""
+    if updated_raw.get('template_file') != config.raw.get('template_file'):
+        raise ValueError('The template catalog cannot be changed by a runtime edit')
+    source = patch(config._document, updated_raw, array_identity=layout_identity)
+    return load_layout(config.path, config._catalog_override, root=config.catalog.root,
+                       environ=config.catalog.environ, defaults=config._defaults, source=source,
+                       allow_missing_workspaces=False, catalog_snapshot=config.catalog)
 
 
 def select_catalog_entries(section, selection, stock, local):
@@ -449,6 +464,17 @@ class Catalog:
                     self.expand(entry.text(allow_empty=True, multiline=True), entry, "name")
             elif key == "executable":
                 self.executable_candidates(location, "name")
+            elif key == "instructions":
+                instruction = location.members()
+                check_keys(instruction, {"master", "destination"})
+                master = require(instruction, "master", location)
+                name = master.text()
+                if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*\.md", name)
+                        or name.casefold() == "rules.md" or reserved_windows_name(name)):
+                    raise master.error("instruction master must be a role Markdown basename beside the catalog")
+                destination = require(instruction, "destination", location)
+                if destination.text() not in {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}:
+                    raise destination.error("instruction destination must be AGENTS.md, CLAUDE.md or GEMINI.md")
             elif key == "badge":
                 badge = location.members()
                 check_keys(badge, {"colors", "fillPath", "strokePath", "iconFile"})
@@ -505,8 +531,9 @@ class Catalog:
         pane_id = make_id(name, "pane") if pane_id is None else pane_id
         if not isinstance(pane_id, str) or not ID.fullmatch(pane_id):
             raise location.error("invalid pane ID")
-        if "paneWorkspace" in overrides:
-            raise overrides["paneWorkspace"].error("paneWorkspace can only be set in a catalog recipe")
+        for key in ("paneWorkspace", "instructions"):
+            if key in overrides:
+                raise overrides[key].error(f"{key} can only be set in a catalog recipe")
         self.check_recipe(overrides)
         recipe = self._recipes[template] | overrides
 
@@ -595,6 +622,7 @@ class LayoutConfig:
     port: int | None
     data_dir: Path
     keep_running_without_browser: bool
+    startup_cmd: tuple[str, ...]
     panes: list
     workspaces: list
     settings: dict
@@ -758,7 +786,7 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
-                prepare_workspaces=False):
+                prepare_workspaces=False, allow_missing_workspaces=None, catalog_snapshot=None):
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
     path = Path(layout_path).resolve()
@@ -770,13 +798,15 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     fields = location.members()
     check_keys(fields, {
         "profile", "port", "template_file", "workspaces", "settings", "activeWorkspace",
-        "keep_running_without_browser",
+        "keep_running_without_browser", "startup_cmd",
     })
     override = Path(catalog_path).resolve() if catalog_path is not None else None
     defaults_document = load_defaults_document(root) if defaults is None else None
     if defaults_document is not None:
         defaults = defaults_document.root.value
-    catalog = load_selected_catalog(fields, location, override, root, environ, defaults_document)
+    catalog = catalog_snapshot
+    if catalog is None:
+        catalog = load_selected_catalog(fields, location, override, root, environ, defaults_document)
     if not isinstance(defaults, dict):
         raise location.error("expected configuration defaults to be an object")
     profile = layout_profile(path, fields, location)
@@ -792,7 +822,16 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     keep_running = fields["keep_running_without_browser"].value if "keep_running_without_browser" in fields else False
     if type(keep_running) is not bool:
         raise fields["keep_running_without_browser"].error("keep_running_without_browser must be a boolean")
-    workspace_setup = [] if prepare_workspaces else None
+    startup_cmd = ()
+    if "startup_cmd" in fields:
+        command = fields["startup_cmd"]
+        argv = command.elements()
+        if not argv:
+            raise command.error("startup_cmd must contain an executable")
+        startup_cmd = tuple(arg.text(allow_empty=index > 0) for index, arg in enumerate(argv))
+    if allow_missing_workspaces is None:
+        allow_missing_workspaces = bool(startup_cmd)
+    workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
     panes, workspaces = resolve_workspaces(require(fields, "workspaces", location), catalog, workspace_setup)
     active = fields["activeWorkspace"].value if "activeWorkspace" in fields else workspaces[0]["id"]
     if not any(active == workspace["id"] for workspace in workspaces):
@@ -805,9 +844,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if type(settings["saveLayoutOnEdit"]) is not bool:
         raise raw_settings.get("saveLayoutOnEdit", location).error("saveLayoutOnEdit must be a boolean")
     settings.update(version=1, workspaces=workspaces, activeWorkspaceId=active)
-    if workspace_setup is not None:
+    if prepare_workspaces:
         for paths, cwd_location in workspace_setup:
             for path in paths:
                 check_workspace_directory(path, cwd_location, create=True)
     return LayoutConfig(path, document.source, document.root.value, profile, port, data_dir, keep_running,
-                        panes, workspaces, settings, catalog, document, defaults, override)
+                        startup_cmd, panes, workspaces, settings, catalog, document, defaults, override)

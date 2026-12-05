@@ -108,14 +108,14 @@ class Gate:
             self.handle = None
 
 
-def spawn_gated_pty(spawn, bootstrap, command, *, cwd, env, event_prefix):
+def spawn_gated(spawn, stop, bootstrap, command, *, event_prefix):
     """Release the bootstrap only after Windows contains its process tree."""
     name = "Local\\" + event_prefix + secrets.token_hex(16)
     job = gate = process = None
     try:
         job = Job()
         gate = Gate(name)
-        process = spawn([*bootstrap, name, *command], cwd=cwd, dimensions=(30, 100), env=env)
+        process = spawn([*bootstrap, name, *command])
         job.assign(process.pid)
         gate.release()
     except Exception:
@@ -124,9 +124,17 @@ def spawn_gated_pty(spawn, bootstrap, command, *, cwd, env, event_prefix):
                 job.close()
         if process is not None:
             with contextlib.suppress(Exception):
-                process.close(force=True)
+                stop(process)
         if gate is not None:
             with contextlib.suppress(Exception):
                 gate.close()
         raise
     return process, job, gate
+
+
+def spawn_gated_pty(spawn, bootstrap, command, *, cwd, env, event_prefix):
+    return spawn_gated(
+        lambda argv: spawn(argv, cwd=cwd, dimensions=(30, 100), env=env),
+        lambda process: process.close(force=True),
+        bootstrap, command, event_prefix=event_prefix,
+    )
