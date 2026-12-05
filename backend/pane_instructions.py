@@ -96,9 +96,9 @@ def plan(layout):
     workspaces = set()
     for pane in layout.panes:
         recipe = catalog.templates[pane["template"]]
-        mapping = recipe.get("instructions")
-        if mapping is None or pane["kind"] == "shell" or pane["role"] == "shell":
+        if "instructions" not in recipe or pane["kind"] == "shell" or pane["role"] == "shell":
             continue
+        mapping = catalog.instruction_fields(pane)
         if not recipe.get("paneWorkspace"):
             raise catalog.location.error(f"{pane['template']} instructions require paneWorkspace")
         paths = pane_workspace_paths(catalog.root, pane["title"], Path(pane["cwd"]), catalog.location)
@@ -109,13 +109,19 @@ def plan(layout):
         for path in paths:
             check_workspace_directory(path, catalog.location)
 
-        master = mapping["master"]
+        master_field = mapping["master"]
+        master = master_field.value
         if rules is None:
             rules = read_master(directory / "rules.md")
         if master not in rendered:
-            rendered[master] = render(directory, master, rules)
+            try:
+                rendered[master] = render(directory, master, rules)
+            except (OSError, ValueError):
+                raise master_field.error(
+                    f"Instruction master is missing, unreadable or invalid: {master_field.describe(master)}",
+                ) from None
         desired = rendered[master]
-        destination = workspace / mapping["destination"]
+        destination = workspace / mapping["destination"].value
         previous = regular_file_bytes(destination)
         item = Instruction(paths, destination, desired, previous)
         if previous is not None and not generated(previous):

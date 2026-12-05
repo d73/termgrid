@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 import secrets
 
+from backend.config_expansion import EnvironmentText
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, rebuild_layout
 from backend.paths import (
     DEFAULT_LAYOUT,
@@ -46,7 +47,7 @@ class LayoutRuntime:
         path = self.disk_config.path
         self.check_personal_target(path)
         try:
-            selector = self.disk_config.raw.get('template_file')
+            selector = self.disk_config.catalog_selector
             selected_catalog = (self.catalog_path if selector is None
                                 else layout_catalog_path(self.root, path, selector))
             unchanged = (path.read_bytes() == self.layout_bytes
@@ -113,15 +114,24 @@ class LayoutRuntime:
         first = candidate.workspaces[0]['id']
         if not any(space['id'] == startup for space in candidate.workspaces):
             startup = first
-        if 'activeWorkspace' in self.disk_config.raw or startup != first:
-            raw['activeWorkspace'] = startup
+        if ('activeWorkspace' in self.disk_config.raw
+                and startup == self.disk_config.settings['activeWorkspaceId']):
+            raw['activeWorkspace'] = self.disk_config.raw['activeWorkspace']
+        elif 'activeWorkspace' in self.disk_config.raw or startup != first:
+            active_entry = next(entry for entry, space in zip(raw['workspaces'], candidate.workspaces, strict=True)
+                                if space['id'] == startup)
+            raw['activeWorkspace'] = active_entry.get('id', startup)
         else:
             raw.pop('activeWorkspace', None)
+        before_spaces = {space['id']: space for space in self.disk_config.workspaces}
+        private_ids = {pane['id'] for pane in candidate.panes if isinstance(pane['id'], EnvironmentText)}
         for entry, space in zip(raw['workspaces'], candidate.workspaces, strict=True):
             old = before.get(space['id'], {})
-            maximized = old.get('maximized')
-            if 'maximized' in old and (maximized is None or maximized in space['layout']):
-                entry['maximized'] = maximized
+            if private_ids.intersection(entry.get('layout', {}).keys() - old.get('layout', {}).keys()):
+                raise LayoutConflict('Use literal pane IDs before saving a grid with IDs supplied by environment variables.')
+            if 'maximized' in old and (before_spaces[space['id']]['maximized'] is None
+                                      or before_spaces[space['id']]['maximized'] in space['layout']):
+                entry['maximized'] = old['maximized']
             else:
                 entry.pop('maximized', None)
         return raw
@@ -211,14 +221,8 @@ class LayoutRuntime:
         return {space['id']: raw for space, raw in zip(self.config.workspaces, self.config.raw['workspaces'], strict=True)}
 
     def pane_entries(self, entries):
-        by_name = {pane['title']: pane['id'] for pane in self.config.panes}
         for entry in entries:
-            if isinstance(entry, str):
-                yield entry, [by_name[entry]]
-            elif 'names' in entry:
-                yield entry, [by_name[name] for name in entry['names']]
-            else:
-                yield entry, [by_name[entry['name']]]
+            yield entry, [pane_id for pane_id, (source, _) in self.config.pane_sources.items() if source == entry]
 
     def settings_update(self, settings):
         raw = deepcopy(self.config.raw)
@@ -265,7 +269,7 @@ class LayoutRuntime:
                     edited[key] = space[key]
             maximized = space.get('maximized')
             if maximized != (previous or {}).get('maximized'):
-                edited['maximized'] = maximized
+                edited['maximized'] = self.pane_reference(maximized)
             raw['workspaces'].append(edited)
         first_workspace = next(iter(settings['workspaces']), {})
         if 'activeWorkspaceId' in settings:
@@ -276,17 +280,51 @@ class LayoutRuntime:
                 active = first_workspace.get('id')
         if active is None:
             raw.pop('activeWorkspace', None)
-        elif active != raw.get('activeWorkspace', first_workspace.get('id')):
-            raw['activeWorkspace'] = active
+        elif active != before['activeWorkspaceId'] or (
+                'activeWorkspace' not in raw and active != first_workspace.get('id')):
+            raw['activeWorkspace'] = self.workspace_reference(active)
         for key, value in settings.items():
             if key not in {'workspaces', 'activeWorkspaceId', 'version'} and value != before.get(key):
-                raw.setdefault('settings', {})[key] = value
+                authored = raw.setdefault('settings', {})
+                authored[key] = self.keep_authored(authored.get(key), before.get(key), value)
         return raw
 
-    @staticmethod
-    def single_entry(entry, pane):
-        fields = {} if isinstance(entry, str) else {key: val for key, val in entry.items() if key != 'names'}
-        return {**fields, 'id': pane['id'], 'name': pane['title'], 'template': pane['template']}
+    @classmethod
+    def keep_authored(cls, source, previous, value):
+        if value == previous and source is not None:
+            return source
+        if isinstance(source, dict) and isinstance(previous, dict) and isinstance(value, dict):
+            return {key: cls.keep_authored(source.get(key), previous.get(key), item)
+                    for key, item in value.items()}
+        if isinstance(source, list) and isinstance(previous, list) and isinstance(value, list):
+            return [cls.keep_authored(source[i], previous[i], item) if i < min(len(source), len(previous)) else item
+                    for i, item in enumerate(value)]
+        return value
+
+    def workspace_reference(self, workspace_id):
+        return self.raw_workspaces().get(workspace_id, {}).get('id', workspace_id)
+
+    def pane_reference(self, pane_id):
+        if pane_id is None:
+            return None
+        source, index = self.config.pane_sources[pane_id]
+        pane = next(pane for pane in self.config.panes if pane['id'] == pane_id)
+        if isinstance(source, str):
+            return source if pane_id == pane['title'] else pane_id
+        if 'id' in source:
+            return source['id']
+        if pane_id == pane['title']:
+            return source['names'][index] if 'names' in source else source['name']
+        return pane_id
+
+    def single_entry(self, entry, pane):
+        if isinstance(entry, str):
+            return {'name': entry, 'template': entry}
+        fields = {key: val for key, val in entry.items() if key != 'names'}
+        if 'names' in entry:
+            _, index = self.config.pane_sources[pane['id']]
+            fields['name'] = entry['names'][index]
+        return fields
 
     def pane_add(self, workspace_id, workspace_name, pane):
         raw = deepcopy(self.config.raw)
@@ -315,19 +353,29 @@ class LayoutRuntime:
         target = pane['id']
         if target not in by_id:
             raise ValueError('Pane is no longer in the selected layout')
+        current = {'name': pane['title'], 'template': pane['template'], 'autoStart': pane['autoStart'],
+                   'cwd': pane['cwd'], 'startupCommand': pane.get('startupCommand', ''),
+                   'elevated': pane.get('elevated', False)}
+        changes = {key: value for key, value in changes.items() if value != current.get(key)}
+        if not changes:
+            return raw
         edits = {target: changes}
-        if changes['name'] != pane['title'] and pane['title'] != target:
+        if 'name' in changes and pane['title'] != target:
             for item in by_id.values():
                 dependencies = item.get('readyAfter', [])
                 if target in dependencies:
-                    edits[item['id']] = {'readyAfter': dependencies}
+                    edits[item['id']] = {'readyAfter': [self.pane_reference(dep) for dep in dependencies]}
         for space in raw['workspaces']:
             entries = []
             for entry, members in self.pane_entries(space['panes']):
                 if edits.keys().isdisjoint(members):
                     entries.append(entry)
                 else:
-                    entries.extend(self.single_entry(entry, by_id[pane_id]) | edits.get(pane_id, {})
-                                   for pane_id in members)
+                    for pane_id in members:
+                        item = self.single_entry(entry, by_id[pane_id])
+                        change = edits.get(pane_id, {})
+                        if 'name' in change:
+                            item.setdefault('id', self.pane_reference(pane_id))
+                        entries.append(item | change)
             space['panes'] = entries
         return raw

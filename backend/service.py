@@ -435,7 +435,7 @@ async def bootstrap():
     catalog = runtime.config.catalog.metadata
     return {
         "settings": runtime.settings(),
-        "settingsDefaults": runtime.config._defaults["settings"],
+        "settingsDefaults": runtime.config.settings_defaults,
         "profile": runtime.config.profile,
         "catalog": catalog,
         "catalogName": runtime.catalog_path.name,

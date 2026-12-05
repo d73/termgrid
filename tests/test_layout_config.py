@@ -56,6 +56,48 @@ class LayoutConfigTests(unittest.TestCase):
         return self.load({"template_file": path.name,
                           "workspaces": [{"workspace": "Tools", "panes": []}]}).catalog
 
+    def test_string_expansion_keeps_types_keys_and_inserted_text(self):
+        self.environ.update(TG_CATALOG="selected.jsonc", TG_PANE="Techno", TG_ARG="two words",
+                            TG_RAW="${APP}", BASE="shadowed")
+        self.environ["TG-LEGACY"] = "legacy value"
+        catalog = self.root / "selected.jsonc"
+        catalog.write_text(json.dumps({
+            "variables": {"BASE": "role", "CHAIN": "${BASE}-ready"},
+            "template_types": {"parent": {"executable": "${FIXTURE_PYTHON}"}},
+            "pane_templates": {"fixture": {"template_type": "${TG_TYPE}", "args": [
+                "${TG_ARG}", "$name", "$${CHAIN}", "${CHAIN}", "${TG_RAW}", "${TG-LEGACY}",
+            ], "startupCommand": "echo ${name}"}},
+        }), encoding="utf-8")
+        self.environ["TG_TYPE"] = "parent"
+        raw = {
+            "template_file": "${APP}/${TG_CATALOG}",
+            "startup_cmd": ["${FIXTURE_PYTHON}", "${TG_ARG}"],
+            "settings": {"nested": {"${literalKey}": ["${TG_RAW}", 42, True, None]}},
+            "workspaces": [{"workspace": "Tools", "panes": [
+                {"template": "fixture", "names": ["${TG_PANE}", "Raver"]},
+            ]}],
+        }
+        loaded = self.load(raw)
+        self.assertEqual(("Techno", "Raver"), tuple(pane["title"] for pane in loaded.panes))
+        self.assertEqual([str(self.python), "two words", "$name", "${CHAIN}", "role-ready", "${APP}", "legacy value"],
+                         loaded.panes[0]["command"])
+        self.assertEqual("echo Raver", loaded.panes[1]["startupCommand"])
+        self.assertEqual((str(self.python), "two words"), loaded.startup_cmd)
+        self.assertEqual({"${literalKey}": ["${APP}", 42, True, None]}, loaded.settings["nested"])
+        self.assertEqual(raw, loaded.raw)
+        self.assertEqual(loaded.source, serialize_layout(loaded, loaded.raw))
+
+    def test_environment_values_are_opaque_in_pane_name_and_errors(self):
+        self.environ.update(TG_NAME="${APP}", TG_EXE="SYNTHETIC-PRIVATE-MARKER.exe")
+        pane = {"template": "fixture", "name": "${TG_NAME}"}
+        loaded = self.load({"workspaces": [{"workspace": "Tools", "panes": [pane]}]})
+        self.assertEqual("${APP}", loaded.panes[0]["title"])
+        self.assertEqual("${APP}", loaded.panes[0]["command"][2])
+        pane["executable"] = "${TG_EXE}"
+        with self.assertRaisesRegex(LayoutConfigError, r"panes\.0\.executable: executable not found") as raised:
+            self.load({"workspaces": [{"workspace": "Tools", "panes": [pane]}]})
+        self.assertNotIn("SYNTHETIC-PRIVATE-MARKER", str(raised.exception))
+
     def test_catalog_extends_imports_only_selected_recipes_and_transitive_dependencies(self):
         catalog = self.load_catalog({"extends": {"pane_templates": ["fixture"]}})
         self.assertEqual(["fixture"], list(catalog.templates))
@@ -412,7 +454,7 @@ class LayoutConfigTests(unittest.TestCase):
         workspace["id"] = cfg.workspaces[0]["id"]
         workspace["panes"][1].update(name="Renamed Individual", id=cfg.panes[1]["id"])
         workspace["panes"][2]["names"].remove("Old")
-        command = 'Write-Output "${env:USERNAME}"'
+        command = 'Write-Output "$${env:USERNAME}"'
         workspace["panes"].append({"name": "New Name", "template": "fixture", "startupCommand": command})
         edited["settings"] = {"fontSize": 16}
         text = serialize_layout(cfg, edited)
@@ -425,7 +467,7 @@ class LayoutConfigTests(unittest.TestCase):
         self.assertEqual(edited, reopened.raw)
         self.assertEqual(cfg.workspaces[0]["id"], reopened.workspaces[0]["id"])
         self.assertEqual(cfg.panes[1]["id"], reopened.panes[1]["id"])
-        self.assertEqual(command, reopened.panes[-1]["startupCommand"])
+        self.assertEqual('Write-Output "${env:USERNAME}"', reopened.panes[-1]["startupCommand"])
         self.assertEqual("New Name", reopened.panes[-1]["command"][2])
         self.assertEqual(source.encode("utf-8"), self.layout.read_bytes())
         edited["workspaces"].reverse()

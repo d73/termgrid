@@ -66,6 +66,36 @@ class PaneInstructionTests(unittest.TestCase):
             result = launch_entry.main(["--config", str(self.layout), f"--{mode}-instructions"])
         return result, output.getvalue() + errors.getvalue()
 
+    def test_expanded_master_paths_are_scoped_and_sync_is_planned_before_writes(self):
+        defaults = "config/default.template.jsonc"
+        (self.root / defaults).write_bytes((ROOT / defaults).read_bytes())
+        self.recipes["codex"]["instructions"]["master"] = "${name}.md"
+        self.write_catalog()
+        self.write_layout([{"template": "codex", "names": ["${TG_FIRST}", "Raver"]}])
+        self.enterContext(patch.dict(os.environ, {"TG_FIRST": "Techno"}))
+        (self.masters / "Techno.md").write_text("Techno role", encoding="utf-8")
+        protected = self.temp / "Techno" / "AGENTS.md"
+        protected.parent.mkdir(parents=True)
+        protected.write_bytes(b"Hand authored")
+        for mode in ("check", "sync"):
+            code, output = self.command(mode)
+            self.assertEqual(1, code)
+            self.assertIn("instructions.master", output)
+            self.assertIn("Raver.md", output)
+            self.assertEqual([protected], list(protected.parent.iterdir()))
+            self.assertEqual(b"Hand authored", protected.read_bytes())
+            self.assertFalse((self.temp / "Raver").exists())
+        protected.unlink()
+        (self.masters / "Raver.md").write_text("Raver role", encoding="utf-8")
+        self.assertEqual(3, self.command("check")[0])
+        self.assertEqual(0, self.command()[0])
+        paths = [self.temp / name / "AGENTS.md" for name in ["Techno", "Raver"]]
+        self.assertIn(b"Techno role\n\nShared rules\n", paths[0].read_bytes())
+        self.assertIn(b"Raver role\n\nShared rules\n", paths[1].read_bytes())
+        before = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
+        self.assertEqual(0, self.command()[0])
+        self.assertEqual(before, [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths])
+
     def test_checks_without_writes_and_generates_all_provider_files(self):
         self.assertEqual(3, self.command("check")[0])
         self.assertFalse(self.temp.exists())
