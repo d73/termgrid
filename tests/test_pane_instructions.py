@@ -20,7 +20,8 @@ class PaneInstructionTests(unittest.TestCase):
         self.root = self.parent / "TermGrid"
         self.config = self.root / "config"
         self.config.mkdir(parents=True)
-        (self.config / "default.jsonc").write_bytes((ROOT / "config/default.jsonc").read_bytes())
+        for default in ("default.jsonc", "default.template.jsonc"):
+            (self.config / default).write_bytes((ROOT / "config" / default).read_bytes())
         self.layout = self.root / "layout.jsonc"
         self.temp = self.parent / "Temp"
         self.masters = self.config / "profile"
@@ -67,8 +68,6 @@ class PaneInstructionTests(unittest.TestCase):
         return result, output.getvalue() + errors.getvalue()
 
     def test_expanded_master_paths_are_scoped_and_sync_is_planned_before_writes(self):
-        defaults = "config/default.template.jsonc"
-        (self.root / defaults).write_bytes((ROOT / defaults).read_bytes())
         self.recipes["codex"]["instructions"]["master"] = "${name}.md"
         self.write_catalog()
         self.write_layout([{"template": "codex", "names": ["${TG_FIRST}", "Raver"]}])
@@ -95,6 +94,98 @@ class PaneInstructionTests(unittest.TestCase):
         before = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
         self.assertEqual(0, self.command()[0])
         self.assertEqual(before, [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths])
+
+    def test_renders_job_titles_and_self_per_pane_after_rename(self):
+        self.recipes["anthropic"]["instructions"]["master"] = "Tech.md"
+        self.write_catalog()
+        sources = {
+            "Tech.md": b"# ${name}\nPair with ${job_title.Worker2}.\n",
+            "worker.md": b"# ${name}\r\nAsk ${job_title.Tech}.\r\n",
+            "rules.md": (
+                b"Notify ${job_title.Worker1}. Keep ${APP}, ${role.Tech}, $ ${HOME} and $${name}.\n"
+                b"Keep malformed ${job_title.}, ${job_title.Tech!} and ${job_title.Unclosed\n"
+            ),
+        }
+        for name, content in sources.items():
+            (self.masters / name).write_bytes(content)
+
+        def select_tech(tech):
+            self.write_layout([
+                {"template": "codex", "id": "worker1", "name": "First $${job_title.Tech}"},
+                {"template": "codex", "id": "Worker2", "name": "Second"},
+                {"template": "anthropic", "name": tech},
+            ])
+
+        def check_bodies(tech):
+            paths = [
+                self.temp / "First ${job_title.Tech}" / "AGENTS.md",
+                self.temp / "Second" / "AGENTS.md",
+                self.temp / tech / "CLAUDE.md",
+            ]
+            shared = (
+                "Notify First ${job_title.Tech}. Keep ${APP}, ${role.Tech}, $ ${HOME} and $${name}.\n"
+                "Keep malformed ${job_title.}, ${job_title.Tech!} and ${job_title.Unclosed\n"
+            )
+            expected = [
+                f"# First ${{job_title.Tech}}\nAsk {tech}.\n\n{shared}",
+                f"# Second\nAsk {tech}.\n\n{shared}",
+                f"# {tech}\nPair with Second.\n\n{shared}",
+            ]
+            for path, body in zip(paths, expected):
+                header, _, actual = path.read_bytes().partition(b"\n")
+                self.assertEqual(body.encode(), actual)
+                self.assertTrue(pane_instructions.generated(header + b"\n" + actual))
+            return paths
+
+        select_tech("Hercules")
+        self.assertEqual((0, ""), self.command())
+        check_bodies("Hercules")
+        select_tech("Atlas")
+        self.assertEqual(3, self.command("check")[0])
+        self.assertEqual((0, ""), self.command())
+        paths = check_bodies("Atlas")
+        before = [path.stat().st_mtime_ns for path in paths]
+        self.assertEqual((0, ""), self.command())
+        self.assertEqual(before, [path.stat().st_mtime_ns for path in paths])
+
+        edited = paths[0].read_bytes() + b"Manual edit\n"
+        paths[0].write_bytes(edited)
+        second = paths[1].read_bytes()
+        select_tech("Deneb")
+        self.assertEqual(3, self.command("check")[0])
+        self.assertEqual(1, self.command()[0])
+        backup, = (paths[0].parent / "temp" / "instructions-backup").iterdir()
+        self.assertEqual(edited, paths[0].read_bytes())
+        self.assertEqual(edited, backup.read_bytes())
+        self.assertEqual(second, paths[1].read_bytes())
+        self.assertFalse((self.temp / "Deneb").exists())
+        self.assertEqual(sources, {name: (self.masters / name).read_bytes() for name in sources})
+
+    def test_job_title_errors_are_located_and_abort_before_writes_or_backups(self):
+        protected = self.temp / "First" / "AGENTS.md"
+        protected.parent.mkdir(parents=True)
+        protected.write_bytes(b"Hand-written")
+        for source, alias, error in (
+            ("GEMINI.md", "Tech", "unknown"),
+            ("GEMINI.md", "worker", "ambiguous"),
+            ("rules.md", "Worker1", "unknown"),
+        ):
+            with self.subTest(source=source, alias=alias):
+                path = self.masters / source
+                original = path.read_bytes()
+                marker = "${job_title." + alias + "}"
+                path.write_text(f"Example\n  {marker}\n", encoding="utf-8")
+                try:
+                    for mode in ("check", "sync"):
+                        result, response = self.command(mode)
+                        self.assertEqual(1, result)
+                        self.assertIn(f"{source}:2:3:", response)
+                        self.assertIn(f"{error} job title reference {marker}", " ".join(response.split()))
+                        self.assertEqual(b"Hand-written", protected.read_bytes())
+                        self.assertEqual([protected], list(protected.parent.iterdir()))
+                        self.assertFalse((self.temp / "Second").exists())
+                finally:
+                    path.write_bytes(original)
 
     def test_checks_without_writes_and_generates_all_provider_files(self):
         self.assertEqual(3, self.command("check")[0])

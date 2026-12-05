@@ -355,6 +355,12 @@ The profile's `startup_cmd` uses global scope for each argument and launches the
 "variables": { "TOOLS": "${APP}/../tools", "PY": "${TOOLS}/.venv/Scripts/python.exe" }
 ```
 
+### Names in generated instructions
+
+In instruction masters and their shared `rules.md`, `${name}` inserts the destination pane's current name. A job title such as `${job_title.Tech}` inserts the current name of the unique pane that uses the literal master `Tech.md`. Master stems are case-sensitive. Use `${job_title.Worker1}` through `${job_title.Worker8}` to refer to workers by their stable pane IDs, even after a rename or when workers share one master.
+
+The instructions check and sync report unknown or ambiguous job titles with the Markdown source line and column before writing. Substitution runs once and leaves the source files, other variables, and text such as `$${name}` unchanged.
+
 ## 9. Services (readiness checks)
 
 A service is an HTTP readiness check defined in a catalog's `services`. Panes listing it in `requiresServices` wait until it succeeds; on timeout the pane is marked failed with an explanation. Service names: 1–48 of `[A-Za-z0-9_-]`.
