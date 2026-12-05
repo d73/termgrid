@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from backend import launch_entry, pane_instructions
+from backend.layout_config import LayoutConfigError, load_layout
 from tests._test_paths import ROOT, TEMP
 
 
@@ -150,11 +151,14 @@ class PaneInstructionTests(unittest.TestCase):
         self.recipes["codex"]["instructions"]["master"] = "${job_title}.md"
         self.write_catalog()
         self.write_layout([{"template": "codex", "name": "Untitled"}])
+        with self.assertRaises(LayoutConfigError) as raised:
+            load_layout(self.layout, root=self.root, allow_missing_workspaces=True)
+        self.assertEqual(self.layout, raised.exception.path)
+        self.assertIn(str(self.catalog), raised.exception.message)
         for mode in ("check", "sync"):
             code, output = self.command(mode)
             self.assertEqual(1, code)
             self.assertIn("no binding for ${job_title} in this pane ('Untitled')", " ".join(output.split()))
-            self.assertIn(str(self.catalog), output)
             self.assertFalse(self.temp.exists())
 
     def test_renders_job_titles_and_self_per_pane_after_rename(self):
