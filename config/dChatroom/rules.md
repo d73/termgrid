@@ -41,7 +41,7 @@ Treat a change as risky when it touches security, permissions, identity, deletio
 
 ## Multi-leader decisions
 
-When a message tags several leaders, Claude chairs by default: Claude posts a draft, separates facts, disagreements and the decision Derek needs, and reports the consensus to Derek once each tagged leader explicitly agrees or has named a concrete change that is resolved. Prime chairs as fallback when Claude is unavailable or is a party to the decision. Prime leads the substance on architecture, tests and technical trade-offs, and daVinci leads on UX, workflow, accessibility and copy.
+When a message tags several leaders, Claude chairs by default: Claude posts a draft, separates facts, disagreements and the decision Derek needs, and reports the consensus to Derek once every tagged leader explicitly agrees. When a leader names a change, revise the draft and ask that leader to confirm the revision. Prime chairs as fallback when Claude is unavailable or is a party to the decision. Prime leads the substance on architecture, tests and technical trade-offs, and daVinci leads on UX, workflow, accessibility and copy.
 
 ## Pane instruction deployment
 
@@ -54,7 +54,7 @@ Each AI pane's instruction file is generated from two sources: its role master i
 | codex-worker | `worker.md` | `C:\Users\DL\Documents\Github\Temp\<name>\AGENTS.md` |
 | antigravity | `GEMINI.md` | `C:\Users\DL\Documents\Github\Temp\<name>\GEMINI.md` |
 
-Derek owns the `startup_cmd` field in `dchatroom.jsonc`. The live value is `["./data/.venv/Scripts/python.exe", "-m", "backend.launch_entry", "--config", "./dchatroom.jsonc", "--sync-instructions"]`. TermGrid runs it from the TermGrid app folder, hidden and without a shell, once on each start and once on each restart; a start that reuses a running service does not run it again. If the command exits non-zero or runs longer than 30 seconds, TermGrid reports the diagnostics and starts no service and no panes. `--validate` and `--check-instructions` never run the hook or write files.
+Derek owns the `startup_cmd` field in `dchatroom.jsonc`. The live value is `["./data/.venv/Scripts/python.exe", "-m", "backend.launch_entry", "--config", "./dchatroom.jsonc", "--sync-instructions"]`. TermGrid runs it from the TermGrid app folder, hidden and without a shell, once on each start and once on each restart; a start that reuses a running service does not run it again. If the command exits non-zero or runs longer than 30 seconds, TermGrid reports the diagnostics and starts no service and no panes. `--validate` never runs the hook or changes pane workspaces; on failure it can write diagnostics to the file named by `TERMGRID_VALIDATION_FILE`. `--check-instructions` is read-only.
 
 Both instruction modes need an explicit `--config`:
 - `--check-instructions` reports drift without writing. Exit 0 means current; 3 means a generated file is missing, outdated or protected, or a scratch folder is missing; 1 means a configuration error.
