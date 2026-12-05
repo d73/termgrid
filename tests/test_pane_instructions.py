@@ -354,6 +354,27 @@ class PaneInstructionTests(unittest.TestCase):
         self.assertEqual(0, self.command()[0])
         self.assertEqual(0, self.command("check")[0])
 
+    def test_workspace_without_instructions_blocks_sync_on_unsafe_scratch(self):
+        self.recipes["workspace-only"] = self.recipe
+        self.write_catalog()
+        self.write_layout([
+            {"template": "codex", "name": "First"},
+            {"template": "workspace-only", "name": "Second"},
+        ])
+        blocker = self.scratch / "Second"
+        blocker.parent.mkdir(parents=True)
+        blocker.write_bytes(b"Operator file")
+        before = {path: path.stat().st_mtime_ns for path in self.temp.rglob("*")}
+
+        for mode in ("check", "sync"):
+            with self.subTest(mode=mode):
+                status, output = self.command(mode)
+                self.assertEqual(1, status, output)
+                self.assertEqual(before, {path: path.stat().st_mtime_ns for path in self.temp.rglob("*")})
+                self.assertFalse((self.temp / "First").exists())
+                self.assertFalse((self.temp / "Second").exists())
+                self.assertEqual(b"Operator file", blocker.read_bytes())
+
     def test_rejects_scratch_file_and_mixed_case_pane_name_before_writing(self):
         self.temp.mkdir()
         self.scratch.write_bytes(b"Operator file")
