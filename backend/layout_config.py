@@ -216,6 +216,16 @@ def serialize_layout(config, updated_raw):
     return source
 
 
+def rebuild_layout(config, updated_raw):
+    """Validate runtime edits using the catalog and defaults loaded at startup."""
+    if updated_raw.get('template_file') != config.raw.get('template_file'):
+        raise ValueError('The template catalog cannot be changed by a runtime edit')
+    source = patch(config._document, updated_raw, array_identity=layout_identity)
+    return load_layout(config.path, config._catalog_override, root=config.catalog.root,
+                       environ=config.catalog.environ, defaults=config._defaults, source=source,
+                       catalog_snapshot=config.catalog)
+
+
 def select_catalog_entries(section, selection, stock, local):
     recipe_section = section in {"pane_templates", "template_types"}
     if recipe_section and isinstance(selection.value, dict):
@@ -774,7 +784,7 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
-                prepare_workspaces=False, allow_missing_workspaces=False):
+                prepare_workspaces=False, allow_missing_workspaces=False, catalog_snapshot=None):
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
     path = Path(layout_path).resolve()
@@ -792,7 +802,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     defaults_document = load_defaults_document(root) if defaults is None else None
     if defaults_document is not None:
         defaults = defaults_document.root.value
-    catalog = load_selected_catalog(fields, location, override, root, environ, defaults_document)
+    catalog = catalog_snapshot
+    if catalog is None:
+        catalog = load_selected_catalog(fields, location, override, root, environ, defaults_document)
     if not isinstance(defaults, dict):
         raise location.error("expected configuration defaults to be an object")
     profile = layout_profile(path, fields, location)
