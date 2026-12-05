@@ -14,6 +14,9 @@ from backend.state_io import write_bytes
 
 STAMP = re.compile(rb"<!-- TermGrid instructions: master=(?:[0-9a-f]{7,40}(?:-modified)?|unversioned) "
                    rb"sha256=([0-9a-f]{64}) -->")
+NAME_REFERENCE = re.compile(r"(?<!\$)\$\{(?:name|job_title\.([A-Za-z][A-Za-z0-9_-]*))\}")
+BRACED_TEXT = re.compile(r"\$\{|[{}]")
+WORKER_TITLES = {f"Worker{number}": f"worker{number}" for number in range(1, 9)}
 
 
 def digest(content):
@@ -64,10 +67,63 @@ def master_revision(directory, names):
     return "unversioned"
 
 
-def render(directory, master, rules):
-    role = read_master(directory / master)
+def name_references(text):
+    # Pair braces first so a nested token cannot be mistaken for a top-level reference.
+    ends = {}
+    openings = []
+    for marker in BRACED_TEXT.finditer(text):
+        if marker[0] == "${":
+            start = marker.start()
+            ends[start] = None
+            openings.append(start)
+        elif marker[0] == "{" and openings:
+            openings.append(None)
+        elif marker[0] == "}" and openings:
+            start = openings.pop()
+            if start is not None:
+                ends[start] = marker.end()
+
+    cursor = 0
+    for start, end in ends.items():
+        if start < cursor:
+            continue
+        if end is None:
+            # Leave an unclosed fragment alone and resume on the next line.
+            newline = text.find("\n", start)
+            cursor = len(text) if newline == -1 else newline + 1
+            continue
+        cursor = end
+        match = NAME_REFERENCE.fullmatch(text, start, end)
+        if match:
+            yield match
+
+
+def render_names(text, path, name, job_titles):
+    parts = []
+    cursor = 0
+    for match in name_references(text):
+        offset = match.start()
+        parts.append(text[cursor:offset])
+        alias = match[1]
+        if alias is None:
+            parts.append(name)
+        else:
+            matches = job_titles.get(alias, [])
+            if len(matches) != 1:
+                problem = "ambiguous" if matches else "unknown"
+                line = text.count("\n", 0, offset) + 1
+                column = offset - text.rfind("\n", 0, offset)
+                raise ValueError(f"{path}:{line}:{column}: {problem} job title reference {match[0]}")
+            parts.append(matches[0])
+        cursor = match.end()
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def render(directory, master, text, rules, revision, name, job_titles):
+    role = render_names(text, directory / master, name, job_titles)
+    rules = render_names(rules, directory / "rules.md", name, job_titles)
     body = (role.rstrip("\n") + "\n\n" + rules.lstrip("\n").rstrip("\n") + "\n").encode("utf-8")
-    revision = master_revision(directory, (master, "rules.md"))
     header = f"<!-- TermGrid instructions: master={revision} sha256={digest(body)} -->\n"
     return header.encode("ascii") + body
 
@@ -90,17 +146,33 @@ class Instruction:
 def plan(layout):
     catalog = layout.catalog
     directory = catalog.path.parent
-    rules = None
-    rendered = {}
-    instructions = []
-    workspaces = set()
+    panes = []
+    job_titles = {}
+    pane_names = {}
     for pane in layout.panes:
         recipe = catalog.templates[pane["template"]]
-        if "instructions" not in recipe or pane["kind"] == "shell" or pane["role"] == "shell":
+        if pane["kind"] == "shell" or pane["role"] == "shell":
+            continue
+        pane_names[pane["id"].casefold()] = pane["title"]
+        if "instructions" not in recipe:
             continue
         mapping = catalog.instruction_fields(pane)
         if not recipe.get("paneWorkspace"):
             raise catalog.location.error(f"{pane['template']} instructions require paneWorkspace")
+        master = mapping["master"].value
+        if recipe["instructions"]["master"] == master:
+            job_titles.setdefault(Path(master).stem, []).append(pane["title"])
+        panes.append((pane, mapping))
+    for alias, pane_id in WORKER_TITLES.items():
+        job_titles[alias] = [pane_names[pane_id]] if pane_id in pane_names else []
+
+    if not panes:
+        return []
+    rules = read_master(directory / "rules.md")
+    sources = {}
+    instructions = []
+    workspaces = set()
+    for pane, mapping in panes:
         paths = pane_workspace_paths(catalog.root, pane["title"], Path(pane["cwd"]), catalog.location)
         _, workspace, scratch = paths
         if workspace in workspaces:
@@ -111,16 +183,16 @@ def plan(layout):
 
         master_field = mapping["master"]
         master = master_field.value
-        if rules is None:
-            rules = read_master(directory / "rules.md")
-        if master not in rendered:
+        if master not in sources:
             try:
-                rendered[master] = render(directory, master, rules)
+                text = read_master(directory / master)
             except (OSError, ValueError):
                 raise master_field.error(
                     f"Instruction master is missing, unreadable or invalid: {master_field.describe(master)}",
                 ) from None
-        desired = rendered[master]
+            sources[master] = text, master_revision(directory, (master, "rules.md"))
+        text, revision = sources[master]
+        desired = render(directory, master, text, rules, revision, pane["title"], job_titles)
         destination = workspace / mapping["destination"].value
         previous = regular_file_bytes(destination)
         item = Instruction(paths, destination, desired, previous)
