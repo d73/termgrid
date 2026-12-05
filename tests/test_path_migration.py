@@ -82,6 +82,24 @@ class PathMigrationTests(unittest.TestCase):
                 self.assertEqual(shipped, select_layout(self.root))
         self.assertFalse((self.root / "data").exists())
 
+    def test_relocated_default_wins_over_a_stale_shipped_layout(self):
+        shipped = shipped_default_layout(self.root)
+        previous = layouts_dir(self.root) / shipped.name
+        previous.parent.mkdir(parents=True)
+        old_layout = b'{"workspaces":[{"workspace":"Previous","panes":[]}]}'
+        previous.write_bytes(old_layout)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(previous, select_layout(self.root))
+            shipped.write_bytes(b'{"workspaces":[{"workspace":"Shipped","panes":[]}]}')
+            self.assertEqual(shipped, select_layout(self.root))
+            self.assertEqual(shipped, select_layout(self.root, "default.jsonc"))
+            self.assertEqual(shipped, select_layout(self.root, self.root / "generic.json"))
+            self.assertEqual(previous, select_layout(self.root, previous))
+            personal = personal_default_layout(self.root)
+            personal.write_bytes(b'{"profile":"default","workspaces":[{"workspace":"Personal","panes":[]}]}')
+            self.assertEqual(personal, select_layout(self.root))
+        self.assertEqual(old_layout, previous.read_bytes())
+
     def test_dchatroom_alias_stays_under_root_and_preserves_external_selection(self):
         current = layouts_dir(self.root) / "dchatroom.jsonc"
         current.parent.mkdir(parents=True)

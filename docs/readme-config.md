@@ -437,7 +437,7 @@ A sample pane entry in a personal layout that selects its own catalog:
 
 ## 13. Selecting and validating a layout
 
-Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/default.jsonc` on first run. The first persistent browser edit to the shipped layout creates the local copy. TermGrid validates that copy on startup and reports its path if it cannot load it.
+Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/default.jsonc` on first run. If an older copy of the shipped layout remains at `config/layouts/default.jsonc`, the new shipped path takes precedence. You can still select the older copy by passing its path to `--config`. The first persistent browser edit to the shipped layout creates the local copy. TermGrid validates that copy on startup and reports its path if it cannot load it.
 
 An explicit `--config` chooses that layout. Relative command-line paths are based on the caller's working directory. The legacy `--config default.jsonc` spelling selects the shipped layout after the root file has moved. Supply the same explicit argument to stop or restart an instance.
 

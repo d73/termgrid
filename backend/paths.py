@@ -142,7 +142,7 @@ def runtime_log_path(root: Path, name: str, profile: str | None = None) -> Path:
         return legacy
 
 
-def _select_named_layout(root: Path, name: str) -> Path:
+def _select_named_layout(root: Path, name: str, requested: Path) -> Path:
     old = root / name
     current = layouts_dir(root) / name
     old_exists = _checked_layout_exists(root, old)
@@ -151,8 +151,10 @@ def _select_named_layout(root: Path, name: str) -> Path:
         raise ValueError(f"Conflicting layout paths: {old} and {current}. Both files exist.")
     if old_exists:
         return old
-    if name == DEFAULT_LAYOUT and not current_exists:
-        return shipped_default_layout(root)
+    if name == DEFAULT_LAYOUT and (requested != current or not current_exists):
+        shipped = shipped_default_layout(root)
+        if not current_exists or shipped.is_file():
+            return shipped
     return current
 
 
@@ -204,7 +206,7 @@ def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Pat
     if name == PERSONAL_DEFAULT_LAYOUT:
         return personal_default_layout(root)
 
-    chosen = _select_named_layout(root, name)
+    chosen = _select_named_layout(root, name, path)
     if implicit_default:
         personal = layouts_dir(root) / PERSONAL_DEFAULT_LAYOUT
         if _checked_layout_exists(root, personal):
