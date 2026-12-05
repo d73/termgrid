@@ -20,14 +20,15 @@
   "template_types": {
     "ai_wrapper": {
       "executable": "${CHATROOM_DIR}/.venv/Scripts/python.exe",
-      "cwd": "${CHATROOM_DIR}",
+      "cwd": "${APP}/../Temp/${name}",
+      "paneWorkspace": true,
       "autoStart": true,
       "ptyBridge": true,
       "requires": [
         "${CHATROOM_DIR}/wrapper.py",
-        "${CHATROOM_DIR}/wrapper_pty.py",
-        "${CHATROOM_DIR}/pty_bridge.py",
-        "${CHATROOM_DIR}/pty_activity.py"
+        "${CHATROOM_DIR}/dchatroom/wrappers/wrapper_pty.py",
+        "${CHATROOM_DIR}/dchatroom/common/pty_bridge.py",
+        "${CHATROOM_DIR}/dchatroom/wrappers/pty_activity.py"
       ]
     },
     "codex_wrapper": {
@@ -58,7 +59,8 @@
         "--name",
         "${name}",
         "--role",
-        "leader"
+        "leader",
+        "--inherit-cwd"
       ],
       "pathPrepend": [
         "${USERPROFILE}/.local/bin"
@@ -81,7 +83,8 @@
         "--name",
         "${name}",
         "--role",
-        "leader"
+        "leader",
+        "--inherit-cwd"
       ],
       "pathPrepend": [
         "${LOCALAPPDATA}/agy/bin"
@@ -100,6 +103,7 @@
         "${name}",
         "--role",
         "leader",
+        "--inherit-cwd",
         "--",
         "--no-daemon",
         "--approve-for-me"
@@ -116,6 +120,7 @@
         "Worker",
 		"--color",
 		"hex:F0F8FF",
+        "--inherit-cwd",
         "--",
         "--no-daemon",
         "--approve-for-me"

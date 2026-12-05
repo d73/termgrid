@@ -30,6 +30,23 @@ instantiated recipe needs, and `readyAfter` lists pane names that should finish
 startup first. The default workspace starts empty and its shell recipes require
 no AgentChattr integration.
 
+### dChatroom pane workspaces
+
+The dChatroom profile requires a dChatroom wrapper that supports `--inherit-cwd`.
+From the TermGrid checkout, prepare the folders before starting the profile:
+
+```powershell
+python -m backend.launch_entry --config .\dchatroom.jsonc --prepare-workspaces
+.\start.bat --config .\dchatroom.jsonc
+```
+
+Repeat preparation after editing the profile on disk to add or rename an AI pane. Each named AI
+pane starts in its sibling `Temp/<pane name>` folder, with a `temp` child for
+scratch files. Preparation preserves existing files. Derek owns and maintains
+the persistent folders and instructions indefinitely. Each agent removes its
+own scratch files and worktrees after use. Place guidance in the corresponding
+workspace according to the AI CLI's conventions.
+
 Set `profile` in the selected JSONC layout to choose the data directory
 `data/<profile>` under the application directory. Chrome user data lives there.
 Launcher and service logs go to `data/logs/<profile>/`. Set `port` in the
