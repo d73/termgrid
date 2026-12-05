@@ -15,7 +15,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from backend.config_defaults import load_defaults_document
 from backend.config_expansion import (
-    DEFER_PANE_NAME, IDENTIFIER, EnvironmentText, environment, expand, external_variable, tokens,
+    DEFER_PANE_VALUE, IDENTIFIER, EnvironmentText, environment, expand, external_variable, tokens,
 )
 from backend.jsonc import Document, Node, child, identity, patch
 from backend.jsonc import LayoutConfigError as LayoutConfigError  # noqa: PLC0414 - public re-export
@@ -24,6 +24,8 @@ from backend.paths import (
 )
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,48}\Z")
+ROLE_STEM = re.compile(r"[A-Za-z][A-Za-z0-9_-]*\Z")
+WORKER_TITLE_ALIAS = re.compile(r"Worker[1-8]\Z")
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable", "paneWorkspace"}
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
@@ -150,6 +152,20 @@ def reserved_windows_name(name):
     return ntpath.isreserved(name) if hasattr(ntpath, "isreserved") else PureWindowsPath(name).is_reserved()
 
 
+def valid_role_stem(stem):
+    return (ROLE_STEM.fullmatch(stem) is not None and stem.casefold() != "rules"
+            and not reserved_windows_name(f"{stem}.md"))
+
+
+def pane_job_title(location):
+    if location is None:
+        return None
+    value = location.text()
+    if not valid_role_stem(value) or WORKER_TITLE_ALIAS.fullmatch(value):
+        raise location.error("job_title must be a safe role Markdown stem outside the reserved Worker1–Worker8 aliases")
+    return location
+
+
 def pane_workspace_paths(root, name, cwd, location):
     if (reserved_windows_name(name) or name in {".", ".."} or name.endswith((" ", "."))
             or any(char in name for char in '<>:"/\\|?*')
@@ -269,9 +285,11 @@ class Bindings:
         self.root, self.environ, self.variables = root, environ, variables
         self.values = {}
 
-    def lookup(self, key, location, name=None, stack=()):
+    def lookup(self, key, location, name=None, *, job_title=None, pane_location=None, stack=()):
         if key == "name" and name is not None:
             return name
+        if key == "job_title" and job_title is not None:
+            return job_title
         if key not in {"APP", "name"} and key in self.variables:
             if key in stack:
                 raise location.error(f"circular variable reference: {' → '.join((*stack, key))}")
@@ -279,13 +297,25 @@ class Bindings:
                 variable = self.variables[key]
                 variable.text()
                 self.values[key] = resolve_field(
-                    variable, lambda dependency, field: self.lookup(dependency, field, None, (*stack, key)),
+                    variable, lambda dependency, field: self.lookup(dependency, field, stack=(*stack, key)),
                 ).value
             return self.values[key]
+        if key == "job_title" and name is not None:
+            env_key = key.upper() if os.name == "nt" else key
+            if env_key not in self.environ:
+                if name is DEFER_PANE_VALUE:
+                    return DEFER_PANE_VALUE
+                if pane_location is not None:
+                    origin = location.error("")
+                    pane_name = "expanded environment value" if isinstance(name, EnvironmentText) else repr(name)
+                    raise pane_location.error(f"no binding for ${{job_title}} in this pane ({pane_name}); referenced at "
+                                              f"{origin.path}:{origin.line}:{origin.column}")
         return external_variable(key, self.root, self.environ, location.error)
 
-    def resolve(self, location, name=None):
-        return resolve_field(location, lambda key, field: self.lookup(key, field, name))
+    def resolve(self, location, name=None, *, job_title=None, pane_location=None):
+        return resolve_field(location, lambda key, field: self.lookup(
+            key, field, name, job_title=job_title, pane_location=pane_location,
+        ))
 
 
 def select_catalog_entries(section, selection, stock, local, bindings):
@@ -413,9 +443,9 @@ class Catalog:
         previews = {}
         for name, recipe in self._recipes.items():
             require(recipe, "executable", recipes[name])
-            previews[name] = self.resolved_recipe(recipe, DEFER_PANE_NAME)
+            previews[name] = self.preview_recipe(recipe)
         for recipe in self._types.values():
-            self.resolved_recipe(recipe, DEFER_PANE_NAME)
+            self.preview_recipe(recipe)
         self.templates = {name: {key: location.value for key, location in recipe.items()}
                           for name, recipe in self._recipes.items()}
         self.metadata = [{"id": name, "label": recipe.get("label", name), "icon": recipe.get("icon"),
@@ -429,9 +459,19 @@ class Catalog:
                          for name, fields in previews.items()
                          for recipe in [{key: location.value for key, location in fields.items()}]]
 
-    def resolved_recipe(self, recipe, name):
+    def preview_recipe(self, recipe):
+        # Validate pane-local values once a pane selects its title. The picker can
+        # still show the legacy global values in preview fields.
+        fields = self.resolved_recipe(recipe, DEFER_PANE_VALUE, job_title=DEFER_PANE_VALUE)
+        for key in recipe.keys() & {"label", "icon", "badge", "kind", "role"}:
+            fields[key] = self.bindings.resolve(recipe[key], DEFER_PANE_VALUE)
+        return fields
+
+    def resolved_recipe(self, recipe, name, job_title=None, *, pane_location=None):
         # This field is shell source. Its syntax belongs to the selected shell.
-        fields = {key: location if key == "startupCommand" else self.bindings.resolve(location, name)
+        fields = {key: location if key == "startupCommand" else self.bindings.resolve(
+            location, name, job_title=job_title, pane_location=pane_location,
+        )
                   for key, location in recipe.items()}
         self.check_recipe(fields)
         return fields
@@ -517,9 +557,8 @@ class Catalog:
                 instruction = location.members()
                 check_keys(instruction, {"master", "destination"})
                 master = require(instruction, "master", location)
-                name = master.text()
-                if (not master.deferred and (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*\.md", name)
-                        or name.casefold() == "rules.md" or reserved_windows_name(name))):
+                stem, suffix = ntpath.splitext(master.text())
+                if not master.deferred and (suffix != ".md" or not valid_role_stem(stem)):
                     raise master.error("instruction master must be a role Markdown basename beside the catalog")
                 destination = require(instruction, "destination", location)
                 if destination.text() not in {"AGENTS.md", "CLAUDE.md", "GEMINI.md"} and not destination.deferred:
@@ -573,16 +612,17 @@ class Catalog:
         recipe = self._recipes[pane["template"]]
         if "instructions" not in recipe:
             return None
-        return self.bindings.resolve(recipe["instructions"], pane["title"]).members()
+        return self.bindings.resolve(recipe["instructions"], pane["title"], job_title=pane.get("job_title")).members()
 
     def resolve(self, template, name, *, overrides=None, pane_id=None):
         """Resolve a catalog recipe for Add Pane. No process is launched."""
         location = self.location
         synthetic = Document(self.path, json.dumps({} if overrides is None else overrides, ensure_ascii=False))
         fields = Field(synthetic, synthetic.root).members()
-        return self._resolve(template, name, fields, pane_id, location)
+        title = pane_job_title(fields.pop("job_title", None))
+        return self._resolve(template, name, fields, pane_id, location, job_title=title)
 
-    def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None):
+    def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None, *, job_title=None):
         if not isinstance(template, str) or template not in self._recipes:
             raise location.error(f"unknown pane template {location.describe(repr(template))} in catalog. "
                                  "Check the template name or select a catalog with 'template_file'.")
@@ -594,7 +634,8 @@ class Catalog:
         for key in ("paneWorkspace", "instructions"):
             if key in overrides:
                 raise overrides[key].error(f"{key} can only be set in a catalog recipe")
-        recipe = self.resolved_recipe(self._recipes[template] | overrides, name)
+        recipe = self.resolved_recipe(self._recipes[template] | overrides, name,
+                                      job_title.value if job_title is not None else None, pane_location=location)
 
         def value(key, default):
             item = recipe.get(key)
@@ -659,8 +700,10 @@ class Catalog:
                 "role": value("role", "shell" if kind == "shell" else "custom"),
                 "command": [executable, *items("args")], "cwd": str(cwd), "autoStart": value("autoStart", True),
                 "ptyBridge": value("ptyBridge", False), "env": env, "pathPrepend": path_prepend}
+        if job_title is not None:
+            pane["job_title"] = job_title.value
         for key in (
-            "shellType", "startupCommand", "configuredShell", "configurable", "elevated", "other", "readyTimeout",
+            "shellType", "startupCommand", "configuredShell", "configurable", "elevated", "other", "readyTimeout", "label",
         ):
             if key in recipe:
                 pane[key] = value(key, None)
@@ -694,15 +737,16 @@ class LayoutConfig:
     _catalog_override: Path | None = field(repr=False)
     catalog_selector: str | None = field(repr=False)
     pane_sources: dict = field(repr=False)
+    instruction_sources: dict[str, Field] = field(repr=False)
 
 
 def pane_entries(location, bindings):
     if isinstance(location.value, str):
         location = bindings.resolve(location)
         name = location.text()
-        return name, [location], None, {}, location
+        return name, [location], None, {}, location, None
     fields = location.members()
-    check_keys(fields, RECIPE_FIELDS | {"id", "name", "names", "template"})
+    check_keys(fields, RECIPE_FIELDS | {"id", "name", "names", "template", "job_title"})
     template = bindings.resolve(require(fields, "template", location))
     entry_id = fields.pop("id", None)
     single, group = fields.pop("name", None), fields.pop("names", None)
@@ -712,8 +756,9 @@ def pane_entries(location, bindings):
     if not names:
         raise group.error("names needs at least one pane name")
     fields.pop("template")
+    job_title = pane_job_title(fields.pop("job_title", None))
     return (template.text(), [bindings.resolve(member) for member in names],
-            validate_id(bindings.resolve(entry_id)) if entry_id else None, fields, template)
+            validate_id(bindings.resolve(entry_id)) if entry_id else None, fields, template, job_title)
 
 
 def workspace_geometry(fields, pane_ids):
@@ -752,6 +797,7 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
     pane_names, pane_ids, space_names, space_ids = set(), set(), set(), set()
     locations = {}
     sources = {}
+    instruction_sources = {}
     for workspace in location.elements():
         fields = workspace.members()
         check_keys(fields, {"id", "workspace", "panes", "layout", "maximized", *WORKSPACE_LAYOUT_OPTIONS})
@@ -772,7 +818,7 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
         space_ids.add(space_id.casefold())
         ordered = []
         for entry in require(fields, "panes", workspace).elements():
-            template, names, explicit_id, overrides, reference = pane_entries(entry, catalog.bindings)
+            template, names, explicit_id, overrides, reference, job_title = pane_entries(entry, catalog.bindings)
             for index, member in enumerate(names):
                 title = member.text()
                 pane_id = explicit_id or make_id(title, "pane")
@@ -780,7 +826,9 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
                     raise member.error(f"duplicate pane name or ID: {member.describe(repr(title))}")
                 if len(panes) >= 32:
                     raise member.error("a layout can contain at most 32 panes")
-                pane = catalog._resolve(template, title, overrides, pane_id, reference, workspace_setup)
+                pane = catalog._resolve(template, title, overrides, pane_id, reference, workspace_setup,
+                                        job_title=job_title)
+                instruction_sources[pane_id] = job_title or reference
                 pane_names.add(title.casefold())
                 pane_ids.add(pane_id.casefold())
                 locations[pane_id] = overrides.get("readyAfter", catalog._recipes[template].get("readyAfter", entry))
@@ -818,7 +866,7 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
     done = set()
     for pane_id in pane_by_id:
         visit(pane_id, set(), done)
-    return panes, workspaces, sources
+    return panes, workspaces, sources, instruction_sources
 
 
 def layout_profile(path, fields, location):
@@ -926,7 +974,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if allow_missing_workspaces is None:
         allow_missing_workspaces = bool(startup_cmd)
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
-    panes, workspaces, pane_sources = resolve_workspaces(require(fields, "workspaces", location), catalog, workspace_setup)
+    panes, workspaces, pane_sources, instruction_sources = resolve_workspaces(
+        require(fields, "workspaces", location), catalog, workspace_setup,
+    )
     active = fields["activeWorkspace"].value if "activeWorkspace" in fields else workspaces[0]["id"]
     if not any(active == workspace["id"] for workspace in workspaces):
         raise fields.get("activeWorkspace", location).error("activeWorkspace must reference a workspace ID")
@@ -951,4 +1001,4 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
                 check_workspace_directory(path, cwd_location, create=True)
     return LayoutConfig(path, document.source, document.root.value, profile, port, data_dir, keep_running,
                         startup_cmd, panes, workspaces, settings, default_settings, catalog, document, defaults, defaults_document,
-                        override, selector.text() if selector is not None else None, pane_sources)
+                        override, selector.text() if selector is not None else None, pane_sources, instruction_sources)

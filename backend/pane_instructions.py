@@ -154,13 +154,16 @@ def plan(layout):
         if pane["kind"] == "shell" or pane["role"] == "shell":
             continue
         pane_names[pane["id"].casefold()] = pane["title"]
+        title = pane.get("job_title")
+        if title is not None:
+            job_titles.setdefault(title, []).append(pane["title"])
         if "instructions" not in recipe:
             continue
         mapping = catalog.instruction_fields(pane)
         if not recipe.get("paneWorkspace"):
             raise catalog.location.error(f"{pane['template']} instructions require paneWorkspace")
         master = mapping["master"].value
-        if recipe["instructions"]["master"] == master:
+        if title is None and recipe["instructions"]["master"] == master:
             job_titles.setdefault(Path(master).stem, []).append(pane["title"])
         panes.append((pane, mapping))
     for alias, pane_id in WORKER_TITLES.items():
@@ -187,8 +190,12 @@ def plan(layout):
             try:
                 text = read_master(directory / master)
             except (OSError, ValueError):
+                source = layout.instruction_sources[pane["id"]]
+                origin = source.error("")
+                field_name = ".".join(map(str, source.trail))
                 raise master_field.error(
-                    f"Instruction master is missing, unreadable or invalid: {master_field.describe(master)}",
+                    f"Instruction master is missing, unreadable or invalid: {master_field.describe(master)}\n"
+                    f"selected by pane at {origin.path}:{origin.line}:{origin.column} ({field_name})",
                 ) from None
             sources[master] = text, master_revision(directory, (master, "rules.md"))
         text, revision = sources[master]

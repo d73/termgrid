@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from backend import launch_entry, pane_instructions
+from backend.layout_config import LayoutConfigError, load_layout
 from tests._test_paths import ROOT, TEMP
 
 
@@ -94,6 +95,71 @@ class PaneInstructionTests(unittest.TestCase):
         before = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
         self.assertEqual(0, self.command()[0])
         self.assertEqual(before, [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths])
+
+    def test_shared_recipe_uses_explicit_titles_with_catalog_fallback(self):
+        self.recipes["codex"]["instructions"]["master"] = "${job_title}.md"
+        self.catalog.write_text(json.dumps({
+            "variables": {"job_title": "worker"}, "pane_templates": self.recipes,
+        }), encoding="utf-8")
+        (self.masters / "Tech.md").write_text("Tech role for ${name}", encoding="utf-8")
+        (self.masters / "Reviewer.md").write_text("Ask ${job_title.Tech}. Keep $${job_title.Tech}.", encoding="utf-8")
+        panes = [
+            {"template": "codex", "name": "First", "job_title": "Tech"},
+            {"template": "codex", "name": "Second", "job_title": "Reviewer", "id": "ReviewerPane"},
+            {"template": "codex", "name": "Worker A", "id": "Worker1"},
+        ]
+        self.write_layout(panes)
+        self.assertEqual(3, self.command("check")[0])
+        self.assertEqual(0, self.command()[0])
+        paths = [self.temp / pane["name"] / "AGENTS.md" for pane in panes]
+        self.assertIn(b"Tech role for First", paths[0].read_bytes())
+        self.assertIn(b"Ask First. Keep $${job_title.Tech}.", paths[1].read_bytes())
+        self.assertIn(b"Worker role", paths[2].read_bytes())
+        snapshots = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
+        self.assertEqual(0, self.command()[0])
+        self.assertEqual(snapshots, [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths])
+
+        panes[0]["name"] = "Renamed"
+        self.write_layout(panes)
+        self.assertEqual(0, self.command()[0])
+        self.assertIn(b"Ask Renamed.", paths[1].read_bytes())
+        before = paths[1].read_bytes()
+        for case, changes, expected in [
+            ("missing", {"job_title": "Missing"}, "Missing.md"),
+            ("case", {}, "unknown job title"),
+            ("duplicate", {}, "ambiguous job title"),
+        ]:
+            with self.subTest(case=case):
+                (self.masters / "Reviewer.md").write_text(
+                    "Ask ${job_title.tech}." if case == "case" else "Ask ${job_title.Tech}.", encoding="utf-8",
+                )
+                profile = [panes[0] | {"name": "Unused"} | changes, *panes[1:]]
+                if case == "duplicate":
+                    profile.append({"template": "codex", "name": "Duplicate", "job_title": "Tech"})
+                self.write_layout(profile)
+                for mode in ("check", "sync"):
+                    code, output = self.command(mode)
+                    self.assertEqual(1, code, output)
+                    self.assertIn(expected, output)
+                    if case == "missing":
+                        self.assertIn("instructions.master", output)
+                        self.assertIn("panes.0.job_title", output)
+                    self.assertEqual(before, paths[1].read_bytes())
+                    self.assertFalse((self.temp / "Unused").exists())
+
+    def test_recipe_without_a_title_binding_names_the_pane_and_mapping(self):
+        self.recipes["codex"]["instructions"]["master"] = "${job_title}.md"
+        self.write_catalog()
+        self.write_layout([{"template": "codex", "name": "Untitled"}])
+        with self.assertRaises(LayoutConfigError) as raised:
+            load_layout(self.layout, root=self.root, allow_missing_workspaces=True)
+        self.assertEqual(self.layout, raised.exception.path)
+        self.assertIn(str(self.catalog), raised.exception.message)
+        for mode in ("check", "sync"):
+            code, output = self.command(mode)
+            self.assertEqual(1, code)
+            self.assertIn("no binding for ${job_title} in this pane ('Untitled')", " ".join(output.split()))
+            self.assertFalse(self.temp.exists())
 
     def test_renders_job_titles_and_self_per_pane_after_rename(self):
         self.recipes["anthropic"]["instructions"]["master"] = "Tech.md"

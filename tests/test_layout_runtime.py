@@ -103,6 +103,24 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved.raw['workspaces'][0]['panes'][1]['readyAfter'], [primary])
         self.assertEqual(saved.panes[0]['title'], 'Renamed worker')
 
+    async def test_rename_keeps_group_titles_expressions_and_stable_ids(self):
+        write_layout(self.directory, [{'workspace': 'Workers', 'panes': [
+            {'template': 'terminal', 'names': ['Karpov', '${TG_JOB_TITLE_PEER}'], 'job_title': 'Backup',
+             'args': ['${name}', '${job_title}']},
+            {'template': 'terminal', 'name': 'Kasparov', 'id': 'ReviewerPane', 'job_title': 'Reviewer'},
+        ]}])
+        self.enterContext(patch.dict('os.environ', {'TG_JOB_TITLE_PEER': 'Peer'}))
+        async with service.lifespan(service.app):
+            boot = await service.bootstrap()
+            await service.update_pane('Karpov', {'name': 'Renamed backup', 'revision': boot['revision']})
+        saved = self.persisted()
+        first, peer, reviewer = saved.raw['workspaces'][0]['panes']
+        self.assertEqual(('Karpov', 'Renamed backup', 'Backup'), (first['id'], first['name'], first['job_title']))
+        self.assertEqual(('${TG_JOB_TITLE_PEER}', 'Backup'), (peer['name'], peer['job_title']))
+        self.assertEqual(('ReviewerPane', 'Reviewer'), (reviewer['id'], reviewer['job_title']))
+        self.assertEqual(['${name}', '${job_title}'], first['args'])
+        self.assertEqual(['Renamed backup', 'Backup'], saved.panes[0]['command'][1:])
+
     async def test_reordered_tabs_preserve_the_current_tab_when_selection_was_implicit(self):
         self.assertNotIn('activeWorkspace', self.persisted().raw)
         async with service.lifespan(service.app):

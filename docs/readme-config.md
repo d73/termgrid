@@ -161,6 +161,7 @@ An element of a workspace's `panes`. Three forms:
 // (B) Single pane
 { "template": "claude", "name": "Claude" }
 { "template": "codex-worker", "name": "c1", "id": "Worker1", "readyAfter": ["Prime"] }
+{ "template": "codex-leader", "name": "Kasparov", "job_title": "Reviewer" }
 
 // (C) Group: several panes from one template; ${name} becomes each entry in turn
 { "template": "claude", "names": ["Worker1", "Worker2"] }
@@ -172,6 +173,7 @@ An element of a workspace's `panes`. Three forms:
 | `name` | string | Form B. Display name; also the value of `${name}` in the recipe. |
 | `names` | string[] | Form C, at least one. Use exactly one of `name` / `names`. |
 | `id` | string | Form B only (groups cannot set IDs). Explicit pane ID. |
+| `job_title` | string | Forms B and C. A role master stem such as `Reviewer`, with a leading ASCII letter followed by letters, digits, underscores or hyphens. `rules`, Windows reserved filenames, and `Worker1` through `Worker8` are reserved. A group applies the title to every member. |
 | *any recipe field* | — | Any [pane recipe field](#7-pane-recipe-fields) overrides the template for this pane only, e.g. `readyAfter`, `autoStart`, `args`, `env`, `cwd`. |
 
 ### 4c. Settings
@@ -342,6 +344,7 @@ Use exactly one approach: `iconFile`, or `fillPath` and/or `strokePath`.
 |---|---|
 | `${APP}` | Application root folder. |
 | `${name}` | The final pane name. Available only in the pane's recipe and overrides, including its instruction mapping. |
+| `${job_title}` | The optional pane title in the same recipe fields as `${name}`. An explicit title takes precedence in its pane. Without one, normal catalog and environment lookup applies. |
 | `${MYVAR}` | A catalog `variables` entry. |
 | `${COMSPEC}`, `${USERPROFILE}`, `${LOCALAPPDATA}`, … | Any environment variable (case-insensitive on Windows). |
 
@@ -357,7 +360,9 @@ The profile's `startup_cmd` uses global scope for each argument and launches the
 
 ### Names in generated instructions
 
-In instruction masters and their shared `rules.md`, `${name}` inserts the destination pane's current name. A job title such as `${job_title.Tech}` inserts the current name of the unique pane that uses the literal master `Tech.md`. Master stems are case-sensitive. Use `${job_title.Worker1}` through `${job_title.Worker8}` to refer to workers by their stable pane IDs, even after a rename or when workers share one master.
+A shared pane recipe can set `"instructions": { "master": "${job_title}.md", "destination": "AGENTS.md" }`. The pane title selects the master. Launcher arguments such as `--role Worker` continue to determine dChatroom permissions.
+
+In instruction masters and shared `rules.md`, `${name}` inserts the destination pane's current name. `${job_title.Tech}` inserts the current name of the unique pane declaring `job_title: "Tech"`, or a legacy pane using the literal master `Tech.md`. References are case-sensitive. Use `${job_title.Worker1}` through `${job_title.Worker8}` to refer to workers by their stable pane IDs after a rename or when workers share one master.
 
 The instructions check and sync report unknown or ambiguous job titles with the Markdown source line and column before writing. Substitution runs once and leaves source files and escaped, unrelated, or malformed expressions unchanged, even when an expression contains another token.
 
