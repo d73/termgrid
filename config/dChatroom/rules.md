@@ -34,3 +34,59 @@ Post this in the same Job at review or when blocked. Include the fields that app
 The lead reviewer verifies the PR revision and relevant CI before merge. After merge, fast-forward a clean local main to origin/main and verify the commit and working tree. Preserve existing local changes and report any blocker. Record required restart and live results before a leader closes the Job and notifies Derek in its originating channel.
 
 For the trial, the assigning leader records what helped or added overhead at closure. Derek can use that result to decide which practices to keep.
+
+## Risky changes
+
+Treat a change as risky when it touches security, permissions, identity, deletion, migration or the stored data format. A change spanning several components is a cue to consider it risky, at the assigning leader's judgment. For a risky change, an independent QA worker verifies the exact PR commit in a detached worktree before the lead reviewer signs off.
+
+## Multi-leader decisions
+
+When a message tags several leaders, Claude chairs by default: Claude posts a draft, separates facts, disagreements and the decision Derek needs, and reports the consensus to Derek once every tagged leader explicitly agrees. When a leader names a change, revise the draft and ask that leader to confirm the revision. Prime chairs as fallback when Claude is unavailable or is a party to the decision. Prime leads the substance on architecture, tests and technical trade-offs, and daVinci leads on UX, workflow, accessibility and copy.
+
+## Pane instruction deployment
+
+Each AI pane's instruction file is generated from two sources: its role master in `config/dChatroom`, followed by this file. The file is written only to the pane root, never to `temp\`:
+
+| Pane template | Master | Destination |
+|---|---|---|
+| claude | `Claude.md` | `C:\Users\DL\Documents\Github\Temp\<name>\CLAUDE.md` |
+| codex-leader | `Prime.md` | `C:\Users\DL\Documents\Github\Temp\<name>\AGENTS.md` |
+| codex-worker | `worker.md` | `C:\Users\DL\Documents\Github\Temp\<name>\AGENTS.md` |
+| antigravity | `GEMINI.md` | `C:\Users\DL\Documents\Github\Temp\<name>\GEMINI.md` |
+
+Derek owns the `startup_cmd` field in `dchatroom.jsonc`. The live value is `["./data/.venv/Scripts/python.exe", "-m", "backend.launch_entry", "--config", "./dchatroom.jsonc", "--sync-instructions"]`. TermGrid runs it from the TermGrid app folder, hidden and without a shell, once on each start and once on each restart; a start that reuses a running service does not run it again. If the command exits non-zero or runs longer than 30 seconds, TermGrid reports the diagnostics and starts no service and no panes. `--validate` never runs the hook or changes pane workspaces; on failure it can write diagnostics to the file named by `TERMGRID_VALIDATION_FILE`. `--check-instructions` is read-only.
+
+Both instruction modes need an explicit `--config`:
+- `--check-instructions` reports drift without writing. Exit 0 means current; 3 means a generated file is missing, outdated or protected, or a scratch folder is missing; 1 means a configuration error.
+- `--sync-instructions` creates missing pane folders and files and rewrites outdated generated files; a current file keeps its bytes and modified time. Exit 0 on success. A file that was written by hand or edited after generation is protected: sync leaves it in place, saves a byte-identical backup, and exits 1, so startup stops until Derek resolves it.
+
+Run the sync by hand after editing a master, after adding a pane, or when a workdir is lost. Each generated file starts with a header comment that records the masters' Git revision (marked `-modified` when they have uncommitted changes, or `unversioned` outside Git) and a SHA-256 of the body, for example `<!-- TermGrid instructions: master=bf9802c sha256=… -->`. A pane can report this line to show which instructions it loaded. Edit the masters, not the generated copies. Agents read their instructions at launch, so restart a pane to load a change.
+
+Generated files: Derek owns them. They have no expiry. The sync updates them before launch or on demand. Derek removes them when retiring a pane.
+
+## Filled-in example (illustrative, based on Job #107)
+
+The worktree path and allowed files below are reconstructed for illustration, not copied from the Job #107 spec.
+
+**Assignment**
+
+| Field | Value |
+|---|---|
+| Outcome | Each named AI pane starts in `Temp\<name>` and has its own `temp` folder. Missing folders are reported at launch. |
+| Checkout | TermGrid, base `origin/main` `c1c27b6`, worktree `C:\Users\DL\Documents\Github\Temp\c3\temp\TermGrid-job-107` |
+| Allowed files | `backend/layout_config.py`, `backend/launch_entry.py`, `config/dChatroom.config.jsonc`, `tests/test_pane_workspaces.py`. The `--inherit-cwd` contract is owned by Job #106. |
+| Context | dChatroom currently launches every CLI with cwd `..`. Derek chose `Temp\<name>` plus `temp` (#termgrid 1439). |
+| Verification | Windows tests for traversal, junctions and idempotency. Prime is lead reviewer, and Claude reviews the path handling. Then a restart and a live check of two Codex panes. |
+
+**Handoff**
+
+| Field | Value |
+|---|---|
+| Status and scope | Ready for review. Workspace provisioning and validation in TermGrid. |
+| Revision | PR #155 at `206555c` |
+| Checks | 57 tests: 49 pass, 8 opt-in skips. Three catalog errors reproduce on base `c1c27b6`. |
+| Next action | Prime runs the lead review. Live checks follow the merge and Derek's restart. |
+
+## Trial closure note (draft)
+
+At closure, the assigning leader adds to the Job: the waits avoided or added, any rework caused by an unclear spec, the scope extensions requested, any escalations and their outcome, and which template fields went unused.
