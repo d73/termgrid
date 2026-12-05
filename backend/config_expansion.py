@@ -6,7 +6,7 @@ import re
 
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 TOKEN_START = re.compile(r"\$\$?\{")
-DEFER_PANE_NAME = object()
+DEFER_PANE_VALUE = object()
 
 
 class EnvironmentText(str):
@@ -43,7 +43,7 @@ def expand(text, resolve, error):
             parts.append("${" + key + "}")
         else:
             value = resolve(key)
-            if value is DEFER_PANE_NAME:
+            if value is DEFER_PANE_VALUE:
                 deferred = True
             else:
                 from_environment |= isinstance(value, EnvironmentText)

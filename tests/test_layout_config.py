@@ -99,6 +99,42 @@ class LayoutConfigTests(unittest.TestCase):
             self.load({"workspaces": [{"workspace": "Tools", "panes": [pane]}]})
         self.assertNotIn("SYNTHETIC-PRIVATE-MARKER", str(raised.exception))
 
+    def test_pane_job_title_is_local_and_uses_legacy_lookup_when_undeclared(self):
+        catalog = {
+            "variables": {"job_title": "Legacy", "Global": "${job_title}"},
+            "template_types": {"base": {"executable": "${FIXTURE_PYTHON}", "env": {"TITLE": "${job_title}"}}},
+            "pane_templates": {"fixture": {
+                "template_type": "base", "args": ["--role", "Worker", "${job_title} notes", "$${job_title}"],
+                "label": "${name} / ${job_title}", "startupCommand": "echo ${job_title} $${job_title}",
+            }},
+        }
+        self.load_catalog(catalog)
+        profile = {
+            "template_file": "selected.jsonc", "startup_cmd": ["${FIXTURE_PYTHON}", "${job_title}", "${Global}"],
+            "workspaces": [{"workspace": "Agents", "panes": [
+                {"name": "First", "template": "fixture", "job_title": "Tech"},
+                {"name": "Second", "template": "fixture"},
+                {"names": ["Third", "Fourth"], "template": "fixture", "job_title": "Backup"},
+            ]}],
+        }
+        loaded = self.load(profile)
+        for pane, title in zip(loaded.panes, ["Tech", "Legacy", "Backup", "Backup"], strict=True):
+            self.assertEqual(["--role", "Worker", f"{title} notes", "${job_title}"], pane["command"][1:])
+            self.assertEqual(f"{pane['title']} / {title}", pane["label"])
+            self.assertEqual(title, pane["env"]["TITLE"])
+            self.assertEqual("echo ${job_title} $${job_title}", pane["startupCommand"])
+        self.assertEqual((str(self.python), "Legacy", "Legacy"), loaded.startup_cmd)
+        self.assertEqual(loaded.source, serialize_layout(loaded, profile))
+        self.assertEqual("Added / Reviewer", loaded.catalog.resolve(
+            "fixture", "Added", overrides={"job_title": "Reviewer"},
+        )["label"])
+
+        first = profile["workspaces"][0]["panes"][0]
+        for invalid in ("../Outside", "--flag", "with spaces", "CON", "rules", "Worker8", "${APP}", None):
+            with self.subTest(value=invalid), self.assertRaisesRegex(LayoutConfigError, r"panes\.0\.job_title"):
+                first["job_title"] = invalid
+                self.load(profile)
+
     def test_shell_command_is_literal_through_inheritance_save_and_handoff(self):
         inherited = 'Write-Output "${name} $${name} ${env:PATH} ${UNKNOWN}"\r\n# ${'
         override = 'echo %TEMP% ${name} $${name} ${UNKNOWN}'
