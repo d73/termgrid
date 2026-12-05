@@ -34,12 +34,23 @@ def main(argv=None):
     action.add_argument("--validate", action="store_true", help="validate without starting TermGrid")
     action.add_argument("--prepare-workspaces", action="store_true",
                         help="validate and create named pane workspaces without starting TermGrid")
+    action.add_argument("--sync-instructions", action="store_true",
+                        help="prepare and update managed pane instructions without starting TermGrid")
+    action.add_argument("--check-instructions", action="store_true",
+                        help="report managed pane instruction drift without writing or starting TermGrid")
     args = parser.parse_args(argv)
+    instruction_mode = args.sync_instructions or args.check_instructions
+    if instruction_mode and not args.config:
+        parser.error("instruction sync and check require an explicit --config")
     root = app_root()
     selected = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None)
     base = None if args.config else os.environ.pop("TERMGRID_CONFIG_CALLER_DIR", None)
     config = select_layout(root, selected, base=base)
     try:
+        if instruction_mode:
+            from backend.pane_instructions import sync_instructions
+
+            return sync_instructions(config, root, check=args.check_instructions)
         if args.prepare_workspaces:
             if not args.config:
                 raise ValueError("--prepare-workspaces requires an explicit --config")
@@ -62,8 +73,8 @@ def main(argv=None):
             message = format_error(headline, exc)
         else:
             message = format_error("TermGrid configuration failed:", f"Layout: {path}", exc)
-        if args.validate or args.prepare_workspaces:
-            error_file = os.environ.get("TERMGRID_VALIDATION_FILE")
+        if args.validate or args.prepare_workspaces or instruction_mode:
+            error_file = None if instruction_mode else os.environ.get("TERMGRID_VALIDATION_FILE")
             if error_file:
                 try:
                     Path(error_file).write_text(message, encoding="utf-16")

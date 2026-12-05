@@ -47,6 +47,42 @@ the persistent folders and instructions indefinitely. Each agent removes its
 own scratch files and worktrees after use. Place guidance in the corresponding
 workspace according to the AI CLI's conventions.
 
+### Managed pane instructions
+
+To opt a named AI workspace into instruction sync, add an entry such as
+`"instructions": {"master": "worker.md", "destination": "AGENTS.md"}`
+to its catalog recipe alongside `"paneWorkspace": true`. Keep the role master
+and shared `rules.md` beside the selected catalog. The supported destination
+names are `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`. TermGrid uses the selected
+layout to find the panes, including groups defined with `names`. Shell panes
+and recipes without the entry are skipped.
+
+Run these commands from the TermGrid directory with its Python interpreter:
+
+```powershell
+python -m backend.launch_entry --config .\dchatroom.jsonc --sync-instructions
+python -m backend.launch_entry --config .\dchatroom.jsonc --check-instructions
+```
+
+Use the sync command in a profile's startup hook to prepare the instructions
+before starting panes, or run it directly to repair them. Both modes require
+an explicit layout and run without launching TermGrid or invoking a startup
+hook. Sync creates missing managed workspaces and their scratch directories,
+combines the role master and shared rules, and saves each changed output
+atomically. The generated header records the Git revision of the masters when
+available, plus a SHA-256 of the combined text.
+
+If a destination is hand-authored or edited since generation, sync leaves it
+in place, writes a byte-for-byte backup under the pane's
+`temp/instructions-backup` directory, and reports both paths. Review the
+original before moving it aside and rerunning sync. The operator maintains
+the masters and pane-root instructions. The owning agent can remove the
+disposable backup during normal scratch cleanup.
+
+Check mode writes nothing. Exit codes are `0` for successful sync or a current
+check, `1` for an unsafe or failed operation, `2` for invalid command usage,
+and `3` when check mode finds missing, outdated, or protected instructions.
+
 Set `profile` in the selected JSONC layout to choose the data directory
 `data/<profile>` under the application directory. Chrome user data lives there.
 Launcher and service logs go to `data/logs/<profile>/`. Set `port` in the
