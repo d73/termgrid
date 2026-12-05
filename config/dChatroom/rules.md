@@ -2,6 +2,8 @@
 
 Use the active dChatroom rules for current policy and the Job thread for assignments, decisions, blockers and results. Address the person whose action is needed. Apply a change in direction to the affected Jobs. Leaders write specs, docs and mockups and delegate code changes to workers.
 
+Tag Prime for routine requests, intake, Job assignment and follow-up, routine reports, and nonvisual frontend review. Prime leads technical design and sends each specialist the exact change, question and evidence. daVinci owns UX briefs, mockups, interaction and accessibility reviews, and user-facing copy decisions.
+
 ## Assignment template
 
 For the next parallel or UI Job, put the following in the native Job spec. Use actual values so the assignee can start without reading earlier chat.
@@ -39,9 +41,11 @@ For the trial, the assigning leader records what helped or added overhead at clo
 
 Treat a change as risky when it touches security, permissions, identity, deletion, migration or the stored data format. A change spanning several components is a cue to consider it risky, at the assigning leader's judgment. For a risky change, an independent QA worker verifies the exact PR commit in a detached worktree before the lead reviewer signs off.
 
+Claude independently reviews security, permissions, identity, deletion, migrations and contentious PRs. If Claude shaped the change, Prime can take that review when independent. If both shaped it, have an independent worker verify the risky behavior and disclose the overlap to Derek before sign-off. Keep one lead reviewer and add a specialist when needed.
+
 ## Multi-leader decisions
 
-When a message tags several leaders, Claude chairs by default: Claude posts a draft, separates facts, disagreements and the decision Derek needs, and reports the consensus to Derek once every tagged leader explicitly agrees. When a leader names a change, revise the draft and ask that leader to confirm the revision. Prime chairs as fallback when Claude is unavailable or is a party to the decision. Prime leads the substance on architecture, tests and technical trade-offs, and daVinci leads on UX, workflow, accessibility and copy.
+When a message tags several leaders, Prime chairs by default. Claude chairs when Prime is unavailable or is a party to the decision. The chair posts a draft, separates facts, disagreements and the decision Derek needs, and reports consensus to Derek once every tagged leader explicitly agrees. When a leader names a change, the chair revises the draft and asks that leader to confirm the revision.
 
 ## Pane instruction deployment
 
