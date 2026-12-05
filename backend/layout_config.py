@@ -169,7 +169,7 @@ def pane_job_title(location):
 def pane_workspace_paths(root, name, cwd, location):
     if (reserved_windows_name(name) or name in {".", ".."} or name.endswith((" ", "."))
             or any(char in name for char in '<>:"/\\|?*')
-            or "\x7f" in name):
+            or name.casefold() == "scratch" or "\x7f" in name):
         shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else repr(name)
         raise location.error(f"invalid pane workspace folder name: {shown}")
     temp_root = root.parent / "Temp"
@@ -177,7 +177,8 @@ def pane_workspace_paths(root, name, cwd, location):
     if cwd != workspace:
         shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else workspace
         raise location.error(f"pane workspace must use {shown}")
-    return temp_root, workspace, workspace / "temp"
+    scratch_root = temp_root / "Scratch"
+    return temp_root, workspace, scratch_root, scratch_root / name
 
 
 def check_workspace_directory(path, location, *, create=False):
@@ -655,13 +656,11 @@ class Catalog:
         raw_cwd = value("cwd", str(self.root.parent))
         if value("paneWorkspace", False):
             paths = pane_workspace_paths(self.root, name, Path(os.path.abspath(base / raw_cwd)), cwd_location)
-            temp_root, cwd, _ = paths
+            temp_root, cwd, _, _ = paths
             for path in paths:
-                if not check_workspace_directory(path, cwd_location):
-                    if workspace_setup is None:
-                        missing = cwd if path == temp_root else path
-                        raise cwd_location.error(f"working directory does not exist: {missing}")
-                    break
+                if not check_workspace_directory(path, cwd_location) and workspace_setup is None:
+                    missing = cwd if path == temp_root else path
+                    raise cwd_location.error(f"working directory does not exist: {missing}")
             if workspace_setup is not None:
                 workspace_setup.append((paths, cwd_location))
         else:

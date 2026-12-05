@@ -45,8 +45,8 @@ python -m backend.launch_entry --config .\config\layouts\dchatroom.jsonc --prepa
 ```
 
 Repeat preparation after editing the profile on disk to add or rename an AI pane. Each named AI
-pane starts in its sibling `Temp/<pane name>` folder, with a `temp` child for
-scratch files. Preparation preserves existing files. Derek owns and maintains
+pane starts in `Temp/<pane name>` and uses `Temp/Scratch/<pane name>`
+for scratch files. Preparation preserves existing files. Derek owns and maintains
 the persistent folders and instructions indefinitely. Each agent removes its
 own scratch files and worktrees after use. Place guidance in the corresponding
 workspace according to the AI CLI's conventions.
@@ -77,15 +77,16 @@ atomically. The generated header records the Git revision of the masters when
 available, plus a SHA-256 of the combined text.
 
 If a destination is hand-authored or edited since generation, sync leaves it
-in place, writes a byte-for-byte backup under the pane's
-`temp/instructions-backup` directory, and reports both paths. Review the
-original before moving it aside and rerunning sync. The operator maintains
-the masters and pane-root instructions. The owning agent can remove the
-disposable backup during normal scratch cleanup.
+in place, writes a byte-for-byte backup to
+`Temp/<pane name>/instructions-backup`, and reports both paths. Review the
+original before moving it aside and rerunning sync. Derek maintains the
+masters and pane-root instructions, owns the backups, and removes them when
+needed. Backups have no automatic expiry.
 
 Check mode writes nothing. Exit codes are `0` for successful sync or a current
 check, `1` for an unsafe or failed operation, `2` for invalid command usage,
-and `3` when check mode finds missing, outdated, or protected instructions.
+and `3` when check mode finds missing scratch directories or missing,
+outdated, or protected instructions.
 
 Set `profile` in the selected JSONC layout to choose the data directory
 `data/<profile>` under the application directory. Chrome user data lives there.
