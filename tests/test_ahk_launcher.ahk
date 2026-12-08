@@ -1,0 +1,168 @@
+#Requires AutoHotkey v2.0
+#Include ..\config\launch-termgrid-dchatroom.ahk
+
+; Run with AutoHotkey64.exe /ErrorStdOut tests\test_ahk_launcher.ahk <empty scratch directory>.
+try {
+    RunLauncherTests(A_Args[1])
+    FileAppend "AutoHotkey launcher checks passed.`n", "*"
+    ExitApp 0
+} catch Error as err {
+    FileAppend err.Message " (line " err.Line ")`n" err.Stack "`n", "**"
+    ExitApp 1
+}
+
+RunLauncherTests(root) {
+    termGrid := root "\TermGrid"
+    configDir := termGrid "\config"
+    restartDir := root "\dChatroom\windows"
+    DirCreate configDir
+    DirCreate restartDir
+    FileAppend "{}", configDir "\default.jsonc"
+
+    restart := restartDir "\restart.bat"
+    start := termGrid "\start.bat"
+    trace := root "\trace.txt"
+    argv := root "\argv.txt"
+    FileAppend "
+    (
+    @echo off
+    powershell -NoProfile -NonInteractive -Command "if (-not [Console]::IsInputRedirected) { exit 99 }"
+    if errorlevel 1 exit /b 99
+    echo restart>> ..\..\trace.txt
+    exit /b %PICKER_TEST_RESTART_EXIT%
+    )", restart
+    FileAppend "
+    (
+    @echo off
+    powershell -NoProfile -NonInteractive -Command "if (-not [Console]::IsInputRedirected) { exit 99 }"
+    if errorlevel 1 exit /b 99
+    setlocal DisableDelayedExpansion
+    echo termgrid>> ..\trace.txt
+    set "PICKER_TEST_ARG1=%~1"
+    set "PICKER_TEST_ARG2=%~2"
+    set "PICKER_TEST_ARG3=%~3"
+    set PICKER_TEST_ARG> ..\argv.txt
+    exit /b %PICKER_TEST_START_EXIT%
+    )", start
+
+    errors := []
+    expectedFailure := (message, details) => errors.Push([message, details])
+    fakeBrowser := () => FileAppend("browser`n", trace)
+    url := "http://192.168.1.181:8338/"
+    launched := []
+    cancelled := []
+    newPicker := () => ShowConfigPicker(configDir, url,
+        (profile) => launched.Push(profile), () => cancelled.Push(true))
+
+    Check(FindProfiles(configDir).Length = 1, "Default-only discovery")
+    picker := newPicker()
+    Check(picker["Profiles"].GetCount() = 1, "Default-only list")
+    PostMessage 0x0010, 0, 0, picker.Hwnd ; WM_CLOSE is the title-bar close action.
+    Await(() => cancelled.Length = 1, "Window close")
+    Check(launched.Length = 0 && !FileExist(trace), "Window close ran nothing")
+
+    adversarial := "z & ^ %PATH% !PATH! (one)"
+    for name in ["dChatroom - 4 Leaders", adversarial, "dChatroom"] {
+        DirCreate configDir "\" name
+        FileAppend "{}", configDir "\" name "\start.jsonc"
+    }
+    DirCreate configDir "\Ignored\Nested"
+    FileAppend "{}", configDir "\Ignored\Nested\start.jsonc"
+    DirCreate configDir "\FolderOnly\start.jsonc"
+
+    picker := newPicker()
+    list := picker["Profiles"]
+    Check(list.GetCount() = 4, "Immediate folders with a real start.jsonc only")
+    Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "Default selected and list focused")
+    expected := ["Default", "dChatroom", "dChatroom - 4 Leaders", adversarial]
+    for index, name in expected
+        Check(list.GetText(index) = name, "Sorted entries, row " index)
+    Check(picker["Target"].Text = "Target: " configDir "\default.jsonc", "Default target preview")
+    ControlSend "{Down}", list.Hwnd
+    Await(() => picker["Target"].Text = "Target: " configDir "\dChatroom\start.jsonc", "Selection preview")
+    ClickButton(picker["Cancel"])
+    Await(() => cancelled.Length = 2, "Cancel button")
+    Check(launched.Length = 0 && !FileExist(trace), "Cancel button ran nothing")
+
+    picker := newPicker()
+    ControlSend "{Tab}", picker["Profiles"].Hwnd
+    Await(() => picker.FocusedCtrl = picker["Cancel"], "Tab from list to Cancel")
+    ControlSend "{Tab}", picker["Cancel"].Hwnd
+    Await(() => picker.FocusedCtrl = picker["Launch"], "Tab from Cancel to Launch")
+    ControlSend "{Tab}", picker["Launch"].Hwnd
+    Await(() => picker.FocusedCtrl = picker["Profiles"], "Tab from Launch to list")
+    ControlSend "{Esc}", picker["Profiles"].Hwnd
+    Await(() => cancelled.Length = 3, "Escape key")
+    Check(launched.Length = 0 && !FileExist(trace), "Escape key ran nothing")
+
+    EnvSet "PICKER_TEST_RESTART_EXIT", "0"
+    EnvSet "PICKER_TEST_START_EXIT", "0"
+    for index, name in expected {
+        picker := newPicker()
+        picker["Profiles"].Modify(index, "Select Focus Vis")
+        if index = 1
+            ControlSend "{Enter}", picker["Profiles"].Hwnd
+        else if index = 2
+            DoubleClickRow(picker["Profiles"], index)
+        else
+            ClickButton(picker["Launch"])
+        Await(((records, count) => records.Length = count).Bind(launched, index), "Launch " name)
+        profile := launched[index]
+        expectedPath := configDir "\" (index = 1 ? "default.jsonc" : name "\start.jsonc")
+        Check(profile.Name = name && profile.Path = expectedPath, "Selected absolute path for " name)
+        Check(LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Launch sequence for " name)
+        Check(NormalizedFile(trace) = "restart`ntermgrid`nbrowser`n", "Successful step order for " name)
+        Check(NormalizedFile(argv) = "PICKER_TEST_ARG1=--config`nPICKER_TEST_ARG2=" expectedPath "`n",
+            "Exact batch arguments for " name)
+        Check(errors.Length = 0, "Unexpected failure for " name)
+        FileDelete trace
+        FileDelete argv
+    }
+
+    profile := launched[3]
+    EnvSet "PICKER_TEST_RESTART_EXIT", "7"
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Fail step 1")
+    Check(NormalizedFile(trace) = "restart`n" && !FileExist(argv), "Step 1 failure stopped launch")
+    Check(errors[1][1] = "dChatroom restart failed (exit code 7)", "Step 1 error title")
+    Check(InStr(errors[1][2], "Step 1 of 3 failed for " profile.Name) && InStr(errors[1][2], profile.Path)
+        && InStr(errors[1][2], "Check dChatroom output"), "Step 1 error details")
+    FileDelete trace
+
+    EnvSet "PICKER_TEST_RESTART_EXIT", "0"
+    EnvSet "PICKER_TEST_START_EXIT", "13"
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Fail step 2")
+    Check(NormalizedFile(trace) = "restart`ntermgrid`n", "Step 2 failure stopped launch")
+    Check(errors[2][1] = "TermGrid failed to start (exit code 13)", "Step 2 error title")
+    Check(InStr(errors[2][2], "Step 2 of 3 failed for " profile.Name) && InStr(errors[2][2], profile.Path)
+        && InStr(errors[2][2], "Fix the config or check TermGrid output"), "Step 2 error details")
+}
+
+DoubleClickRow(list, row) {
+    rect := Buffer(16, 0)
+    Check(SendMessage(0x100E, row - 1, rect.Ptr, list.Hwnd), "Read row bounds") ; LVM_GETITEMRECT
+    point := (NumGet(rect, 4, "Int") + 3) << 16 | (NumGet(rect, 0, "Int") + 4)
+    PostMessage 0x0201, 1, point, list.Hwnd ; WM_LBUTTONDOWN
+    PostMessage 0x0202, 0, point, list.Hwnd ; WM_LBUTTONUP
+    PostMessage 0x0203, 1, point, list.Hwnd ; WM_LBUTTONDBLCLK
+    PostMessage 0x0202, 0, point, list.Hwnd
+}
+
+ClickButton(button) {
+    PostMessage 0x00F5, 0, 0, button.Hwnd ; BM_CLICK
+}
+
+NormalizedFile(path) {
+    return StrReplace(FileRead(path), "`r")
+}
+
+Await(condition, description) {
+    deadline := A_TickCount + 2000
+    while !condition() && A_TickCount < deadline
+        Sleep 15
+    Check(condition(), description)
+}
+
+Check(condition, description) {
+    if !condition
+        throw Error(description)
+}
