@@ -1,4 +1,4 @@
-"""Verify workspace navigation with autosave disabled and after a save conflict."""
+"""Verify workspace navigation after a revision conflict."""
 
 import os
 import re
@@ -12,11 +12,10 @@ from playwright.sync_api import expect, sync_playwright
 from browser_layout_revision import QuietHandler
 
 
-def check_switching(browser, url, autosave):
+def check_switching(browser, url):
     page = browser.new_page()
     writes = []
     settings = {
-        'saveLayoutOnEdit': autosave,
         'confirmExit': False,
         'activeWorkspaceId': 'tools',
         'workspaces': [
@@ -24,7 +23,7 @@ def check_switching(browser, url, autosave):
             {'id': 'notes', 'name': 'Notes', 'layout': {}},
         ],
     }
-    message = 'The layout or catalog was edited on disk. Restart TermGrid to load the changes.'
+    message = 'The layout changed in another tab. Reload the latest layout and retry.'
 
     def handle_api(route):
         path = route.request.url.rsplit('/api/', 1)[-1]
@@ -58,15 +57,14 @@ def check_switching(browser, url, autosave):
         expect(notice).to_contain_text(message)
         expect(notice).to_contain_text('(E_SETTINGS_SAVE)')
 
-    if autosave:
-        rename_to_fail()
-        shell.locator('textarea').press('Escape')
-        expect(notice).to_be_visible()
-        dismiss.focus()
-        expect(dismiss).to_have_css('outline-width', '2px')
-        dismiss.press('Enter')
-        expect(notice).to_be_hidden()
-        expect(tools).to_be_focused()
+    rename_to_fail()
+    shell.locator('textarea').press('Escape')
+    expect(notice).to_be_visible()
+    dismiss.focus()
+    expect(dismiss).to_have_css('outline-width', '2px')
+    dismiss.press('Enter')
+    expect(notice).to_be_hidden()
+    expect(tools).to_be_focused()
 
     notes.click()
     expect(notes).to_have_attribute('aria-selected', 'true')
@@ -76,29 +74,17 @@ def check_switching(browser, url, autosave):
     expect(shell).to_have_attribute('data-continuity', 'original')
     expect(page.get_by_role('img', name='running')).to_be_visible()
     expect(notice).to_be_hidden()
-    assert len(writes) == int(autosave), writes
+    assert len(writes) == 1, writes
 
-    if autosave:
-        rename_to_fail()
-        dismiss.press('Space')
-        expect(notice).to_be_hidden()
-        expect(tools).to_be_focused()
-        rename_to_fail()
-        dismiss.press('Escape')
-        expect(notice).to_be_hidden()
-        expect(tools).to_be_focused()
-        assert len(writes) == 1, writes
-    else:
-        notes.click()
-        rename_to_fail()
-        expect(notes).to_have_attribute('aria-selected', 'true')
-        dismiss.click()
-        expect(notice).to_be_hidden()
-        expect(notes).to_be_focused()
-        tools.click()
-        expect(shell).to_have_attribute('data-continuity', 'original')
-        expect(notice).to_be_hidden()
-        assert len(writes) == 1, writes
+    rename_to_fail()
+    dismiss.press('Space')
+    expect(notice).to_be_hidden()
+    expect(tools).to_be_focused()
+    rename_to_fail()
+    dismiss.press('Escape')
+    expect(notice).to_be_hidden()
+    expect(tools).to_be_focused()
+    assert len(writes) == 1, writes
 
     page.close()
 
@@ -114,10 +100,9 @@ if __name__ == '__main__':
                     headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER') or None,
                 )
                 url = f'http://127.0.0.1:{server.server_port}/static/index.html'
-                check_switching(browser, url, autosave=False)
-                check_switching(browser, url, autosave=True)
+                check_switching(browser, url)
                 browser.close()
         finally:
             server.shutdown()
             thread.join()
-    print('PASS: switches without autosave, genuine save errors, dismissal, and terminal continuity')
+    print('PASS: switches after a revision conflict, error notices, dismissal, and terminal continuity')

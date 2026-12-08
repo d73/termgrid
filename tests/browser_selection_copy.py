@@ -22,7 +22,7 @@ try:
         assert not switch.is_checked()
         switch.check()
         page.get_by_label('Right-click').select_option('paste')
-        page.get_by_role('button', name='Save', exact=True).click()
+        page.get_by_role('button', name='Apply', exact=True).click()
         page.wait_for_timeout(500)
         page.reload(wait_until='networkidle')
         page.get_by_role('button', name='Settings', exact=True).click()

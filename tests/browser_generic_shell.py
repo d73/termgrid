@@ -38,7 +38,7 @@ try:
         assert page.get_by_label('Pane name').input_value() == 'Build console'
         assert shell.input_value() == 'powershell'
         page.get_by_label('Pane name').fill('Renamed console')
-        page.get_by_role('button', name='Save', exact=True).click()
+        page.get_by_role('button', name='Apply', exact=True).click()
         page.get_by_text('Renamed console', exact=True).wait_for()
         assert not errors, errors
         browser.close()

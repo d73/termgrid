@@ -190,7 +190,7 @@ function selectWorkspace(index) {
   revealedWorkspaceId = null; editingWorkspaceId = null;
   selected = index;
   state.settings.activeWorkspaceId = workspace().id;
-  if (state.settings.saveLayoutOnEdit !== false && !layoutConflict) scheduleSave();
+  if (!layoutConflict) scheduleSave();
   render();
 }
 function scheduleSave() {
@@ -200,7 +200,7 @@ function scheduleSave() {
     if (generation !== settingsGeneration) return;
     settingsGeneration += 1;
     applySavedSettings(savedSettings, workspace().id);
-    showNotice(formatError('Settings could not be saved:', error.message, '(E_SETTINGS_SAVE)'));
+    showNotice(formatError('Settings could not be applied:', error.message, '(E_SETTINGS_SAVE)'));
   });
 }
 
@@ -240,7 +240,7 @@ async function writePaneLayout(write, apply) {
   paneLayoutPending = header.inert = grid.inert = true;
   try {
     await writeLayout(async revision => {
-      if (generation !== settingsGeneration) throw new Error('The previous layout edit could not be saved. Try again. (E_SETTINGS_SAVE)');
+      if (generation !== settingsGeneration) throw new Error('The previous layout edit could not be applied. Try again. (E_SETTINGS_SAVE)');
       return write(revision);
     }).then(apply);
   } finally {
@@ -1074,7 +1074,7 @@ function paneSettingsDialog(pane) {
 
   const form = dialog.querySelector('form');
   const confirm = dialog.querySelector('[value="confirm"]');
-  confirm.textContent = 'Save';
+  confirm.textContent = 'Apply';
   const removeEnterListener = submitPaneDialogOnEnter(form, confirm);
   dialog.returnValue = '';
   dialog.addEventListener('close', async () => {
@@ -1084,9 +1084,9 @@ function paneSettingsDialog(pane) {
     if (dialog.returnValue !== 'confirm') return;
     try {
       await writePaneLayout(revision => transport.updateLayoutPane(pane.id, { name: name.value.trim() }, revision), updated => applyUpdatedPane(pane, updated));
-      showNotice('Pane settings saved.');
+      showNotice('Pane settings updated for this session.');
     } catch (error) {
-      showNotice(error.message || 'Could not save pane settings. Try again. (E_PANE_UPDATE)');
+      showNotice(error.message || 'Could not apply pane settings. Try again. (E_PANE_UPDATE)');
     }
   }, { once: true });
   dialog.showModal();
@@ -1127,7 +1127,7 @@ function shellDialog(targetWorkspace, recipe, editedPane = null) {
       autoStart.disabled = elevated.checked;
       if (elevated.checked) autoStart.checked = false;
       adminWarning.hidden = other || !elevated.checked;
-      confirm.textContent = editedPane ? 'Save' : autoStart.checked ? 'Create & start' : 'Create';
+      confirm.textContent = editedPane ? 'Apply' : autoStart.checked ? 'Create & start' : 'Create';
     }
     elevated.addEventListener('change', updateAdministratorOptions);
     autoStart.addEventListener('change', updateAdministratorOptions);
@@ -1148,7 +1148,7 @@ function shellDialog(targetWorkspace, recipe, editedPane = null) {
         };
         if (editedPane) {
           await writePaneLayout(revision => transport.updateLayoutPane(editedPane.id, options, revision), updated => applyUpdatedPane(editedPane, updated));
-          showNotice('Saved. Changes take effect the next time this pane starts.');
+          showNotice('Updated for this session. Changes take effect the next time this pane starts.');
         } else {
           await addCatalogPane(targetWorkspace, options, options.autoStart);
         }
@@ -1557,11 +1557,11 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   close.classList.add('settings-close'); dialog.querySelector('.dialog-title').after(close);
   const form = dialog.querySelector('form');
   form.noValidate = true;
-  const save = form.querySelector('[value="confirm"]'); save.textContent = 'Save'; save.classList.add('settings-save');
+  const save = form.querySelector('[value="confirm"]'); save.textContent = 'Apply'; save.classList.add('settings-save');
   body.innerHTML = `
     <div class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
     <section class="settings-section" data-section="appearance" role="tabpanel" aria-label="Appearance">
-      <div class="settings-section-head"><strong>Appearance</strong><small>Applies globally</small></div>
+      <div class="settings-section-head"><strong>Appearance</strong><small>This session</small></div>
       <div class="settings-row"><div><strong>Theme</strong><small>System, Day, or Night mode</small></div><div class="settings-themes" role="group" aria-label="Theme"></div></div>
       <div class="settings-row"><label for="settings-palette"><strong>Terminal palette</strong></label><select id="settings-palette" aria-label="Terminal palette"><option value="dark-slate">Dark slate</option><option value="match-app">Match app</option><option value="high-contrast">High contrast</option><option value="light">Light</option></select></div>
       <div class="settings-font-row"><label for="settings-family"><strong>Font family</strong><select id="settings-family" aria-label="Terminal font family"></select></label>
@@ -1571,15 +1571,14 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
       <div class="settings-row"><label for="settings-blink"><strong>Cursor blink</strong></label><label class="settings-switch"><input id="settings-blink" type="checkbox" role="switch" aria-label="Cursor blink"><span aria-hidden="true"></span></label></div>
     </section>
     <section class="settings-section" data-section="terminal" role="tabpanel" aria-label="Terminal" hidden>
-      <div class="settings-section-head"><strong>Terminal</strong></div>
+      <div class="settings-section-head"><strong>Terminal</strong><small>This session</small></div>
       <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><button type="button" class="settings-custom" aria-controls="settings-scrollback" data-tooltip="Enter a custom scrollback value">Custom…</button><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
       <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
       <div class="settings-row"><div><label for="settings-paste-guard"><strong>Multi-line paste guard</strong></label><small>Confirm before pasting multiple lines</small></div><label class="settings-switch"><input id="settings-paste-guard" type="checkbox" role="switch" aria-label="Multi-line paste guard"><span aria-hidden="true"></span></label></div>
       <div class="settings-row"><label for="settings-right-click"><strong>Right-click</strong></label><select id="settings-right-click" aria-label="Right-click"><option value="menu">Menu</option><option value="paste">Paste</option></select></div>
     </section>
     <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
-      <div class="settings-section-head"><strong>Behavior</strong></div>
-      <div class="settings-row"><div><label for="settings-save-layout"><strong>Save layout on edit</strong></label><small>When off, pane and layout changes last for this session.</small></div><label class="settings-switch"><input id="settings-save-layout" type="checkbox" role="switch" aria-label="Save layout on edit"><span aria-hidden="true"></span></label></div>
+      <div class="settings-section-head"><strong>Behavior</strong><small>This session</small></div>
       <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
       <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
     </section>
@@ -1597,7 +1596,7 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   const resetConfirm = body.querySelector('.settings-reset-confirm');
   let settingsActive = true;
   const reset = button('Reset to defaults', 'reset', () => { resetConfirm.hidden = false; body.querySelector('.settings-reset-cancel').focus(); });
-  const exportButton = button('Export saved settings', 'export', () => {
+  const exportButton = button('Export settings', 'export', () => {
     const data = { version: 1, preferences: preferences({ ...state.settingsDefaults, ...state.settings }) };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = 'termgrid-settings.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1668,7 +1667,6 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
   function updateAlerts() { [...alerts.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['mute', 'visual', 'bell'][i] === attention))); }
   updateAlerts();
   const exitConfirm = body.querySelector('#settings-exit'); exitConfirm.checked = state.settings.confirmExit !== false;
-  const saveLayoutOnEdit = body.querySelector('#settings-save-layout'); saveLayoutOnEdit.checked = state.settings.saveLayoutOnEdit !== false;
   const preview = body.querySelector('.settings-preview');
   const examplePane = state.panes.find(pane => target?.layout?.[pane.id]);
   function updatePreview() { preview.textContent = `› ${examplePane ? paneName(examplePane) : 'Terminal'} — ready (${font.value || '–'}px preview)`; preview.style.fontSize = `${Math.max(10, Math.min(32, Number(font.value) || 14))}px`; preview.style.fontFamily = `${family.value}, monospace`; }
@@ -1711,7 +1709,6 @@ document.querySelector('[data-action="settings"]').addEventListener('click', () 
     state.settings.fontSize = Number(font.value); state.settings.scrollback = Number(scrollback.value);
     state.settings.fontFamily = family.value; state.settings.terminalPalette = palette.value; state.settings.cursorStyle = cursorStyle; state.settings.cursorBlink = blink.checked;
     state.settings.confirmExit = exitConfirm.checked; state.settings.copyOnSelection = copyOnSelection.checked;
-    state.settings.saveLayoutOnEdit = saveLayoutOnEdit.checked;
     state.settings.multilinePasteGuard = pasteGuard.checked; state.settings.rightClick = rightClick.value; state.settings.attentionAlert = attention;
     for (const entry of terminals.values()) entry.term.options.scrollback = state.settings.scrollback;
     applyTheme(selectedTheme); scheduleSave(); updateTabs(); scheduleFit();

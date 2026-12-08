@@ -58,7 +58,7 @@ try:
   assert recipe.input_value() == 'Builder'
   assert recipe.get_attribute('readonly') is not None
   dialog.get_by_label('Pane name').fill('Build agent')
-  dialog.get_by_role('button', name='Save', exact=True).click()
+  dialog.get_by_role('button', name='Apply', exact=True).click()
   tile.get_by_text('Build agent', exact=True).wait_for()
   tile.get_by_role('button', name='Configure pane').click()
   assert dialog.get_by_label('Pane name').input_value() == 'Build agent'

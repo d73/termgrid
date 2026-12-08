@@ -31,6 +31,7 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             directory = Path(tmp)
             layout = write_layout(directory, [{'workspace': 'Shells', 'panes': []}], recipes=shell_recipes())
+            before = (layout.read_bytes(), layout.stat().st_mtime_ns)
             with (patch.dict(os.environ, {'TERMGRID_INSTANCE_CONFIG': str(layout)}), patch.object(service, 'PANES', {})):
                 async with service.lifespan(service.app):
                     boot = await service.bootstrap()
@@ -49,13 +50,12 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(pane.terminal_launch()[0][-2:], ['-Command', 'Write-Output ${literal}'])
                     self.assertNotIn('TERMGRID_CMD_RAW', pane.terminal_launch()[1])
                     self.assertIsNone(pane.process)
-                    saved = load_layout(layout, root=service.ROOT)
-                    self.assertEqual(saved.raw['workspaces'][0]['panes'][0]['startupCommand'], 'Write-Output ${literal}')
-                    self.assertEqual(saved.panes[0]['command'][1:], ['-NoExit'])
-                    before = layout.read_bytes()
+                    draft = service.layout_runtime().config
+                    self.assertEqual(draft.raw['workspaces'][0]['panes'][0]['startupCommand'], 'Write-Output ${literal}')
+                    self.assertEqual(draft.panes[0]['command'][1:], ['-NoExit'])
                     with self.assertRaises(HTTPException):
                         await service.update_pane(pane_id, {'cwd': str(directory / 'missing'), 'revision': edited['revision']})
-                    self.assertEqual(layout.read_bytes(), before)
+                    self.assertEqual((layout.read_bytes(), layout.stat().st_mtime_ns), before)
                     self.assertEqual((await service.bootstrap())['revision'], edited['revision'])
 
     async def test_start_reports_missing_configured_executable_without_launching(self):

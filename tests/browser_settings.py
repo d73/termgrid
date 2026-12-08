@@ -60,9 +60,9 @@ try:
         assert page.get_by_role('button', name='Night theme').get_attribute('aria-pressed') == 'true'
         page.get_by_role('tab', name='Behavior').click()
         page.get_by_role('button', name='visual attention alert').click()
-        save_layout = page.get_by_role('switch', name='Save layout on edit')
-        assert save_layout.is_checked()
-        save_layout.uncheck()
+        assert page.get_by_role('switch', name='Save layout on edit').count() == 0
+        assert page.get_by_text('This session', exact=True).filter(visible=True).count() == 1
+        assert page.get_by_role('button', name='Apply', exact=True).is_visible()
         page.get_by_role('switch', name='Confirm before closing').uncheck()
         assert page.get_by_label('Default layout preset').count() == 0
         page.locator('.dialog button[value="confirm"]').click()
@@ -102,7 +102,6 @@ try:
         assert page.get_by_label('Terminal scrollback').is_visible()
         page.get_by_role('tab', name='Behavior').click()
         assert page.get_by_role('button', name='visual attention alert').get_attribute('aria-pressed') == 'true'
-        assert not save_layout.is_checked()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
         page.get_by_role('tab', name='Appearance').click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):

@@ -44,6 +44,7 @@ class ProfileIsolationTests(unittest.TestCase):
             port = free_port()
             layout = write_layout(Path(tmp), [{'workspace': 'Workspace', 'id': 'workspace', 'panes': []}],
                                   recipes=shell_recipes(), port=port)
+            original = (layout.read_bytes(), layout.stat().st_mtime_ns)
             env = os.environ | {'TERMGRID_INSTANCE_CONFIG': str(layout)}
             process = subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=app, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -87,6 +88,7 @@ class ProfileIsolationTests(unittest.TestCase):
             port = free_port()
             layout = write_layout(Path(tmp), [{'workspace': 'Workspace', 'id': 'workspace', 'panes': []}],
                                   recipes=shell_recipes(), port=port)
+            original = (layout.read_bytes(), layout.stat().st_mtime_ns)
             env = os.environ | {'TERMGRID_INSTANCE_CONFIG': str(layout)}
             process = subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=app, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -117,7 +119,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 updated = updated_response['pane']
                 self.assertEqual(updated['status'], 'running')
                 self.assertEqual(updated['title'], 'Updated shell')
-                self.assertEqual(load_layout(layout, root=ROOT).panes[0]['title'], 'Updated shell')
+                self.assertEqual((layout.read_bytes(), layout.stat().st_mtime_ns), original)
                 settings = updated_response['settings']
                 settings['workspaces'][0]['name'] = 'Renamed workspace'
                 request('PUT', '/api/settings', {'settings': settings, 'revision': updated_response['revision']})
@@ -132,9 +134,10 @@ class ProfileIsolationTests(unittest.TestCase):
                 while not ready(port) and time.monotonic() < deadline: time.sleep(.1)
                 self.assertTrue(ready(port), 'Server should restart')
                 with OPENER.open(base + '/api/bootstrap', timeout=3) as response: restored = json.load(response)
-                self.assertEqual(restored['panes'][0]['status'], 'running')
-                self.assertEqual(restored['panes'][0]['title'], 'Updated shell')
-                self.assertIn(pane_id, restored['settings']['workspaces'][0]['layout'])
+                self.assertEqual(restored['panes'], [])
+                self.assertEqual(restored['settings']['workspaces'][0]['name'], 'Workspace')
+                self.assertEqual(restored['settings']['workspaces'][0]['layout'], {})
+                self.assertEqual((layout.read_bytes(), layout.stat().st_mtime_ns), original)
             finally:
                 if process.poll() is None:
                     subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--force'], cwd=app, env=env,
