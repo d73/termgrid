@@ -43,15 +43,18 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
     picker.MarginY := 16
     picker.SetFont("s10", "Segoe UI")
     picker.AddText("xm", "Select a TermGrid config:")
-    list := picker.AddListView("xm w540 r7 -Hdr -Multi +LV0x20 vProfiles", ["Config", "File"])
-    for profile in profiles
-        list.Add("", profile.Name, profile.RelativePath)
-    list.ModifyCol(1, 242)
-    list.ModifyCol(2, "Right 270")
+    list := picker.AddListView("xm w540 r7 -Hdr -Multi +LV0x20 vProfiles", ["Key", "Config", "File"])
+    for index, profile in profiles {
+        keyLabel := index <= 9 ? String(index) : ""
+        list.Add("", keyLabel, profile.Name, profile.RelativePath)
+    }
+    list.ModifyCol(1, 24)
+    list.ModifyCol(2, 218)
+    list.ModifyCol(3, "Right 270")
 
     target := picker.AddEdit("xm y+12 w540 r3 ReadOnly -TabStop -VScroll vTarget", "Target: " profiles[1].Path)
     picker.AddText("xm w540", "Sequence: dChatroom restart → TermGrid → open " url)
-    picker.AddText("xm y+26 w320", "↑/↓ select · Enter launch · Esc cancel")
+    picker.AddText("xm y+26 w320 vHint", "1–9, ↑/↓ select · Enter launch · Esc cancel")
     cancel := picker.AddButton("x+12 yp-6 w98 h32 vCancel", "Cancel")
     launch := picker.AddButton("x+12 yp w98 h32 Default vLaunch", "Launch")
 
@@ -61,6 +64,7 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
     launch.OnEvent("Click", Confirm)
     picker.OnEvent("Escape", Dismiss)
     picker.OnEvent("Close", Dismiss)
+    OnMessage 0x0102, SelectByDigit ; WM_CHAR handles both the number row and numeric keypad.
     list.Modify(1, "Select Focus Vis")
     picker.Show()
     list.Focus()
@@ -71,16 +75,32 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
             target.Text := "Target: " profiles[row].Path
     }
 
+    SelectByDigit(character, lParam, message, hwnd) {
+        if character < 0x31 || character > 0x39
+            return
+        if hwnd != list.Hwnd && hwnd != cancel.Hwnd && hwnd != launch.Hwnd
+            return
+
+        row := character - 0x30
+        if row <= profiles.Length {
+            list.Modify(row, "Select Focus Vis")
+            UpdateTarget(list, row, true)
+        }
+        return 0
+    }
+
     Confirm(*) {
         row := list.GetNext()
         if !row
             return
+        OnMessage 0x0102, SelectByDigit, 0
         picker.Destroy()
         onLaunch(profiles[row])
         return true
     }
 
     Dismiss(*) {
+        OnMessage 0x0102, SelectByDigit, 0
         picker.Destroy()
         onCancel()
         return true

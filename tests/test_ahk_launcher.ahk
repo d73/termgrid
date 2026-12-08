@@ -75,8 +75,12 @@ RunLauncherTests(root) {
     Check(list.GetCount() = 4, "Immediate folders with a real start.jsonc only")
     Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "Default selected and list focused")
     expected := ["Default", "dChatroom", "dChatroom - 4 Leaders", adversarial]
-    for index, name in expected
-        Check(list.GetText(index) = name, "Sorted entries, row " index)
+    for index, name in expected {
+        Check(list.GetText(index, 2) = name, "Sorted entries, row " index)
+        relativePath := index = 1 ? "default.jsonc" : name "\start.jsonc"
+        Check(list.GetText(index, 3) = relativePath, "Relative path, row " index)
+    }
+    Check(picker["Hint"].Text = "1–9, ↑/↓ select · Enter launch · Esc cancel", "Number-key hint")
     Check(picker["Target"].Text = "Target: " configDir "\default.jsonc", "Default target preview")
     ControlSend "{Down}", list.Hwnd
     Await(() => picker["Target"].Text = "Target: " configDir "\dChatroom\start.jsonc", "Selection preview")
@@ -95,17 +99,44 @@ RunLauncherTests(root) {
     Await(() => cancelled.Length = 3, "Escape key")
     Check(launched.Length = 0 && !FileExist(trace), "Escape key ran nothing")
 
+    ; Exercise both physical key locations with focus on each interactive control.
+    picker := newPicker()
+    list := picker["Profiles"]
+    for name in ["Profiles", "Cancel", "Launch"] {
+        control := picker[name]
+        for firstKey in [0x31, 0x61] {
+            Loop 9 {
+                digit := Mod(A_Index, 9) + 1 ; Start at 2 so each valid digit changes selection.
+                key := "{vk" Format("{:02X}", firstKey + digit - 1) "}"
+                target := ""
+                if digit <= expected.Length
+                    target := "Target: " configDir "\" (digit = 1 ? "default.jsonc" : expected[digit] "\start.jsonc")
+                CheckDigit(picker, control, key, digit, target)
+                Check(launched.Length = 0 && cancelled.Length = 3 && !FileExist(trace),
+                    "Digit did not launch or cancel from " name)
+            }
+        }
+    }
+    ClickButton(picker["Cancel"])
+    Await(() => cancelled.Length = 4, "Cancel after digits")
+
     EnvSet "PICKER_TEST_RESTART_EXIT", "0"
     EnvSet "PICKER_TEST_START_EXIT", "0"
     for index, name in expected {
         picker := newPicker()
-        picker["Profiles"].Modify(index, "Select Focus Vis")
-        if index = 1
+        if index = 3 {
+            ControlSend "{vk63}", picker["Profiles"].Hwnd
+            Await(() => picker["Profiles"].GetNext() = 3, "Numpad selects profile before Enter")
             ControlSend "{Enter}", picker["Profiles"].Hwnd
-        else if index = 2
-            DoubleClickRow(picker["Profiles"], index)
-        else
-            ClickButton(picker["Launch"])
+        } else {
+            picker["Profiles"].Modify(index, "Select Focus Vis")
+            if index = 1
+                ControlSend "{Enter}", picker["Profiles"].Hwnd
+            else if index = 2
+                DoubleClickRow(picker["Profiles"], index)
+            else
+                ClickButton(picker["Launch"])
+        }
         Await(((records, count) => records.Length = count).Bind(launched, index), "Launch " name)
         profile := launched[index]
         expectedPath := configDir "\" (index = 1 ? "default.jsonc" : name "\start.jsonc")
@@ -157,6 +188,78 @@ RunLauncherTests(root) {
     Check(!LaunchProfile(profile, missingParentBatch, start, fakeBrowser, expectedFailure), "Missing batch directory")
     CheckMissingBatch(errors[5], 1, 3, missingParentBatch)
     Check(!FileExist(trace) && !FileExist(argv), "Missing batch directory ran no steps")
+
+    Loop 7 {
+        extraProfile := configDir "\Fixture " A_Index
+        DirCreate extraProfile
+        FileAppend "{}", extraProfile "\start.jsonc"
+    }
+    picker := newPicker()
+    list := picker["Profiles"]
+    Check(list.GetCount() = 11, "Picker with more than nine profiles")
+    Loop list.GetCount() {
+        keyLabel := A_Index <= 9 ? String(A_Index) : ""
+        Check(list.GetText(A_Index, 1) == keyLabel, "Key label on row " A_Index)
+    }
+    ControlSend "{vk39}", list.Hwnd
+    Await(() => list.GetNext() = 9, "Digit selects the ninth row below the fold")
+    ControlSend "{Down}", list.Hwnd
+    Await(() => list.GetNext() = 10, "Arrows can select a row without a key label")
+    ClickButton(picker["Cancel"])
+    Await(() => cancelled.Length = 5, "Cancel after selecting a row without a key label")
+}
+
+CheckDigit(picker, control, key, digit, target) {
+    list := picker["Profiles"]
+    previousRow := list.GetNext()
+    previousTarget := picker["Target"].Text
+    expected := DescribeFocus(control)
+    detail := ""
+    Loop 3 {
+        if !WinActive(picker.Hwnd)
+            WinActivate picker.Hwnd
+        control.Focus()
+        afterFocus := ReadFocus(picker)
+        beforeKey := ReadFocus(picker)
+        detail := key " expected " expected "; after Focus(): " afterFocus.Description
+            . "; before digit: " beforeKey.Description
+
+        if afterFocus.Active && beforeKey.Active {
+            Check(afterFocus.Control = control && beforeKey.Control = control, "Digit focus setup: " detail)
+            ControlSend key, control.Hwnd
+            if target != "" {
+                Await(() => list.GetNext() = digit && picker["Target"].Text = target,
+                    "Digit " digit " from " control.Name " using " key)
+            } else {
+                Sleep 50 ; Let the posted key be processed before asserting no change.
+                Check(list.GetNext() = previousRow && picker["Target"].Text = previousTarget,
+                    "Missing row for " key " from " control.Name)
+            }
+            afterKey := ReadFocus(picker)
+            detail .= "; after digit: " afterKey.Description
+            if afterKey.Active {
+                Check(afterKey.Control = control, "Digit changed focus: " detail)
+                return
+            }
+        } else {
+            detail .= "; after digit: key withheld"
+        }
+
+        ; Foreground loss clears the observed focus. Retry only after reactivating the fixture.
+        FileAppend "Picker deactivated during focus check: " detail "`n", "*"
+    }
+    throw Error("Could not verify digit focus with the picker active: " detail)
+}
+
+ReadFocus(picker) {
+    focused := picker.FocusedCtrl
+    active := WinActive(picker.Hwnd) != 0
+    return {Control: focused, Active: active,
+        Description: DescribeFocus(focused) " (picker active=" (active ? "yes" : "no") ")"}
+}
+
+DescribeFocus(control) {
+    return control ? control.Name " [" Format("0x{:X}", control.Hwnd) "]" : "none"
 }
 
 CheckMissingBatch(failure, step, code, batchPath) {
