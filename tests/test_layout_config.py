@@ -12,6 +12,7 @@ from backend.layout_config import (
     auto_tile,
     load_layout,
     load_layout_identity,
+    rebuild_layout,
     serialize_layout,
 )
 from backend.panes import Pane
@@ -56,6 +57,84 @@ class LayoutConfigTests(unittest.TestCase):
         path.write_text(source, encoding="utf-8")
         return self.load({"template_file": path.name,
                           "workspaces": [{"workspace": "Tools", "panes": []}]}).catalog
+
+    def test_layout_variables_use_layout_scope_without_changing_recipe_bindings(self):
+        self.environ.update(BUILD_LABEL="catalog fallback", SELECTED_CATALOG="selected.jsonc")
+        catalog = self.root / "selected.jsonc"
+        catalog.write_text(json.dumps({
+            "variables": {
+                "recipe_label": "${BUILD_LABEL}",
+                "SELECTED_CATALOG": "unused-other.jsonc",
+                "catalog_value": "catalog",
+            },
+            "pane_templates": {"fixture": {
+                "executable": "${FIXTURE_PYTHON}", "args": ["${recipe_label}", "${name}", "${job_title}"],
+            }},
+        }), encoding="utf-8")
+        raw = {
+            "selected": "${SELECTED_CATALOG}",
+            "BUILD_LABEL": "${catalog_value} layout",
+            "pane_name": "Layout Pane",
+            "profile_name": "sample-profile",
+            "profile": "${profile_name}",
+            "config_file": "./${selected}",
+            "settings": {"label": "${BUILD_LABEL}", "catalog": "${selected}", "literal": "$${BUILD_LABEL}"},
+            "workspaces": [{"workspace": "${BUILD_LABEL}", "panes": [
+                {"template": "fixture", "names": ["${pane_name}"], "job_title": "Builder",
+                 "env": {"LABEL": "${BUILD_LABEL} / ${name} / ${job_title}"},
+                 "startupCommand": "shell ${literal-source}"},
+            ]}],
+        }
+        layout = self.load(raw)
+        self.assertEqual(layout.catalog.path, catalog)
+        self.assertEqual(layout.catalog_selector, "./selected.jsonc")
+        self.assertEqual(layout.profile, "sample-profile")
+        self.assertEqual(layout.settings["label"], "catalog layout")
+        self.assertEqual(layout.settings["catalog"], "selected.jsonc")
+        self.assertEqual(layout.settings["literal"], "${BUILD_LABEL}")
+        pane, = layout.panes
+        self.assertEqual(pane["env"]["LABEL"], "catalog layout / Layout Pane / Builder")
+        self.assertEqual(pane["command"][1:], ["catalog fallback", "Layout Pane", "Builder"])
+        self.assertEqual(pane["startupCommand"], "shell ${literal-source}")
+        self.assertEqual(layout.raw, raw)
+
+    def test_runtime_edit_can_remove_the_last_reference_to_a_startup_variable(self):
+        raw = {
+            "label": "Startup Workspace",
+            "workspaces": [{"workspace": "${label}", "panes": []}],
+        }
+        layout = self.load(raw)
+        original = self.layout.read_bytes()
+        edit = raw | {"workspaces": [{"workspace": "Session Workspace", "panes": []}]}
+        updated = rebuild_layout(layout, edit)
+        self.assertEqual(updated.workspaces[0]["name"], "Session Workspace")
+        self.assertEqual(updated.raw["label"], "Startup Workspace")
+        self.assertEqual(self.layout.read_bytes(), original)
+
+    def test_literal_values_do_not_make_declarations_reachable(self):
+        raw = {
+            "spelling": "unused",
+            "settings": {"${spelling}": "$${spelling}"},
+            "workspaces": [{"workspace": "Tools", "panes": [
+                {"template": "fixture", "name": "Tool", "startupCommand": "echo ${spelling}"},
+            ]}],
+        }
+        with self.assertRaisesRegex(LayoutConfigError, "unknown field 'spelling'"):
+            self.load(raw)
+
+    def test_catalog_recipes_cannot_refer_to_layout_variables(self):
+        raw = {
+            "layout_only": "workspace",
+            "template_file": "selected.jsonc",
+            "workspaces": [{"workspace": "${layout_only}", "panes": []}],
+        }
+        catalog = self.root / "selected.jsonc"
+        catalog.write_text(json.dumps({"pane_templates": {
+            "fixture": {"executable": "${FIXTURE_PYTHON}", "args": ["${layout_only}"]},
+        }}), encoding="utf-8")
+        with self.assertRaisesRegex(LayoutConfigError, "unknown variable 'layout_only'") as error:
+            self.load(raw)
+        self.assertEqual(error.exception.path, catalog)
 
     def test_string_expansion_keeps_types_keys_and_inserted_text(self):
         self.environ.update(TG_CATALOG="selected.jsonc", TG_PANE="Techno", TG_ARG="two words",

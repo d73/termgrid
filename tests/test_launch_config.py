@@ -2,6 +2,9 @@
 
 import json
 import os
+import shutil
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr
 from io import StringIO
@@ -10,7 +13,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from backend import launch_entry, paths
-from tests._test_paths import TEMP
+from backend.layout_config import load_layout, load_layout_identity
+from tests._test_paths import ROOT, TEMP
 
 
 class LaunchConfigTests(unittest.TestCase):
@@ -202,3 +206,80 @@ class LaunchConfigTests(unittest.TestCase):
         self.write_layout()
         launch_entry.apply_config(self.path, env)
         self.assertEqual("1", env["TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER"])
+
+
+class LayoutVariableValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP)))
+        shutil.copytree(ROOT / "backend", self.root / "backend", ignore=shutil.ignore_patterns("__pycache__"))
+        defaults = self.root / "config" / "default.template.jsonc"
+        defaults.parent.mkdir()
+        defaults.write_text('{"min_port":8791,"max_port":8800,"settings":{}}', encoding="utf-8")
+
+    def profile_fixture(self, name):
+        directory = self.root / "config" / name
+        directory.mkdir()
+        catalog = directory / "config.jsonc"
+        catalog.write_text('{"pane_templates":{}}', encoding="utf-8")
+        hook = directory / "sync_instructions.py"
+        hook.write_text('raise AssertionError("validation must not run startup_cmd")', encoding="utf-8")
+        return directory / "start.jsonc", catalog, hook, {
+            "assets_dir": "${APP}/config/" + name,
+            "catalog_base": "${assets_dir}",
+            "config_file": "${catalog_base}/config.jsonc",
+            "startup_cmd": ["./data/.venv/Scripts/python.exe", "${assets_dir}/sync_instructions.py"],
+            "workspaces": [{"workspace": "Fixture", "panes": []}],
+        }
+
+    def validate(self, path):
+        before = {file: (file.read_bytes(), file.stat().st_mtime_ns)
+                  for file in self.root.rglob("*") if file.is_file()}
+        env = {key: value for key, value in os.environ.items() if not key.upper().startswith("TERMGRID_")}
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "backend.launch_entry", "--validate", "--config", str(path)],
+            cwd=self.root, env=env, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        self.assertEqual(before, {file: (file.read_bytes(), file.stat().st_mtime_ns)
+                                  for file in self.root.rglob("*") if file.is_file()})
+        self.assertFalse((self.root / "data").exists())
+        return result
+
+    def test_both_profile_folders_select_their_adjacent_catalog_and_exact_hook_arguments(self):
+        for name in ("dChatroom", "dChatroom - 4 Leaders"):
+            with self.subTest(name=name):
+                path, catalog, hook, raw = self.profile_fixture(name)
+                raw.update(profile_name="profile-fixture", profile="${profile_name}")
+                path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+                result = self.validate(path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                layout = load_layout(path, root=self.root)
+                self.assertEqual(layout.catalog.path, catalog)
+                self.assertEqual(layout.startup_cmd, ("./data/.venv/Scripts/python.exe", str(self.root) + f"/config/{name}/{hook.name}"))
+                with patch("backend.layout_config.app_root", return_value=self.root):
+                    self.assertEqual(load_layout_identity(path), (path, "profile-fixture"))
+
+    def test_invalid_layout_variables_fail_with_a_source_location_and_no_writes(self):
+        path, catalog, _, raw = self.profile_fixture("dChatroom - 4 Leaders")
+        cases = (
+            ({"startup_cdm": ["ignored"]}, "startup_cdm: unknown field"),
+            ({"assets_dir": 42}, "assets_dir: expected nonempty text"),
+            ({"assets_dir": "${catalog_base}"}, "circular variable reference"),
+            ({"startup_cmd": ["${MISSING_LAYOUT_FIXTURE_VALUE}"]}, "startup_cmd.0: unknown variable"),
+            ({"template_file": "./config.jsonc"}, "config_file and template_file cannot both be set"),
+            ({"startup_cmd": ["${APP}"], "APP": "reserved"}, "invalid or reserved layout variable name"),
+        )
+        for changes, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic):
+                path.write_text(json.dumps(raw | changes, indent=2), encoding="utf-8")
+                result = self.validate(path)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertRegex(result.stderr.replace("\n\t", ""), r"start\.jsonc:\d+:\d+:")
+
+        path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+        catalog.write_text('{"variables":{"assets_dir":"collision"},"pane_templates":{}}', encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("layout variable 'assets_dir' also exists in the selected catalog", result.stderr)
+        self.assertRegex(result.stderr.replace("\n\t", ""), r"start\.jsonc:2:\d+:")
