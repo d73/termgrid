@@ -460,8 +460,6 @@ def validate_settings(settings):
         raise ValueError("Invalid settings version")
     if len(json.dumps(settings)) > 1024 * 1024:
         raise HTTPException(413, "Settings exceed 1 MiB")
-    if "saveLayoutOnEdit" in settings and type(settings["saveLayoutOnEdit"]) is not bool:
-        raise ValueError("Save layout on edit must be a boolean")
     workspaces = settings.get("workspaces")
     if not isinstance(workspaces, list):
         raise ValueError("Workspaces must be a list")
@@ -548,7 +546,7 @@ def commit_layout(revision, edit):
     except (ValueError, TypeError) as exc:
         raise HTTPException(400, format_error("Invalid layout:", exc)) from exc
     except OSError as exc:
-        raise HTTPException(409, format_error("Could not save the layout:", exc)) from exc
+        raise HTTPException(409, format_error("Could not save session selection:", exc)) from exc
     sync_panes(runtime)
     return {"settings": runtime.settings(), "revision": runtime.revision}
 

@@ -24,12 +24,13 @@ try:
         assert page.get_by_text('Retile panes').is_visible()
         assert page.get_by_text('Resize focused pane').is_visible()
         with page.expect_download() as download_info:
-            page.get_by_role('button', name='Export saved settings').click()
+            page.get_by_role('button', name='Export settings').click()
         exported = json.loads(Path(download_info.value.path()).read_text(encoding='utf-8'))
         assert exported['version'] == 1 and 'workspaces' not in exported['preferences']
+        assert 'saveLayoutOnEdit' not in exported['preferences']
         page.locator('input[type=file]').set_input_files({'name': 'bad.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"workspaces":[]}}'})
         assert page.get_by_text('Settings file contains an unknown or invalid value.').is_visible()
-        page.locator('input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light"}}'})
+        page.locator('input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light","saveLayoutOnEdit":false}}'})
         page.wait_for_timeout(500)
         page.get_by_role('button', name='Settings', exact=True).click()
         assert page.get_by_label('Terminal font size').input_value() == '20'

@@ -1,4 +1,4 @@
-"""Verify the first Settings save and a fresh default launch in an isolated app."""
+"""Verify read-only layouts and session edits through a headless browser and isolated service."""
 
 from contextlib import contextmanager
 import json
@@ -58,74 +58,96 @@ def run_server(app, port):
                     process.wait(timeout=5)
 
 
-def save_settings(page, font, *, save_on_edit):
+def set_font(page, font):
     page.get_by_role('button', name='Settings', exact=True).click()
     page.get_by_label('Terminal font size').fill(str(font))
-    page.get_by_role('tab', name='Behavior').click()
-    page.get_by_role('switch', name='Save layout on edit').set_checked(save_on_edit)
     with page.expect_response(lambda response: response.url.endswith('/api/settings') and
                               response.request.method == 'PUT') as put:
-        page.locator('.dialog button[value="confirm"]').click()
+        page.get_by_role('button', name='Apply', exact=True).click()
     return put.value
 
 
-def verify(browser, app, shipped, personal, port):
-    original = shipped.read_bytes()
+def snapshot_config(app):
+    return {path: (path.read_bytes(), path.stat().st_mtime_ns)
+            for path in (app / 'config').rglob('*.jsonc')}
+
+
+def verify(browser, app, selected, personal, port, *, external_edit):
+    original = snapshot_config(app)
     with run_server(app, port) as (base, control):
-        assert Path(control('status')['layoutPath']) == shipped
-        assert not personal.parent.exists()
-        first, stale = browser.new_page(), browser.new_page()
-        for page in (first, stale):
-            with page.expect_response('**/api/bootstrap'):
-                page.goto(base)
-        response = save_settings(first, 18, save_on_edit=False)
+        assert Path(control('status')['layoutPath']) == selected
+        current, stale = browser.new_page(), browser.new_page()
+        for page in (current, stale):
+            page.goto(base)
+            expect(page.get_by_role('button', name='Workspace', exact=True)).to_be_visible()
+
+        if external_edit:
+            selected.write_bytes(selected.read_bytes().replace(b'"Workspace"', b'"Operator workspace"'))
+            original = snapshot_config(app)
+        response = set_font(current, 18)
         assert response.ok
         assert response.json()['settings']['fontSize'] == 18
-        assert Path(control('status')['layoutPath']) == shipped
-        assert shipped.read_bytes() == original
-        saved = personal.read_bytes()
-        assert saved.startswith(b'// Disposable shipped layout')
+        assert 'saveLayoutOnEdit' not in response.json()['settings']
+        assert snapshot_config(app) == original
 
-        response = save_settings(stale, 19, save_on_edit=True)
+        response = set_font(stale, 19)
         assert response.status == 409
         assert response.json()['detail']['code'] == 'layout_conflict'
         expect(stale.locator('.notice')).to_contain_text('another tab')
-        assert personal.read_bytes() == saved
-        first.close()
+        current.get_by_role('button', name='Workspace', exact=True).press('F2')
+        name = current.get_by_role('textbox', name='Tab name')
+        name.fill('Session workspace')
+        with current.expect_response(lambda response: response.url.endswith('/api/settings')) as layout_edit:
+            name.press('Enter')
+        assert layout_edit.value.ok
+
+        bootstrap = current.request.get(base + '/api/bootstrap').json()
+        for legacy in (True, False):
+            settings = bootstrap['settings'] | {'fontSize': 20 if legacy else 21, 'saveLayoutOnEdit': legacy}
+            saved = current.request.put(base + '/api/settings',
+                                        headers={'Origin': base, 'X-Termgrid-Token': bootstrap['sessionToken']},
+                                        data={'settings': settings, 'revision': bootstrap['revision']})
+            assert saved.ok
+            bootstrap['revision'] = saved.json()['revision']
+            assert saved.json()['settings']['fontSize'] == settings['fontSize']
+            assert saved.json()['settings']['workspaces'][0]['name'] == 'Session workspace'
+            assert snapshot_config(app) == original
+        assert Path(control('status')['layoutPath']) == selected
+        current.close()
         stale.close()
 
+    assert snapshot_config(app) == original
     with run_server(app, port) as (base, control):
-        assert Path(control('status')['layoutPath']) == personal
+        assert Path(control('status')['layoutPath']) == selected
         page = browser.new_page()
         with page.expect_response('**/api/bootstrap') as bootstrap:
             page.goto(base)
-        data = bootstrap.value.json()
-        assert data['profile'] == 'default'
-        assert data['settings']['fontSize'] == 18
-        assert data['settings']['saveLayoutOnEdit'] is False
-        page.get_by_role('button', name='Settings', exact=True).click()
-        expect(page.get_by_label('Terminal font size')).to_have_value('18')
-        page.get_by_role('tab', name='Behavior').click()
-        expect(page.get_by_role('switch', name='Save layout on edit')).not_to_be_checked()
-        assert shipped.read_bytes() == original and personal.read_bytes() == saved
+        settings = bootstrap.value.json()['settings']
+        assert settings['fontSize'] == 14
+        assert settings['workspaces'][0]['name'] == ('Operator workspace' if external_edit else 'Workspace')
         page.close()
+    assert snapshot_config(app) == original
+    assert personal.exists() == (selected == personal)
 
 
 if __name__ == '__main__':
-    with RetryTemporaryDirectory(prefix='termgrid-storage-browser-', dir=TEMP) as directory:
-        with socket.socket() as listener:
-            listener.bind(('127.0.0.1', 0))
-            port = listener.getsockname()[1]
-        app = isolated_app(Path(directory).resolve())
-        layouts = app / 'config' / 'layouts'
-        shipped = app / 'config' / 'default.jsonc'
-        personal = layouts / 'default.local.jsonc'
-        shipped.write_text('// Disposable shipped layout\n' + json.dumps({
-            'profile': 'default', 'port': port, 'keep_running_without_browser': True,
-            'workspaces': [{'workspace': 'Workspace', 'panes': []}],
-        }), encoding='utf-8')
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER'))
-            verify(browser, app, shipped, personal, port)
-            browser.close()
-    print('PASS: first Settings save, stale tab, preserved shipped bytes and control identity, personal default restart')
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER'))
+        for mode in ('shipped', 'personal', 'external edit'):
+            with RetryTemporaryDirectory(prefix='termgrid-storage-browser-', dir=TEMP) as directory:
+                with socket.socket() as listener:
+                    listener.bind(('127.0.0.1', 0))
+                    port = listener.getsockname()[1]
+                app = isolated_app(Path(directory).resolve())
+                shipped = app / 'config' / 'default.jsonc'
+                personal = app / 'config' / 'layouts' / 'default.local.jsonc'
+                selected = shipped if mode == 'shipped' else personal
+                selected.parent.mkdir(exist_ok=True)
+                selected.write_text('// Disposable layout\n' + json.dumps({
+                    'profile': 'default', 'port': port, 'keep_running_without_browser': True,
+                    'settings': {'saveLayoutOnEdit': True},
+                    'workspaces': [{'workspace': 'Workspace', 'panes': []}],
+                }), encoding='utf-8')
+                verify(browser, app, selected, personal, port, external_edit=mode == 'external edit')
+                print(f'PASS: {mode} kept config bytes and mtime through edits, legacy API calls, exit and restart')
+        browser.close()
