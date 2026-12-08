@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from backend import service
+from backend.layout_config import load_layout
 from backend.panes import Pane
 from tests._test_paths import TEMP
 from tests.layout_fixture import write_layout
