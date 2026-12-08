@@ -75,8 +75,12 @@ RunLauncherTests(root) {
     Check(list.GetCount() = 4, "Immediate folders with a real start.jsonc only")
     Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "Default selected and list focused")
     expected := ["Default", "dChatroom", "dChatroom - 4 Leaders", adversarial]
-    for index, name in expected
-        Check(list.GetText(index) = name, "Sorted entries, row " index)
+    for index, name in expected {
+        Check(list.GetText(index, 2) = name, "Sorted entries, row " index)
+        relativePath := index = 1 ? "default.jsonc" : name "\start.jsonc"
+        Check(list.GetText(index, 3) = relativePath, "Relative path, row " index)
+    }
+    Check(picker["Hint"].Text = "1–9, ↑/↓ select · Enter launch · Esc cancel", "Number-key hint")
     Check(picker["Target"].Text = "Target: " configDir "\default.jsonc", "Default target preview")
     ControlSend "{Down}", list.Hwnd
     Await(() => picker["Target"].Text = "Target: " configDir "\dChatroom\start.jsonc", "Selection preview")
@@ -194,6 +198,25 @@ RunLauncherTests(root) {
     Check(!LaunchProfile(profile, missingParentBatch, start, fakeBrowser, expectedFailure), "Missing batch directory")
     CheckMissingBatch(errors[5], 1, 3, missingParentBatch)
     Check(!FileExist(trace) && !FileExist(argv), "Missing batch directory ran no steps")
+
+    Loop 7 {
+        extraProfile := configDir "\Fixture " A_Index
+        DirCreate extraProfile
+        FileAppend "{}", extraProfile "\start.jsonc"
+    }
+    picker := newPicker()
+    list := picker["Profiles"]
+    Check(list.GetCount() = 11, "Picker with more than nine profiles")
+    Loop list.GetCount() {
+        keyLabel := A_Index <= 9 ? String(A_Index) : ""
+        Check(list.GetText(A_Index, 1) == keyLabel, "Key label on row " A_Index)
+    }
+    ControlSend "{vk39}", list.Hwnd
+    Await(() => list.GetNext() = 9, "Digit selects the ninth row below the fold")
+    ControlSend "{Down}", list.Hwnd
+    Await(() => list.GetNext() = 10, "Arrows can select a row without a key label")
+    ClickButton(picker["Cancel"])
+    Await(() => cancelled.Length = 5, "Cancel after selecting a row without a key label")
 }
 
 CheckMissingBatch(failure, step, code, batchPath) {
