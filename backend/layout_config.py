@@ -34,6 +34,11 @@ RECIPE_FIELDS = BOOLEANS | TEXT | {
     "instructions",
 }
 CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
+LAYOUT_SELECTORS = {"template_file", "config_file"}
+LAYOUT_FIELDS = LAYOUT_SELECTORS | {
+    "profile", "port", "workspaces", "settings", "activeWorkspace", "keep_running_without_browser", "startup_cmd",
+}
+RESERVED_LAYOUT_VARIABLES = {"APP", "name", "job_title"}
 
 
 @dataclass(frozen=True)
@@ -119,16 +124,18 @@ def section_members(fields, section):
     return fields[section].members() if section in fields else {}
 
 
-def variable_references(location):
+def variable_references(location, *, skip=None):
+    if skip is not None and skip(location.trail):
+        return
     value = location.value
     if isinstance(value, str):
         yield from (key for _, key, escaped in tokens(value, location.error) if key is not None and not escaped)
     elif isinstance(value, dict):
         for item in location.members().values():
-            yield from variable_references(item)
+            yield from variable_references(item, skip=skip)
     elif isinstance(value, list):
         for item in location.elements():
-            yield from variable_references(item)
+            yield from variable_references(item, skip=skip)
 
 
 def check_keys(fields, allowed):
@@ -272,13 +279,16 @@ def serialize_layout(config, updated_raw):
 
 def rebuild_layout(config, updated_raw, *, path=None, allow_missing_workspaces=False):
     """Validate runtime edits using the catalog and defaults loaded at startup."""
-    if updated_raw.get('template_file') != config.raw.get('template_file'):
+    variables = config.raw.keys() - LAYOUT_FIELDS
+    if any(updated_raw.get(key) != config.raw.get(key) for key in LAYOUT_SELECTORS):
         raise ValueError('The template catalog cannot be changed by a runtime edit')
+    if updated_raw.keys() - LAYOUT_FIELDS != variables or any(updated_raw[key] != config.raw[key] for key in variables):
+        raise ValueError('Layout variables cannot be changed by a runtime edit')
     source = patch(config._document, updated_raw, array_identity=layout_identity)
     return load_layout(path or config.path, config._catalog_override, root=config.catalog.root,
                        environ=config.catalog.environ, defaults=config._defaults_document or config._defaults, source=source,
                        allow_missing_workspaces=allow_missing_workspaces,
-                       catalog_snapshot=config.catalog if path is None else None)
+                       catalog_snapshot=config.catalog if path is None else None, retained_variables=variables)
 
 
 class Bindings:
@@ -468,12 +478,16 @@ class Catalog:
             fields[key] = self.bindings.resolve(recipe[key], DEFER_PANE_VALUE)
         return fields
 
-    def resolved_recipe(self, recipe, name, job_title=None, *, pane_location=None):
-        # This field is shell source. Its syntax belongs to the selected shell.
-        fields = {key: location if key == "startupCommand" else self.bindings.resolve(
-            location, name, job_title=job_title, pane_location=pane_location,
-        )
-                  for key, location in recipe.items()}
+    def resolved_recipe(self, recipe, name, job_title=None, *, pane_location=None,
+                        overrides=None, override_bindings=None):
+        overrides = overrides or {}
+        fields = {}
+        for key, location in (recipe | overrides).items():
+            bindings = override_bindings if override_bindings is not None and key in overrides else self.bindings
+            # Shell source is interpreted only by the selected shell.
+            fields[key] = location if key == "startupCommand" else bindings.resolve(
+                location, name, job_title=job_title, pane_location=pane_location,
+            )
         self.check_recipe(fields)
         return fields
 
@@ -623,7 +637,8 @@ class Catalog:
         title = pane_job_title(fields.pop("job_title", None))
         return self._resolve(template, name, fields, pane_id, location, job_title=title)
 
-    def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None, *, job_title=None):
+    def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None, *,
+                 job_title=None, override_bindings=None):
         if not isinstance(template, str) or template not in self._recipes:
             raise location.error(f"unknown pane template {location.describe(repr(template))} in catalog. "
                                  "Check the template name or select a catalog with 'template_file'.")
@@ -635,8 +650,9 @@ class Catalog:
         for key in ("paneWorkspace", "instructions"):
             if key in overrides:
                 raise overrides[key].error(f"{key} can only be set in a catalog recipe")
-        recipe = self.resolved_recipe(self._recipes[template] | overrides, name,
-                                      job_title.value if job_title is not None else None, pane_location=location)
+        recipe = self.resolved_recipe(self._recipes[template], name,
+                                      job_title.value if job_title is not None else None, pane_location=location,
+                                      overrides=overrides, override_bindings=override_bindings)
 
         def value(key, default):
             item = recipe.get(key)
@@ -791,7 +807,7 @@ def workspace_layout_option_error(key, value):
     return None
 
 
-def resolve_workspaces(location, catalog, workspace_setup=None):
+def resolve_workspaces(location, catalog, bindings, workspace_setup=None):
     panes, workspaces = [], []
     pane_names, pane_ids, space_names, space_ids = set(), set(), set(), set()
     locations = {}
@@ -803,21 +819,21 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
         options = {}
         for key in WORKSPACE_LAYOUT_OPTIONS:
             if key in fields:
-                option = catalog.bindings.resolve(fields[key])
+                option = bindings.resolve(fields[key])
                 value = option.value
                 if error := workspace_layout_option_error(key, value):
                     raise option.document.error(error, option.node.start)
                 options[key] = value
-        title = catalog.bindings.resolve(require(fields, "workspace", workspace))
+        title = bindings.resolve(require(fields, "workspace", workspace))
         name = title.text()
-        space_id = validate_id(catalog.bindings.resolve(fields["id"])) if "id" in fields else make_id(name, "workspace")
+        space_id = validate_id(bindings.resolve(fields["id"])) if "id" in fields else make_id(name, "workspace")
         if name.casefold() in space_names or space_id.casefold() in space_ids:
             raise title.error(f"duplicate workspace name or ID: {title.describe(repr(name))}")
         space_names.add(name.casefold())
         space_ids.add(space_id.casefold())
         ordered = []
         for entry in require(fields, "panes", workspace).elements():
-            template, names, explicit_id, overrides, reference, job_title = pane_entries(entry, catalog.bindings)
+            template, names, explicit_id, overrides, reference, job_title = pane_entries(entry, bindings)
             for index, member in enumerate(names):
                 title = member.text()
                 pane_id = explicit_id or make_id(title, "pane")
@@ -826,7 +842,7 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
                 if len(panes) >= 32:
                     raise member.error("a layout can contain at most 32 panes")
                 pane = catalog._resolve(template, title, overrides, pane_id, reference, workspace_setup,
-                                        job_title=job_title)
+                                        job_title=job_title, override_bindings=bindings)
                 instruction_sources[pane_id] = job_title or reference
                 pane_names.add(title.casefold())
                 pane_ids.add(pane_id.casefold())
@@ -835,9 +851,9 @@ def resolve_workspaces(location, catalog, workspace_setup=None):
                 ordered.append(pane_id)
                 panes.append(pane)
         if "layout" in fields:
-            fields["layout"] = catalog.bindings.resolve(fields["layout"])
+            fields["layout"] = bindings.resolve(fields["layout"])
         layout = workspace_geometry(fields, ordered)
-        maximized = catalog.bindings.resolve(fields["maximized"]).value if "maximized" in fields else None
+        maximized = bindings.resolve(fields["maximized"]).value if "maximized" in fields else None
         if maximized is not None and maximized not in ordered:
             raise fields["maximized"].error("maximized must reference a pane ID in this workspace")
         workspaces.append({"id": space_id, "name": name, "layout": layout, "maximized": maximized, **options})
@@ -885,26 +901,74 @@ def load_layout_identity(path):
     if profile is not None and isinstance(profile.value, str) and "${" in profile.value:
         root = app_root()
         environ = environment()
-        catalog = load_selected_catalog(fields, location, None, root, environ, None)
-        fields["profile"] = catalog.bindings.resolve(profile)
+        fields, variables = layout_fields(location)
+        bindings = Bindings(root, environ, variables)
+        selector = catalog_selector(fields, bindings)
+        catalog = load_selected_catalog(selector, location, None, root, environ, None)
+        fields["profile"] = bind_layout(catalog, bindings).resolve(profile)
     return path, layout_profile(path, fields, location)
 
 
-def catalog_selector(fields, root, environ):
-    selector = fields.get("template_file")
-    return Bindings(root, environ, {}).resolve(selector) if selector is not None else None
+def literal_layout_field(trail):
+    match trail:
+        case ("workspaces", _, "panes", _, "startupCommand" | "job_title"):
+            return True
+        case _:
+            return False
 
 
-def load_selected_catalog(fields, location, override, root, environ, defaults_document):
-    selector = catalog_selector(fields, root, environ)
+def layout_fields(location, retained_variables=()):
+    fields, declarations = {}, {}
+    for key, item in location.members().items():
+        if key in LAYOUT_FIELDS:
+            fields[key] = item
+        else:
+            declarations[key] = item
+    pending = [key for item in fields.values() for key in variable_references(item, skip=literal_layout_field)]
+    pending.extend(retained_variables)
+    variables = {}
+    while pending:
+        key = pending.pop()
+        if key not in declarations or key in variables:
+            continue
+        item = declarations[key]
+        if key in RESERVED_LAYOUT_VARIABLES or not IDENTIFIER.fullmatch(key):
+            raise item.error(f"invalid or reserved layout variable name {key!r}")
+        item.text()
+        variables[key] = item
+        pending.extend(variable_references(item))
+    check_keys(declarations, variables)
+    return fields, variables
+
+
+def catalog_selector(fields, bindings):
+    if "template_file" in fields and "config_file" in fields:
+        raise fields["config_file"].error("config_file and template_file cannot both be set")
+    selector = fields.get("config_file", fields.get("template_file"))
+    return bindings.resolve(selector) if selector is not None else None
+
+
+def bind_layout(catalog, selector_bindings):
+    for name, location in selector_bindings.variables.items():
+        if name in catalog.variables:
+            raise location.error(f"layout variable {name!r} also exists in the selected catalog")
+    bindings = Bindings(catalog.root, catalog.environ, catalog.variables | selector_bindings.variables)
+    # Catalog values were resolved in catalog scope. Keep values already used to select it as well.
+    bindings.values.update(catalog.bindings.values)
+    bindings.values.update(selector_bindings.values)
+    return bindings
+
+
+def load_selected_catalog(selector, location, override, root, environ, defaults_document):
     if selector is None and override is None:
         document = defaults_document or load_defaults_document(root)
         return Catalog(document.path, root, environ, defaults_document=document)
+    field_name = f"{selector.trail[-1]!r} field" if selector is not None else "catalog override"
     try:
         path = override or layout_catalog_path(root, location.document.path, selector.text())
     except (OSError, RuntimeError, ValueError):
         if selector is not None and isinstance(selector.node, ExpandedString):
-            raise selector.error("cannot resolve expanded template_file") from None
+            raise selector.error(f"cannot resolve expanded {selector.trail[-1]}") from None
         raise
     if path == shared_defaults_path(root):
         document = defaults_document or load_defaults_document(root)
@@ -912,10 +976,9 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
     try:
         return Catalog(path, root, environ, stock_document=defaults_document)
     except LayoutConfigError as exc:
-        field_name = "'template_file' field" if selector is not None else "catalog override"
         if isinstance(exc.__cause__, (OSError, UnicodeError)):
             if selector is not None and isinstance(selector.node, ExpandedString):
-                raise selector.error("cannot read template catalog from expanded 'template_file' field") from None
+                raise selector.error(f"cannot read template catalog from expanded {field_name}") from None
             raise (selector or location).error(f"cannot read template catalog {path} from {field_name}:\n"
                                                f"{exc.message}") from exc
         if selector is None:
@@ -926,29 +989,27 @@ def load_selected_catalog(fields, location, override, root, environ, defaults_do
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
-                prepare_workspaces=False, allow_missing_workspaces=None, catalog_snapshot=None):
+                prepare_workspaces=False, allow_missing_workspaces=None, catalog_snapshot=None, retained_variables=()):
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
     path = Path(layout_path).resolve()
     environ = environment(environ)
     document = Document(path, source)
     location = Field(document, document.root)
-    fields = location.members()
-    check_keys(fields, {
-        "profile", "port", "template_file", "workspaces", "settings", "activeWorkspace",
-        "keep_running_without_browser", "startup_cmd",
-    })
+    fields, variables = layout_fields(location, retained_variables)
+    selector_bindings = Bindings(root, environ, variables)
+    selector = catalog_selector(fields, selector_bindings)
     override = resolve_catalog_path(root, Path(catalog_path)) if catalog_path is not None else None
     defaults_document = load_defaults_document(root) if defaults is None else defaults if isinstance(defaults, Document) else None
     if defaults_document is not None:
         defaults = defaults_document.root.value
     catalog = catalog_snapshot
     if catalog is None:
-        catalog = load_selected_catalog(fields, location, override, root, environ, defaults_document)
+        catalog = load_selected_catalog(selector, location, override, root, environ, defaults_document)
     if not isinstance(defaults, dict):
         raise location.error("expected configuration defaults to be an object")
-    selector = catalog_selector(fields, root, environ)
-    fields = {key: catalog.bindings.resolve(item) if key not in {"template_file", "workspaces"} else item
+    bindings = bind_layout(catalog, selector_bindings)
+    fields = {key: bindings.resolve(item) if key not in LAYOUT_SELECTORS | {"workspaces"} else item
               for key, item in fields.items()}
     profile = layout_profile(path, fields, location)
     port = None
@@ -974,7 +1035,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         allow_missing_workspaces = bool(startup_cmd)
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
     panes, workspaces, pane_sources, instruction_sources = resolve_workspaces(
-        require(fields, "workspaces", location), catalog, workspace_setup,
+        require(fields, "workspaces", location), catalog, bindings, workspace_setup,
     )
     active = fields["activeWorkspace"].value if "activeWorkspace" in fields else workspaces[0]["id"]
     if not any(active == workspace["id"] for workspace in workspaces):
