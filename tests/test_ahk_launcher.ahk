@@ -104,24 +104,14 @@ RunLauncherTests(root) {
     list := picker["Profiles"]
     for name in ["Profiles", "Cancel", "Launch"] {
         control := picker[name]
-        control.Focus()
         for firstKey in [0x31, 0x61] {
             Loop 9 {
                 digit := Mod(A_Index, 9) + 1 ; Start at 2 so each valid digit changes selection.
                 key := "{vk" Format("{:02X}", firstKey + digit - 1) "}"
-                previousRow := list.GetNext()
-                previousTarget := picker["Target"].Text
-                ControlSend key, control.Hwnd
-                if digit <= expected.Length {
-                    path := configDir "\" (digit = 1 ? "default.jsonc" : expected[digit] "\start.jsonc")
-                    Await(() => list.GetNext() = digit && picker["Target"].Text = "Target: " path,
-                        "Digit " digit " from " name " using " key)
-                } else {
-                    Sleep 50 ; Let the posted key be processed before asserting no change.
-                    Check(list.GetNext() = previousRow && picker["Target"].Text = previousTarget,
-                        "Missing row for " key " from " name)
-                }
-                Check(picker.FocusedCtrl = control, "Digit preserved focus on " name)
+                target := ""
+                if digit <= expected.Length
+                    target := "Target: " configDir "\" (digit = 1 ? "default.jsonc" : expected[digit] "\start.jsonc")
+                CheckDigit(picker, control, key, digit, target)
                 Check(launched.Length = 0 && cancelled.Length = 3 && !FileExist(trace),
                     "Digit did not launch or cancel from " name)
             }
@@ -217,6 +207,59 @@ RunLauncherTests(root) {
     Await(() => list.GetNext() = 10, "Arrows can select a row without a key label")
     ClickButton(picker["Cancel"])
     Await(() => cancelled.Length = 5, "Cancel after selecting a row without a key label")
+}
+
+CheckDigit(picker, control, key, digit, target) {
+    list := picker["Profiles"]
+    previousRow := list.GetNext()
+    previousTarget := picker["Target"].Text
+    expected := DescribeFocus(control)
+    detail := ""
+    Loop 3 {
+        if !WinActive(picker.Hwnd)
+            WinActivate picker.Hwnd
+        control.Focus()
+        afterFocus := ReadFocus(picker)
+        beforeKey := ReadFocus(picker)
+        detail := key " expected " expected "; after Focus(): " afterFocus.Description
+            . "; before digit: " beforeKey.Description
+
+        if afterFocus.Active && beforeKey.Active {
+            Check(afterFocus.Control = control && beforeKey.Control = control, "Digit focus setup: " detail)
+            ControlSend key, control.Hwnd
+            if target != "" {
+                Await(() => list.GetNext() = digit && picker["Target"].Text = target,
+                    "Digit " digit " from " control.Name " using " key)
+            } else {
+                Sleep 50 ; Let the posted key be processed before asserting no change.
+                Check(list.GetNext() = previousRow && picker["Target"].Text = previousTarget,
+                    "Missing row for " key " from " control.Name)
+            }
+            afterKey := ReadFocus(picker)
+            detail .= "; after digit: " afterKey.Description
+            if afterKey.Active {
+                Check(afterKey.Control = control, "Digit changed focus: " detail)
+                return
+            }
+        } else {
+            detail .= "; after digit: key withheld"
+        }
+
+        ; Foreground loss clears the observed focus. Retry only after reactivating the fixture.
+        FileAppend "Picker deactivated during focus check: " detail "`n", "*"
+    }
+    throw Error("Could not verify digit focus with the picker active: " detail)
+}
+
+ReadFocus(picker) {
+    focused := picker.FocusedCtrl
+    active := WinActive(picker.Hwnd) != 0
+    return {Control: focused, Active: active,
+        Description: DescribeFocus(focused) " (picker active=" (active ? "yes" : "no") ")"}
+}
+
+DescribeFocus(control) {
+    return control ? control.Name " [" Format("0x{:X}", control.Hwnd) "]" : "none"
 }
 
 CheckMissingBatch(failure, step, code, batchPath) {
