@@ -98,7 +98,7 @@ LaunchProfile(profile, restartBatch, termGridBatch, openBrowser, onFailure) {
         try result := RunHiddenBatch(step.Batch, step.Config)
         catch OSError as err {
             onFailure(step.Message " (Windows error " err.Number ")",
-                FailedStepDetails(index, profile, step.Recovery))
+                FailedStepDetails(index, profile, "Batch: " step.Batch "`n" err.Message "`n`n" step.Recovery))
             return false
         }
         if result != 0 {
@@ -117,6 +117,14 @@ LaunchProfile(profile, restartBatch, termGridBatch, openBrowser, onFailure) {
 }
 
 RunHiddenBatch(batchPath, configPath) {
+    ; Check before launching cmd so an absent batch has a Win32 error,
+    ; distinct from the exit code returned by a batch that actually ran.
+    attributes := DllCall("Kernel32\GetFileAttributesW", "Str", batchPath, "UInt")
+    if attributes = 0xFFFFFFFF ; INVALID_FILE_ATTRIBUTES
+        throw OSError()
+    if attributes & 0x10 ; FILE_ATTRIBUTE_DIRECTORY
+        throw OSError(267) ; ERROR_DIRECTORY
+
     SplitPath batchPath, , &workingDir
     ; cmd expands each quoted value once. Disable delayed expansion and invoke
     ; the batch directly so CALL cannot re-expand percent signs in a profile name.
@@ -126,6 +134,12 @@ RunHiddenBatch(batchPath, configPath) {
     ; Redirect input so the batch files cannot wait for input in a hidden window.
     command := '"' A_WinDir '\System32\cmd.exe" /d /v:off /s /c ""%TERMGRID_PICKER_BATCH%"' configArgument ' <NUL"'
     try return RunWait(command, workingDir, "Hide")
+    catch ValueError as err {
+        ; The working directory may have disappeared since the attributes check.
+        if !DirExist(workingDir)
+            throw OSError(3) ; ERROR_PATH_NOT_FOUND
+        throw err
+    }
     finally {
         EnvSet "TERMGRID_PICKER_BATCH", ""
         EnvSet "TERMGRID_PICKER_CONFIG", ""

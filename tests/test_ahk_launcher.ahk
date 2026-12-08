@@ -135,6 +135,34 @@ RunLauncherTests(root) {
     Check(errors[2][1] = "TermGrid failed to start (exit code 13)", "Step 2 error title")
     Check(InStr(errors[2][2], "Step 2 of 3 failed for " profile.Name) && InStr(errors[2][2], profile.Path)
         && InStr(errors[2][2], "Fix the config or check TermGrid output"), "Step 2 error details")
+
+    FileDelete trace
+    FileDelete argv
+    EnvSet "PICKER_TEST_START_EXIT", "0"
+    FileMove restart, restart ".disabled"
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Missing restart batch")
+    CheckMissingBatch(errors[3], 1, 2, restart)
+    Check(!FileExist(trace) && !FileExist(argv), "Missing restart batch ran no steps")
+    FileMove restart ".disabled", restart
+
+    FileMove start, start ".disabled"
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Missing TermGrid batch")
+    CheckMissingBatch(errors[4], 2, 2, start)
+    Check(NormalizedFile(trace) = "restart`n" && !FileExist(argv),
+        "Missing TermGrid batch stopped before TermGrid and browser")
+    FileDelete trace
+    FileMove start ".disabled", start
+
+    missingParentBatch := restartDir "\missing\restart.bat"
+    Check(!LaunchProfile(profile, missingParentBatch, start, fakeBrowser, expectedFailure), "Missing batch directory")
+    CheckMissingBatch(errors[5], 1, 3, missingParentBatch)
+    Check(!FileExist(trace) && !FileExist(argv), "Missing batch directory ran no steps")
+}
+
+CheckMissingBatch(failure, step, code, batchPath) {
+    Check(InStr(failure[1], "(Windows error " code ")"), "Windows error " code " for " batchPath)
+    Check(InStr(failure[2], "Step " step " of 3") && InStr(failure[2], "Batch: " batchPath),
+        "Missing-batch details for " batchPath)
 }
 
 DoubleClickRow(list, row) {
