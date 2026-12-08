@@ -95,17 +95,54 @@ RunLauncherTests(root) {
     Await(() => cancelled.Length = 3, "Escape key")
     Check(launched.Length = 0 && !FileExist(trace), "Escape key ran nothing")
 
+    ; Exercise both physical key locations with focus on each interactive control.
+    picker := newPicker()
+    list := picker["Profiles"]
+    for name in ["Profiles", "Cancel", "Launch"] {
+        control := picker[name]
+        control.Focus()
+        for firstKey in [0x31, 0x61] {
+            Loop 9 {
+                digit := Mod(A_Index, 9) + 1 ; Start at 2 so each valid digit changes selection.
+                key := "{vk" Format("{:02X}", firstKey + digit - 1) "}"
+                previousRow := list.GetNext()
+                previousTarget := picker["Target"].Text
+                ControlSend key, control.Hwnd
+                if digit <= expected.Length {
+                    path := configDir "\" (digit = 1 ? "default.jsonc" : expected[digit] "\start.jsonc")
+                    Await(() => list.GetNext() = digit && picker["Target"].Text = "Target: " path,
+                        "Digit " digit " from " name " using " key)
+                } else {
+                    Sleep 50 ; Let the posted key be processed before asserting no change.
+                    Check(list.GetNext() = previousRow && picker["Target"].Text = previousTarget,
+                        "Missing row for " key " from " name)
+                }
+                Check(picker.FocusedCtrl = control, "Digit preserved focus on " name)
+                Check(launched.Length = 0 && cancelled.Length = 3 && !FileExist(trace),
+                    "Digit did not launch or cancel from " name)
+            }
+        }
+    }
+    ClickButton(picker["Cancel"])
+    Await(() => cancelled.Length = 4, "Cancel after digits")
+
     EnvSet "PICKER_TEST_RESTART_EXIT", "0"
     EnvSet "PICKER_TEST_START_EXIT", "0"
     for index, name in expected {
         picker := newPicker()
-        picker["Profiles"].Modify(index, "Select Focus Vis")
-        if index = 1
+        if index = 3 {
+            ControlSend "{vk63}", picker["Profiles"].Hwnd
+            Await(() => picker["Profiles"].GetNext() = 3, "Numpad selects profile before Enter")
             ControlSend "{Enter}", picker["Profiles"].Hwnd
-        else if index = 2
-            DoubleClickRow(picker["Profiles"], index)
-        else
-            ClickButton(picker["Launch"])
+        } else {
+            picker["Profiles"].Modify(index, "Select Focus Vis")
+            if index = 1
+                ControlSend "{Enter}", picker["Profiles"].Hwnd
+            else if index = 2
+                DoubleClickRow(picker["Profiles"], index)
+            else
+                ClickButton(picker["Launch"])
+        }
         Await(((records, count) => records.Length = count).Bind(launched, index), "Launch " name)
         profile := launched[index]
         expectedPath := configDir "\" (index = 1 ? "default.jsonc" : name "\start.jsonc")

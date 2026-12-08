@@ -61,6 +61,7 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
     launch.OnEvent("Click", Confirm)
     picker.OnEvent("Escape", Dismiss)
     picker.OnEvent("Close", Dismiss)
+    OnMessage 0x0102, SelectByDigit ; WM_CHAR handles both the number row and numeric keypad.
     list.Modify(1, "Select Focus Vis")
     picker.Show()
     list.Focus()
@@ -71,16 +72,32 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
             target.Text := "Target: " profiles[row].Path
     }
 
+    SelectByDigit(character, lParam, message, hwnd) {
+        if character < 0x31 || character > 0x39
+            return
+        if hwnd != list.Hwnd && hwnd != cancel.Hwnd && hwnd != launch.Hwnd
+            return
+
+        row := character - 0x30
+        if row <= profiles.Length {
+            list.Modify(row, "Select Focus Vis")
+            UpdateTarget(list, row, true)
+        }
+        return 0
+    }
+
     Confirm(*) {
         row := list.GetNext()
         if !row
             return
+        OnMessage 0x0102, SelectByDigit, 0
         picker.Destroy()
         onLaunch(profiles[row])
         return true
     }
 
     Dismiss(*) {
+        OnMessage 0x0102, SelectByDigit, 0
         picker.Destroy()
         onCancel()
         return true
