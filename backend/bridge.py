@@ -9,6 +9,9 @@ import struct
 from collections import OrderedDict
 
 MAX_FRAME = 1024 * 1024
+# The delivery client retries the same ID for up to 60 seconds.
+REQUEST_RETENTION = 65
+MAX_REQUESTS = 4096
 
 
 async def read_frame(reader):
@@ -36,7 +39,7 @@ class PaneBridge:
         self.server = None
         self.clients = set()
         self.lock = asyncio.Lock()
-        self.accepted = OrderedDict()
+        self.requests = OrderedDict()
         self.shutdown = asyncio.Event()
         self.startup_finished = asyncio.Event()
 
@@ -80,11 +83,23 @@ class PaneBridge:
                 ):
                     return
                 async with self.lock:
-                    if request_id not in self.accepted:
-                        await asyncio.to_thread(self.pane.inject, text)
-                        self.accepted[request_id] = None
-                        if len(self.accepted) > 4096:
-                            self.accepted.popitem(last=False)
+                    now = asyncio.get_running_loop().time
+                    while self.requests and next(iter(self.requests.values()))[0] <= now():
+                        self.requests.popitem(last=False)
+                    if request_id not in self.requests:
+                        if len(self.requests) >= MAX_REQUESTS:
+                            return
+                        # The lock serializes duplicate attempts before any PTY write.
+                        # Keep uncertain outcomes so a reconnect cannot replay a paste.
+                        self.requests[request_id] = (float("inf"), False)
+                        accepted = False
+                        try:
+                            await asyncio.to_thread(self.pane.inject, text)
+                            accepted = True
+                        finally:
+                            self.requests[request_id] = (now() + REQUEST_RETENTION, accepted)
+                    if not self.requests[request_id][1]:
+                        return
                     await write_frame(writer, {"type": "accepted", "id": request_id})
         except (asyncio.IncompleteReadError, ConnectionError, OSError, ValueError, RuntimeError, TimeoutError):
             pass

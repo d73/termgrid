@@ -1,7 +1,13 @@
 import unittest
 from unittest.mock import Mock, call, patch
 
-from backend.panes import Pane, injection_delay
+from backend.panes import (
+    CodexComposer,
+    Pane,
+    composer_contains_prompt,
+    injection_delay,
+    launches_codex,
+)
 
 
 class InjectionTests(unittest.TestCase):
@@ -51,28 +57,96 @@ class InjectionTests(unittest.TestCase):
         self.assertEqual(pane.process.write.call_count, 1)
 
 
-    def test_codex_first_delivery_uses_longer_default_for_each_process(self):
-        for command in (
-            ["C:/OpenAI/codex.exe"],
-            ["C:/dChatroom/.venv/Scripts/python.exe", "C:/dChatroom/wrapper.py", "codex"],
+    def make_codex_pane(self):
+        pane = Pane({"command": ["codex"], "ptyBridge": True}, None)
+        pane.status = "running"
+        pane.process = Mock()
+        pane.process.write.side_effect = len
+        screen = Mock()
+        composer = pane._codex_composer = CodexComposer(screen)
+
+        def show(*rows):
+            screen.snapshot.return_value = {
+                "valid": True,
+                "rows": ["─" * 48, *rows, "─" * 48],
+            }
+
+        show("›")
+        return pane, composer, show
+
+    def test_recognizes_codex_entry_points(self):
+        self.assertTrue(launches_codex(["C:/OpenAI/codex.exe"]))
+        self.assertTrue(launches_codex(["C:/venv/python.exe", "C:/dChatroom/wrapper.py", "codex"]))
+        self.assertFalse(launches_codex(["C:/venv/python.exe", "C:/dChatroom/wrapper.py", "claude"]))
+
+    def test_codex_cold_and_warm_wait_for_exact_paste_and_send_one_enter(self):
+        pane, composer, show = self.make_codex_pane()
+        prompt = "x" * 2951
+        clock = 0
+
+        def tick(seconds):
+            nonlocal clock
+            clock += seconds
+            if not composer.cursor_requested:
+                pane.write("\x1b[1;1R")
+                self.assertFalse(composer.cursor_answered)
+                composer.observe_output("\x1b[")
+                composer.observe_output("6n")
+                pane.write("\x1b[1;1R")
+            elif pane.process.write.call_args == call("\x1b[200~" + prompt + "\x1b[201~"):
+                show("› [Pasted Content 2,951 chars]")
+
+        with (
+            patch("backend.panes.time.monotonic", side_effect=lambda: clock),
+            patch("backend.panes.time.sleep", side_effect=tick),
         ):
-            with self.subTest(command=command):
-                pane = Pane({"command": command}, None)
-                pane.status = "running"
-                prompt = "x" * 2951
-                with patch("backend.panes.time.sleep") as sleep:
-                    for expected in ((7.951, 4.951), (7.951,)):
-                        pane.process = Mock()
-                        sleep.reset_mock()
-                        for _ in expected:
-                            pane.inject(prompt)
-                        self.assertEqual(sleep.call_count, len(expected))
-                        for slept, delay in zip(sleep.call_args_list, expected, strict=True):
-                            self.assertAlmostEqual(slept.args[0], delay)
-                        self.assertEqual(
-                            pane.process.write.call_args_list,
-                            [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")] * len(expected),
-                        )
+            pane.inject(prompt)
+            show("› Ask Codex to do anything")
+            pane.inject(prompt)
+        self.assertEqual(
+            pane.process.write.call_args_list,
+            [call("\x1b[1;1R")] * 2 + [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")] * 2,
+        )
+
+    def test_render_accounting_handles_wrapping_and_checks_the_literal_text(self):
+        self.assertTrue(composer_contains_prompt(("test", "phrase"), "test phrase"))
+        self.assertTrue(composer_contains_prompt(("a[Pasted Content 5", "chars] z"), "a12345 z"))
+        self.assertFalse(composer_contains_prompt(("a[Pasted Content 5 chars] y",), "a12345 z"))
+        self.assertFalse(composer_contains_prompt(("[Pasted Content 2,950 chars]",), "x" * 2951))
+
+    def test_missing_composer_or_incomplete_paste_never_sends_enter(self):
+        for gate_open in (False, True):
+            with self.subTest(gate_open=gate_open):
+                pane, composer, _ = self.make_codex_pane()
+                composer.cursor_answered = gate_open
+                with (
+                    patch("backend.panes.CODEX_COMPOSER_TIMEOUT", .08),
+                    patch("backend.panes.CODEX_PASTE_TIMEOUT", .08),
+                    patch("backend.panes.time.sleep", side_effect=lambda _: None),
+                    self.assertRaisesRegex(RuntimeError, "readiness timed out"),
+                ):
+                    pane.inject("hello")
+                expected = [call("\x1b[200~hello\x1b[201~")] if gate_open else []
+                self.assertEqual(pane.process.write.call_args_list, expected)
+
+    def test_terminal_reply_can_progress_after_paste_but_typing_cancels_submission(self):
+        pane, composer, _ = self.make_codex_pane()
+        composer.cursor_answered = True
+
+        def type_during_wait(_):
+            pane.write("\x1b[1;1R")
+            self.assertEqual(composer.input_revision, 0)
+            pane.write("manual")
+
+        with (
+            patch("backend.panes.time.sleep", side_effect=type_during_wait),
+            self.assertRaisesRegex(RuntimeError, "interactive input cancelled"),
+        ):
+            pane.inject("hello")
+        self.assertEqual(
+            pane.process.write.call_args_list,
+            [call("\x1b[200~hello\x1b[201~"), call("\x1b[1;1R"), call("manual")],
+        )
 
     def test_codex_override_and_other_providers_keep_original_delay(self):
         for definition, delay in (
@@ -91,18 +165,17 @@ class InjectionTests(unittest.TestCase):
                 self.assertEqual(pane.process.write.call_count, 2)
 
     def test_replaced_process_never_receives_enter_for_the_old_paste(self):
-        pane = Pane({"command": ["codex"]}, None)
-        old_process = pane.process = Mock()
-        new_process = Mock()
-        pane.status = "running"
-        with (
-            patch("backend.panes.time.sleep", side_effect=lambda _: setattr(pane, "process", new_process)),
-            self.assertRaisesRegex(RuntimeError, "pane stopped during injection"),
-        ):
-            pane.inject("old")
-        old_process.write.assert_called_once_with("\x1b[200~old\x1b[201~")
-        new_process.write.assert_not_called()
-        with patch("backend.panes.time.sleep") as sleep:
-            pane.inject("new")
-        sleep.assert_called_once_with(5.003)
-        self.assertEqual(new_process.write.call_args_list, [call("\x1b[200~new\x1b[201~"), call("\r")])
+        for gate_open in (False, True):
+            with self.subTest(gate_open=gate_open):
+                pane, composer, _ = self.make_codex_pane()
+                composer.cursor_answered = gate_open
+                old_process = pane.process
+                new_process = Mock()
+                with (
+                    patch("backend.panes.time.sleep", side_effect=lambda _, pane=pane, new=new_process: setattr(pane, "process", new)),
+                    self.assertRaisesRegex(RuntimeError, "pane stopped during injection"),
+                ):
+                    pane.inject("old")
+                expected = [call("\x1b[200~old\x1b[201~")] if gate_open else []
+                self.assertEqual(old_process.write.call_args_list, expected)
+                new_process.write.assert_not_called()

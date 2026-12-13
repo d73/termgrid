@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import os
+import re
 import secrets
 import sys
 import threading
@@ -16,7 +17,16 @@ from backend.quota_pause import PAUSED, PaneQuotaSession
 from backend.screen_model import ScreenModel
 
 DEFAULT_INJECTION_BASE = 2
-CODEX_FIRST_INJECTION_BASE = 5
+CODEX_COMPOSER_TIMEOUT = 18
+CODEX_PASTE_TIMEOUT = 23
+CODEX_FRAME_INTERVAL = .06
+CODEX_FRAME_STABILITY = .22
+
+CURSOR_QUERY = "\x1b[6n"
+CURSOR_REPLY = re.compile(r"\x1b\[\d+;\d+R")
+TERMINAL_REPLIES = re.compile(r"(?:\x1b\[(?:\d+;\d+R|[?>][\d;]+c))+")
+COLLAPSED_PASTE = re.compile(r"\[Pasted[ \n]+Content[ \n]+([0-9,\n]{1,12})[ \n]+chars[ \n]*\]")
+SETUP_DIALOG = re.compile(r"folder access|trust this folder|set up the codex|esc back|agent command center", re.IGNORECASE)
 
 SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
 
@@ -74,6 +84,82 @@ def launches_codex(command):
     )
 
 
+class CodexComposer:
+    """Readiness evidence for a single PTY session."""
+
+    # The current Codex composer shows this generic placeholder when empty.
+    EMPTY_ROWS = frozenset({("",), ("Ask Codex to do anything",)})
+
+    def __init__(self, screen):
+        self.screen = screen
+        self.query_tail = ""
+        self.cursor_requested = False
+        self.cursor_answered = False
+        self.input_revision = 0
+
+    def observe_output(self, text):
+        combined = self.query_tail + text
+        self.cursor_requested |= CURSOR_QUERY in combined
+        self.query_tail = combined[-(len(CURSOR_QUERY) - 1):]
+
+    def observe_write(self, text):
+        if TERMINAL_REPLIES.fullmatch(text):
+            if self.cursor_requested and CURSOR_REPLY.search(text):
+                self.cursor_answered = True
+        else:
+            self.input_revision += 1
+
+    def rows(self):
+        frame = self.screen.snapshot()
+        if not frame["valid"]:
+            return None
+        rows = [row.rstrip() for row in frame["rows"]]
+        dividers = [index for index, row in enumerate(rows) if len(row) >= 2 and set(row) == {"─"}]
+        if len(dividers) < 2:
+            return None
+        start, end = dividers[-2:]
+        if SETUP_DIALOG.search("\n".join(rows[end + 1:])):
+            return None
+        inner = rows[start + 1:end]
+        if not inner or (inner[0] != "›" and not inner[0].startswith("› ")):
+            return None
+        if any(row and not row.startswith("  ") for row in inner[1:]):
+            return None
+        return tuple(row[2:] for row in inner)
+
+
+def composer_contains_prompt(rows, prompt):
+    """Match visible text and count each collapsed span once."""
+    rendered = "\n".join(rows)
+    positions = {0: 1}
+    cursor = 0
+
+    def match_literal(text):
+        nonlocal positions
+        for part in re.split(r"(\n)", text):
+            if not part:
+                continue
+            candidates = {}
+            for offset, paths in positions.items():
+                if part == "\n":
+                    ends = (offset, offset + 1) if prompt[offset:offset + 1] == " " else (offset,)
+                else:
+                    ends = (offset + len(part),) if prompt.startswith(part, offset) else ()
+                for end in ends:
+                    candidates[end] = min(2, candidates.get(end, 0) + paths)
+            positions = candidates
+
+    for marker in COLLAPSED_PASTE.finditer(rendered):
+        match_literal(rendered[cursor:marker.start()])
+        digits = marker[1].replace(",", "").replace("\n", "")
+        if not digits or not (size := int(digits)):
+            return False
+        positions = {offset + size: paths for offset, paths in positions.items() if offset + size <= len(prompt)}
+        cursor = marker.end()
+    match_literal(rendered[cursor:])
+    return positions.get(len(prompt)) == 1
+
+
 def starts_automatically(definition):
     return definition.get("autoStart") is True and definition.get("elevated") is not True
 
@@ -102,7 +188,7 @@ class Pane:
         self.session_generation = None
         self._quota_session = None
         self.process = None
-        self._last_injected_process = None
+        self._codex_composer = None
         self.status = "stopped"
         self.exit_code = None
         self.start_error = None
@@ -258,11 +344,16 @@ class Pane:
         self._quota_session = None
         if old_quota_session is not None:
             self.loop.call_soon_threadsafe(old_quota_session.close)
-        self.process, self.job, self.session_generation = process, job, generation
-        self._last_injected_process = None
-        self.running_elevated = elevated
-        self.screen = ScreenModel() if self.definition.get("ptyBridge") is True else None
-        self.status = "running"
+        screen = ScreenModel() if self.definition.get("ptyBridge") is True else None
+        composer = None
+        if screen is not None and "injectDelay" not in self.definition and launches_codex(self.definition["command"]):
+            composer = CodexComposer(screen)
+        with self.lock:
+            self.process, self.job, self.session_generation = process, job, generation
+            self.running_elevated = elevated
+            self.screen = screen
+            self._codex_composer = composer
+            self.status = "running"
         self.exit_code = None
         self.buffer.clear()
         self.buffer_size = 0
@@ -271,7 +362,7 @@ class Pane:
             if self.screen is not None and self.parser_diagnostics is not None else None
         )
         self.reader = threading.Thread(
-            target=self._reader, args=(process, job, gate, self.screen, session), daemon=True,
+            target=self._reader, args=(process, job, gate, screen, session, composer), daemon=True,
         )
         self.reader.start()
         self.monitor = threading.Thread(target=self._monitor, args=(process, job), daemon=True)
@@ -284,7 +375,7 @@ class Pane:
             # A pane may leave descendants alive after its main command exits.
             job.close()
 
-    def _reader(self, process, job, gate, screen, session=None):
+    def _reader(self, process, job, gate, screen, session=None, composer=None):
         try:
             while True:
                 text = process.read(4096)
@@ -297,6 +388,9 @@ class Pane:
                         screen.feed(data)
                     else:
                         session.feed(screen, data)
+                if composer is not None:
+                    with self.lock:
+                        composer.observe_output(text)
                 self.loop.call_soon_threadsafe(self._publish, data)
         except (EOFError, OSError, RuntimeError):
             pass
@@ -425,10 +519,22 @@ class Pane:
             await bridge.close()
 
     def write(self, data):
-        if self.status != "running":
-            raise RuntimeError("pane is not running")
         with self.lock:
-            self.process.write(data)
+            if self.status != "running":
+                raise RuntimeError("pane is not running")
+            composer = self._codex_composer
+            if composer is None:
+                self.process.write(data)
+                return
+            count = None
+            try:
+                count = self.process.write(data)
+            finally:
+                # A failed or partial write may already have changed the composer.
+                if count == len(data):
+                    composer.observe_write(data)
+                else:
+                    composer.input_revision += 1
 
     def resize(self, cols, rows):
         if self.status == "running":
@@ -441,22 +547,57 @@ class Pane:
         # Untrusted chat text must not contain terminal control characters or
         # terminate bracketed paste early. Flatten line breaks to preserve words.
         text = "".join(" " if ord(c) < 32 or 127 <= ord(c) <= 159 else c for c in text)
-        # Hold the same lock as interactive typing so it cannot split a paste.
+        paste = "\x1b[200~" + text + "\x1b[201~"
         with self.lock:
             process = self.process
             if self.status != "running" or process is None:
                 raise RuntimeError("pane is not running")
-            base = self.definition.get("injectDelay", DEFAULT_INJECTION_BASE)
-            if (
-                "injectDelay" not in self.definition
-                and self._last_injected_process is not process
-                and launches_codex(self.definition.get("command"))
-            ):
-                # Codex may still be processing the first paste after startup.
-                base = CODEX_FIRST_INJECTION_BASE
-            process.write("\x1b[200~" + text + "\x1b[201~")
-            time.sleep(injection_delay(base, len(text)))
-            if self.process is not process or self.status != "running":
+            composer = self._codex_composer
+            if composer is None:
+                base = self.definition.get("injectDelay", DEFAULT_INJECTION_BASE)
+                process.write(paste)
+                time.sleep(injection_delay(base, len(text)))
+                if self.process is not process or self.status != "running":
+                    raise RuntimeError("pane stopped during injection")
+                process.write("\r")
+                return
+            revision = composer.input_revision
+
+        def check_session():
+            if (self.process is not process or self._codex_composer is not composer
+                    or self.status != "running" or not process_running(process)):
                 raise RuntimeError("pane stopped during injection")
-            process.write("\r")
-            self._last_injected_process = process
+            if composer.input_revision != revision:
+                raise RuntimeError("interactive input cancelled the injection")
+
+        deadline = time.monotonic() + CODEX_COMPOSER_TIMEOUT
+        while time.monotonic() < deadline:
+            with self.lock:
+                check_session()
+                if composer.cursor_answered and composer.rows() in composer.EMPTY_ROWS:
+                    process.write(paste)
+                    break
+            time.sleep(CODEX_FRAME_INTERVAL)
+        else:
+            raise RuntimeError("Codex composer readiness timed out")
+
+        deadline = time.monotonic() + CODEX_PASTE_TIMEOUT
+        previous = None
+        stable_since = None
+        while time.monotonic() < deadline:
+            with self.lock:
+                check_session()
+                rows = composer.rows()
+                now = time.monotonic()
+                if rows != previous:
+                    previous = rows
+                    stable_since = (
+                        now if rows is not None and rows not in composer.EMPTY_ROWS
+                        and composer_contains_prompt(rows, text) else None
+                    )
+                if stable_since is not None and now - stable_since >= CODEX_FRAME_STABILITY:
+                    if process.write("\r") != 1:
+                        raise RuntimeError("Codex submission write was incomplete")
+                    return
+            time.sleep(CODEX_FRAME_INTERVAL)
+        raise RuntimeError("Codex paste readiness timed out")
