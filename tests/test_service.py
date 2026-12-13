@@ -203,10 +203,12 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"], "Cannot verify the pane process")
 
-        pane.job.close.side_effect = OSError("job unavailable")
-        response = self.client.post(path + "/stop", headers=headers, json=expected)
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["detail"], "The verified pane session could not be stopped")
+        for error in (OSError("job unavailable"), RuntimeError("job unavailable")):
+            with self.subTest(error=error):
+                pane.job.close.side_effect = error
+                response = self.client.post(path + "/stop", headers=headers, json=expected)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"], "The verified pane session could not be stopped")
 
         pane.job.close.side_effect = lambda: setattr(pane.process.isalive, "return_value", False)
         pane.bridge = bridge = Mock(close=AsyncMock(side_effect=TimeoutError))

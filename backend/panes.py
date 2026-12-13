@@ -342,7 +342,9 @@ class Pane:
             if not verified:
                 raise
             raise PaneShutdownTimeout("Pane session stop timed out") from exc
-        except OSError as exc:
+        except PaneError:
+            raise
+        except (OSError, RuntimeError) as exc:
             if not verified:
                 raise
             raise PaneError("The verified pane session could not be stopped") from exc
