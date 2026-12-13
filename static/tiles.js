@@ -3,6 +3,31 @@ import { readingOrder, swap } from './grid.js';
 import { paneChoices } from './pane-options.js';
 import { store, workspace, layoutStyle, layoutStyles, paneName } from './workspace-store.js';
 
+const quotaReasons = {
+  quota: 'Usage limit reached',
+  spend_limit: 'Monthly spend limit reached',
+  both: 'Usage limit reached. Monthly spend limit also reached.',
+};
+
+function renderQuotaBadge(badge, state) {
+  const reason = state?.state === 'quota_paused' && Object.hasOwn(quotaReasons, state.reason)
+    ? quotaReasons[state.reason] : '';
+  badge.hidden = !reason;
+  if (!reason) {
+    badge.textContent = '';
+    delete badge.dataset.tooltip;
+    badge.removeAttribute('aria-label');
+    return;
+  }
+  const retry = state.retry_at ? new Date(state.retry_at) : null;
+  const time = retry && Number.isFinite(retry.getTime())
+    ? new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+      .format(retry).replace(/\s+/g, '').toLowerCase() : '';
+  badge.textContent = time ? `⚠ Quota paused · ${time}` : '⚠ Quota paused';
+  badge.dataset.tooltip = `Quota paused${time ? ` · retries ~${time}` : ''} · ${reason}`;
+  badge.setAttribute('aria-label', badge.dataset.tooltip);
+}
+
 export function createTileView(grid, {
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
@@ -15,6 +40,12 @@ export function createTileView(grid, {
     const tile = tiles.get(pane.id);
     if (!tile) return;
     tile.querySelector('.tile-title').textContent = paneName(pane);
+  }
+
+  function updateQuotaBadge(pane) {
+    const badge = tiles.get(pane.id)?.querySelector('.quota-pause');
+    if (badge) renderQuotaBadge(badge, pane.quotaPause);
+    return badge;
   }
 
   function positionTiles(space, style, slots) {
@@ -66,7 +97,9 @@ export function createTileView(grid, {
     status.dataset.status = pane.status || 'unknown';
     status.setAttribute('role', 'img');
     status.setAttribute('aria-label', pane.status || 'unknown');
-    head.append(icon, title, readOnly, status);
+    const quotaPause = el('span', { className: 'quota-pause', attrs: { tabindex: '0', role: 'status' } });
+    renderQuotaBadge(quotaPause, pane.quotaPause);
+    head.append(icon, title, quotaPause, readOnly, status);
     if (pane.administrator === true) {
       const shield = svgIcon('shield');
       shield.classList.add('admin-badge');
@@ -202,5 +235,5 @@ export function createTileView(grid, {
     scheduleFit();
   }
 
-  return { render, tileFor, positionTiles, refreshPaneTitle };
+  return { render, tileFor, positionTiles, refreshPaneTitle, updateQuotaBadge };
 }

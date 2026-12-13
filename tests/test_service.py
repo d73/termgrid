@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from backend import service
+from backend.quota_pause import ClaudeHookEvent
 
 if __package__:
     from ._test_paths import TEMP
@@ -291,6 +292,7 @@ class ServiceSecurityTests(unittest.TestCase):
             input_gate = asyncio.Lock()
             status = "running"
             exit_code = None
+            quota_pause = None
 
             def write(self, data):
                 entered.set()
@@ -333,6 +335,43 @@ class ServiceSecurityTests(unittest.TestCase):
                 reader.join(3)
             self.assertTrue(transferred.is_set())
 
+    def test_pane_socket_delivers_sanitized_current_pause_and_recovery(self):
+        definition = {"id": "quota-test", "title": "Quota test", "role": "agent"}
+        source = object()
+        reporter = Mock(generation="fixture-generation")
+        reporter.send.return_value = "accepted"
+
+        async def register():
+            pane = service.Pane(definition, asyncio.get_running_loop())
+            pane.status = "running"
+            pane.session_generation = reporter.generation
+            self.assertTrue(pane.bind_quota_source(source, "bound-provider", reporter))
+            self.assertTrue(pane.observe_quota_hook(source, ClaudeHookEvent(
+                "StopFailure", "bound-provider", main_session=True, error="rate_limit", quota_exhausted=True,
+            )))
+            self.state.panes[definition["id"]] = pane
+            return pane
+
+        pane = self.client.portal.call(register)
+        self.addCleanup(self.state.panes.pop, definition["id"], None)
+        issued = self.client.post("/api/ws-ticket", headers=self.auth, json={"paneId": definition["id"]})
+        ticket = issued.json()["ticket"]
+        with self.client.websocket_connect(
+            "ws://127.0.0.1:8791/ws/term/quota-test?ticket=" + ticket, headers=self.origin,
+        ) as ws:
+            self.assertEqual(ws.receive_json(), {"inputOwner": True})
+            self.assertEqual(ws.receive_json(), {
+                "quotaPause": {"state": "quota_paused", "reason": "quota", "retry_at": None},
+            })
+            self.assertEqual(ws.receive_json(), {"replayEnd": True})
+            self.assertTrue(self.client.portal.call(
+                pane.observe_quota_hook, source,
+                ClaudeHookEvent("Stop", "bound-provider", main_session=True, successful=True),
+            ))
+            self.assertEqual(ws.receive_json(), {
+                "quotaPause": {"state": "recovered", "reason": None, "retry_at": None},
+            })
+
     def test_reconnect_replays_output_then_reports_prior_exit(self):
         class ExitedPane:
             clients = set()
@@ -341,6 +380,7 @@ class ServiceSecurityTests(unittest.TestCase):
             input_gate = asyncio.Lock()
             status = "exited"
             exit_code = 17
+            quota_pause = None
 
         self.state.panes["test"] = ExitedPane()
         self.addCleanup(self.state.panes.pop, "test", None)
