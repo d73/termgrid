@@ -14,7 +14,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
     async def test_output_while_connect_waits_is_replayed_after_owner_frame(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
         pane.status = "running"
-        service.PANES["x"] = pane
+        state = service.AppState(panes={"x": pane})
         received = asyncio.Event()
         frames = []
 
@@ -33,7 +33,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
         await pane.input_gate.acquire()
         try:
             with patch.object(service, "authorize_socket", AsyncMock(return_value=True)):
-                task = asyncio.create_task(service.terminal_socket(Socket(), "x"))
+                task = asyncio.create_task(service.terminal_socket(state, Socket(), "x"))
                 await asyncio.sleep(0)
                 pane._publish(b"during-connect")
                 pane.input_gate.release()
@@ -42,7 +42,6 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
         finally:
             if pane.input_gate.locked():
                 pane.input_gate.release()
-            service.PANES.pop("x", None)
 
     async def test_late_cleanup_does_not_touch_replacement_start(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
@@ -118,9 +117,9 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_waits_for_a_short_write(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd", "command": ["test"]}, asyncio.get_running_loop())
         pane.start = lambda **kwargs: setattr(pane, "status", "running")
-        service.PANES["x"] = pane
+        state = service.AppState(panes={"x": pane})
         await pane.input_gate.acquire()
-        task = asyncio.create_task(service.pane_action("x", "start"))
+        task = asyncio.create_task(service.pane_action(state, "x", "start"))
         try:
             await asyncio.sleep(0.02)
             self.assertFalse(task.done())
@@ -131,7 +130,6 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
             if pane.input_gate.locked():
                 pane.input_gate.release()
             await asyncio.gather(task, return_exceptions=True)
-            service.PANES.pop("x", None)
 
     async def test_timeout_closes_job_and_waits_for_writer(self):
         started, closed, finish = threading.Event(), threading.Event(), threading.Event()
