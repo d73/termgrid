@@ -96,7 +96,6 @@ Select a layout JSONC file with `--config`. Allowed top-level fields (anything e
 | `template_file` | string | `config/default.template.jsonc` is the catalog | Path (relative to this layout) of the template catalog. |
 | `keep_running_without_browser` | boolean | `false` | Keep the server running after the last browser tab closes. |
 | `startup_cmd` | nonempty array of strings | omitted | Run an executable once before a new profile instance starts its panes. |
-| `dchatroom_rules_file` | nonempty path string | omitted | Rules file for the combined launcher to pass to dChatroom at server startup. |
 | `workspaces` | array | **required** | At least one [workspace](#4a-workspace-object). |
 | `activeWorkspace` | string | first workspace's ID | **ID** (not name) of the workspace shown first. The browser editor writes this for you. |
 | `settings` | object | `{}` | Overrides of `config/default.template.jsonc` settings. See [4c](#4c-settings). `version`, `workspaces` and `activeWorkspaceId` are reserved and rejected. |
@@ -141,18 +140,23 @@ profile and keep secrets out of its arguments and environment.
 
 ### dChatroom rules on startup
 
-Set `"dchatroom_rules_file": "rules.txt"` in a profile to load that file
-when the combined launcher starts dChatroom. A relative path resolves from the
-selected profile's directory. The launcher waits for dChatroom to start before
-launching TermGrid. A missing or invalid rules file prevents that launch.
+Place `rules.txt` beside the selected layout file. The combined launcher
+passes that file to dChatroom and waits for the room to start before launching
+TermGrid. If the file is absent, dChatroom starts with its last saved rules.
+If `rules.txt` is a directory or cannot be opened, the launcher stops before
+restarting the room. dChatroom validates the contents and blocks pane startup
+on invalid input.
+
+To migrate a profile with `dchatroom_rules_file`, place the desired rules in
+`rules.txt` beside the layout and remove the field. The combined launcher
+rejects profiles with the old field before restarting the room.
 
 Starts and restarts of TermGrid alone leave the room's rules as they are.
-Omitting the field preserves the file and the last saved rules. dChatroom also
-accepts an explicit `--rules-file` argument when starting it directly.
+dChatroom accepts an explicit `--rules-file` argument when starting it directly.
 
-To look up the profile's resolved path without starting either application, run
+To look up the selected path without starting either application, run
 `python -B -m backend.rules_file_lookup --config <layout>` from the TermGrid
-folder. A profile without the field produces empty output.
+folder. The command returns empty output when `rules.txt` is absent.
 
 ### 4a. Workspace object
 
