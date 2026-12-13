@@ -8,8 +8,13 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+server = BrowserTestServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
 thread = Thread(target=server.serve_forever, daemon=True)
 thread.start()
 try:

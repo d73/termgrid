@@ -6,8 +6,13 @@ from pathlib import Path
 from threading import Thread
 import os
 from playwright.sync_api import sync_playwright
+
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
 root=Path(__file__).resolve().parent.parent
-s=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(root)))
+s=BrowserTestServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(root)))
 Thread(target=s.serve_forever,daemon=True).start()
 try:
  with sync_playwright() as p:
