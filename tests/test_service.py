@@ -351,6 +351,28 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
         self.assertFalse(path.with_suffix(".json.bad").exists())
 
+    def test_removing_active_workspace_without_selection_falls_back_to_remaining_workspace(self):
+        boot = self.client.get("/api/bootstrap").json()
+        settings = boot["settings"]
+        original = settings["activeWorkspaceId"]
+        settings["workspaces"].append({"id": "second", "name": "Second", "layout": {}, "maximized": None})
+        settings["activeWorkspaceId"] = "second"
+        selected = self.client.put("/api/settings", headers=self.auth, json={
+            "settings": settings, "revision": boot["revision"],
+        })
+        self.assertEqual(selected.status_code, 200, selected.text)
+        selected_state = selected.json()
+        self.assertEqual(selected_state["settings"]["activeWorkspaceId"], "second")
+
+        settings = selected_state["settings"]
+        settings["workspaces"] = [workspace for workspace in settings["workspaces"] if workspace["id"] == original]
+        del settings["activeWorkspaceId"]
+        removed = self.client.put("/api/settings", headers=self.auth, json={
+            "settings": settings, "revision": selected_state["revision"],
+        })
+        self.assertEqual(removed.status_code, 200, removed.text)
+        self.assertEqual(removed.json()["settings"]["activeWorkspaceId"], original)
+
     def test_workspace_edits_preserve_selection_in_session_and_reload_authored_layout(self):
         boot = self.client.get("/api/bootstrap").json()
         original = boot["settings"]["activeWorkspaceId"]
