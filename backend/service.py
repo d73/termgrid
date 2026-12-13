@@ -745,6 +745,7 @@ async def terminal_socket(state: ServiceState, ws: WebSocket, pane_id: str):
     queue = asyncio.Queue(maxsize=512)
     async with pane.input_gate:
         history = tuple(pane.buffer)
+        quota_pause_at_connect = pane.quota_pause
         exited_at_connect = pane.status == "exited"
         exit_code_at_connect = pane.exit_code if exited_at_connect else None
         initial_owner = pane.owner is None and not exited_at_connect
@@ -758,6 +759,8 @@ async def terminal_socket(state: ServiceState, ws: WebSocket, pane_id: str):
         await ws.send_json({"inputOwner": owner})
         for item in history:
             await ws.send_bytes(item)
+        if quota_pause_at_connect is not None:
+            await ws.send_json({"quotaPause": quota_pause_at_connect})
         await ws.send_json({"replayEnd": True})
         if exited_at_connect:
             await ws.send_json({"exit": exit_code_at_connect})
@@ -771,6 +774,8 @@ async def terminal_socket(state: ServiceState, ws: WebSocket, pane_id: str):
                 await ws.send_json({"exit": value})
             elif kind == "owner":
                 await ws.send_json({"inputOwner": value})
+            elif kind == "quota_pause":
+                await ws.send_json({"quotaPause": value})
             elif kind == "started":
                 await ws.send_json({"started": True})
             else:

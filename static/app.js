@@ -77,7 +77,7 @@ const tileView = createTileView(grid, {
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace: tabBar.closeWorkspace, updateTabs: tabBar.updateTabs,
 });
-const { render, tileFor, positionTiles } = tileView;
+const { render, tileFor, positionTiles, updateQuotaBadge } = tileView;
 const { updateTabs } = tabBar;
 
 const styleButtons = Object.entries(layoutStyles).map(([style, [label, description]]) => {
@@ -353,6 +353,14 @@ function setupTerminal(pane, element) {
     if (owner) scheduleFit();
     else entry.lastResize = null;
   };
+  const reflectQuotaPause = state => {
+    pane.quotaPause = state;
+    const badge = updateQuotaBadge(pane);
+    if (badge && store.tooltipTarget === badge) {
+      if (badge.hidden) hideTooltip();
+      else showTooltip(badge);
+    }
+  };
   reflectOwnership(mockMode);
   entry.stop = () => {
     entry.generation += 1;
@@ -376,6 +384,7 @@ function setupTerminal(pane, element) {
       if (generation !== entry.generation) return;
       entry.lastResize = null;
       term.reset();
+      entry.quotaStateReceived = false;
       entry.replayEpoch += 1;
       entry.replaying = store.state.replayBoundary === true;
       reflectOwnership(mockMode);
@@ -384,6 +393,7 @@ function setupTerminal(pane, element) {
     }, code => {
       if (generation !== entry.generation) return;
       pane.status = 'exited';
+      reflectQuotaPause(null);
       updateTabs();
       const status = tiles.get(pane.id)?.querySelector('.tile-status');
       if (status) {
@@ -394,13 +404,19 @@ function setupTerminal(pane, element) {
       term.write(`\r\n\x1b[33mProcess exited (code ${Number(code)}). Use Restart in the header.\x1b[0m\r\n`);
     }, owner => { if (generation === entry.generation) reflectOwnership(owner); }, () => {
       if (generation !== entry.generation) return;
+      if (!entry.quotaStateReceived) reflectQuotaPause(null);
       if (store.dragging === pane.id) {
         if (!entry.pending.markReplayEnd(entry.replayEpoch)) entry.stop();
       } else entry.endReplay(entry.replayEpoch);
     }, () => {
       if (generation !== entry.generation) return;
       entry.lastResize = null;
+      reflectQuotaPause(null);
       scheduleFit();
+    }, state => {
+      if (generation !== entry.generation) return;
+      entry.quotaStateReceived = true;
+      reflectQuotaPause(state);
     });
   };
   if (pane.status === 'running' || pane.status === 'exited') entry.reconnect();

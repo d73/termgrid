@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV
+from backend.quota_pause import PAUSED, PaneQuotaSession
 from backend.screen_model import ScreenModel
 
 SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
@@ -82,6 +83,7 @@ class Pane:
         self.instance_id = instance_id
         self.parser_diagnostics = parser_diagnostics
         self.session_generation = None
+        self._quota_session = None
         self.process = None
         self.status = "stopped"
         self.exit_code = None
@@ -103,6 +105,9 @@ class Pane:
 
     def snapshot(self):
         result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
+        quota_pause = self.quota_pause
+        if quota_pause is not None:
+            result["quotaPause"] = quota_pause
         result["administrator"] = self.status == "running" and self.running_elevated
         if self.start_error:
             result["startError"] = self.start_error
@@ -117,6 +122,39 @@ class Pane:
             if self.definition.get("other") is True:
                 result["shellConfig"]["other"] = True
         return result
+
+    @property
+    def quota_pause(self):
+        session = self._quota_session
+        if (self.status == "running" and session is not None
+                and session.reporter.generation == self.session_generation
+                and session.state is not None and session.state["state"] == PAUSED):
+            return session.state.copy()
+        return None
+
+    def bind_quota_source(self, source, provider_session, reporter):
+        """Bind once from an isolated, verified Claude bridge on the pane loop.
+
+        The bridge must supply the source capability and a reporter already
+        bound to this pane's generation. The default runtime has no such bridge.
+        """
+        if (source is None or not provider_session or self.status != "running"
+                or not self.session_generation or reporter.generation != self.session_generation):
+            return False
+        if self._quota_session is not None:
+            return False
+        self._quota_session = PaneQuotaSession(source, provider_session, reporter)
+        return True
+
+    def observe_quota_hook(self, source, event):
+        session = self._quota_session
+        if (self.status != "running" or session is None
+                or session.reporter.generation != self.session_generation
+                or not session.observe(source, event)):
+            return False
+        for queue in tuple(self.clients):
+            enqueue_client(self.clients, queue, ("quota_pause", session.state.copy()))
+        return True
 
     def terminal_launch(self, generation=None):
         reserved = SESSION_ENV | {
@@ -198,6 +236,10 @@ class Pane:
         self._attach_session(process, job, gate, generation, elevated=True)
 
     def _attach_session(self, process, job, gate, generation, *, elevated):
+        old_quota_session = self._quota_session
+        self._quota_session = None
+        if old_quota_session is not None:
+            self.loop.call_soon_threadsafe(old_quota_session.close)
         self.process, self.job, self.session_generation = process, job, generation
         self.running_elevated = elevated
         self.screen = ScreenModel() if self.definition.get("ptyBridge") is True else None
@@ -275,6 +317,9 @@ class Pane:
             return
         if self.bridge:
             self.bridge.startup_finished.set()
+        if self._quota_session is not None:
+            self._quota_session.close()
+            self._quota_session = None
         self.status = "exited" if self.status == "running" else "stopped"
         code = process.exitstatus
         self.exit_code = code
