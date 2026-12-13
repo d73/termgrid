@@ -3,6 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+from backend.bridge import _injection_failure
 from backend.panes import (
     CodexComposer,
     Pane,
@@ -59,8 +60,8 @@ class InjectionTests(unittest.TestCase):
         self.assertEqual(pane.process.write.call_count, 1)
 
 
-    def make_codex_pane(self):
-        pane = Pane({"command": ["codex"], "ptyBridge": True}, None)
+    def make_codex_pane(self, command=None):
+        pane = Pane({"command": command or ["codex"], "ptyBridge": True}, None)
         pane.status = "running"
         pane.process = Mock()
         pane.process.write.side_effect = len
@@ -108,6 +109,43 @@ class InjectionTests(unittest.TestCase):
             pane.process.write.call_args_list,
             [call("\x1b[1;1R")] * 2 + [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")] * 2,
         )
+
+    def test_architect_and_worker_terminal_fixtures_with_idle_and_busy_composers(self):
+        for role in ("architect", "worker"):
+            command = ["python.exe", "wrapper.py", "codex", "--name", role]
+            self.assertTrue(launches_codex(command))
+            for busy in (False, True):
+                for size in (12, 3000):
+                    with self.subTest(role=role, busy=busy, size=size):
+                        pane, composer, show = self.make_codex_pane(command)
+                        composer.cursor_answered = True
+                        prompt = "x" * size
+                        if busy:
+                            show("Working")
+                        clock = [0.0]
+
+                        def tick(seconds):
+                            clock[0] += seconds
+                            if not busy:
+                                if size == 3000:
+                                    show("› [Pasted Content 3,000 chars]")
+                                else:
+                                    show("› " + prompt, cursor_x=2 + size)
+
+                        with (
+                            patch("backend.panes.time.monotonic", side_effect=lambda: clock[0]),
+                            patch("backend.panes.time.sleep", side_effect=tick),
+                        ):
+                            if busy:
+                                with self.assertRaises(RuntimeError) as failure:
+                                    pane.inject(prompt)
+                                self.assertEqual(_injection_failure(failure.exception)["reason"],
+                                                 "composer_readiness_timeout")
+                                pane.process.write.assert_not_called()
+                            else:
+                                pane.inject(prompt)
+                                self.assertEqual(pane.process.write.call_args_list,
+                                                 [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")])
 
     def test_cursor_confirms_trailing_spaces_and_literal_hint_before_enter(self):
         for prompt in ("hello ", "hello\n", "Ask Codex to do anything"):
