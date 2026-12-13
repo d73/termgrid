@@ -18,7 +18,8 @@ class ProfileRulesFileTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP))).resolve()
         self.layout = self.root / "profiles" / "room.jsonc"
         self.layout.parent.mkdir()
-        (self.layout.parent / "templates.jsonc").write_text('{"pane_templates": {}}', encoding="utf-8")
+        self.catalog = self.layout.parent / "templates.jsonc"
+        self.catalog.write_text('{"pane_templates": {}}', encoding="utf-8")
         self.profile = {
             "template_file": "templates.jsonc",
             "dchatroom_install_dir": "dChatroom",
@@ -26,9 +27,15 @@ class ProfileRulesFileTests(unittest.TestCase):
             "workspaces": [{"workspace": "Room", "panes": []}],
         }
 
-    def load(self):
+    def load(self, *, environ=None):
         self.layout.write_text(json.dumps(self.profile), encoding="utf-8")
-        return load_layout(self.layout, root=self.root, defaults={})
+        return load_layout(self.layout, root=self.root, defaults={}, environ=environ)
+
+    def set_catalog_install(self, install="${APP}/../dChatroom"):
+        self.catalog.write_text(json.dumps({
+            "variables": {"CHATROOM_DIR": install},
+            "pane_templates": {},
+        }), encoding="utf-8")
 
     def test_relative_rules_path_is_based_on_profile_directory(self):
         self.profile.update(dchatroom_rules_file="rules folder/rules.txt")
@@ -53,7 +60,7 @@ class ProfileRulesFileTests(unittest.TestCase):
         for value in ("C:rules.txt", "/rules.txt"):
             with self.subTest(value=value):
                 self.profile.update(dchatroom_rules_file=value)
-                with self.assertRaisesRegex(LayoutConfigError, "relative to the profile"):
+                with self.assertRaisesRegex(LayoutConfigError, "relative path without a drive or root"):
                     self.load()
 
     def test_removing_field_keeps_source_file(self):
@@ -64,24 +71,65 @@ class ProfileRulesFileTests(unittest.TestCase):
         self.assertEqual(rules_file, self.load().dchatroom_rules_file)
 
         del self.profile["dchatroom_rules_file"]
+        del self.profile["dchatroom_install_dir"], self.profile["dchatroom_data_dir"]
 
         self.assertIsNone(self.load().dchatroom_rules_file)
         self.assertEqual(original, rules_file.read_bytes())
 
-
-    def test_target_paths_are_required_and_resolved_from_the_profile(self):
+    def test_existing_explicit_install_and_data_paths_are_profile_relative(self):
         self.profile.update(dchatroom_rules_file="rules.txt")
 
         config = self.load()
 
         self.assertEqual(self.layout.parent / "dChatroom", config.dchatroom_install_dir)
         self.assertEqual(self.layout.parent / "room data", config.dchatroom_data_dir)
-        for key in ("dchatroom_install_dir", "dchatroom_data_dir"):
-            with self.subTest(key=key):
-                with patch.dict(self.profile):
-                    del self.profile[key]
-                    with self.assertRaisesRegex(LayoutConfigError, "requires dchatroom_install_dir and"):
-                        self.load()
+
+    def test_one_line_3_ai_profile_uses_selected_catalog_install_and_its_data_subdirectory(self):
+        self.set_catalog_install()
+        del self.profile["dchatroom_install_dir"], self.profile["dchatroom_data_dir"]
+        self.profile.update(dchatroom_rules_file="rules.txt")
+
+        config = self.load(environ={"CHATROOM_DIR": str(self.root / "unused")})
+
+        expected_install = self.root.parent / "dChatroom"
+        self.assertEqual(self.layout.parent / "rules.txt", config.dchatroom_rules_file)
+        self.assertEqual(expected_install, config.dchatroom_install_dir.resolve())
+        self.assertEqual(expected_install / "data", config.dchatroom_data_dir.resolve())
+
+    def test_explicit_install_overrides_catalog_and_supplies_default_data(self):
+        self.set_catalog_install()
+        del self.profile["dchatroom_data_dir"]
+        self.profile.update(dchatroom_rules_file="rules.txt", dchatroom_install_dir="alternate")
+
+        config = self.load()
+
+        self.assertEqual(self.layout.parent / "alternate", config.dchatroom_install_dir)
+        self.assertEqual(self.layout.parent / "alternate" / "data", config.dchatroom_data_dir)
+
+    def test_explicit_data_path_overrides_default_data(self):
+        self.set_catalog_install("catalog install")
+        del self.profile["dchatroom_install_dir"]
+        self.profile.update(dchatroom_rules_file="rules.txt")
+
+        config = self.load()
+
+        self.assertEqual(self.catalog.parent / "catalog install", config.dchatroom_install_dir)
+        self.assertEqual(self.layout.parent / "room data", config.dchatroom_data_dir)
+
+    def test_missing_catalog_declaration_does_not_fall_back_to_environment(self):
+        del self.profile["dchatroom_install_dir"]
+        self.profile.update(dchatroom_rules_file="rules.txt")
+
+        with self.assertRaisesRegex(LayoutConfigError, "CHATROOM_DIR in the selected catalog"):
+            self.load(environ={"CHATROOM_DIR": str(self.root / "unused")})
+
+    def test_invalid_catalog_expansion_fails_before_startup(self):
+        self.set_catalog_install('${MISSING_CHATROOM_LOCATION}')
+        del self.profile["dchatroom_install_dir"]
+        self.profile.update(dchatroom_rules_file="rules.txt")
+
+        with self.assertRaisesRegex(LayoutConfigError, "MISSING_CHATROOM_LOCATION"):
+            self.load(environ={})
 
     def test_startup_deadline_includes_both_pre_start_operations(self):
         self.profile.update(dchatroom_rules_file="rules.txt", startup_cmd=["./hook.exe"])
@@ -187,6 +235,45 @@ class StartupRulesImportTests(unittest.TestCase):
 
         importer.assert_not_called()
         self.server.assert_not_called()
+
+    def use_catalog_target(self, install):
+        (self.root / "templates.jsonc").write_text(json.dumps({
+            "variables": {"CHATROOM_DIR": str(install)},
+            "pane_templates": {},
+        }), encoding="utf-8")
+        profile = json.loads(self.profile.read_text(encoding="utf-8"))
+        profile.pop("dchatroom_install_dir", None)
+        profile.pop("dchatroom_data_dir", None)
+        self.profile.write_text(json.dumps(profile), encoding="utf-8")
+
+    def test_catalog_install_and_default_room_are_passed_before_starting_server(self):
+        self.use_catalog_target(self.install)
+        room = self.install / "data"
+        room.mkdir()
+
+        def import_command(argv, root, env, output, *, timeout, stdin, cwd):
+            self.assertEqual([str(self.python), str(self.program), "--data-dir", str(room),
+                              "--import-rules-stdin"], argv)
+            self.assertEqual(self.RULES, stdin.read())
+            self.server.assert_not_called()
+            return 0
+
+        with patch.object(startup_hook, "run_command", side_effect=import_command) as importer:
+            service.main()
+
+        importer.assert_called_once()
+        self.server.return_value.run.assert_called_once()
+
+    def test_missing_default_folders_stop_before_importer_or_server(self):
+        for install, error in ((self.root / "absent", "installation is incomplete"),
+                               (self.install, "room data directory does not exist")):
+            with self.subTest(error=error):
+                self.use_catalog_target(install)
+                with patch.object(startup_hook, "run_command") as importer:
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        service.main()
+                importer.assert_not_called()
+                self.server.assert_not_called()
 
     def test_missing_input_stops_before_server(self):
         self.source.unlink()

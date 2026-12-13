@@ -992,14 +992,13 @@ def load_selected_catalog(selector, location, override, root, environ, defaults_
                                 f"selected by {field_name} at {origin.path}:{origin.line}:{origin.column}") from exc
 
 
-def profile_relative_path(fields, key, profile_path):
-    if key not in fields:
+def config_relative_path(location, base):
+    if location is None:
         return None
-    location = fields[key]
     path = Path(location.text())
     if path.anchor and not path.is_absolute():
-        raise location.error("expected an absolute path or a path relative to the profile")
-    return profile_path.parent / path
+        raise location.error("expected an absolute path or a relative path without a drive or root")
+    return base / path
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
@@ -1045,11 +1044,19 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         if not argv:
             raise command.error("startup_cmd must contain an executable")
         startup_cmd = tuple(arg.text(allow_empty=index > 0) for index, arg in enumerate(argv))
-    rules_file = profile_relative_path(fields, "dchatroom_rules_file", path)
-    install_dir = profile_relative_path(fields, "dchatroom_install_dir", path)
-    room_data_dir = profile_relative_path(fields, "dchatroom_data_dir", path)
-    if rules_file is not None and (install_dir is None or room_data_dir is None):
-        raise fields["dchatroom_rules_file"].error("requires dchatroom_install_dir and dchatroom_data_dir")
+    rules_file = config_relative_path(fields.get("dchatroom_rules_file"), path.parent)
+    install_dir = config_relative_path(fields.get("dchatroom_install_dir"), path.parent)
+    room_data_dir = config_relative_path(fields.get("dchatroom_data_dir"), path.parent)
+    if rules_file is not None:
+        if install_dir is None:
+            catalog_install = catalog.variables.get("CHATROOM_DIR")
+            if catalog_install is None:
+                raise fields["dchatroom_rules_file"].error(
+                    "requires dchatroom_install_dir or CHATROOM_DIR in the selected catalog"
+                )
+            install_dir = config_relative_path(catalog.bindings.resolve(catalog_install), catalog.path.parent)
+        if room_data_dir is None:
+            room_data_dir = install_dir / "data"
     if allow_missing_workspaces is None:
         allow_missing_workspaces = bool(startup_cmd)
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None

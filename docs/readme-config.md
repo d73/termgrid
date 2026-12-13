@@ -97,8 +97,8 @@ Select a layout JSONC file with `--config`. Allowed top-level fields (anything e
 | `keep_running_without_browser` | boolean | `false` | Keep the server running after the last browser tab closes. |
 | `startup_cmd` | nonempty array of strings | omitted | Run an executable once before a new profile instance starts its panes. |
 | `dchatroom_rules_file` | nonempty path string | omitted | Source for the active dChatroom rules to import on start. |
-| `dchatroom_install_dir` | nonempty path string | omitted | dChatroom installation containing the importer and its Python environment. Required for rules import. |
-| `dchatroom_data_dir` | nonempty path string | omitted | Data directory of the target dChatroom room. Required for rules import. |
+| `dchatroom_install_dir` | nonempty path string | `CHATROOM_DIR` from the selected catalog | Optional override for the dChatroom installation containing the importer. |
+| `dchatroom_data_dir` | nonempty path string | `data` under the effective installation | Optional override for the target room data directory. |
 | `workspaces` | array | **required** | At least one [workspace](#4a-workspace-object). |
 | `activeWorkspace` | string | first workspace's ID | **ID** (not name) of the workspace shown first. The browser editor writes this for you. |
 | `settings` | object | `{}` | Overrides of `config/default.template.jsonc` settings. See [4c](#4c-settings). `version`, `workspaces` and `activeWorkspaceId` are reserved and rejected. |
@@ -143,10 +143,17 @@ profile and keep secrets out of its arguments and environment.
 
 ### dChatroom rules on startup
 
-Set all three paths to enable import. Relative paths resolve from the selected
-profile file's directory. The target dChatroom installation must support startup
-rules import, the room must be running, and the operator must provision that
-room's import authorization in dChatroom.
+Set `"dchatroom_rules_file": "rules.txt"` to enable import. TermGrid uses
+`CHATROOM_DIR` declared in the selected catalog for the installation and its
+`data` subdirectory for the room. Override either path with
+`dchatroom_install_dir` or `dchatroom_data_dir`. Relative paths written in the
+profile resolve from the profile's directory. A relative `CHATROOM_DIR` resolves
+from the catalog's directory. If the catalog has no `CHATROOM_DIR` declaration,
+set the installation explicitly.
+
+The target dChatroom installation must support startup rules import. The room
+must be running, and the operator must provision its import authorization in
+dChatroom.
 
 On each fresh TermGrid start or restart, TermGrid sends the rules file to the
 target room before starting any panes. dChatroom validates the whole file and
