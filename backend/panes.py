@@ -8,12 +8,48 @@ import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV
 from backend.screen_model import ScreenModel
 
 SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
+
+
+class PaneError(RuntimeError):
+    """An expected failure while operating a pane."""
+
+
+class PaneNotFound(PaneError):
+    """The requested pane is absent or no longer registered."""
+
+
+class PaneProcessError(PaneError):
+    """The process adapter could not confirm whether a session is alive."""
+
+
+class PaneShutdownTimeout(PaneError):
+    """A verified stop could not finish within its time budget."""
+
+
+def process_running(process):
+    try:
+        return process is not None and process.isalive()
+    except (OSError, RuntimeError) as exc:
+        raise PaneProcessError(str(exc)) from exc
+
+
+async def wait_for_process_exit(process, timeout):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while process_running(process):
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return False
+        await asyncio.sleep(min(remaining, 0.1))
+    return True
+
 
 def injection_delay(base, characters):
     """Allow more paste-processing time for longer prompts, with a bounded wait."""
@@ -107,19 +143,22 @@ class Pane:
 
     def start(self, *, input_gate_held=False):
         if self.input_gate.locked() and not input_gate_held:
-            raise RuntimeError("pane input is still in progress")
-        if self.process and self.process.isalive():
-            raise RuntimeError("pane is still running or stopping")
+            raise PaneError("pane input is still in progress")
+        if process_running(self.process):
+            raise PaneError("pane is still running or stopping")
         generation = secrets.token_hex(16)
         if self.definition.get('elevated') is True:
             if (self.definition.get('role') != 'shell' or self.definition.get('other') is True
                     or self.definition.get('configuredShell') is True
                     or self.definition.get('shellType') not in ('cmd', 'powershell')):
-                raise ValueError('Administrator mode is only available for terminal shells')
+                raise PaneError('Administrator mode is only available for terminal shells')
             self._start_elevated(generation)
             return
         if self.spawn is None:
-            from winpty import PtyProcess
+            try:
+                from winpty import PtyProcess
+            except ImportError as exc:
+                raise PaneError(str(exc)) from exc
 
             spawn = PtyProcess.spawn
         else:
@@ -150,7 +189,11 @@ class Pane:
         from backend.elevated_process import ElevatedProcess, HelperJob, NoGate
 
         command, environment = self.terminal_launch(generation)
-        process = ElevatedProcess(self.definition | {"command": command}, environment)
+        try:
+            process = ElevatedProcess(self.definition | {"command": command}, environment)
+        except (OSError, RuntimeError, ValueError) as exc:
+            # The helper reports protocol, launch and permission failures through these types.
+            raise PaneError(str(exc)) from exc
         job, gate = HelperJob(process), NoGate()
         self._attach_session(process, job, gate, generation, elevated=True)
 
@@ -256,6 +299,66 @@ class Pane:
             timer.daemon = True
             timer.start()
         self.status = "stopped"
+
+    async def shutdown(self, grace=5, *, still_current: Callable[[], bool] | None = None):
+        """Stop under the action gate, optionally requiring the same owned session.
+
+        A browser stop interrupts the pane and schedules cleanup. A control
+        stop verifies process ownership and waits for the exact session to exit.
+        """
+        process, job, bridge = self.process, self.job, self.bridge
+        verified = still_current is not None
+        if verified:
+            if process is None:
+                raise PaneError("Pane session changed or could not be verified")
+            if not process_running(process):
+                return "already_exited"
+            if job is None:
+                raise PaneError("The pane has no verified process ownership")
+
+        bridge_grace = 2 if verified else min(2, grace)
+        try:
+            try:
+                if bridge and (verified or process_running(process)):
+                    bridge.request_shutdown()
+                    await wait_for_process_exit(process, bridge_grace)
+            finally:
+                if not verified:
+                    # The browser allows five seconds total before forcing cleanup.
+                    self.stop(grace=grace - bridge_grace if bridge else grace)
+                    await self._close_shutdown_bridge(bridge, verified=False)
+
+            if still_current is None:
+                return None
+            if not still_current() or self.process is not process:
+                raise PaneError("Pane session changed during stop")
+            if process_running(process):
+                await asyncio.wait_for(asyncio.to_thread(job.close), timeout=5)
+                if not await wait_for_process_exit(process, grace):
+                    raise PaneShutdownTimeout("Pane process exit could not be confirmed")
+            self.status = "stopped"
+            await self._close_shutdown_bridge(bridge, verified=True)
+        except TimeoutError as exc:
+            if not verified:
+                raise
+            raise PaneShutdownTimeout("Pane session stop timed out") from exc
+        except PaneError:
+            raise
+        except (OSError, RuntimeError) as exc:
+            if not verified:
+                raise
+            raise PaneError("The verified pane session could not be stopped") from exc
+        return "stopped"
+
+    async def _close_shutdown_bridge(self, bridge, *, verified):
+        if not bridge:
+            return
+        if verified:
+            await asyncio.wait_for(bridge.close(), timeout=2)
+        self.bridge = None
+        self.bridge_env = {}
+        if not verified:
+            await bridge.close()
 
     def write(self, data):
         if self.status != "running":

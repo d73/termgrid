@@ -27,7 +27,10 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await read_frame(reader), {"type": "ready"})
             await write_frame(writer, {"type": "wait_shutdown"})
             state = service.AppState(panes={"coordinator": pane})
-            with patch.object(service, "start_pane", new_callable=AsyncMock) as start:
+            with (
+                patch.object(service, "start_pane", new_callable=AsyncMock) as start,
+                patch.object(service, "wait_for_process_exit", wraps=service.wait_for_process_exit) as wait,
+            ):
                 restart = asyncio.create_task(service.pane_action(state, "coordinator", "restart"))
                 try:
                     self.assertEqual(await asyncio.wait_for(read_frame(reader), 1), {"type": "shutdown"})
@@ -45,6 +48,7 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
                         await asyncio.gather(restart, return_exceptions=True)
             pane.process.sendintr.assert_not_called()
             start.assert_awaited_once_with(pane)
+            wait.assert_awaited_once_with(pane.process, 6)
             self.assertIsNone(pane.bridge)
         finally:
             writer.close()
@@ -60,13 +64,24 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
         state = service.AppState(panes={"coordinator": pane})
         with (
             patch.object(pane, "stop") as stop,
-            patch.object(service.asyncio, "sleep", new_callable=AsyncMock) as sleep,
+            patch("backend.panes.wait_for_process_exit", new_callable=AsyncMock) as wait,
         ):
             await service.pane_action(state, "coordinator", "stop")
         self.assertTrue(bridge.shutdown.is_set())
-        self.assertEqual(sleep.await_count, 20)
+        wait.assert_awaited_once_with(pane.process, 2)
         stop.assert_called_once_with(grace=3)
         self.assertIsNone(pane.bridge)
+
+    async def test_stop_without_bridge_keeps_full_interrupt_grace(self):
+        pane = service.Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
+        pane.status = "running"
+        pane.process = Mock()
+        state = service.AppState(panes={"coordinator": pane})
+        with (patch.object(pane, "stop") as stop,
+              patch("backend.panes.wait_for_process_exit", new_callable=AsyncMock) as wait):
+            await service.pane_action(state, "coordinator", "stop")
+        wait.assert_not_awaited()
+        stop.assert_called_once_with(grace=5)
 
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):
