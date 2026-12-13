@@ -95,6 +95,15 @@ class InjectionTests(unittest.TestCase):
                     "stage": "composer", "reason": "composer_readiness_timeout", "exception_type": "RuntimeError",
                 })
 
+    def test_shaded_composer_allows_setup_phrases_in_conversation_history(self):
+        for label in ("Trust this folder", "Esc back"):
+            with self.subTest(label=label):
+                screen = ScreenModel(88, 55)
+                # An older standalone quote and nearby conversation prose are both history.
+                screen.feed(f"\x1b[35;1H{label}\x1b[49;1HYou may see {label} during setup.".encode())
+                screen.feed(shaded_frame("› Ask Codex to do anything"))
+                self.assertEqual(CodexComposer(screen).frame(), (("Ask Codex to do anything",), True))
+
     def test_rule_based_composer_allows_historical_setup_text_above_it(self):
         screen = ScreenModel(88, 55)
         rule = "─" * screen.cols

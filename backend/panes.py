@@ -155,8 +155,12 @@ class CodexComposer:
         if (not start < cursor_y < end or cursor_x < self.INPUT_COLUMN
                 or SETUP_DIALOG.search("\n".join(rows[end + 1:]))):
             return None
-        # Setup dialogs can show shaded input-like panels with the warning above them.
-        if not has_rules and SETUP_DIALOG.search("\n".join(rows[:start])):
+        # Nearby standalone controls can belong to a shaded setup panel.
+        # Earlier rows and phrases embedded in prose can be conversation history.
+        if not has_rules and any(
+            SETUP_DIALOG.fullmatch(row.strip().rstrip("?:."))
+            for row in rows[max(0, start - 3):start]
+        ):
             return None
         inner = rows[start + 1:end]
         if not inner or (inner[0] != "›" and not inner[0].startswith("› ")):
