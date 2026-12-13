@@ -7,14 +7,14 @@ Main() {
     configDir := A_ScriptDir
     SplitPath configDir, , &termGridDir
     SplitPath termGridDir, , &workspaceDir
-    restartBatch := workspaceDir "\dChatroom\windows\restart.bat"
+    restartController := workspaceDir "\dChatroom\windows\server_ctl.ps1"
     url := "http://192.168.1.181:8338/"
 
     ShowConfigPicker(configDir, url, LaunchSelected, (*) => ExitApp())
 
     LaunchSelected(profile) {
-        completed := LaunchProfile(profile, restartBatch, termGridDir "\start.bat",
-            () => Run(url), ReportLaunchFailure)
+        completed := LaunchProfile(profile, restartController, termGridDir "\start.bat",
+            () => Run(url), ReportLaunchFailure, LookupRulesFile.Bind(termGridDir))
         ExitApp completed ? 0 : 1
     }
 }
@@ -107,18 +107,31 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
     }
 }
 
-LaunchProfile(profile, restartBatch, termGridBatch, openBrowser, onFailure) {
+LaunchProfile(profile, restartController, termGridBatch, openBrowser, onFailure, lookupRules) {
+    try rulesFile := lookupRules(profile.Path)
+    catch Error as err {
+        onFailure("TermGrid rules-file lookup failed",
+            FailedStepDetails(1, profile, err.Message))
+        return false
+    }
+
     steps := [
-        {Batch: restartBatch, Config: "", Message: "dChatroom restart failed",
+        {Path: restartController, Run: RunChatroomRestart.Bind(restartController, rulesFile),
+            Message: "dChatroom restart failed",
             Recovery: "Check dChatroom output, then run the launcher again."},
-        {Batch: termGridBatch, Config: profile.Path, Message: "TermGrid failed to start",
+        {Path: termGridBatch, Run: RunHiddenBatch.Bind(termGridBatch, profile.Path),
+            Message: "TermGrid failed to start",
             Recovery: "Fix the config or check TermGrid output, then run the launcher again."}
     ]
     for index, step in steps {
-        try result := RunHiddenBatch(step.Batch, step.Config)
+        try result := step.Run.Call()
         catch OSError as err {
             onFailure(step.Message " (Windows error " err.Number ")",
-                FailedStepDetails(index, profile, "Batch: " step.Batch "`n" err.Message "`n`n" step.Recovery))
+                FailedStepDetails(index, profile, "File: " step.Path "`n" err.Message "`n`n" step.Recovery))
+            return false
+        }
+        catch ValueError as err {
+            onFailure(step.Message, FailedStepDetails(index, profile, err.Message))
             return false
         }
         if result != 0 {
@@ -136,15 +149,67 @@ LaunchProfile(profile, restartBatch, termGridBatch, openBrowser, onFailure) {
     return true
 }
 
-RunHiddenBatch(batchPath, configPath) {
-    ; Check before launching cmd so an absent batch has a Win32 error,
-    ; distinct from the exit code returned by a batch that actually ran.
-    attributes := DllCall("Kernel32\GetFileAttributesW", "Str", batchPath, "UInt")
+LookupRulesFile(termGridDir, configPath) {
+    command := RulesLookupPython(termGridDir)
+    outputName := Buffer(520, 0)
+    if !DllCall("Kernel32\GetTempFileNameW", "Str", A_Temp, "Str", "tgr", "UInt", 0, "Ptr", outputName)
+        throw OSError()
+    output := StrGet(outputName, "UTF-16")
+    try {
+        exitCode := RunWait(command " -B -m backend.rules_file_lookup --config " QuoteFileArg(configPath)
+            . " --output " QuoteFileArg(output), termGridDir, "Hide")
+        result := FileRead(output, "UTF-8")
+        if exitCode != 0
+            throw Error(result != "" ? result : "Could not read the profile (exit code " exitCode ").")
+        return result
+    }
+    finally FileDelete output
+}
+
+RulesLookupPython(termGridDir) {
+    for python in [EnvGet("TERMGRID_PYTHONW"), termGridDir "\data\.venv\Scripts\pythonw.exe",
+        EnvGet("TERMGRID_SETUP_PYTHONW")] {
+        if python != "" && FileExist(python) && !DirExist(python)
+            return QuoteFileArg(python)
+    }
+    for executable in ["pythonw.exe", "pyw.exe"] {
+        for directory in StrSplit(EnvGet("PATH"), ";", ' "') {
+            if directory = ""
+                continue
+            python := directory "\" executable
+            if FileExist(python) && !DirExist(python)
+                return QuoteFileArg(python) (executable = "pyw.exe" ? " -3" : "")
+        }
+    }
+    throw Error("Could not find Python for the TermGrid profile lookup.")
+}
+
+QuoteFileArg(path) {
+    if InStr(path, '"')
+        throw ValueError("A Windows file path cannot contain a double quote.")
+    return '"' RegExReplace(path, "\\+$", "$0$0") '"'
+}
+
+RunChatroomRestart(controller, rulesFile) {
+    CheckLaunchFile(controller)
+    SplitPath controller, , &workingDir
+    command := QuoteFileArg(A_WinDir "\System32\WindowsPowerShell\v1.0\powershell.exe")
+        . " -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " QuoteFileArg(controller) " restart"
+    if rulesFile != ""
+        command .= " -RulesFile " QuoteFileArg(rulesFile)
+    return RunWait(command, workingDir, "Hide")
+}
+
+CheckLaunchFile(path) {
+    attributes := DllCall("Kernel32\GetFileAttributesW", "Str", path, "UInt")
     if attributes = 0xFFFFFFFF ; INVALID_FILE_ATTRIBUTES
         throw OSError()
     if attributes & 0x10 ; FILE_ATTRIBUTE_DIRECTORY
         throw OSError(267) ; ERROR_DIRECTORY
+}
 
+RunHiddenBatch(batchPath, configPath) {
+    CheckLaunchFile(batchPath)
     SplitPath batchPath, , &workingDir
     ; cmd expands each quoted value once. Disable delayed expansion and invoke
     ; the batch directly so CALL cannot re-expand percent signs in a profile name.
