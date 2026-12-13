@@ -10,6 +10,7 @@ import http.client
 import ipaddress
 import json
 import re
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
@@ -128,6 +129,7 @@ class PaneQuotaSession:
         self.reporter = reporter
         self.state = None
         self.sequence = 0
+        self._pending = deque()
         self._delivery = None
         self._blocked = False
 
@@ -139,30 +141,35 @@ class PaneQuotaSession:
             return False
         self.state = state
         self.sequence += 1
-        if self._delivery is None and not self._blocked:
-            self._delivery = asyncio.create_task(self._deliver())
+        if not self._blocked:
+            self._pending.append((self.sequence, state))
+            if self._delivery is None:
+                self._delivery = asyncio.create_task(self._deliver())
         return True
 
     async def _deliver(self):
         delay = 0.5
         try:
-            while True:
-                sequence = self.sequence
-                result = await asyncio.to_thread(self.reporter.send, sequence, self.state)
+            while self._pending:
+                sequence, state = self._pending[0]
+                result = await asyncio.to_thread(self.reporter.send, sequence, state)
                 if result in ("denied", "invalid", "stale"):
                     # A stale binding requires the trusted service to reconcile externally.
                     self._blocked = True
+                    self._pending.clear()
                     return
-                if sequence != self.sequence:
-                    delay = 0.5
-                    continue
                 if result in ("accepted", "duplicate"):
-                    return
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, 10)
+                    # The receiver needs the recovery before it can start a new grace period.
+                    self._pending.popleft()
+                    delay = 0.5
+                else:
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 10)
         finally:
             self._delivery = None
 
     def close(self):
+        self._blocked = True
+        self._pending.clear()
         if self._delivery is not None:
             self._delivery.cancel()

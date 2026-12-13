@@ -170,6 +170,47 @@ class PaneQuotaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pane.quota_pause, PAUSE)
         pane._exited(pane.process)
 
+    async def test_recovery_between_two_pauses_reaches_the_receiver_with_a_fresh_grace_period(self):
+        pane = self.active_pane("generation-a")
+        source = object()
+        first_send = threading.Event()
+        release_first = threading.Event()
+        old_deadline, new_deadline = 10, 17
+        pause_deadline = None
+        received = []
+
+        def receive(seq, state):
+            nonlocal pause_deadline
+            received.append(seq)
+            if len(received) == 1:
+                first_send.set()
+                if not release_first.wait(3):
+                    raise TimeoutError("Fixture did not release first report")
+                return "retry"
+            if seq == 1 and pause_deadline is None:
+                pause_deadline = old_deadline
+            elif state["state"] == "recovered":
+                pause_deadline = None
+            elif seq == 3 and pause_deadline is None:
+                pause_deadline = new_deadline
+            return "accepted"
+
+        reporter = Mock(generation="generation-a")
+        reporter.send.side_effect = receive
+        self.assertTrue(pane.bind_quota_source(source, PROVIDER_SESSION, reporter))
+        self.assertTrue(pane.observe_quota_hook(source, ACTIVE_HOOK))
+        delivery = pane._quota_session._delivery
+        try:
+            self.assertTrue(await asyncio.to_thread(first_send.wait, 2))
+            self.assertTrue(pane.observe_quota_hook(source, SUCCESS_HOOK))
+            self.assertTrue(pane.observe_quota_hook(source, ACTIVE_HOOK))
+        finally:
+            release_first.set()
+        await asyncio.wait_for(delivery, 4)
+        self.assertEqual(received, [1, 1, 2, 3])
+        self.assertEqual(pause_deadline, new_deadline)
+        pane._exited(pane.process)
+
     async def test_exit_and_new_generation_reject_old_source(self):
         pane = self.active_pane("generation-a")
         source = object()
