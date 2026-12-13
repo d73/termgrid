@@ -2,7 +2,7 @@
 
 A local web app that shows the AI team's consoles (Claude, Agy, Codex 1..8, cmd) as **terminal tiles on a free-form grid**. Tiles drag and resize the way the stocks-dashboard charts do. It replaces ConsoleZ's fixed split tree. Requested by Derek in #consolez.
 
-Follows `web-app-template/TEMPLATE.md`; exceptions are listed at the end.
+Follows `app-template/TEMPLATE.md`; exceptions are listed at the end.
 
 ## 1. Goals and non-goals
 
