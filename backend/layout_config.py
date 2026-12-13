@@ -501,10 +501,24 @@ class Catalog:
                     for key, location in self._recipes[name].items()
                     if key != "startupCommand"
                 ),
+                "usesJobTitle": self.uses_job_title(self._recipes[name]),
                 "configurable": recipe.get("configurable", False),
                 "other": recipe.get("other", False),
             })
         return metadata
+
+    def uses_job_title(self, recipe):
+        pending = [reference for key, location in recipe.items() if key != "startupCommand"
+                   for reference in variable_references(location)]
+        visited = set()
+        while pending:
+            name = pending.pop()
+            if name == "job_title":
+                return True
+            if name not in visited and name in self.variables:
+                visited.add(name)
+                pending.extend(variable_references(self.variables[name]))
+        return False
 
     def preview_recipe(self, recipe):
         # Validate pane-local values once a pane selects its title. The picker can

@@ -412,11 +412,34 @@ async def index():
     return FileResponse(WEB / "index.html")
 
 
+def pane_job_titles(runtime):
+    titles = {}
+    for pane in runtime.config.panes:
+        if "job_title" in pane:
+            titles.setdefault(pane["template"], set()).add(pane["job_title"])
+    return {template: sorted(values, key=lambda value: (value.casefold(), value))
+            for template, values in titles.items()}
+
+
+def editor_catalog(runtime):
+    titles = pane_job_titles(runtime)
+    return [recipe | {"jobTitles": titles.get(recipe["id"], [])}
+            if recipe["kind"] != "shell" and recipe["usesJobTitle"] else recipe
+            for recipe in runtime.config.catalog.metadata]
+
+
+def editor_pane(pane):
+    snapshot = pane.snapshot()
+    if "job_title" in pane.definition:
+        snapshot["job_title"] = pane.definition["job_title"]
+    return snapshot
+
+
 @router.get("/api/bootstrap")
 async def bootstrap(state: ServiceState):
     runtime = layout_runtime(state)
     await prune_unplaced_panes(state, runtime)
-    catalog = runtime.config.catalog.metadata
+    catalog = editor_catalog(runtime)
     return {
         "settings": runtime.settings(),
         "settingsDefaults": runtime.config.settings_defaults,
@@ -427,7 +450,7 @@ async def bootstrap(state: ServiceState):
         "shells": [{"id": recipe["id"], "label": recipe["label"]} for recipe in catalog if recipe["kind"] == "shell"],
         "defaultCwd": str(ROOT.parent),
         "currentCwd": os.getcwd(),
-        "panes": [state.panes[definition["id"]].snapshot() for definition in runtime.config.panes],
+        "panes": [editor_pane(state.panes[definition["id"]]) for definition in runtime.config.panes],
         "replayBoundary": True,
         "sessionToken": state.token,
         "notice": "",
@@ -532,7 +555,7 @@ def commit_layout(state: AppState, revision, edit):
     except OSError as exc:
         raise HTTPException(409, format_error("Could not save session selection:", exc)) from exc
     sync_panes(state, runtime)
-    return {"settings": runtime.settings(), "revision": runtime.revision}
+    return {"settings": runtime.settings(), "revision": runtime.revision, "catalog": editor_catalog(runtime)}
 
 
 @router.put("/api/settings")
@@ -581,6 +604,13 @@ def pane_fields(runtime, body, *, current=None):
     ):
         raise ValueError("An existing pane can only switch between shell recipes")
     fields = {"name": name, "template": template}
+    if recipe["kind"] != "shell" and recipe["usesJobTitle"]:
+        previous = current.get("job_title") if current else None
+        title = body.get("job_title", previous)
+        if not isinstance(title, str) or title not in pane_job_titles(runtime).get(template, ()):
+            raise ValueError("Select a job title.")
+        if title != previous:
+            fields["job_title"] = title
     if "autoStart" in body:
         if type(body["autoStart"]) is not bool:
             raise ValueError("Invalid auto-start setting")
@@ -609,7 +639,7 @@ async def create_pane(state: ServiceState, body: dict):
         return runtime.pane_add(workspace_id, body.get("workspaceName"), definition)
 
     updated = commit_layout(state, body.get("revision"), edit)
-    return updated | {"pane": state.panes[pane_id].snapshot()}
+    return updated | {"pane": editor_pane(state.panes[pane_id])}
 
 
 @router.put("/api/panes/{pane_id}")
@@ -624,7 +654,7 @@ async def update_pane(state: ServiceState, pane_id: str, body: dict):
         updated = commit_layout(state, body.get("revision"), edit)
     except PaneNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
-    return updated | {"pane": state.panes[pane_id].snapshot()}
+    return updated | {"pane": editor_pane(state.panes[pane_id])}
 
 
 async def start_pane_action(pane):

@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -65,6 +66,44 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(first['settings']['workspaces'][-1]['layout'],
                              {pane['id']: {'x': 0, 'y': 0, 'w': 12, 'h': 12}})
         self.assertEqual([space['name'] for space in self.persisted().workspaces], ['Workers', 'Notes'])
+
+    async def test_pane_editor_scopes_titles_and_keeps_untouched_declarations_and_profile_bytes(self):
+        agent = {"executable": sys.executable, "args": ["${job_title}"], "autoStart": False}
+        untouched = {"template": "worker", "names": ["Alpha", "Beta"], "job_title": "builder"}
+        self.layout = write_layout(self.directory, [
+            {"workspace": "Workers", "panes": [
+                untouched, {"template": "worker", "name": "One", "job_title": "QA"},
+                {"template": "worker", "name": "Repair"},
+            ]},
+            {"workspace": "Leads", "panes": [{"template": "leader", "name": "Lead", "job_title": "Architect"}]},
+        ], recipes={"worker": agent, "leader": agent, "unused": agent})
+        self.enterContext(patch.dict("os.environ", {"job_title": "Fallback"}))
+        source = self.layout.read_bytes()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
+            choices = {recipe["id"]: recipe["jobTitles"] for recipe in boot["catalog"] if recipe["usesJobTitle"]}
+            self.assertEqual({"worker": ["builder", "QA"], "leader": ["Architect"], "unused": []}, choices)
+            existing = {pane["title"]: pane for pane in boot["panes"]}
+            self.assertEqual("builder", existing["Alpha"]["job_title"])
+            self.assertNotIn("job_title", existing["Repair"])
+            payload = {"workspaceId": boot["settings"]["activeWorkspaceId"], "name": "New pane",
+                       "template": "worker", "revision": boot["revision"]}
+            for invalid in ({}, {"job_title": "Architect"}, {"job_title": "qa"}):
+                with self.assertRaises(HTTPException) as rejected:
+                    await service.create_pane(self.state, payload | invalid)
+                self.assertEqual(400, rejected.exception.status_code)
+            created = await service.create_pane(self.state, payload | {"job_title": "QA"})
+            self.assertEqual("QA", created["pane"]["job_title"])
+            repaired = await service.update_pane(self.state, existing["Repair"]["id"],
+                                                  {"job_title": "builder", "revision": created["revision"]})
+            self.assertEqual("builder", repaired["pane"]["job_title"])
+            runtime = service.layout_runtime(self.state)
+            entries = runtime.config.raw["workspaces"][0]["panes"]
+            self.assertEqual(untouched, entries[0])
+            self.assertEqual("QA", entries[-1]["job_title"])
+            self.assertEqual("builder", next(pane for pane in runtime.config.panes
+                                             if pane["title"] == "Repair")["command"][-1])
+        self.assertEqual(source, self.layout.read_bytes())
 
     async def test_rename_keeps_live_pane_object_and_updates_the_next_command(self):
         async with service.lifespan(self.app):
