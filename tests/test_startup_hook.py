@@ -122,18 +122,24 @@ class StartupHookTests(unittest.TestCase):
     def test_failure_timeout_and_unprovisioned_workspace_stop_before_service(self):
         cases = (
             ("import sys; print('sync diagnostic', file=sys.stderr); sys.exit(7)", 10,
-             r"(?s)startup_cmd exited with code 7.*sync diagnostic"),
-            ("import time; time.sleep(20)", 0.5, "startup_cmd timed out after 0.5 seconds"),
-            ("pass", 10, "working directory does not exist"),
+             r"(?s)startup_cmd exited with code 7.*sync diagnostic", "failed"),
+            ("import time; time.sleep(20)", 0.5, "startup_cmd timed out after 0.5 seconds", "timeout"),
+            ("pass", 10, "working directory does not exist", "failed"),
         )
-        for source, timeout, diagnostic in cases:
+        for source, timeout, diagnostic, outcome in cases:
             with (self.subTest(source=source),
                   patch.object(startup_hook, "HOOK_TIMEOUT", timeout),
-                  patch.object(service, "claim_port") as claim):
+                  patch.object(service, "claim_port") as claim,
+                  patch.object(control, "ServiceStartupEvents") as events,
+                  patch.object(service, "start_automatic") as panes):
                 self.configure(source)
                 with self.assertRaisesRegex((RuntimeError, ValueError), diagnostic):
                     service.main()
                 claim.assert_not_called()
+                panes.assert_not_called()
+                report = events.return_value.report
+                self.assertEqual([call.args for call in report.call_args_list],
+                                 [("sync", "started"), ("sync", outcome)])
 
     def test_serialization_and_runtime_rebuild_require_managed_workspace(self):
         self.configure("raise AssertionError('layout edit ran the hook')\n")

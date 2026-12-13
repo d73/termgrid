@@ -83,6 +83,29 @@ test('presence retries stop after repeated ticket failures and show one actionab
   }
 });
 
+test('exhausted terminal ticket retries report startup unavailability without emitting quota events', async t => {
+  const timers = [];
+  const events = [];
+  t.mock.method(globalThis, 'setTimeout', callback => {
+    timers.push(callback);
+    return timers.length;
+  });
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, json: async () => ({ detail: 'offline' }) }));
+  const transport = new ServerTransport(error => events.push(error));
+  const connection = transport.connect('pending', () => {}, () => {}, () => {}, () => {},
+    undefined, undefined, () => events.push('quota'), () => events.push('unavailable'));
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+    if (timers.length) timers.shift()();
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(events[0], 'unavailable');
+  assert.match(events[1], /E_TERMINAL_CONNECTION/);
+  assert.equal(events.length, 2);
+  assert.equal(timers.length, 0);
+  connection.close();
+});
+
 test('layout requests send the supplied revision and decode structured conflicts', async t => {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (path, { method, body }) => {

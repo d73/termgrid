@@ -10,12 +10,42 @@ Main() {
     restartController := workspaceDir "\dChatroom\windows\server_ctl.ps1"
     url := "http://192.168.1.181:8338/"
 
-    ShowConfigPicker(configDir, url, LaunchSelected, (*) => ExitApp())
+    ShowConfigPicker(configDir, url, LaunchSelected, (*) => ExitApp(), true)
 
-    LaunchSelected(profile) {
+    LaunchSelected(profile, surface, setStatus) {
+        message := DllCall("RegisterWindowMessageW", "Str", "TermGrid.Startup.SplashDisplayed.v1", "UInt")
+        handoff := DllCall("GetCurrentProcessId", "UInt") ":" surface.Hwnd
+        displayed := false
+        launchFinished := false
+        failed := false
+        if message
+            OnMessage message, SplashDisplayed
         completed := LaunchProfile(profile, restartController, termGridDir "\start.bat",
-            () => Run(url), ReportLaunchFailure, LookupRulesFile.Bind(termGridDir))
-        ExitApp completed ? 0 : 1
+            () => Run(url), ShowFailure, LookupRulesFile.Bind(termGridDir), setStatus, handoff)
+        if !completed {
+            if message
+                OnMessage message, SplashDisplayed, 0
+            return
+        }
+        launchFinished := true
+        if displayed
+            ExitApp 0
+        SetTimer (() => ExitApp(0)), -45000
+
+        SplashDisplayed(wParam, lParam, messageId, hwnd) {
+            ; This message only dismisses the visual handoff. It grants no readiness or privilege.
+            if displayed || failed || hwnd != surface.Hwnd || wParam != 0 || lParam != 0
+                return
+            displayed := true
+            surface.Hide()
+            if launchFinished
+                ExitApp 0
+        }
+
+        ShowFailure(*) {
+            failed := true
+            setStatus("Couldn’t start TermGrid", true)
+        }
     }
 }
 
@@ -36,13 +66,13 @@ FindProfiles(configDir) {
     return profiles
 }
 
-ShowConfigPicker(configDir, url, onLaunch, onCancel) {
+ShowConfigPicker(configDir, url, onLaunch, onCancel, keepLoading := false, showOptions := "") {
     profiles := FindProfiles(configDir)
     picker := Gui("-MinimizeBox", "Launch TermGrid + dChatroom")
     picker.MarginX := 18
     picker.MarginY := 16
     picker.SetFont("s10", "Segoe UI")
-    picker.AddText("xm", "Select a TermGrid config:")
+    prompt := picker.AddText("xm", "Select a TermGrid config:")
     list := picker.AddListView("xm w540 r7 -Hdr -Multi +LV0x20 vProfiles", ["Key", "Config", "File"])
     for index, profile in profiles {
         keyLabel := index <= 9 ? String(index) : ""
@@ -53,10 +83,13 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
     list.ModifyCol(3, "Right 270")
 
     target := picker.AddEdit("xm y+12 w540 r3 ReadOnly -TabStop -VScroll vTarget", "Target: " profiles[1].Path)
-    picker.AddText("xm w540", "Sequence: dChatroom restart → TermGrid → open " url)
-    picker.AddText("xm y+26 w320 vHint", "1–9, ↑/↓ select · Enter launch · Esc cancel")
+    sequence := picker.AddText("xm w540", "Sequence: dChatroom restart → TermGrid → open " url)
+    hint := picker.AddText("xm y+26 w320 vHint", "1–9, ↑/↓ select · Enter launch · Esc cancel")
     cancel := picker.AddButton("x+12 yp-6 w98 h32 vCancel", "Cancel")
     launch := picker.AddButton("x+12 yp w98 h32 Default vLaunch", "Launch")
+    feedback := picker.AddText("xm y30 w540 r8 Hidden +0x80 vStartupStatus", "")
+    launching := false
+    failed := false
 
     list.OnEvent("ItemSelect", UpdateTarget)
     list.OnEvent("DoubleClick", (control, row) => row ? Confirm() : 0)
@@ -66,7 +99,7 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
     picker.OnEvent("Close", Dismiss)
     OnMessage 0x0102, SelectByDigit ; WM_CHAR handles both the number row and numeric keypad.
     list.Modify(1, "Select Focus Vis")
-    picker.Show()
+    picker.Show(showOptions)
     list.Focus()
     return picker
 
@@ -91,15 +124,37 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
 
     Confirm(*) {
         row := list.GetNext()
-        if !row
+        if launching || !row
             return
         OnMessage 0x0102, SelectByDigit, 0
-        picker.Destroy()
-        onLaunch(profiles[row])
+        if !keepLoading {
+            picker.Destroy()
+            onLaunch(profiles[row])
+            return true
+        }
+
+        launching := true
+        for control in [prompt, list, target, sequence, hint, cancel, launch] {
+            control.Enabled := false
+            control.Visible := false
+        }
+        feedback.Visible := true
+        feedback.Text := "Starting TermGrid…"
+            . Chr(10) "Profile: " profiles[row].Name Chr(10) Chr(10)
+        DllCall("UpdateWindow", "Ptr", picker.Hwnd)
+        SetTimer (() => onLaunch(profiles[row], picker, SetStatus)), -1
         return true
     }
 
+    SetStatus(text, failure := false) {
+        failed := failure
+        feedback.Text .= text Chr(10)
+        DllCall("UpdateWindow", "Ptr", picker.Hwnd)
+    }
+
     Dismiss(*) {
+        if launching && !failed
+            return true
         OnMessage 0x0102, SelectByDigit, 0
         picker.Destroy()
         onCancel()
@@ -107,7 +162,9 @@ ShowConfigPicker(configDir, url, onLaunch, onCancel) {
     }
 }
 
-LaunchProfile(profile, restartController, termGridBatch, openBrowser, onFailure, lookupRules) {
+LaunchProfile(profile, restartController, termGridBatch, openBrowser, onFailure, lookupRules,
+    progress := (*) => 0, handoff := "") {
+    progress("Looking up rules…")
     try rulesFile := lookupRules(profile.Path)
     catch Error as err {
         onFailure("TermGrid rules-file lookup failed",
@@ -115,15 +172,19 @@ LaunchProfile(profile, restartController, termGridBatch, openBrowser, onFailure,
         return false
     }
 
+    progress("Rules ready")
     steps := [
         {Path: restartController, Run: RunChatroomRestart.Bind(restartController, rulesFile),
+            Begin: "Restarting dChatroom…", Complete: "dChatroom ready",
             Message: "dChatroom restart failed",
             Recovery: "Check dChatroom output, then run the launcher again."},
-        {Path: termGridBatch, Run: RunHiddenBatch.Bind(termGridBatch, profile.Path),
+        {Path: termGridBatch, Run: RunHiddenBatch.Bind(termGridBatch, profile.Path, handoff),
+            Begin: "Opening TermGrid…", Complete: "",
             Message: "TermGrid failed to start",
             Recovery: "Fix the config or check TermGrid output, then run the launcher again."}
     ]
     for index, step in steps {
+        progress(step.Begin)
         try result := step.Run.Call()
         catch OSError as err {
             onFailure(step.Message " (Windows error " err.Number ")",
@@ -139,6 +200,8 @@ LaunchProfile(profile, restartController, termGridBatch, openBrowser, onFailure,
                 FailedStepDetails(index, profile, step.Recovery))
             return false
         }
+        if step.Complete != ""
+            progress(step.Complete)
     }
     try openBrowser()
     catch OSError as err {
@@ -208,13 +271,15 @@ CheckLaunchFile(path) {
         throw OSError(267) ; ERROR_DIRECTORY
 }
 
-RunHiddenBatch(batchPath, configPath) {
+RunHiddenBatch(batchPath, configPath, handoff := "") {
     CheckLaunchFile(batchPath)
     SplitPath batchPath, , &workingDir
     ; cmd expands each quoted value once. Disable delayed expansion and invoke
     ; the batch directly so CALL cannot re-expand percent signs in a profile name.
     EnvSet "TERMGRID_PICKER_BATCH", batchPath
     EnvSet "TERMGRID_PICKER_CONFIG", configPath
+    previousHandoff := EnvGet("TERMGRID_PICKER_WINDOW")
+    EnvSet "TERMGRID_PICKER_WINDOW", handoff
     configArgument := configPath = "" ? "" : ' --config "%TERMGRID_PICKER_CONFIG%"'
     ; Redirect input so the batch files cannot wait for input in a hidden window.
     command := '"' A_WinDir '\System32\cmd.exe" /d /v:off /s /c ""%TERMGRID_PICKER_BATCH%"' configArgument ' <NUL"'
@@ -228,6 +293,7 @@ RunHiddenBatch(batchPath, configPath) {
     finally {
         EnvSet "TERMGRID_PICKER_BATCH", ""
         EnvSet "TERMGRID_PICKER_CONFIG", ""
+        EnvSet "TERMGRID_PICKER_WINDOW", previousHandoff
     }
 }
 

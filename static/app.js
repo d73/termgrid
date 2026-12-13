@@ -13,6 +13,7 @@ import { createDialogs } from './dialogs.js';
 import { createTabBar } from './tabs.js';
 import { createPointerInteractions } from './pointer.js';
 import { createTileView } from './tiles.js';
+import { paneChoices } from './pane-options.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -265,6 +266,21 @@ function setupTerminal(pane, element) {
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(element);
+  const launchStatus = el('div', { className: 'pane-launch-status', attrs: { role: 'status', hidden: '' } });
+  element.append(launchStatus);
+  const updateLaunchStatus = state => {
+    const program = paneChoices(store.state).find(choice => choice.id === pane.template)?.label || pane.title;
+    const messages = {
+      starting: 'Starting ' + program + '…',
+      attaching: 'Started ' + program + ' — attaching terminal…',
+      failed: pane.title + ' could not start.',
+      disconnected: 'Could not attach the terminal for ' + pane.title + '.',
+    };
+    launchStatus.setAttribute('role', ['failed', 'disconnected'].includes(state) ? 'alert' : 'status');
+    launchStatus.textContent = messages[state] || '';
+    launchStatus.hidden = !messages[state];
+  };
+  updateLaunchStatus(pane.status === 'running' ? 'attaching' : pane.status);
   applyTerminalAppearance(term);
   const pasteText = text => {
     if (term.options.disableStdin || !text) return;
@@ -342,9 +358,15 @@ function setupTerminal(pane, element) {
     }
   });
   // Keep replies muted until xterm has parsed the last historical write.
-  entry.endReplay = epoch => term.write('', () => {
-    if (entry.replayEpoch === epoch) entry.replaying = false;
-  });
+  entry.endReplay = epoch => {
+    const generation = entry.generation;
+    term.write('', () => {
+      if (entry.generation === generation && entry.replayEpoch === epoch) {
+        entry.replaying = false;
+        if (pane.status === 'running') updateLaunchStatus('attached');
+      }
+    });
+  };
   const reflectOwnership = owner => {
     entry.owner = owner;
     term.options.disableStdin = !owner;
@@ -392,6 +414,7 @@ function setupTerminal(pane, element) {
       scheduleFit();
     }, code => {
       if (generation !== entry.generation) return;
+      if (!launchStatus.hidden) updateLaunchStatus('disconnected');
       pane.status = 'exited';
       reflectQuotaPause(null);
       updateTabs();
@@ -417,16 +440,15 @@ function setupTerminal(pane, element) {
       if (generation !== entry.generation) return;
       entry.quotaStateReceived = true;
       reflectQuotaPause(state);
+    }, () => {
+      if (generation === entry.generation && !launchStatus.hidden) updateLaunchStatus('disconnected');
     });
   };
   if (pane.status === 'running' || pane.status === 'exited') entry.reconnect();
   else entry.socket = { send() {}, close() {} };
-  if (pane.status === 'starting') term.write('Starting...');
-  else if (pane.status === 'failed') {
-    const message = pane.startError || 'Startup failed:\n\tUnknown error.';
-    term.write(`${formatError(message).replaceAll('\n', '\r\n')}\r\nUse Start in the header to retry.`);
+  if (!['starting', 'failed', 'running', 'exited'].includes(pane.status)) {
+    term.write('Pane is not running. Use Start in the header.');
   }
-  else if (pane.status !== 'running' && pane.status !== 'exited') term.write('Pane is not running. Use Start in the header.');
   term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
   term.onData(data => {
     if (entry.owner && !entry.replaying) entry.socket.send(new TextEncoder().encode(data));

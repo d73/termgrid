@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starting TermGrid…</title>
+<link rel="stylesheet" href="startup.css">
+<script src="startup.js" defer></script>
+<header><span class="profile"></span></header>
+<main class="startup" aria-labelledby="heading">
+  <div class="heading">
+    <div class="startup-icon" aria-hidden="true">
+      <svg class="grid-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="5" y="5" width="6" height="6" rx="1"/><rect x="13" y="5" width="6" height="6" rx="1"/>
+        <rect x="5" y="13" width="6" height="6" rx="1"/><rect x="13" y="13" width="6" height="6" rx="1"/>
+      </svg>
+      <svg class="failure-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M12 4 21 20H3zM12 9v5m0 2v1" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div><h1 id="heading">Starting TermGrid…</h1><p id="subtitle"></p></div>
+  </div>
+  <div id="steps" role="status" aria-live="polite"></div>
+  <progress aria-label="TermGrid startup progress"></progress>
+  <p class="message">Panes appear automatically as their terminals attach.</p>
+  <p class="recovery" hidden>Resolve the sync issue and relaunch TermGrid.</p>
+</main>
+</html>
