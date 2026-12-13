@@ -89,6 +89,7 @@ class CodexComposer:
 
     # The current Codex composer shows this generic placeholder when empty.
     EMPTY_ROWS = frozenset({("",), ("Ask Codex to do anything",)})
+    INPUT_COLUMN = 2
 
     def __init__(self, screen):
         self.screen = screen
@@ -109,23 +110,38 @@ class CodexComposer:
         else:
             self.input_revision += 1
 
-    def rows(self):
-        frame = self.screen.snapshot()
-        if not frame["valid"]:
-            return None
-        rows = [row.rstrip() for row in frame["rows"]]
+    def frame(self):
+        # Read cursor and display together so a redraw cannot mix two frames.
+        with self.screen.lock:
+            if not self.screen.valid:
+                return None
+            display = self.screen.screen.current
+            raw_rows = display.display
+            cursor_x, cursor_y = display.cursor.x, display.cursor.y
+            columns = self.screen.cols
+        rows = [row.rstrip(" ") for row in raw_rows]
         dividers = [index for index, row in enumerate(rows) if len(row) >= 2 and set(row) == {"─"}]
         if len(dividers) < 2:
             return None
         start, end = dividers[-2:]
-        if SETUP_DIALOG.search("\n".join(rows[end + 1:])):
+        if (not start < cursor_y < end or cursor_x < self.INPUT_COLUMN
+                or SETUP_DIALOG.search("\n".join(rows[end + 1:]))):
             return None
         inner = rows[start + 1:end]
         if not inner or (inner[0] != "›" and not inner[0].startswith("› ")):
             return None
         if any(row and not row.startswith("  ") for row in inner[1:]):
             return None
-        return tuple(row[2:] for row in inner)
+
+        # Terminal padding beyond the cursor is indistinguishable from a space
+        # in the text. Keep only the trailing spaces the cursor advanced over.
+        padded = len(raw_rows[cursor_y]) - len(rows[cursor_y])
+        visible_width = columns - padded
+        cursor_row = cursor_y - start - 1
+        inner[cursor_row] += " " * max(0, cursor_x - visible_width)
+        content = tuple(row[self.INPUT_COLUMN:] for row in inner)
+        empty = cursor_row == 0 and cursor_x == self.INPUT_COLUMN and content in self.EMPTY_ROWS
+        return content, empty
 
 
 def composer_contains_prompt(rows, prompt):
@@ -574,9 +590,11 @@ class Pane:
         while time.monotonic() < deadline:
             with self.lock:
                 check_session()
-                if composer.cursor_answered and composer.rows() in composer.EMPTY_ROWS:
-                    process.write(paste)
-                    break
+                if composer.cursor_answered:
+                    frame = composer.frame()
+                    if frame is not None and frame[1]:
+                        process.write(paste)
+                        break
             time.sleep(CODEX_FRAME_INTERVAL)
         else:
             raise RuntimeError("Codex composer readiness timed out")
@@ -587,13 +605,13 @@ class Pane:
         while time.monotonic() < deadline:
             with self.lock:
                 check_session()
-                rows = composer.rows()
+                frame = composer.frame()
                 now = time.monotonic()
-                if rows != previous:
-                    previous = rows
+                if frame != previous:
+                    previous = frame
                     stable_since = (
-                        now if rows is not None and rows not in composer.EMPTY_ROWS
-                        and composer_contains_prompt(rows, text) else None
+                        now if frame is not None and not frame[1]
+                        and composer_contains_prompt(frame[0], text) else None
                     )
                 if stable_since is not None and now - stable_since >= CODEX_FRAME_STABILITY:
                     if process.write("\r") != 1:

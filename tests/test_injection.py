@@ -1,4 +1,6 @@
+import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from backend.panes import (
@@ -62,14 +64,13 @@ class InjectionTests(unittest.TestCase):
         pane.status = "running"
         pane.process = Mock()
         pane.process.write.side_effect = len
-        screen = Mock()
+        display = SimpleNamespace(display=[], cursor=SimpleNamespace(x=2, y=1))
+        screen = SimpleNamespace(lock=threading.Lock(), valid=True, cols=48, screen=SimpleNamespace(current=display))
         composer = pane._codex_composer = CodexComposer(screen)
 
-        def show(*rows):
-            screen.snapshot.return_value = {
-                "valid": True,
-                "rows": ["─" * 48, *rows, "─" * 48],
-            }
+        def show(*rows, cursor_x=2):
+            display.display = ["─" * screen.cols, *(row.ljust(screen.cols) for row in rows), "─" * screen.cols]
+            display.cursor.x = cursor_x
 
         show("›")
         return pane, composer, show
@@ -107,6 +108,56 @@ class InjectionTests(unittest.TestCase):
             pane.process.write.call_args_list,
             [call("\x1b[1;1R")] * 2 + [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")] * 2,
         )
+
+    def test_cursor_confirms_trailing_spaces_and_literal_hint_before_enter(self):
+        for prompt in ("hello ", "hello\n", "Ask Codex to do anything"):
+            with self.subTest(prompt=prompt):
+                pane, composer, show = self.make_codex_pane()
+                composer.cursor_answered = True
+                show("› Ask Codex to do anything")
+                flattened = prompt.replace("\n", " ")
+                clock = [0]
+
+                def tick(seconds, show=show, text=flattened, pane=pane, clock=clock):
+                    clock[0] += seconds
+                    if clock[0] < .35:
+                        self.assertEqual(pane.process.write.call_count, 1)
+                        return
+                    show("› " + text, cursor_x=2 + len(text))
+
+                with (
+                    patch("backend.panes.time.monotonic", side_effect=lambda clock=clock: clock[0]),
+                    patch("backend.panes.time.sleep", side_effect=tick),
+                ):
+                    pane.inject(prompt)
+                self.assertEqual(
+                    pane.process.write.call_args_list,
+                    [call("\x1b[200~" + flattened + "\x1b[201~"), call("\r")],
+                )
+
+    def test_unchanged_hint_and_missing_trailing_space_never_submit(self):
+        for prompt, frame, cursor_x in (
+            ("Ask Codex to do anything", "› Ask Codex to do anything", 2),
+            ("hello ", "› hello", 7),
+        ):
+            with self.subTest(prompt=prompt):
+                pane, composer, show = self.make_codex_pane()
+                composer.cursor_answered = True
+                show("› Ask Codex to do anything")
+                clock = [0]
+
+                def tick(seconds, show=show, frame=frame, cursor_x=cursor_x, clock=clock):
+                    clock[0] += seconds
+                    show(frame, cursor_x=cursor_x)
+
+                with (
+                    patch("backend.panes.time.monotonic", side_effect=lambda clock=clock: clock[0]),
+                    patch("backend.panes.time.sleep", side_effect=tick),
+                    patch("backend.panes.CODEX_PASTE_TIMEOUT", .5),
+                    self.assertRaisesRegex(RuntimeError, "paste readiness timed out"),
+                ):
+                    pane.inject(prompt)
+                pane.process.write.assert_called_once_with("\x1b[200~" + prompt + "\x1b[201~")
 
     def test_render_accounting_handles_wrapping_and_checks_the_literal_text(self):
         self.assertTrue(composer_contains_prompt(("test", "phrase"), "test phrase"))
