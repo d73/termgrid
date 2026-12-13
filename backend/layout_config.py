@@ -38,7 +38,6 @@ CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 LAYOUT_SELECTORS = {"template_file", "config_file"}
 LAYOUT_FIELDS = LAYOUT_SELECTORS | {
     "profile", "port", "workspaces", "settings", "activeWorkspace", "keep_running_without_browser", "startup_cmd",
-    "dchatroom_rules_file",
 }
 RESERVED_LAYOUT_VARIABLES = {"APP", "name", "job_title"}
 
@@ -841,7 +840,6 @@ class LayoutConfig:
     data_dir: Path
     keep_running_without_browser: bool
     startup_cmd: tuple[str, ...]
-    dchatroom_rules_file: Path | None
     panes: list[PaneDefinition]
     workspaces: list[Workspace]
     settings: dict
@@ -1019,9 +1017,16 @@ def literal_layout_field(trail):
             return False
 
 
+def reject_legacy_rules_file(fields):
+    if (legacy := fields.get("dchatroom_rules_file")) is not None:
+        raise legacy.error("Place rules.txt beside the layout and remove the dchatroom_rules_file field.")
+
+
 def layout_fields(location, retained_variables=()):
+    members = location.members()
+    reject_legacy_rules_file(members)
     fields, declarations = {}, {}
-    for key, item in location.members().items():
+    for key, item in members.items():
         if key in LAYOUT_FIELDS:
             fields[key] = item
         else:
@@ -1090,15 +1095,6 @@ def load_selected_catalog(selector, location, override, root, environ, defaults_
                                 f"selected by {field_name} at {origin.path}:{origin.line}:{origin.column}") from exc
 
 
-def profile_relative_path(location, profile_path):
-    if location is None:
-        return None
-    path = Path(location.text())
-    if path.anchor and not path.is_absolute():
-        raise location.error("expected an absolute path or a path relative to the profile")
-    return profile_path.parent / path
-
-
 def layout_bindings(location, root, environ, defaults, catalog_path, catalog_snapshot, retained_variables):
     fields, variables = layout_fields(location, retained_variables)
     selector_bindings = Bindings(root, environ, variables)
@@ -1112,18 +1108,6 @@ def layout_bindings(location, root, environ, defaults, catalog_path, catalog_sna
         catalog = load_selected_catalog(selector, location, override, root, environ, defaults_document)
     bindings = bind_layout(catalog, selector_bindings)
     return fields, bindings, catalog, selector, override, defaults, defaults_document
-
-
-def lookup_dchatroom_rules_file(path, root):
-    """Resolve just the selected layout's import path without preparing its panes."""
-    path = Path(path).resolve()
-    document = Document(path)
-    location = Field(document, document.root)
-    rules_file = location.members().get("dchatroom_rules_file")
-    if rules_file is not None and "${" in rules_file.text():
-        _, bindings, *_ = layout_bindings(location, root, environment(), None, None, None, ())
-        rules_file = bindings.resolve(rules_file)
-    return profile_relative_path(rules_file, path)
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
@@ -1159,7 +1143,6 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         if not argv:
             raise command.error("startup_cmd must contain an executable")
         startup_cmd = tuple(arg.text(allow_empty=index > 0) for index, arg in enumerate(argv))
-    rules_file = profile_relative_path(fields.get("dchatroom_rules_file"), path)
     if allow_missing_workspaces is None:
         allow_missing_workspaces = bool(startup_cmd)
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
@@ -1198,7 +1181,6 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         data_dir=data_dir,
         keep_running_without_browser=keep_running,
         startup_cmd=startup_cmd,
-        dchatroom_rules_file=rules_file,
         panes=panes,
         workspaces=workspaces,
         settings=settings,

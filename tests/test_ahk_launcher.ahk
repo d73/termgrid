@@ -24,6 +24,7 @@ RunLauncherTests(root, headless) {
     trace := root "\trace.txt"
     argv := root "\argv.txt"
     restartArgs := root "\restart-argv.txt"
+    savedRules := root "\saved-rules.txt"
     FileAppend "
     (
     param([string]$Action, [string]$RulesFile = '')
@@ -31,9 +32,15 @@ RunLauncherTests(root, headless) {
         ($PSBoundParameters.ContainsKey('RulesFile') -and !$RulesFile)) { exit 98 }
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot '..\..\restart-argv.txt'), $RulesFile)
     [IO.File]::AppendAllText((Join-Path $PSScriptRoot '..\..\trace.txt'), 'restart' + [Environment]::NewLine)
-    exit [int]$env:PICKER_TEST_RESTART_EXIT
+    if ([int]$env:PICKER_TEST_RESTART_EXIT) { exit [int]$env:PICKER_TEST_RESTART_EXIT }
+    if ($RulesFile) {
+        $contents = [IO.File]::ReadAllText($RulesFile)
+        if (!$contents.StartsWith('rules for ')) { exit 8 }
+        [IO.File]::WriteAllText((Join-Path $PSScriptRoot '..\..\saved-rules.txt'), $contents)
+    }
+    exit 0
     )", restart
-    rulesName := "rules é & ^ %PATH% !PATH! (one).txt"
+    rulesName := "rules.txt"
     lookup := LookupRulesFile.Bind(A_ScriptDir "\..")
     FileAppend "
     (
@@ -70,7 +77,8 @@ RunLauncherTests(root, headless) {
     adversarial := "z & ^ %PATH% !PATH! (one)"
     for name in ["dChatroom - 4 Leaders", adversarial, "dChatroom"] {
         DirCreate configDir "\" name
-        FileAppend '{"dchatroom_rules_file": "' rulesName '"}', configDir "\" name "\start.jsonc", "UTF-8"
+        FileAppend "{}", configDir "\" name "\start.jsonc", "UTF-8"
+        FileAppend "rules for " name, configDir "\" name "\" rulesName, "UTF-8"
     }
     DirCreate configDir "\Ignored\Nested"
     FileAppend "{}", configDir "\Ignored\Nested\start.jsonc"
@@ -160,6 +168,8 @@ RunLauncherTests(root, headless) {
             "Exact batch arguments for " name)
         expectedRules := index = 1 ? "" : configDir "\" name "\" rulesName
         Check(FileRead(restartArgs, "UTF-8") == expectedRules, "Exact restart argument for " name)
+        if expectedRules != ""
+            Check(FileRead(savedRules, "UTF-8") == "rules for " name, "Selected rules imported for " name)
         Check(errors.Length = 0, "Unexpected failure for " name)
         FileDelete trace
         FileDelete argv
@@ -208,6 +218,49 @@ RunLauncherTests(root, headless) {
         "Failed lookup stopped the launcher")
     Check(errors[6][1] = "TermGrid rules-file lookup failed" && !FileExist(trace) && !FileExist(argv),
         "Failed lookup ran no steps")
+
+    rulesBefore := FileRead(savedRules, "UTF-8")
+    Check(LaunchProfile(launched[1], restart, start, fakeBrowser, expectedFailure, lookup),
+        "Launch without a rules file after importing another profile")
+    Check(FileRead(restartArgs, "UTF-8") == "" && FileRead(savedRules, "UTF-8") == rulesBefore,
+        "Absent rules file preserves the room's current rules")
+    FileDelete trace
+    FileDelete argv
+
+    invalidRules := configDir "\" profile.Name "\" rulesName
+    FileDelete invalidRules
+    FileAppend "invalid rules", invalidRules, "UTF-8"
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Invalid rules failed")
+    Check(errors[7][1] = "dChatroom restart failed (exit code 8)" && NormalizedFile(trace) = "restart`n"
+        && !FileExist(argv) && FileRead(savedRules, "UTF-8") == rulesBefore,
+        "Invalid rules stopped panes and preserved the room's current rules")
+    FileDelete trace
+    FileDelete invalidRules
+
+    DirCreate invalidRules
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Rules directory failed")
+    Check(errors[8][1] = "TermGrid rules-file lookup failed" && !FileExist(trace) && !FileExist(argv),
+        "Directory stopped the launcher before restart")
+    DirDelete invalidRules
+
+    FileDelete profile.Path
+    FileAppend '{"dchatroom_rules_file": "old.txt"}', profile.Path, "UTF-8"
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Legacy field failed")
+    Check(errors[9][1] = "TermGrid rules-file lookup failed" && InStr(errors[9][2], "Place rules.txt beside the layout")
+        && !FileExist(trace) && !FileExist(argv), "Legacy field stopped the launcher before restart")
+    FileDelete profile.Path
+    FileAppend "{}", profile.Path, "UTF-8"
+    FileAppend "rules for lock check", invalidRules, "UTF-8"
+    lock := DllCall("Kernel32\CreateFileW", "Str", invalidRules, "UInt", 0x80000000,
+        "UInt", 0, "Ptr", 0, "UInt", 3, "UInt", 0, "Ptr", 0, "Ptr")
+    Check(lock != -1, "Lock rules file for the read-access check")
+    try {
+        Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Inaccessible rules failed")
+        Check(errors[10][1] = "TermGrid rules-file lookup failed" && !FileExist(trace) && !FileExist(argv),
+            "Read-access error stopped the launcher before restart")
+    } finally {
+        DllCall("Kernel32\CloseHandle", "Ptr", lock)
+    }
 
     if headless
         return
