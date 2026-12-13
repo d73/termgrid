@@ -1,9 +1,10 @@
+import json
 import unittest
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import Request, urlopen
 from unittest.mock import MagicMock, patch
 
 from backend import launcher
@@ -22,12 +23,11 @@ class LauncherTests(unittest.TestCase):
                   patch.object(launcher.Profile, 'find', side_effect=lambda: events.append('preflight')),
                   patch.object(launcher, 'StartupWindow', return_value=splash),
                   patch.object(launcher, 'open_app', side_effect=lambda *args: events.append('window')),
-                  patch.object(launcher, 'start', side_effect=lambda *args: (
+                  patch.object(launcher, 'start', side_effect=lambda *args, **kwargs: (
                       events.append('server') or SimpleNamespace(port=8791)))):
                 self.assertEqual(launcher.main(layout), 0)
         self.assertEqual(events, ['preflight', 'window', 'server'])
-        self.assertEqual(splash.state, 'ready')
-        self.assertEqual('http://127.0.0.1:8791/', splash.target)
+        splash.ready.assert_called_once_with(8791)
         splash.close.assert_called_once()
 
     def test_does_not_open_browser_on_instance_conflict(self):
@@ -43,36 +43,51 @@ class LauncherTests(unittest.TestCase):
         open_app.assert_not_called()
         report.assert_called_once_with("TermGrid launch failed:\n\tprofile collision")
 
-    def test_startup_window_only_redirects_after_ready_and_displays_failures(self):
-        class NoRedirect(HTTPRedirectHandler):
-            def redirect_request(self, *args, **kwargs):
-                return None
-        opener = build_opener(NoRedirect())
-        window = launcher.StartupWindow()
-        window.target = 'http://127.0.0.1:8791/'
+    def test_startup_window_rejects_foreign_events_and_only_exposes_sanitized_state(self):
+        notify = MagicMock()
+        window = launcher.StartupWindow('fixture', notify_picker=notify, sync_expected=True)
         try:
-            send_header = launcher.BaseHTTPRequestHandler.send_header
+            with urlopen(window.url) as response:
+                self.assertIn(b'Starting TermGrid', response.read())
+            self.assertFalse(window.delivered.is_set())
+            notify.assert_not_called()
+            with self.assertRaises(HTTPError) as error:
+                urlopen(window.url + 'snapshot', data=b'evil')
+            self.assertIn(error.exception.code, (405, 501))
+            with self.assertRaises(HTTPError) as error:
+                urlopen(Request(window.url + 'snapshot', headers={'Host': 'foreign'}))
+            self.assertEqual(error.exception.code, 403)
+            with self.assertRaises(HTTPError) as error:
+                urlopen(window.url.replace(window.attempt, 'other') + 'snapshot')
+            self.assertEqual(error.exception.code, 404)
+            self.assertFalse(window.report('foreign', 'sync', 'passed'))
+            self.assertFalse(window.report(window.attempt, 'sync', 'raw private detail'))
+            self.assertFalse(window.report(window.attempt, 'service', 'started'))
+            self.assertTrue(window.report(window.attempt, 'sync', 'started'))
+            self.assertTrue(window.report(window.attempt, 'sync', 'timeout'))
+            window.failed()
+            with urlopen(window.url + 'snapshot') as response:
+                body = json.load(response)
+                self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            self.assertEqual(body['profile'], 'fixture')
+            self.assertEqual(body['state'], 'failed')
+            self.assertIsNone(body['target'])
+            self.assertEqual([(entry['stage'], entry['outcome']) for entry in body['events']],
+                             [('rules', 'passed'), ('chatroom', 'passed'), ('sync', 'started'), ('sync', 'timeout')])
+            self.assertEqual([entry['sequence'] for entry in body['events']], [1, 2, 3, 4])
+            self.assertTrue(window.delivered.wait(1))
+            notify.assert_called_once()
+        finally:
+            window.close()
 
-            def mark_ready_while_sending(handler, name, value):
-                if name == 'Content-Length':
-                    window.state = 'ready'
-                return send_header(handler, name, value)
-
-            with patch.object(launcher.BaseHTTPRequestHandler, 'send_header', mark_ready_while_sending):
-                with opener.open(window.url) as response:
-                    body = response.read()
-            self.assertIn(b'Starting TermGrid', body)
-            self.assertIn(b'http-equiv="refresh"', body)
-            self.assertFalse(window.delivered.wait(0.1))
-            window.state = 'failed'
-            window.error = '<failure>'
-            with opener.open(window.url) as response:
-                self.assertIn(b'&lt;failure&gt;', response.read())
-            window.state = 'ready'
-            with self.assertRaises(HTTPError) as result:
-                opener.open(window.url)
-            self.assertEqual(result.exception.code, 302)
-            self.assertEqual(result.exception.headers['Location'], 'http://127.0.0.1:8791/')
+    def test_warm_reuse_reveals_grid_without_replaying_sync(self):
+        window = launcher.StartupWindow('fixture', sync_expected=True)
+        try:
+            window.ready(8791)
+            with urlopen(window.url + 'snapshot') as response:
+                body = json.load(response)
+            self.assertEqual(body['events'], [])
+            self.assertEqual(body['target'], 'http://127.0.0.1:8791/')
         finally:
             window.close()
 

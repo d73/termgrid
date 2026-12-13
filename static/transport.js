@@ -91,7 +91,7 @@ export class ServerTransport {
     });
   }
 
-  #connectSocket(path, ticketBody, connectionError, { onOpen, onClose, onMessage } = {}) {
+  #connectSocket(path, ticketBody, connectionError, { onOpen, onClose, onMessage, onUnavailable } = {}) {
     let socket;
     let timer;
     let closed = false;
@@ -101,8 +101,10 @@ export class ServerTransport {
     const retry = () => {
       if (closed || !reconnect) return;
       failures += 1;
-      if (failures >= 5) this.onError(connectionError);
-      else timer = setTimeout(connect, 1000);
+      if (failures >= 5) {
+        onUnavailable?.();
+        this.onError(connectionError);
+      } else timer = setTimeout(connect, 1000);
     };
     const connect = async () => {
       try {
@@ -139,11 +141,12 @@ export class ServerTransport {
     return { close };
   }
 
-  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}, onStarted = () => {}, onQuotaPause = () => {}) {
+  connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}, onStarted = () => {},
+    onQuotaPause = () => {}, onUnavailable) {
     return this.#connectSocket(
       '/ws/term/' + encodeURIComponent(id), { paneId: id },
       'Terminal connection was lost. Restart termgrid, then reload. (E_TERMINAL_CONNECTION)',
-      { onOpen, onClose: () => onOwnership(false), onMessage: (event, setReconnect) => {
+      { onOpen, onUnavailable, onClose: () => onOwnership(false), onMessage: (event, setReconnect) => {
         if (typeof event.data !== 'string') onData(new Uint8Array(event.data));
         else {
           try {

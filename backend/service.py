@@ -51,6 +51,7 @@ from backend.paths import (
 )
 from backend.ports import claim_port
 from backend.service_readiness import ServiceUnavailable, wait_for_service
+from backend import startup_hook
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
 
@@ -852,6 +853,9 @@ def main():
 
     import uvicorn
 
+    from backend.control import ServiceStartupEvents
+
+    startup_events = ServiceStartupEvents()
     reject_recursive_launch()
     migrate_logs(ROOT)
     selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT, allow_missing_workspaces=None)
@@ -883,13 +887,24 @@ def main():
             log_path = runtime_log_path(ROOT, "termgrid.log", profile.name)
             stream = open_runtime_log(log_path, encoding="utf-8", buffering=1)
             sys.stdout = sys.stderr = stream
-        if selected.config.startup_cmd:
-            selected.check_disk()
-            run_startup_hook(selected.config, ROOT)
-            # The hook may provision workspace folders. Check the same layout again before spawning.
-            verified = LayoutRuntime(selected.path, ROOT)
-            selected.check_disk()
-            selected = verified
+        try:
+            if selected.config.startup_cmd:
+                startup_events.report('sync', 'started')
+                try:
+                    selected.check_disk()
+                    run_startup_hook(selected.config, ROOT)
+                    # The hook may provision workspace folders. Check the same layout again before spawning.
+                    verified = LayoutRuntime(selected.path, ROOT)
+                    selected.check_disk()
+                    selected = verified
+                except Exception as exc:
+                    prefix = f'startup_cmd timed out after {startup_hook.HOOK_TIMEOUT:g} seconds ('
+                    startup_events.report('sync', 'timeout' if str(exc).startswith(prefix) else 'failed')
+                    raise
+                startup_events.report('sync', 'passed')
+            startup_events.report('service', 'started')
+        finally:
+            startup_events.close()
         for stale in control_files(data):
             stale.unlink(missing_ok=True)
         with claim_port(

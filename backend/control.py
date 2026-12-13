@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 import time
+from queue import Full, Queue
+from threading import Thread
 from pathlib import Path
 
 from backend.error_report import format_error
@@ -57,7 +59,134 @@ def operation_lock(profile):
             time.sleep(0.1)
 
 
-def start_instance(profile, *, preferred=None):
+STARTUP_EVENTS = frozenset((b'sync:started', b'sync:passed', b'sync:failed', b'sync:timeout', b'service:started'))
+SYNC_RECORD_LIMIT = 32
+
+
+def read_startup_events(stream, report):
+    """Read bounded frames from this launch's private pipe, never from the logs."""
+    terminal = False
+    with stream:
+        while record := stream.readline(SYNC_RECORD_LIMIT + 1):
+            if not record.endswith(b'\n'):
+                while fragment := stream.readline(SYNC_RECORD_LIMIT + 1):
+                    if fragment.endswith(b'\n'):
+                        break
+                continue
+            event = record[:-1]
+            if len(record) <= SYNC_RECORD_LIMIT and event in STARTUP_EVENTS:
+                phase, outcome = event.decode('ascii').split(':')
+                report(phase, outcome)
+                terminal |= event in (b'sync:failed', b'sync:timeout', b'service:started')
+    if not terminal:
+        report('status', 'unavailable')
+
+
+def open_progress_input():
+    """Detach the private write-only stdin slot before starting any other child."""
+    if os.name != 'nt':
+        return None
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    try:
+        fd = 0
+        handle = msvcrt.get_osfhandle(fd)
+        if handle in (-1, -2):
+            return None
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.GetFileType.argtypes = (wintypes.HANDLE,)
+        kernel.PeekNamedPipe.argtypes = (wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                                         wintypes.LPVOID, wintypes.LPVOID, wintypes.LPVOID)
+        if kernel.GetFileType(handle) != 3:  # FILE_TYPE_PIPE
+            return None
+        if kernel.PeekNamedPipe(handle, None, 0, None, None, None) or ctypes.get_last_error() != 5:
+            return None  # Readable stdin is an ordinary caller, not the progress channel.
+        os.set_handle_inheritable(handle, False)
+        writer = os.dup(fd)
+        try:
+            os.set_handle_inheritable(msvcrt.get_osfhandle(writer), False)
+            with open(os.devnull, 'rb') as null:
+                os.dup2(null.fileno(), fd, inheritable=False)
+            kernel.SetStdHandle.argtypes = (wintypes.DWORD, wintypes.HANDLE)
+            if not kernel.SetStdHandle(-10, msvcrt.get_osfhandle(fd)):
+                raise ctypes.WinError(ctypes.get_last_error())
+        except BaseException:
+            os.close(writer)
+            raise
+    except OSError:
+        return None
+    return writer
+
+
+class ServiceStartupEvents:
+    def __init__(self):
+        writer = open_progress_input()
+        self.queue = None
+        if writer is not None:
+            self.queue = Queue(maxsize=4)
+            try:
+                Thread(target=self._write, args=(writer,), daemon=True).start()
+            except RuntimeError:
+                os.close(writer)
+                self.queue = None
+
+    def _write(self, writer):
+        try:
+            while record := self.queue.get():
+                os.write(writer, record)
+        except OSError:
+            pass  # Progress reporting must never determine whether startup succeeds.
+        finally:
+            os.close(writer)
+
+    def _post(self, record):
+        if self.queue is not None:
+            try:
+                self.queue.put_nowait(record)
+            except Full:
+                pass
+
+    def report(self, phase, outcome):
+        record = f'{phase}:{outcome}'.encode('ascii')
+        if record in STARTUP_EVENTS:
+            self._post(record + b'\n')
+
+    def close(self):
+        self._post(None)
+
+
+def spawn_service(pythonw, env, log, on_startup_event):
+    def spawn(stdin, startupinfo=None):
+        return subprocess.Popen(
+            [str(pythonw)] if getattr(sys, 'frozen', False) else [str(pythonw), '-m', 'backend.service'],
+            cwd=app_root(), env=env, stdin=stdin, stdout=log, stderr=log, close_fds=True,
+            startupinfo=startupinfo,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
+        )
+
+    if on_startup_event is None:
+        return spawn(subprocess.DEVNULL)
+    try:
+        reader, writer = os.pipe()
+    except OSError:
+        on_startup_event('status', 'unavailable')
+        return spawn(subprocess.DEVNULL)
+    with os.fdopen(writer, 'wb') as stdin:
+        stream = os.fdopen(reader, 'rb')
+        try:
+            Thread(target=read_startup_events, args=(stream, on_startup_event), daemon=True).start()
+        except RuntimeError:
+            stream.close()
+            on_startup_event('status', 'unavailable')
+            return spawn(subprocess.DEVNULL)
+        # Popen builds the explicit Windows handle list from these three standard
+        # handles. The two output handles continue to point to the private log.
+        startup = subprocess.STARTUPINFO(lpAttributeList={'handle_list': []})
+        return spawn(stdin, startup)
+
+
+def start_instance(profile, *, preferred=None, on_startup_event=None):
     current = profile.find()
     if current is not None:
         print(f"{APP_NAME} is already running on port {current.port}.")
@@ -83,16 +212,7 @@ def start_instance(profile, *, preferred=None):
         env.pop("TERMGRID_RESTART_PORT", None)
         if preferred is not None:
             env["TERMGRID_RESTART_PORT"] = str(preferred)
-        child = subprocess.Popen(
-            [str(pythonw)] if getattr(sys, "frozen", False) else [str(pythonw), "-m", "backend.service"],
-            cwd=app_root(),
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=log,
-            close_fds=True,
-            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
-        )
+        child = spawn_service(pythonw, env, log, on_startup_event)
     deadline = time.monotonic() + profile.startup_timeout
     try:
         while time.monotonic() < deadline:
@@ -118,10 +238,12 @@ def start_instance(profile, *, preferred=None):
         raise startup_failure(reason, log_path, log_offset) from None
 
 
-def start(profile):
+def start(profile, *, on_startup_event=None):
     lock = operation_lock(profile)
     try:
-        return start_instance(profile)
+        if on_startup_event is None:
+            return start_instance(profile)
+        return start_instance(profile, on_startup_event=on_startup_event)
     finally:
         lock.close()
 

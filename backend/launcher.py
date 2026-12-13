@@ -1,7 +1,9 @@
 """Start the local server and open an isolated standalone browser window."""
 
 import os
-import html
+import ctypes
+import json
+import re
 import secrets
 import subprocess
 import sys
@@ -14,7 +16,7 @@ from backend.control import start
 from backend.instance import Profile
 from backend.instance_lock import InstanceLock
 from backend.path_migration import migrate_logs, open_runtime_log
-from backend.paths import app_root, runtime_log_path
+from backend.paths import app_root, runtime_log_path, static_root
 
 
 def chrome_path():
@@ -47,41 +49,126 @@ def open_app(url, profile):
     )
 
 
+PICKER_CONTEXT = "TERMGRID_PICKER_WINDOW"
+PICKER_MESSAGE = "TermGrid.Startup.SplashDisplayed.v1"
+PICKER_TITLE = "Launch TermGrid + dChatroom"
+STARTUP_STEPS = {
+    'rules': frozenset(('passed',)),
+    'chatroom': frozenset(('passed',)),
+    'sync': frozenset(('started', 'passed', 'failed', 'timeout')),
+    'service': frozenset(('started', 'passed')),
+    'status': frozenset(('unavailable',)),
+}
+
+
+def picker_notifier(context):
+    """A display hint only: nothing waits for, or trusts, the window message."""
+    from ctypes import wintypes
+
+    match = re.fullmatch(r"([1-9][0-9]{0,9}):([1-9][0-9]{0,19})", context or '')
+    if match is None:
+        return None
+    pid, hwnd = map(int, match.groups())
+    if pid > 0xffffffff or hwnd >= 1 << (8 * ctypes.sizeof(wintypes.HWND)):
+        return None
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    user.GetClassNameW.argtypes = user.GetWindowTextW.argtypes
+    user.RegisterWindowMessageW.argtypes = (wintypes.LPCWSTR,)
+    user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                 ctypes.POINTER(wintypes.DWORD))
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    def current_picker():
+        owner = wintypes.DWORD()
+        title = ctypes.create_unicode_buffer(96)
+        window_class = ctypes.create_unicode_buffer(96)
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value != pid or not user.GetWindowTextW(hwnd, title, len(title)) or title.value != PICKER_TITLE:
+            return False
+        return user.GetClassNameW(hwnd, window_class, len(window_class)) and window_class.value == "AutoHotkeyGUI"
+
+    if not current_picker():
+        return None
+    process = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return None
+    try:
+        image = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(image))
+        if not kernel.QueryFullProcessImageNameW(process, 0, image, ctypes.byref(size)):
+            return None
+        if not re.fullmatch(r"autohotkey(?:ux|a32|u32|u64|32|64)?\.exe", Path(image.value).name, re.I):
+            return None
+    finally:
+        kernel.CloseHandle(process)
+
+    def notify():
+        message = user.RegisterWindowMessageW(PICKER_MESSAGE)
+        if message and current_picker():
+            user.PostMessageW(hwnd, message, 0, 0)
+
+    return notify
+
+
 class StartupWindow:
-    """Temporary loopback page; redirect only after the managed server is verified."""
-    def __init__(self, target=None):
-        self.target = target
-        self.path = '/' + secrets.token_urlsafe(24)
+    """Read-only loopback splash for one launch, followed by same-window navigation."""
+
+    def __init__(self, profile='default', *, notify_picker=None, sync_expected=False):
+        self.attempt = secrets.token_urlsafe(24)
+        self.path = '/' + self.attempt + '/'
+        self.profile = profile
         self.state = 'starting'
-        self.error = ''
+        self.target = None
+        self.sync_expected = sync_expected
+        self.events = []
+        self.stages = {}
+        self.lock = threading.Lock()
+        self.displayed = False
         self.delivered = threading.Event()
+        self.notify_picker = notify_picker
+        if notify_picker is not None:
+            self._append('rules', 'passed')
+            self._append('chatroom', 'passed')
+        assets = {}
+        root = static_root(app_root(), os.environ)
+        for name, kind in (('', 'text/html'), ('startup.js', 'text/javascript'), ('startup.css', 'text/css')):
+            assets[name] = (kind + '; charset=utf-8', (root / (name or 'startup.html')).read_bytes())
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.path != owner.path:
-                    self.send_error(404)
+                if self.headers.get('Host') != f'127.0.0.1:{owner.server.server_port}':
+                    self.send_error(403)
                     return
-                state = owner.state
-                if state == 'ready':
-                    self.send_response(302)
-                    self.send_header('Location', owner.target)
-                    self.send_header('Cache-Control', 'no-store')
-                    self.end_headers()
+                resource = self.path.removeprefix(owner.path) if self.path.startswith(owner.path) else None
+                if resource == 'snapshot':
+                    snapshot = owner.snapshot()
+                    self.respond('application/json', json.dumps(snapshot).encode('utf-8'))
+                    owner.display()
+                    if snapshot['state'] != 'starting':
+                        owner.delivered.set()
+                elif resource in assets:
+                    self.respond(*assets[resource])
                 else:
-                    message = 'Starting TermGrid...' if state == 'starting' else html.escape(owner.error)
-                    refresh = '<meta http-equiv="refresh" content="0.5">' if state == 'starting' else ''
-                    body = (f'<!doctype html><meta charset="utf-8">{refresh}'
-                            f'<title>TermGrid</title><body style="background:#111622;color:#e2e8f0;'
-                            f'font:16px sans-serif;padding:2rem;white-space:pre-wrap;overflow-wrap:anywhere">{message}</body>').encode('utf-8')
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'text/html; charset=utf-8')
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('Content-Length', str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
-                if state != 'starting':
-                    owner.delivered.set()
+                    self.send_error(404)
+
+            def respond(self, kind, body):
+                self.send_response(200)
+                self.send_header('Content-Type', kind)
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Content-Security-Policy',
+                                 "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+                self.send_header('Referrer-Policy', 'no-referrer')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
             def log_message(self, format, *args):
                 pass
@@ -93,6 +180,50 @@ class StartupWindow:
     @property
     def url(self):
         return f'http://127.0.0.1:{self.server.server_port}{self.path}'
+
+    def _append(self, stage, outcome):
+        event = {'stage': stage, 'outcome': outcome, 'sequence': len(self.events) + 1}
+        self.events.append(event)
+        self.stages[stage] = outcome
+
+    def report(self, attempt, stage, outcome):
+        with self.lock:
+            if (self.state != 'starting' or attempt != self.attempt
+                    or stage not in ('sync', 'service', 'status') or outcome not in STARTUP_STEPS[stage]):
+                return False
+            previous = self.stages.get(stage)
+            if (previous, outcome) not in ((None, 'started'), (None, 'unavailable'), ('started', 'passed'),
+                                          ('started', 'failed'), ('started', 'timeout')):
+                return False
+            if stage == 'service' and self.sync_expected and self.stages.get('sync') != 'passed':
+                return False
+            self._append(stage, outcome)
+            return True
+
+    def ready(self, port):
+        with self.lock:
+            if self.stages.get('service') == 'started':
+                self._append('service', 'passed')
+            self.target = f'http://127.0.0.1:{port}/'
+            self.state = 'ready'
+
+    def failed(self):
+        with self.lock:
+            self.state = 'failed'
+
+    def snapshot(self):
+        with self.lock:
+            return {'profile': self.profile, 'state': self.state, 'events': self.events[:],
+                    'target': self.target, 'syncStatusUnavailable': self.sync_expected
+                    and self.state == 'failed' and self.stages.get('sync') not in ('failed', 'timeout', 'passed')}
+
+    def display(self):
+        with self.lock:
+            if self.displayed:
+                return
+            self.displayed = True
+        if self.notify_picker is not None:
+            self.notify_picker()
 
     def close(self):
         self.server.shutdown()
@@ -107,6 +238,7 @@ def main(layout):
     lock = None
     splash = None
     window_opened = False
+    picker = picker_notifier(os.environ.pop(PICKER_CONTEXT, None))
     try:
         profile = Profile.for_launch(app_root(), layout)
         data = profile.data
@@ -121,18 +253,17 @@ def main(layout):
             sys.stdout = stream
         if sys.stderr is None:
             sys.stderr = stream
-        splash = StartupWindow()
+        splash = StartupWindow(profile.name, notify_picker=picker, sync_expected=bool(layout.startup_cmd))
         open_app(splash.url, data / "browser-profile")
         window_opened = True
+        attempt = splash.attempt
         try:
-            instance = start(profile)
-        except Exception as exc:
-            splash.error = format_error("TermGrid launch failed:", exc)
-            splash.state = 'failed'
+            instance = start(profile, on_startup_event=lambda stage, outcome: splash.report(attempt, stage, outcome))
+        except Exception:
+            splash.failed()
             splash.delivered.wait(5)
             raise
-        splash.target = f"http://127.0.0.1:{instance.port}/"
-        splash.state = 'ready'
+        splash.ready(instance.port)
         splash.delivered.wait(10)
         return 0
     except Exception as exc:

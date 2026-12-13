@@ -65,6 +65,45 @@ RunLauncherTests(root, headless) {
     newPicker := () => ShowConfigPicker(configDir, url,
         (profile) => launched.Push(profile), () => cancelled.Push(true))
 
+    confirmed := []
+    wasDetectingHidden := A_DetectHiddenWindows
+    DetectHiddenWindows true
+    pendingPicker := ShowConfigPicker(configDir, url, CheckImmediateFeedback,
+        () => ExitApp(1), true, "Hide")
+    ClickButton(pendingPicker["Launch"])
+    Await(() => confirmed.Length = 1, "Launch feedback before background work")
+    Check(WinGetClass(pendingPicker.Hwnd) = "AutoHotkeyGUI", "Picker window class for display handoff")
+    displayed := []
+    message := DllCall("RegisterWindowMessageW", "Str", "TermGrid.Startup.SplashDisplayed.v1", "UInt")
+    receiver := (wParam, lParam, messageId, hwnd) =>
+        (hwnd = pendingPicker.Hwnd && wParam = 0 && lParam = 0) ? displayed.Push(true) : 0
+    OnMessage message, receiver
+    try {
+        python := RulesLookupPython(A_ScriptDir "\\..")
+        notify := "import sys; from backend.launcher import picker_notifier; notify=picker_notifier(sys.argv[1]); notify() if notify else sys.exit(1)"
+        context := DllCall("GetCurrentProcessId", "UInt") ":" pendingPicker.Hwnd
+        command := python " -B -c " QuoteFileArg(notify)
+        Check(RunWait(command " " QuoteFileArg("1:" pendingPicker.Hwnd), A_ScriptDir "\\..", "Hide") = 1,
+            "Display hint rejects a foreign process ID")
+        Check(displayed.Length = 0, "The foreign process did not signal the picker")
+        Check(RunWait(command " " QuoteFileArg(context), A_ScriptDir "\\..", "Hide") = 0,
+            "The real picker may receive the display hint")
+        Await(() => displayed.Length = 1, "One-way display message reached the hidden picker")
+    } finally {
+        OnMessage message, receiver, 0
+        pendingPicker.Destroy()
+        DetectHiddenWindows wasDetectingHidden
+    }
+
+    CheckImmediateFeedback(profile, surface, setStatus) {
+        Check(!surface["Profiles"].Visible && !surface["Launch"].Enabled, "Picker disables extra launches")
+        Check(InStr(surface["StartupStatus"].Text, "Starting TermGrid") &&
+            InStr(surface["StartupStatus"].Text, "Profile: " profile.Name), "Selected profile shown immediately")
+        setStatus("Looking up rules…")
+        Check(InStr(surface["StartupStatus"].Text, "Looking up rules…"), "Picker status updates live")
+        confirmed.Push(profile)
+    }
+
     Check(FindProfiles(configDir).Length = 1, "Default-only discovery")
     if !headless {
         picker := newPicker()
@@ -162,7 +201,13 @@ RunLauncherTests(root, headless) {
         profile := launched[index]
         expectedPath := configDir "\" (index = 1 ? "default.jsonc" : name "\start.jsonc")
         Check(profile.Name = name && profile.Path = expectedPath, "Selected absolute path for " name)
-        Check(LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Launch sequence for " name)
+        stages := []
+        Check(LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup,
+            (text) => stages.Push(text), "100:200"), "Launch sequence for " name)
+        Check(stages.Length = 5 && stages[1] = "Looking up rules…" && stages[2] = "Rules ready"
+            && stages[3] = "Restarting dChatroom…" && stages[4] = "dChatroom ready"
+            && stages[5] = "Opening TermGrid…", "Sanitized progress order")
+        Check(EnvGet("TERMGRID_PICKER_WINDOW") = "", "Picker handoff is removed from the parent")
         Check(NormalizedFile(trace) = "restart`ntermgrid`nbrowser`n", "Successful step order for " name)
         Check(NormalizedFile(argv) = "PICKER_TEST_ARG1=--config`nPICKER_TEST_ARG2=" expectedPath "`n",
             "Exact batch arguments for " name)
