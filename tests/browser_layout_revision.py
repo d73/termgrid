@@ -10,6 +10,10 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -139,7 +143,7 @@ def check_layout_writes(browser, url):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server:
+    with BrowserTestServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server:
         with ThreadPoolExecutor(max_workers=1) as executor:
             executor.submit(server.serve_forever)
             try:
