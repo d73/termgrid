@@ -69,6 +69,7 @@ def pane_states(page):
     expect(planner).to_have_text('Started Planner — attaching terminal…')
     expect(writer).to_have_text('Writer could not start.')
     capture(page, 'job252-pane-attaching')
+    page.wait_for_function("window.fixturePlannerReplayReady === true")
     page.evaluate("window.dispatchEvent(new CustomEvent('termgrid-mock-replay', {detail: {owner: true, end: true}}))")
     expect(planner).to_be_hidden()
     expect(writer).to_have_text('Writer could not start.')
@@ -106,6 +107,13 @@ def main():
 
             def fake_startup(route):
                 source = (ROOT / 'static' / 'mock.js').read_text(encoding='utf-8')
+                listener = "window.addEventListener('termgrid-mock-replay', replayListener);"
+                delay = "}, 50);"
+                assert source.count(listener) == source.count(delay) == 1
+                # Only Planner uses manual replay. Delay its connection to exercise the race
+                # between rendering the attaching status and installing the replay listener.
+                source = source.replace(listener, listener + " window.fixturePlannerReplayReady = true;")
+                source = source.replace(delay, "}, replayMode === 'manual' ? 600 : 50);")
                 source += """
 const original = MockTransport.prototype.bootstrap;
 MockTransport.prototype.bootstrap = async function() {
