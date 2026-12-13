@@ -96,6 +96,9 @@ Select a layout JSONC file with `--config`. Allowed top-level fields (anything e
 | `template_file` | string | `config/default.template.jsonc` is the catalog | Path (relative to this layout) of the template catalog. |
 | `keep_running_without_browser` | boolean | `false` | Keep the server running after the last browser tab closes. |
 | `startup_cmd` | nonempty array of strings | omitted | Run an executable once before a new profile instance starts its panes. |
+| `dchatroom_rules_file` | nonempty path string | omitted | Source for the active dChatroom rules to import on start. |
+| `dchatroom_install_dir` | nonempty path string | omitted | dChatroom installation containing the importer and its Python environment. Required for rules import. |
+| `dchatroom_data_dir` | nonempty path string | omitted | Data directory of the target dChatroom room. Required for rules import. |
 | `workspaces` | array | **required** | At least one [workspace](#4a-workspace-object). |
 | `activeWorkspace` | string | first workspace's ID | **ID** (not name) of the workspace shown first. The browser editor writes this for you. |
 | `settings` | object | `{}` | Overrides of `config/default.template.jsonc` settings. See [4c](#4c-settings). `version`, `workspaces` and `activeWorkspaceId` are reserved and rejected. |
@@ -137,6 +140,23 @@ command. With a hook configured, validation allows missing managed pane workspac
 directories so the command can provision them. Startup checks those directories again
 before opening the service. Keep the command and its arguments in a trusted local
 profile and keep secrets out of its arguments and environment.
+
+### dChatroom rules on startup
+
+Set all three paths to enable import. Relative paths resolve from the selected
+profile file's directory. The target dChatroom installation must support startup
+rules import, the room must be running, and the operator must provision that
+room's import authorization in dChatroom.
+
+On each fresh TermGrid start or restart, TermGrid sends the rules file to the
+target room before starting any panes. dChatroom validates the whole file and
+replaces the active list in file order. Starts that reuse a running TermGrid
+instance skip the import. Removing the rules-file field disables future imports
+and preserves the source file and the room's last saved list.
+
+A missing or invalid file, unavailable target, or rejected import prevents pane
+startup. A timeout leaves the import outcome unknown. Retrying with identical
+contents preserves the rules epoch if the earlier import succeeded.
 
 ### 4a. Workspace object
 
