@@ -38,7 +38,7 @@ from backend.paths import (
 )
 from backend.ports import claim_port
 from backend.service_readiness import ServiceUnavailable, wait_for_service
-from backend.startup_hook import reject_recursive_launch, run_startup_hook
+from backend.startup_hook import import_dchatroom_rules, reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
 from backend.tickets import Tickets
 
@@ -887,6 +887,9 @@ def main():
             profile.name, selected.path, fixed=selected.config.port,
             minimum=defaults["min_port"], maximum=defaults["max_port"], preferred=preferred,
         ) as endpoint:
+            if selected.config.dchatroom_rules_file is not None:
+                selected.check_disk()
+                import_dchatroom_rules(selected.config, ROOT)
             PORT = endpoint.getsockname()[1]
             # Windows Proactor can fail to detach a reset socket. Keep the bounded Selector shutdown.
             server = uvicorn.Server(uvicorn.Config(

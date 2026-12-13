@@ -37,6 +37,7 @@ CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 LAYOUT_SELECTORS = {"template_file", "config_file"}
 LAYOUT_FIELDS = LAYOUT_SELECTORS | {
     "profile", "port", "workspaces", "settings", "activeWorkspace", "keep_running_without_browser", "startup_cmd",
+    "dchatroom_rules_file", "dchatroom_install_dir", "dchatroom_data_dir",
 }
 RESERVED_LAYOUT_VARIABLES = {"APP", "name", "job_title"}
 
@@ -741,6 +742,9 @@ class LayoutConfig:
     data_dir: Path
     keep_running_without_browser: bool
     startup_cmd: tuple[str, ...]
+    dchatroom_rules_file: Path | None
+    dchatroom_install_dir: Path | None
+    dchatroom_data_dir: Path | None
     panes: list
     workspaces: list
     settings: dict
@@ -988,6 +992,16 @@ def load_selected_catalog(selector, location, override, root, environ, defaults_
                                 f"selected by {field_name} at {origin.path}:{origin.line}:{origin.column}") from exc
 
 
+def profile_relative_path(fields, key, profile_path):
+    if key not in fields:
+        return None
+    location = fields[key]
+    path = Path(location.text())
+    if path.anchor and not path.is_absolute():
+        raise location.error("expected an absolute path or a path relative to the profile")
+    return profile_path.parent / path
+
+
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
                 prepare_workspaces=False, allow_missing_workspaces=None, catalog_snapshot=None, retained_variables=()):
     """Read and validate a layout and any catalog selected relative to it."""
@@ -1031,6 +1045,11 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         if not argv:
             raise command.error("startup_cmd must contain an executable")
         startup_cmd = tuple(arg.text(allow_empty=index > 0) for index, arg in enumerate(argv))
+    rules_file = profile_relative_path(fields, "dchatroom_rules_file", path)
+    install_dir = profile_relative_path(fields, "dchatroom_install_dir", path)
+    room_data_dir = profile_relative_path(fields, "dchatroom_data_dir", path)
+    if rules_file is not None and (install_dir is None or room_data_dir is None):
+        raise fields["dchatroom_rules_file"].error("requires dchatroom_install_dir and dchatroom_data_dir")
     if allow_missing_workspaces is None:
         allow_missing_workspaces = bool(startup_cmd)
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
@@ -1060,5 +1079,6 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
             for path in paths:
                 check_workspace_directory(path, cwd_location, create=True)
     return LayoutConfig(path, document.source, document.root.value, profile, port, data_dir, keep_running,
-                        startup_cmd, panes, workspaces, settings, default_settings, catalog, document, defaults, defaults_document,
+                        startup_cmd, rules_file, install_dir, room_data_dir, panes, workspaces, settings,
+                        default_settings, catalog, document, defaults, defaults_document,
                         override, selector.text() if selector is not None else None, pane_sources, instruction_sources)
