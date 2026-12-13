@@ -10,6 +10,10 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -111,10 +115,13 @@ def check_layout_writes(browser, url):
     assert settings["workspaces"][0]["name"] == "Saved after rejection"
 
     stale.get_by_role("button", name="Add pane", exact=True).click()
-    assert stale.locator(".pane-picker > *").evaluate_all("items => items.map(item => item.className)") == [
-        "shell-picker", "agent-picker", "agent-card",
-    ]
-    expect(stale.locator(".agent-preview")).to_have_text("manual · Manual start")
+    dialog = stale.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="Create Fixture shell pane")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Create Other pane")).to_be_visible()
+    services = dialog.get_by_role("radiogroup", name="Services")
+    expect(services.get_by_role("radio")).to_have_count(2)
+    services.get_by_role("radio", name="Manual fixture").click()
+    expect(dialog.locator(".agent-preview")).to_have_text("manual · Manual start")
     expect(stale.get_by_role("button", name="Create", exact=True)).to_be_enabled()
     stale.get_by_role("textbox", name="Pane name").fill("Big Bird 1")
     stale.get_by_role("textbox", name="Pane name").press("Enter")
@@ -136,7 +143,7 @@ def check_layout_writes(browser, url):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server:
+    with BrowserTestServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(root))) as server:
         with ThreadPoolExecutor(max_workers=1) as executor:
             executor.submit(server.serve_forever)
             try:

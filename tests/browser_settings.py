@@ -7,8 +7,13 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+server = BrowserTestServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
 thread = Thread(target=server.serve_forever, daemon=True)
 thread.start()
 try:
@@ -139,6 +144,7 @@ try:
         page.get_by_label('Pane name').press('Enter')
         page.get_by_role('button', name='Tiling test').wait_for()
         page.get_by_role('button', name='Add pane', exact=True).click()
+        page.get_by_role('radio', name='Builder').click()
         page.get_by_label('Pane name').fill('tiling-second')
         page.get_by_label('Pane name').press('Enter')
         page.wait_for_function("document.querySelectorAll('.tile').length === 2")

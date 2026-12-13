@@ -4,10 +4,15 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+
+
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
 
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+server = BrowserTestServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
 thread = Thread(target=server.serve_forever, daemon=True)
 thread.start()
 try:
@@ -22,8 +27,7 @@ try:
 const original = MockTransport.prototype.bootstrap;
 MockTransport.prototype.bootstrap = async function() {
   const data = await original.call(this);
-  if (data.profile === 'generic') { data.panes = []; data.settings.workspaces = []; }
-  else {
+  if (new URLSearchParams(location.search).get('profile') !== 'generic') {
     data.panes = [{id:'cmd', title:'cmd', status:'running'}, {id:'powershell', title:'PowerShell', status:'running'}];
     data.settings.workspaces = [{id:'consoles', name:'Consoles', layout:{cmd:{x:0,y:0,w:6,h:12}, powershell:{x:6,y:0,w:6,h:12}}}];
   }
@@ -39,7 +43,7 @@ MockTransport.prototype.bootstrap = async function() {
         assert page.locator('.launcher-panel').is_hidden()
         page.goto(base, wait_until='networkidle')
         assert page.locator('.launcher-tab').count() == 0
-        assert page.get_by_role('button', name='Consoles').get_attribute('aria-selected') == 'true'
+        expect(page.get_by_role('button', name='Consoles', exact=True)).to_have_attribute('aria-selected', 'true')
         assert page.locator('[data-pane="cmd"]').is_visible()
         assert page.locator('[data-pane="powershell"]').is_visible()
         assert not errors, errors

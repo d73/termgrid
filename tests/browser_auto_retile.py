@@ -8,8 +8,13 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+server = BrowserTestServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
 thread = Thread(target=server.serve_forever, daemon=True)
 thread.start()
 try:
@@ -22,7 +27,8 @@ try:
         page.get_by_role('button', name='Add Builder').click()
         page.get_by_label('Pane name').fill('Temporary pane')
         page.get_by_role('button', name='Create & start').click()
-        page.get_by_role('button', name='Close pane').click()
+        temporary = page.locator('.tile').filter(has=page.get_by_text('Temporary pane', exact=True))
+        temporary.get_by_role('button', name='Close pane').click()
         page.locator('.dialog-actions button[value="confirm"]').click()
         page.get_by_role('heading', name='Add a pane to "Test workspace"').wait_for()
         page.get_by_role('button', name='Team A').click()
@@ -45,6 +51,7 @@ try:
 
         # New pane fills half the workspace instead of displacing the old pane below it.
         page.get_by_role('button', name='Add pane', exact=True).first.click()
+        page.get_by_role('radio', name='Planner').click()
         page.get_by_label('Pane name').fill('test-agent')
         page.get_by_role('button', name='Create & start').click()
         added = page.locator('.tile').filter(has=page.get_by_text('test-agent', exact=True))
@@ -63,6 +70,7 @@ try:
         assert slots()['planner'] == ['1 / span 12', '1 / span 12'], slots()
         # A newly created pane can still be moved by the native drop path.
         page.get_by_role('button', name='Add pane', exact=True).first.click()
+        page.get_by_role('radio', name='Planner').click()
         page.get_by_label('Pane name').fill('test-agent-2')
         page.get_by_role('button', name='Create & start').click()
         next_pane = page.locator('.tile').filter(has=page.get_by_text('test-agent-2', exact=True))

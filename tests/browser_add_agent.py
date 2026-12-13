@@ -6,8 +6,13 @@ from pathlib import Path
 from threading import Thread
 import os
 from playwright.sync_api import sync_playwright
+
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
 root=Path(__file__).resolve().parent.parent
-s=ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(root)))
+s=BrowserTestServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(root)))
 Thread(target=s.serve_forever,daemon=True).start()
 try:
  with sync_playwright() as p:
@@ -20,7 +25,10 @@ try:
   name = page.get_by_label('Pane name')
   assert name.is_disabled() and name.input_value() == ''
   assert page.get_by_role('button', name='Create', exact=True).is_disabled()
-  assert page.locator('[role=radio][aria-checked=false]').count() == page.get_by_role('radio').count()
+  services = page.get_by_role('radiogroup', name='Services')
+  cards = services.get_by_role('radio')
+  assert cards.count() == 3
+  assert services.locator('[role=radio][aria-checked=false]').count() == cards.count()
   planner = page.get_by_role('radio', name='Planner')
   assert planner.locator('.agent-badge path').get_attribute('d') == 'M4 5h16v14H4z M7 9l3 3-3 3 M12 16h4'
   planner.hover()

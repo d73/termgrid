@@ -12,7 +12,6 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 from backend.instance import Profile
-from backend.jsonc import Document
 from tests._test_paths import ROOT, TEMP
 from tests.layout_fixture import RetryTemporaryDirectory, isolated_app, write_layout
 
@@ -21,14 +20,14 @@ def is_save(message):
     return message.url.endswith("/api/settings") and message.method == "PUT"
 
 
-def assert_saved(response, layout, expected):
+def assert_saved(response, expected):
     settings = response.request.post_data_json["settings"]
     payloads = [workspace["layout"] for workspace in settings["workspaces"]]
     assert response.ok, (response.status, response.text(), payloads)
     assert all(type(value) is int for payload in payloads for rect in payload.values() for value in rect.values())
     assert payloads[0]["Claude"] == expected
-    stored = [workspace["layout"] for workspace in Document(layout).root.value["workspaces"]]
-    assert stored == payloads, stored
+    applied = [workspace["layout"] for workspace in response.json()["settings"]["workspaces"]]
+    assert applied == payloads, applied
     return settings
 
 
@@ -39,6 +38,7 @@ def center(locator):
 
 def check_pointer_layout(browser, base, layout):
     page = browser.new_page(viewport={"width": 1280, "height": 760})
+    authored = layout.read_bytes()
     errors, saves = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("request", lambda request: saves.append(request.post_data_json) if is_save(request) else None)
@@ -61,7 +61,7 @@ def check_pointer_layout(browser, base, layout):
         page.mouse.move(start_x, start_y - y_step)
         page.mouse.up()
     resized = {"x": 3, "y": 1, "w": 5, "h": 5}
-    assert_saved(resize.value, layout, resized)
+    assert_saved(resize.value, resized)
     expect(tile).to_have_css("grid-row-start", "2")
     expect(tile).to_have_css("grid-row-end", "span 5")
 
@@ -77,7 +77,7 @@ def check_pointer_layout(browser, base, layout):
     with page.expect_response(lambda response: is_save(response.request)) as drag:
         page.mouse.up()
     moved = {"x": 6, "y": 5, "w": 5, "h": 5}
-    assert_saved(drag.value, layout, moved)
+    assert_saved(drag.value, moved)
 
     for invalid_css in ("display: none", "grid-auto-rows: 0px; row-gap: 0px"):
         start_x, start_y = center(north)
@@ -102,22 +102,23 @@ def check_pointer_layout(browser, base, layout):
     grid.evaluate("grid => grid.style.display = ''")
     expect(grid.locator(".grid-preview")).to_have_count(0)
     expect(tile).to_have_css("grid-row-start", "6")
-    assert Document(layout).root.value["workspaces"][0]["layout"]["Claude"] == moved
+    assert layout.read_bytes() == authored
     assert len(saves) == 2, saves
 
     # Unrelated saves after the rejected gesture must preserve valid coordinates across workspaces.
     with page.expect_response(lambda response: is_save(response.request)) as switched:
         page.get_by_role("button", name="Second workspace").click()
-    assert_saved(switched.value, layout, moved)
+    assert_saved(switched.value, moved)
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_label("Terminal font size").fill("16")
     with page.expect_response(lambda response: is_save(response.request)) as preferences:
         page.locator('.dialog button[value="confirm"]').click()
-    settings = assert_saved(preferences.value, layout, moved)
+    settings = assert_saved(preferences.value, moved)
     assert settings["fontSize"] == 16
+    assert layout.read_bytes() == authored
     assert len(saves) == 4, saves
     assert not errors, errors
-    print(f"PASS: resize, open drop, and later saves persisted integers; invalid geometry skipped ({row_expression})")
+    print(f"PASS: resize, open drop and later saves applied integer coordinates; authored layout kept ({row_expression})")
 
 
 def main():

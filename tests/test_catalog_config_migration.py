@@ -214,7 +214,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         for fields in ({'templates': 'old.jsonc'}, {'template_file': 'new.jsonc', 'templates': 'old.jsonc'}):
             with self.subTest(fields=fields):
                 layout = self.layout(**fields)
-                with self.assertRaisesRegex(LayoutConfigError, r":\d+:\d+: unknown field 'templates'") as raised:
+                with self.assertRaisesRegex(LayoutConfigError, r":\d+:\d+: templates: unknown field 'templates'") as raised:
                     load_layout(layout, root=self.root)
                 self.assertEqual(layout, raised.exception.path)
 
