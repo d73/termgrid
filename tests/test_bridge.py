@@ -70,6 +70,73 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         writer.close()
         await writer.wait_closed()
 
+    async def test_reconnect_during_both_injection_waits_uses_one_reservation(self):
+        await self.check_reconnect(accepted=True)
+
+    async def test_unconfirmed_paste_survives_reconnect_without_acknowledgement(self):
+        await self.check_reconnect(accepted=False)
+
+    async def check_reconnect(self, *, accepted):
+        waiting_for_composer = threading.Event()
+        ready = threading.Event()
+        pasted = threading.Event()
+        finish = threading.Event()
+        writes = []
+
+        def inject(text):
+            waiting_for_composer.set()
+            if not ready.wait(3):
+                raise RuntimeError("composer wait timed out")
+            writes.append(text)
+            pasted.set()
+            if not finish.wait(3) or not accepted:
+                raise RuntimeError("paste readiness timed out")
+            writes.append("\r")
+
+        self.pane.inject = inject
+        request_id = "b" * 32
+        writers = []
+
+        async def connect():
+            reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+            writers.append(writer)
+            await write_frame(writer, {"type": "hello", "token": self.bridge.token})
+            self.assertEqual(await read_frame(reader), {"type": "ready"})
+            await write_frame(writer, {"type": "inject", "id": request_id, "text": "hello"})
+            return reader, writer
+
+        try:
+            _, original = await connect()
+            self.assertTrue(await asyncio.to_thread(waiting_for_composer.wait, 1))
+            self.assertEqual(writes, [])
+            original.close()
+            _, retry_before_paste = await connect()
+            self.assertIn(request_id, self.bridge.requests)
+            ready.set()
+            self.assertTrue(await asyncio.to_thread(pasted.wait, 1))
+            retry_before_paste.close()
+            final_reader, _ = await connect()
+            self.assertEqual(writes, ["hello"])
+            self.assertFalse(final_reader.at_eof())
+            finish.set()
+            if accepted:
+                self.assertEqual(await asyncio.wait_for(read_frame(final_reader), 1),
+                                 {"type": "accepted", "id": request_id})
+                self.assertEqual(writes, ["hello", "\r"])
+            else:
+                self.assertEqual(await asyncio.wait_for(final_reader.read(), 1), b"")
+                retention = self.bridge.requests[request_id][0] - asyncio.get_running_loop().time()
+                self.assertGreaterEqual(retention, 60)
+                next_reader, _ = await connect()
+                self.assertEqual(await asyncio.wait_for(next_reader.read(), 1), b"")
+                self.assertEqual(writes, ["hello"])
+        finally:
+            ready.set()
+            finish.set()
+            for writer in writers:
+                writer.close()
+                await writer.wait_closed()
+
     async def test_slow_snapshot_does_not_block_event_loop(self):
         entered, release = threading.Event(), threading.Event()
 
