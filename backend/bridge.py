@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import hmac
 import json
+import logging
 import secrets
 import struct
 from collections import OrderedDict
@@ -12,6 +13,26 @@ MAX_FRAME = 1024 * 1024
 # The delivery client retries the same ID for up to 60 seconds.
 REQUEST_RETENTION = 65
 MAX_REQUESTS = 4096
+
+log = logging.getLogger(__name__)
+_PANE_FAILURES = {
+    "Codex composer readiness timed out": ("composer", "composer_readiness_timeout"),
+    "Codex paste readiness timed out": ("paste", "paste_readiness_timeout"),
+    "interactive input cancelled the injection": ("interactive", "interactive_cancel"),
+}
+_SAFE_EXCEPTION_TYPES = (RuntimeError, ValueError, TypeError, TimeoutError, OSError, ConnectionError, BrokenPipeError)
+
+
+def _injection_failure(exc):
+    kind = type(exc)
+    stage, reason = ("injection", "unknown")
+    if kind is RuntimeError and len(exc.args) == 1 and type(exc.args[0]) is str:
+        stage, reason = _PANE_FAILURES.get(exc.args[0], (stage, reason))
+    return {
+        "stage": stage,
+        "reason": reason,
+        "exception_type": kind.__name__ if kind in _SAFE_EXCEPTION_TYPES else "Exception",
+    }
 
 
 async def read_frame(reader):
@@ -91,14 +112,22 @@ class PaneBridge:
                             return
                         # The lock serializes duplicate attempts before any PTY write.
                         # Keep uncertain outcomes so a reconnect cannot replay a paste.
-                        self.requests[request_id] = (float("inf"), False)
-                        accepted = False
+                        failure = {"stage": "injection", "reason": "unknown", "exception_type": "Exception"}
+                        self.requests[request_id] = (float("inf"), failure)
                         try:
                             await asyncio.to_thread(self.pane.inject, text)
-                            accepted = True
+                            failure = None
+                        except Exception as exc:
+                            failure = _injection_failure(exc)
+                            log.warning("PTY prompt delivery unconfirmed (stage=%s, reason=%s, exception=%s)",
+                                        failure["stage"], failure["reason"], failure["exception_type"])
                         finally:
-                            self.requests[request_id] = (now() + REQUEST_RETENTION, accepted)
-                    if not self.requests[request_id][1]:
+                            self.requests[request_id] = (now() + REQUEST_RETENTION, failure)
+                    failure = self.requests[request_id][1]
+                    if failure is not None:
+                        # Legacy clients still receive EOF on an uncertain outcome.
+                        if message.get("failure_details") is True:
+                            await write_frame(writer, {"type": "unconfirmed", "id": request_id, **failure})
                         return
                     await write_frame(writer, {"type": "accepted", "id": request_id})
         except (asyncio.IncompleteReadError, ConnectionError, OSError, ValueError, RuntimeError, TimeoutError):

@@ -4,6 +4,7 @@ import time
 import unittest
 from importlib.util import find_spec
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 from backend import service
 from backend.bridge import PaneBridge, read_frame, write_frame
@@ -136,6 +137,44 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             for writer in writers:
                 writer.close()
                 await writer.wait_closed()
+
+    async def test_opt_in_failure_details_are_safe_and_replayed_without_another_paste(self):
+        prompt = "private fixture prompt"
+        cases = (
+            (RuntimeError("Codex composer readiness timed out"), "composer", "composer_readiness_timeout", "RuntimeError"),
+            (RuntimeError("Codex paste readiness timed out"), "paste", "paste_readiness_timeout", "RuntimeError"),
+            (RuntimeError("interactive input cancelled the injection"), "interactive", "interactive_cancel", "RuntimeError"),
+            (ValueError(prompt), "injection", "unknown", "ValueError"),
+            (type(prompt, (RuntimeError,), {})(prompt), "injection", "unknown", "Exception"),
+        )
+        for exc, stage, reason, exception_type in cases:
+            with self.subTest(reason=reason, exception_type=exception_type):
+                self.pane.inject = Mock(side_effect=exc)
+                request_id = uuid4().hex
+                expected = {
+                    "type": "unconfirmed", "id": request_id, "stage": stage,
+                    "reason": reason, "exception_type": exception_type,
+                }
+                with self.assertLogs("backend.bridge", level="WARNING") as records:
+                    for details in (True, False, True):
+                        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+                        try:
+                            await write_frame(writer, {"type": "hello", "token": self.bridge.token})
+                            self.assertEqual(await read_frame(reader), {"type": "ready"})
+                            message = {"type": "inject", "id": request_id, "text": prompt}
+                            if details:
+                                message["failure_details"] = True
+                            await write_frame(writer, message)
+                            if details:
+                                self.assertEqual(await asyncio.wait_for(read_frame(reader), 1), expected)
+                            self.assertEqual(await asyncio.wait_for(reader.read(), 1), b"")
+                        finally:
+                            writer.close()
+                            await writer.wait_closed()
+                self.pane.inject.assert_called_once_with(prompt)
+                self.assertEqual(len(records.output), 1)
+                self.assertIn(f"stage={stage}, reason={reason}, exception={exception_type}", records.output[0])
+                self.assertNotIn(prompt, records.output[0])
 
     async def test_slow_snapshot_does_not_block_event_loop(self):
         entered, release = threading.Event(), threading.Event()
