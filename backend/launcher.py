@@ -51,7 +51,7 @@ def open_app(url, profile):
 
 PICKER_CONTEXT = "TERMGRID_PICKER_WINDOW"
 PICKER_MESSAGE = "TermGrid.Startup.SplashDisplayed.v1"
-PICKER_TITLE = "Launch TermGrid + dChatroom"
+PICKER_TITLE = "Launch TermGrid + aiChat"
 STARTUP_STEPS = {
     'rules': frozenset(('passed',)),
     'chatroom': frozenset(('passed',)),

@@ -1,6 +1,7 @@
 """Test profile startup with real hidden hooks and no browser or terminal children."""
 
 import asyncio
+import hashlib
 import json
 import os
 import subprocess
@@ -12,7 +13,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from backend import control, launch_entry, service, startup_hook
+from backend import control, jsonc, launch_entry, service, startup_hook
 from backend.instance import START_TIMEOUT
 from backend.jsonc import Document
 from backend.layout_config import load_layout, rebuild_layout, serialize_layout
@@ -118,6 +119,50 @@ class StartupHookTests(unittest.TestCase):
         with redirect_stderr(StringIO()) as errors:
             self.assertEqual(1, launch_entry.main(["--config", str(self.layout), "--validate"]))
         self.assertIn("startup_cmd.0", errors.getvalue())
+
+    @unittest.skipUnless(os.name == "nt", "the cutover fixture includes a Windows batch file")
+    def test_aichat_cutover_keeps_comments_and_requires_an_exe_hook(self):
+        fixture_path = os.environ.get("TERMGRID_AICHAT_MIGRATION_FIXTURE")
+        if not fixture_path:
+            self.skipTest("Set TERMGRID_AICHAT_MIGRATION_FIXTURE to the pinned Job #260 fixture")
+        fixture_bytes = Path(fixture_path).read_bytes()
+        self.assertEqual(
+            "cc7bc5e48a1ca9470cacf3da72cbed28eada571dbfe0531eb869e200e1e52689",
+            hashlib.sha256(fixture_bytes).hexdigest(),
+        )
+        files = json.loads(fixture_bytes)["before"]["files"]
+        original = files["TermGrid/config/layout.jsonc"]
+        sample = self.root / "config" / "migration-sample.jsonc"
+        sample.write_bytes(original.encode("utf-8"))
+        document = Document(sample)
+        migrated_command = ["../aiChat/windows/start.bat"]
+        updated = dict(document.root.value, startup_cmd=migrated_command)
+        migrated = jsonc.patch(document, updated, array_identity=lambda index, _: index)
+        sample.write_bytes(migrated.encode("utf-8"))
+
+        self.assertEqual(original.replace("../dChatroom/", "../aiChat/"), Document(sample).source)
+        self.assertEqual(updated, Document(sample).root.value)
+
+        windows = self.parent / "aiChat" / "windows"
+        windows.mkdir(parents=True)
+        batch = windows / "start.bat"
+        batch.write_text("@exit /b 99\n", encoding="utf-8")
+        self.assertEqual(batch.resolve(), (self.root / migrated_command[0]).resolve())
+        self.configure("raise AssertionError('batch hook ran')", command=migrated_command)
+        layout = load_layout(self.layout, root=self.root)
+        with self.assertRaisesRegex(RuntimeError, r"requires a local \.exe on Windows"):
+            startup_hook.run_startup_hook(layout, self.root)
+
+        script = windows / "sync.py"
+        receipt = self.root / "hook-ran"
+        script.write_text(
+            f"from pathlib import Path\nPath({str(receipt)!r}).touch()\n", encoding="utf-8"
+        )
+        self.configure("raise AssertionError('wrong script ran')", command=[sys.executable, "../aiChat/windows/sync.py"])
+        layout = load_layout(self.layout, root=self.root)
+        layout.data_dir.mkdir(parents=True, exist_ok=True)
+        startup_hook.run_startup_hook(layout, self.root)
+        self.assertTrue(receipt.is_file())
 
     def test_failure_timeout_and_unprovisioned_workspace_stop_before_service(self):
         cases = (

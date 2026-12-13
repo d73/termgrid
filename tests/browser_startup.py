@@ -35,12 +35,12 @@ class GridHandler(SimpleHTTPRequestHandler):
 
 
 def loading_to_grid(page, server):
-    window = StartupWindow('dChatroom', notify_picker=lambda: None, sync_expected=True)
+    window = StartupWindow('aiChat', notify_picker=lambda: None, sync_expected=True)
     try:
         page.goto(window.url)
         expect(page.get_by_role('heading', name='Starting TermGrid…')).to_be_visible()
         expect(page.get_by_text('Rules ready', exact=True)).to_be_visible()
-        expect(page.get_by_text('dChatroom ready', exact=True)).to_be_visible()
+        expect(page.get_by_text('aiChat ready', exact=True)).to_be_visible()
         window.report(window.attempt, 'sync', 'started')
         expect(page.get_by_text('Syncing instructions…', exact=True)).to_be_visible()
         capture(page, 'job252-loading')
@@ -77,7 +77,7 @@ def pane_states(page):
 
 
 def startup_failure(page):
-    window = StartupWindow('dChatroom', notify_picker=lambda: None, sync_expected=True)
+    window = StartupWindow('aiChat', notify_picker=lambda: None, sync_expected=True)
     try:
         page.goto(window.url)
         window.report(window.attempt, 'sync', 'started')

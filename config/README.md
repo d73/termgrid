@@ -304,7 +304,7 @@ Defined in a catalog's `services` object (service names match `[A-Za-z0-9_-]{1,4
 
 ```jsonc
 "services": {
-  "dchatroom": {
+  "aichat": {
     "check": {
       "type": "httpJson",
       "url": "http://127.0.0.1:8300/api/ready",
@@ -364,7 +364,7 @@ Defined in a catalog's `services` object (service names match `[A-Za-z0-9_-]{1,4
 ## 11. Instruction Sync, `startup_cmd` & `rules.txt`
 
 - **`startup_cmd`:** Runs hidden before a new profile instance binds/starts panes (skipped when reusing a running instance). Waits up to **30 seconds**; failure or timeout blocks startup fail-closed. Receives `TERMGRID_INSTANCE_CONFIG` set to the absolute layout path.
-- **`rules.txt`:** Place `rules.txt` beside the selected layout file for the combined dChatroom launcher to import on startup. The legacy `dchatroom_rules_file` layout field is rejected with a migration error.
+- **`rules.txt`:** Place `rules.txt` beside the selected layout file for the combined aiChat launcher to import on startup. The legacy `dchatroom_rules_file` layout field is rejected with a migration error.
 - **Instruction sync:** Panes with `paneWorkspace: true` and `instructions` have their `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` generated from `<catalog_dir>/<master>` + `<catalog_dir>/rules.md` with a SHA-256 header stamp (`<!-- TermGrid instructions: master=<rev> sha256=<hash> -->`). Hand-edited files are backed up rather than overwritten.
 
 ---

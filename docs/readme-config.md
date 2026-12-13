@@ -138,13 +138,16 @@ directories so the command can provision them. Startup checks those directories 
 before opening the service. Keep the command and its arguments in a trusted local
 profile and keep secrets out of its arguments and environment.
 
-### dChatroom rules on startup
+### aiChat rules on startup
+
+The combined picker is [config/launch-termgrid-aichat.ahk](../config/launch-termgrid-aichat.ahk).
+It uses the `windows/server_ctl.ps1` controller in the aiChat checkout beside TermGrid.
 
 Place `rules.txt` beside the selected layout file. The combined launcher
-passes that file to dChatroom and waits for the room to start before launching
-TermGrid. If the file is absent, dChatroom starts with its last saved rules.
+passes that file to aiChat and waits for the room to start before launching
+TermGrid. If the file is absent, aiChat starts with its last saved rules.
 If `rules.txt` is a directory or cannot be opened, the launcher stops before
-restarting the room. dChatroom validates the contents and blocks pane startup
+restarting the room. aiChat validates the contents and blocks pane startup
 on invalid input.
 
 To migrate a profile with `dchatroom_rules_file`, place the desired rules in
@@ -152,7 +155,7 @@ To migrate a profile with `dchatroom_rules_file`, place the desired rules in
 rejects profiles with the old field before restarting the room.
 
 Starts and restarts of TermGrid alone leave the room's rules as they are.
-dChatroom accepts an explicit `--rules-file` argument when starting it directly.
+aiChat accepts an explicit `--rules-file` argument when starting it directly.
 
 To look up the selected path without starting either application, run
 `python -B -m backend.rules_file_lookup --config <layout>` from the TermGrid
@@ -380,7 +383,7 @@ The profile's `startup_cmd` uses global scope for each argument and launches the
 
 ### Names in generated instructions
 
-A shared pane recipe can set `"instructions": { "master": "${job_title}.md", "destination": "AGENTS.md" }`. The pane title selects the master. Launcher arguments such as `--role Worker` continue to determine dChatroom permissions.
+A shared pane recipe can set `"instructions": { "master": "${job_title}.md", "destination": "AGENTS.md" }`. The pane title selects the master. Launcher arguments such as `--role Worker` continue to determine aiChat permissions.
 
 In instruction masters and shared `rules.md`, `${name}` inserts the destination pane's current name. `${job_title.Tech}` inserts the current name of the unique pane declaring `job_title: "Tech"`, or a legacy pane using the literal master `Tech.md`. References are case-sensitive. Use `${job_title.Worker1}` through `${job_title.Worker8}` to refer to workers by their stable pane IDs after a rename or when workers share one master.
 
