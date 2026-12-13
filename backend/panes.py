@@ -144,7 +144,8 @@ class CodexComposer:
             columns = self.screen.cols
             rows = [row.rstrip(" ") for row in raw_rows]
             dividers = [index for index, row in enumerate(rows) if len(row) >= 2 and set(row) == {"─"}]
-            if len(dividers) >= 2 and dividers[-2] < cursor_y < dividers[-1]:
+            has_rules = len(dividers) >= 2 and dividers[-2] < cursor_y < dividers[-1]
+            if has_rules:
                 start, end = dividers[-2:]
             else:
                 bounds = self._shaded_bounds(display, rows, cursor_y, columns)
@@ -153,6 +154,9 @@ class CodexComposer:
                 start, end = bounds
         if (not start < cursor_y < end or cursor_x < self.INPUT_COLUMN
                 or SETUP_DIALOG.search("\n".join(rows[end + 1:]))):
+            return None
+        # Setup dialogs can show shaded input-like panels with the warning above them.
+        if not has_rules and SETUP_DIALOG.search("\n".join(rows[:start])):
             return None
         inner = rows[start + 1:end]
         if not inner or (inner[0] != "›" and not inner[0].startswith("› ")):

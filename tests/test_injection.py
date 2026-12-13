@@ -71,6 +71,36 @@ class InjectionTests(unittest.TestCase):
         screen.feed(b"\x1b[53;80H \x1b[52;3H")
         self.assertIsNone(composer.frame())
 
+    def test_shaded_setup_text_above_composer_prevents_any_write(self):
+        for label in ("Trust this folder", "Esc back"):
+            with self.subTest(label=label):
+                pane = Pane({"command": ["codex"], "ptyBridge": True}, None)
+                pane.status = "running"
+                pane.process = Mock()
+                pane.process.write.side_effect = len
+                screen = ScreenModel(88, 55)
+                composer = pane._codex_composer = CodexComposer(screen)
+                composer.cursor_answered = True
+                screen.feed(f"\x1b[49;1H{label}".encode() + shaded_frame("› "))
+
+                with (
+                    patch("backend.panes.CODEX_COMPOSER_TIMEOUT", .08),
+                    patch("backend.panes.CODEX_PASTE_TIMEOUT", .08),
+                    self.assertRaises(RuntimeError) as failure,
+                ):
+                    pane.inject("synthetic mention")
+
+                pane.process.write.assert_not_called()
+                self.assertEqual(_injection_failure(failure.exception), {
+                    "stage": "composer", "reason": "composer_readiness_timeout", "exception_type": "RuntimeError",
+                })
+
+    def test_rule_based_composer_allows_historical_setup_text_above_it(self):
+        screen = ScreenModel(88, 55)
+        rule = "─" * screen.cols
+        screen.feed(f"\x1b[49;1HTrust this folder\x1b[52;1H{rule}\x1b[53;1H› \x1b[54;1H{rule}\x1b[53;3H".encode())
+        self.assertEqual(CodexComposer(screen).frame(), (("",), True))
+
     def test_hidden_codex_fixture_injects_after_busy_to_shaded_redraw(self):
         pane = Pane({"command": ["codex"], "ptyBridge": True}, None)
         pane.status = "running"
