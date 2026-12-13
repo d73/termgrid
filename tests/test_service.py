@@ -8,7 +8,7 @@ from collections import deque
 from pathlib import Path
 from queue import Empty, Queue
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -166,11 +166,97 @@ class ServiceSecurityTests(unittest.TestCase):
         denied = self.client.post(path, headers=headers, json=expected)
         self.assertEqual(denied.status_code, 409)
         pane.job = job
-        with patch.object(service, "wait_for_session_exit", new=AsyncMock(return_value=False)):
+        with patch("backend.panes.wait_for_process_exit", new=AsyncMock(return_value=False)):
             response = self.client.post(path, headers=headers, json=expected)
         self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.json()["detail"], "Pane process exit could not be confirmed")
         self.assertTrue(pane.process.isalive())
         job.close.assert_called_once_with()
+
+    def test_exact_stop_preserves_bridge_and_job_timeouts(self):
+        pane, headers, expected = self.exact_pane()
+        pane.bridge = bridge = Mock(close=AsyncMock())
+        pane.bridge_env = {"fixture": "bridge"}
+
+        async def wait_for_exit(process, seconds):
+            self.assertIs(process, pane.process)
+            return seconds == 5
+
+        with (patch("backend.panes.wait_for_process_exit", side_effect=wait_for_exit) as wait,
+              patch("backend.panes.asyncio.wait_for", wraps=asyncio.wait_for) as bounded):
+            response = self.client.post("/api/control/panes/exact/stop", headers=headers, json=expected)
+        self.assertEqual(response.json(), {"outcome": "stopped"})
+        self.assertEqual(wait.await_args_list, [call(pane.process, 2), call(pane.process, 5)])
+        self.assertEqual([args.kwargs["timeout"] for args in bounded.await_args_list], [5, 2])
+        bridge.request_shutdown.assert_called_once_with()
+        bridge.close.assert_awaited_once_with()
+        pane.job.close.assert_called_once_with()
+        pane.process.sendintr.assert_not_called()
+        self.assertIsNone(pane.bridge)
+        self.assertEqual(pane.bridge_env, {})
+
+    def test_exact_stop_maps_job_failures_and_bridge_close_timeout(self):
+        pane, headers, expected = self.exact_pane()
+        path = "/api/control/panes/exact"
+        with patch.object(pane.process, "isalive", side_effect=OSError("process unavailable")):
+            response = self.client.get(path, headers=headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "Cannot verify the pane process")
+
+        for error in (OSError("job unavailable"), RuntimeError("job unavailable")):
+            with self.subTest(error=error):
+                pane.job.close.side_effect = error
+                response = self.client.post(path + "/stop", headers=headers, json=expected)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"], "The verified pane session could not be stopped")
+
+        pane.job.close.side_effect = lambda: setattr(pane.process.isalive, "return_value", False)
+        pane.bridge = bridge = Mock(close=AsyncMock(side_effect=TimeoutError))
+        pane.bridge_env = {"fixture": "bridge"}
+        with patch("backend.panes.wait_for_process_exit", side_effect=[False, True]):
+            response = self.client.post(path + "/stop", headers=headers, json=expected)
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.json()["detail"], "Pane session stop timed out")
+        self.assertIs(pane.bridge, bridge)
+        self.assertEqual(pane.bridge_env, {"fixture": "bridge"})
+        pane.bridge = None
+
+    def test_exact_stop_rechecks_process_and_generation_after_bridge_wait(self):
+        pane, headers, expected = self.exact_pane()
+        original_process = pane.process
+        for changed in ("process", "session_generation"):
+            with self.subTest(changed=changed):
+                pane.bridge = bridge = Mock(close=AsyncMock())
+
+                async def replace_session(*_):
+                    setattr(pane, changed, Mock())
+                    return False
+
+                with (patch.object(pane, changed, getattr(pane, changed)),
+                      patch("backend.panes.wait_for_process_exit", side_effect=replace_session)):
+                    response = self.client.post("/api/control/panes/exact/stop", headers=headers, json=expected)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"], "Pane session changed during stop")
+                self.assertIs(pane.process, original_process)
+                pane.job.close.assert_not_called()
+                bridge.close.assert_not_awaited()
+
+    def test_pane_action_maps_operational_failure_and_surfaces_coding_errors(self):
+        pane, _, _ = self.exact_pane()
+        client = TestClient(self.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345),
+                            raise_server_exceptions=False)
+        with patch.object(self.state, "layout", None):
+            for error, status in ((service.PaneError("pane is still running or stopping"), 409),
+                                  (ValueError("coding error"), 500), (RuntimeError("coding error"), 500)):
+                with self.subTest(error=error):
+                    with (patch.object(pane, "process", None),
+                          patch.object(service, "start_pane", side_effect=error)):
+                        response = client.post("/api/panes/exact/start", headers=self.auth)
+                    self.assertEqual(response.status_code, status)
+                    if status == 409:
+                        self.assertEqual(
+                            response.json()["detail"], "Pane action failed:\n\tpane is still running or stopping",
+                        )
 
     def test_presence_shutdown_still_runs_by_default(self):
         with (patch.dict("os.environ", {"TERMGRID_PROFILE": "ai", "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "0"}),

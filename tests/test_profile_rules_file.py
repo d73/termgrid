@@ -1,5 +1,4 @@
 import json
-import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -15,81 +14,80 @@ from tests._test_paths import TEMP
 class RulesFileLookupTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP))).resolve()
-        config = self.root / "config"
-        config.mkdir()
-        (config / "default.template.jsonc").write_text(
-            '{"min_port": 8792, "max_port": 8792, "settings": {}, "pane_templates": {}}',
-            encoding="utf-8",
-        )
-        self.profile = config / "3-AI" / "start.jsonc"
-        self.profile.parent.mkdir()
+        self.profile = self.root / "config" / "R\u00e9sum\u00e9 & ^ %PATH% ! (A)" / "start.jsonc"
+        self.profile.parent.mkdir(parents=True)
         self.enterContext(patch.object(rules_file_lookup, "app_root", return_value=self.root))
 
     def write_profile(self, **fields):
         body = {"workspaces": [{"workspace": "Room", "panes": []}], **fields}
         self.profile.write_text("// Isolated fixture\n" + json.dumps(body), encoding="utf-8")
 
+    @property
+    def rules_path(self):
+        return self.profile.with_name("rules.txt")
+
     def invoke(self, *args):
         with redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()) as stderr:
             result = rules_file_lookup.main(["--config", str(self.profile), *args])
         return result, stdout.getvalue(), stderr.getvalue()
 
-    def test_relative_path_uses_selected_profile_and_preserves_literal_characters(self):
-        self.write_profile(template_file="not-installed-yet.jsonc", dchatroom_rules_file="R\u00e9sum\u00e9 & ^ %PATH% ! (A)/rules.txt",
-                           startup_cmd=["must-not-run.exe"])
+    def test_lookup_uses_selected_folder_and_leaves_content_validation_to_dchatroom(self):
+        self.write_profile(template_file="not-installed-yet.jsonc", startup_cmd=["must-not-run.exe"])
+        self.rules_path.write_bytes(b"\xff")
         files = sorted(self.root.rglob("*"))
 
-        result, stdout, stderr = self.invoke()
-
-        expected = self.profile.parent / "R\u00e9sum\u00e9 & ^ %PATH% ! (A)" / "rules.txt"
-        self.assertEqual((0, str(expected), ""), (result, stdout, stderr))
+        self.assertEqual((0, str(self.rules_path), ""), self.invoke())
         self.assertEqual(files, sorted(self.root.rglob("*")))
 
-    def test_selected_profiles_resolve_independent_files_and_omission_is_empty(self):
+    def test_two_profiles_find_independent_files_and_absence_returns_empty(self):
         first = self.profile
-        self.write_profile(dchatroom_rules_file="first.txt")
-        self.profile = first.parent.parent / "Other" / "start.jsonc"
-        self.profile.parent.mkdir()
-        self.write_profile(dchatroom_rules_file="second.txt")
-        self.assertEqual((0, str(self.profile.parent / "second.txt"), ""), self.invoke())
+        self.write_profile()
+        self.rules_path.write_text("first", encoding="utf-8")
+        second = first.parent.parent / "Other" / "start.jsonc"
+        self.profile = second
+        second.parent.mkdir()
         self.write_profile()
         self.assertEqual((0, "", ""), self.invoke())
+        self.rules_path.write_text("second", encoding="utf-8")
+        self.assertEqual((0, str(second.with_name("rules.txt")), ""), self.invoke())
         self.profile = first
-        self.assertEqual((0, str(first.parent / "first.txt"), ""), self.invoke())
+        self.assertEqual((0, str(first.with_name("rules.txt")), ""), self.invoke())
 
-    def test_expand_path_using_selected_catalog_without_resolving_panes(self):
-        (self.profile.parent / "catalog.jsonc").write_text(json.dumps({
-            "variables": {"RULES": "rules folder"},
-            "pane_templates": {"fixture": {"executable": "not-installed-yet.exe"}},
-        }), encoding="utf-8")
-        self.write_profile(template_file="catalog.jsonc", dchatroom_rules_file="${RULES}/rules.txt",
-                           workspaces=[{"workspace": "Room", "panes": ["fixture"]}])
-        self.assertEqual((0, str(self.profile.parent / "rules folder" / "rules.txt"), ""), self.invoke())
-
-    def test_output_file_is_utf8_and_empty_when_field_is_omitted(self):
+    def test_output_file_is_utf8_and_empty_when_rules_are_absent(self):
         output = self.root / "lookup.out"
-        rules_path = self.root / "r\u00e8gles.txt"
-        self.write_profile(dchatroom_rules_file=str(rules_path))
-        self.assertEqual((0, "", ""), self.invoke("--output", str(output)))
-        self.assertEqual(str(rules_path).encode("utf-8"), output.read_bytes())
         self.write_profile()
+        self.rules_path.touch()
+        self.assertEqual((0, "", ""), self.invoke("--output", str(output)))
+        self.assertEqual(str(self.rules_path).encode("utf-8"), output.read_bytes())
+        self.rules_path.unlink()
         self.assertEqual((0, "", ""), self.invoke("--output", str(output)))
         self.assertEqual(b"", output.read_bytes())
 
-    def test_invalid_path_fails_lookup_and_writes_diagnostics(self):
+    def test_legacy_field_has_migration_guidance_even_with_valid_default(self):
         output = self.root / "lookup.out"
-        for value in (None, False, [], "", "  ", "rules\n.txt"):
+        self.rules_path.touch()
+        for value in ("old.txt", None):
             with self.subTest(value=value):
                 self.write_profile(dchatroom_rules_file=value)
                 result, stdout, stderr = self.invoke("--output", str(output))
                 self.assertEqual((1, ""), (result, stdout))
-                self.assertIn("dchatroom_rules_file:", stderr)
-                self.assertIn("dchatroom_rules_file:", output.read_text(encoding="utf-8"))
-
-    @unittest.skipUnless(os.name == "nt", "requires Windows path semantics")
-    def test_drive_or_root_relative_path_is_rejected(self):
-        for path in ("C:rules.txt", "/rules.txt"):
-            with self.subTest(path=path):
-                self.write_profile(dchatroom_rules_file=path)
-                with self.assertRaisesRegex(LayoutConfigError, "relative to the profile"):
+                self.assertIn("start.jsonc:2:", stderr)
+                self.assertIn("Place rules.txt beside the layout and remove the dchatroom_rules_file field.", stderr)
+                self.assertEqual(stderr.rstrip(), output.read_text(encoding="utf-8"))
+                with self.assertRaisesRegex(LayoutConfigError, "Place rules.txt beside the layout"):
                     load_layout(self.profile, root=self.root)
+
+    def test_directory_fails_lookup(self):
+        self.write_profile()
+        self.rules_path.mkdir()
+        result, stdout, stderr = self.invoke()
+        self.assertEqual((1, ""), (result, stdout))
+        self.assertIn("rules.txt: expected a regular rules file", stderr)
+
+    def test_read_access_error_fails_lookup(self):
+        self.write_profile()
+        self.rules_path.touch()
+        with patch.object(rules_file_lookup.os, "open", side_effect=PermissionError("access denied")):
+            result, stdout, stderr = self.invoke()
+        self.assertEqual((1, ""), (result, stdout))
+        self.assertIn("access denied", stderr)
