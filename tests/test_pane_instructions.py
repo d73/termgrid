@@ -142,7 +142,7 @@ class PaneInstructionTests(unittest.TestCase):
                 for mode in ("check", "sync"):
                     code, output = self.command(mode)
                     self.assertEqual(1, code, output)
-                    self.assertIn(expected, output)
+                    self.assertIn(expected, " ".join(output.split()), output)
                     if case == "missing":
                         self.assertIn("instructions.master", output)
                         self.assertIn("panes.0.job_title", output)
