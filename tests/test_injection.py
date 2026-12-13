@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from backend.panes import Pane, injection_delay
 
@@ -49,3 +49,60 @@ class InjectionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 pane.inject("hello")
         self.assertEqual(pane.process.write.call_count, 1)
+
+
+    def test_codex_first_delivery_uses_longer_default_for_each_process(self):
+        for command in (
+            ["C:/OpenAI/codex.exe"],
+            ["C:/dChatroom/.venv/Scripts/python.exe", "C:/dChatroom/wrapper.py", "codex"],
+        ):
+            with self.subTest(command=command):
+                pane = Pane({"command": command}, None)
+                pane.status = "running"
+                prompt = "x" * 2951
+                with patch("backend.panes.time.sleep") as sleep:
+                    for expected in ((7.951, 4.951), (7.951,)):
+                        pane.process = Mock()
+                        sleep.reset_mock()
+                        for _ in expected:
+                            pane.inject(prompt)
+                        self.assertEqual(sleep.call_count, len(expected))
+                        for slept, delay in zip(sleep.call_args_list, expected, strict=True):
+                            self.assertAlmostEqual(slept.args[0], delay)
+                        self.assertEqual(
+                            pane.process.write.call_args_list,
+                            [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")] * len(expected),
+                        )
+
+    def test_codex_override_and_other_providers_keep_original_delay(self):
+        for definition, delay in (
+            ({"command": ["codex"], "injectDelay": 1.25}, 4.201),
+            ({"command": ["python.exe", "wrapper.py", "claude", "--name", "codex"]}, 4.951),
+            ({"command": ["my-codex-tool.exe"]}, 4.951),
+        ):
+            with self.subTest(definition=definition):
+                pane = Pane(definition, None)
+                pane.process = Mock()
+                pane.status = "running"
+                with patch("backend.panes.time.sleep") as sleep:
+                    pane.inject("x" * 2951)
+                self.assertEqual(sleep.call_count, 1)
+                self.assertAlmostEqual(sleep.call_args.args[0], delay)
+                self.assertEqual(pane.process.write.call_count, 2)
+
+    def test_replaced_process_never_receives_enter_for_the_old_paste(self):
+        pane = Pane({"command": ["codex"]}, None)
+        old_process = pane.process = Mock()
+        new_process = Mock()
+        pane.status = "running"
+        with (
+            patch("backend.panes.time.sleep", side_effect=lambda _: setattr(pane, "process", new_process)),
+            self.assertRaisesRegex(RuntimeError, "pane stopped during injection"),
+        ):
+            pane.inject("old")
+        old_process.write.assert_called_once_with("\x1b[200~old\x1b[201~")
+        new_process.write.assert_not_called()
+        with patch("backend.panes.time.sleep") as sleep:
+            pane.inject("new")
+        sleep.assert_called_once_with(5.003)
+        self.assertEqual(new_process.write.call_args_list, [call("\x1b[200~new\x1b[201~"), call("\r")])

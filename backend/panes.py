@@ -15,6 +15,9 @@ from backend.diagnostics import PARSER_DIAGNOSTICS_ENV
 from backend.quota_pause import PAUSED, PaneQuotaSession
 from backend.screen_model import ScreenModel
 
+DEFAULT_INJECTION_BASE = 2
+CODEX_FIRST_INJECTION_BASE = 5
+
 SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
 
 
@@ -57,6 +60,20 @@ def injection_delay(base, characters):
     return base + min(8, characters / 1000)
 
 
+def launches_codex(command):
+    if not command:
+        return False
+    executable = Path(command[0]).stem.lower()
+    if executable == "codex":
+        return True
+    return (
+        executable in {"python", "pythonw"}
+        and len(command) >= 3
+        and Path(command[1]).name.lower() == "wrapper.py"
+        and command[2] == "codex"
+    )
+
+
 def starts_automatically(definition):
     return definition.get("autoStart") is True and definition.get("elevated") is not True
 
@@ -85,6 +102,7 @@ class Pane:
         self.session_generation = None
         self._quota_session = None
         self.process = None
+        self._last_injected_process = None
         self.status = "stopped"
         self.exit_code = None
         self.start_error = None
@@ -241,6 +259,7 @@ class Pane:
         if old_quota_session is not None:
             self.loop.call_soon_threadsafe(old_quota_session.close)
         self.process, self.job, self.session_generation = process, job, generation
+        self._last_injected_process = None
         self.running_elevated = elevated
         self.screen = ScreenModel() if self.definition.get("ptyBridge") is True else None
         self.status = "running"
@@ -427,8 +446,17 @@ class Pane:
             process = self.process
             if self.status != "running" or process is None:
                 raise RuntimeError("pane is not running")
+            base = self.definition.get("injectDelay", DEFAULT_INJECTION_BASE)
+            if (
+                "injectDelay" not in self.definition
+                and self._last_injected_process is not process
+                and launches_codex(self.definition.get("command"))
+            ):
+                # Codex may still be processing the first paste after startup.
+                base = CODEX_FIRST_INJECTION_BASE
             process.write("\x1b[200~" + text + "\x1b[201~")
-            time.sleep(injection_delay(self.definition.get("injectDelay", 2), len(text)))
+            time.sleep(injection_delay(base, len(text)))
             if self.process is not process or self.status != "running":
                 raise RuntimeError("pane stopped during injection")
             process.write("\r")
+            self._last_injected_process = process
