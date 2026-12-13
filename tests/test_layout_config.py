@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from backend.config_defaults import load_defaults_document
 from backend.layout_config import (
+    Catalog,
     LayoutConfigError,
     auto_tile,
     load_layout,
@@ -57,6 +59,36 @@ class LayoutConfigTests(unittest.TestCase):
         path.write_text(source, encoding="utf-8")
         return self.load({"template_file": path.name,
                           "workspaces": [{"workspace": "Tools", "panes": []}]}).catalog
+
+    def test_catalog_factory_matches_legacy_constructor(self):
+        document = load_defaults_document(self.root)
+        loaded = Catalog.load(self.catalog, self.root, self.environ, defaults_document=document)
+        legacy = Catalog(self.catalog, self.root, self.environ, defaults_document=document)
+        self.assertEqual(loaded.templates, legacy.templates)
+        self.assertEqual(loaded.metadata, legacy.metadata)
+        self.assertEqual(loaded.resolve("fixture", "Test Pane"), legacy.resolve("fixture", "Test Pane"))
+
+    def test_optional_layout_fields_preserve_defaults_and_located_errors(self):
+        raw = {"workspaces": [{"workspace": "Tools", "panes": []}]}
+        layout = self.load(raw)
+        self.assertIsNone(layout.port)
+        self.assertIs(layout.keep_running_without_browser, False)
+        self.assertEqual(layout.settings["activeWorkspaceId"], layout.workspaces[0]["id"])
+
+        for key, value, message in (
+            ("port", True, "port must be an integer between 1 and 65535"),
+            ("port", None, "port must be an integer between 1 and 65535"),
+            ("port", 65536, "port must be an integer between 1 and 65535"),
+            ("keep_running_without_browser", 1, "keep_running_without_browser must be a boolean"),
+            ("activeWorkspace", None, "activeWorkspace must reference a workspace ID"),
+        ):
+            with self.subTest(key=key, value=value):
+                source = json.dumps({key: value, **raw}, indent=2)
+                with self.assertRaises(LayoutConfigError) as raised:
+                    self.load(source=source)
+                error = raised.exception
+                self.assertEqual((error.path, error.line, error.column), (self.layout, 2, len(key) + 7))
+                self.assertEqual(error.message, f"{key}: {message}")
 
     def test_layout_variables_use_layout_scope_without_changing_recipe_bindings(self):
         self.environ.update(BUILD_LABEL="catalog fallback", SELECTED_CATALOG="selected.jsonc")
