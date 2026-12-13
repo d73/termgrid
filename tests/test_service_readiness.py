@@ -155,18 +155,18 @@ class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
         async def start(pane):
             pane.status = "running"
 
-        with (patch.object(service, "PANES", {"wrapper": wrapper}),
-              patch.object(service, "wait_for_service", side_effect=[error, error, None]) as probe,
+        state = service.AppState(panes={"wrapper": wrapper})
+        with (patch.object(service, "wait_for_service", side_effect=[error, error, None]) as probe,
               patch.object(service, "start_pane", side_effect=start) as spawn):
             await service.start_automatic([wrapper])
             self.assertEqual(wrapper.status, "failed")
             self.assertIn(error, wrapper.start_error)
             with self.assertRaises(HTTPException) as failed_start:
-                await service.pane_action("wrapper", "start")
+                await service.pane_action(state, "wrapper", "start")
             self.assertEqual(failed_start.exception.status_code, 409)
             self.assertIn(error, wrapper.start_error)
             spawn.assert_not_awaited()
-            await service.pane_action("wrapper", "start")
+            await service.pane_action(state, "wrapper", "start")
         self.assertEqual(probe.await_count, 3)
         spawn.assert_awaited_once_with(wrapper)
         self.assertEqual(wrapper.status, "running")

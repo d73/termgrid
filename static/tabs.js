@@ -1,0 +1,216 @@
+import { button, el } from './dom.js';
+import { store, workspace, addPaneToWorkspace, removePaneFromWorkspace } from './workspace-store.js';
+
+export function createTabBar(tabs, notice, {
+  confirmAction, dismissNotice, render, scheduleSave, showNotice,
+}) {
+  function selectWorkspace(index) {
+    store.revealedWorkspaceId = null;
+    store.editingWorkspaceId = null;
+    store.selected = index;
+    store.state.settings.activeWorkspaceId = workspace().id;
+    if (!store.layoutConflict) scheduleSave();
+    render();
+  }
+
+  function updateTabs() {
+    if (store.editingWorkspaceId) return;
+    tabs.replaceChildren();
+    store.state.settings.workspaces.forEach((space, index) => {
+      const tab = el('div', {
+        className: 'tab',
+        attrs: { role: 'button', tabindex: '0', draggable: 'true', 'data-workspace-index': String(index) },
+      });
+      const paneIds = Object.keys(space.layout);
+      const paneStates = paneIds.map(id => store.state.panes.find(p => p.id === id)?.status);
+      const dot = el('span', { className: 'tab-status' });
+      dot.dataset.status = !paneIds.length ? 'empty' : paneStates.every(status => status === 'running') ? 'running' : 'attention';
+      dot.setAttribute('aria-hidden', 'true');
+      const label = el('span', { className: 'tab-label', text: space.name });
+      tab.append(dot, label);
+      tab.setAttribute('aria-selected', String(index === store.selected));
+      const activate = () => {
+        if (store.selected !== index) {
+          selectWorkspace(index);
+          return;
+        }
+        store.revealedWorkspaceId = space.id;
+        updateTabs();
+        tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
+      };
+      label.addEventListener('click', activate);
+      tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) activate(); });
+      if (store.revealedWorkspaceId === space.id) {
+        tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
+        const close = button('Close tab', 'close', () => closeWorkspace(space), true);
+        if (store.state.settings.workspaces.length <= 1) {
+          close.disabled = true;
+          close.dataset.tooltip = 'Cannot close the last workspace';
+          close.setAttribute('aria-label', close.dataset.tooltip);
+        }
+        tab.append(close);
+      }
+      tab.addEventListener('dragstart', event => {
+        event.dataTransfer.setData('application/x-termgrid-tab', String(index));
+        event.dataTransfer.effectAllowed = 'move';
+      });
+      tab.addEventListener('keydown', event => {
+        if (event.target !== tab) return;
+        if (event.key === 'F2') {
+          event.preventDefault();
+          beginTabRename(space);
+          return;
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          activate();
+          return;
+        }
+        if (!event.altKey || !event.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        const target = index + (event.key === 'ArrowLeft' ? -1 : 1);
+        if (target < 0 || target >= store.state.settings.workspaces.length) return;
+        event.preventDefault();
+        const active = workspace();
+        const [moved] = store.state.settings.workspaces.splice(index, 1);
+        store.state.settings.workspaces.splice(target, 0, moved);
+        store.selected = store.state.settings.workspaces.indexOf(active);
+        scheduleSave();
+        render();
+        tabs.children[target].focus();
+      });
+      tab.addEventListener('dragover', event => {
+        event.preventDefault();
+        tab.classList.add('drop-target');
+      });
+      tab.addEventListener('dragleave', () => tab.classList.remove('drop-target'));
+      tab.addEventListener('drop', event => {
+        event.preventDefault();
+        tab.classList.remove('drop-target');
+        const fromTab = event.dataTransfer.getData('application/x-termgrid-tab');
+        if (fromTab !== '') {
+          const from = Number(fromTab);
+          if (!Number.isInteger(from) || from < 0 || from >= store.state.settings.workspaces.length || from === index) return;
+          const active = workspace();
+          const [moved] = store.state.settings.workspaces.splice(from, 1);
+          store.state.settings.workspaces.splice(index, 0, moved);
+          store.selected = store.state.settings.workspaces.indexOf(active);
+          scheduleSave();
+          render();
+          return;
+        }
+        const id = event.dataTransfer.getData('text/plain');
+        if (!id || !workspace().layout[id] || index === store.selected) return;
+        removePaneFromWorkspace(workspace(), id);
+        addPaneToWorkspace(space, id);
+        scheduleSave();
+        render();
+      });
+      tabs.append(tab);
+    });
+  }
+
+  function beginTabRename(space) {
+    const index = store.state.settings.workspaces.indexOf(space);
+    if (index < 0) return;
+    if (store.selected !== index) selectWorkspace(index);
+    store.revealedWorkspaceId = space.id;
+    store.editingWorkspaceId = space.id;
+    const tab = tabs.querySelector(`[data-workspace-index="${index}"]`);
+    if (!tab) {
+      store.editingWorkspaceId = null;
+      return;
+    }
+    tab.draggable = false;
+    tab.replaceChildren();
+    const input = document.createElement('input');
+    input.className = 'tab-rename';
+    input.value = space.name;
+    input.maxLength = 40;
+    input.setAttribute('aria-label', 'Tab name');
+    const finish = save => {
+      if (save && !input.value.trim()) {
+        input.setCustomValidity('Enter a workspace name.');
+        input.reportValidity();
+        return;
+      }
+      if (save) {
+        space.name = input.value.trim();
+        scheduleSave();
+      }
+      store.editingWorkspaceId = null;
+      store.revealedWorkspaceId = null;
+      updateTabs();
+      tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
+    };
+    input.addEventListener('input', () => input.setCustomValidity(''));
+    input.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finish(true);
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false);
+      }
+    });
+    const save = button('Save tab name', 'check', () => finish(true));
+    save.classList.add('primary-action');
+    tab.append(input, button('Cancel rename', 'close', () => finish(false)), save);
+    input.focus();
+    input.select();
+  }
+
+  function closeWorkspace(space) {
+    if (store.state.settings.workspaces.length <= 1 || !store.state.settings.workspaces.includes(space)) return;
+    const remove = () => {
+      const index = store.state.settings.workspaces.indexOf(space);
+      if (index < 0 || store.state.settings.workspaces.length <= 1) return;
+      const active = workspace(), wasSelected = active === space;
+      store.state.settings.workspaces.splice(index, 1);
+      store.selected = wasSelected ? Math.min(index, store.state.settings.workspaces.length - 1) : store.state.settings.workspaces.indexOf(active);
+      store.state.settings.activeWorkspaceId = workspace().id;
+      store.revealedWorkspaceId = null;
+      scheduleSave();
+      render();
+      if (!Object.keys(space.layout).length) {
+        showNotice(`Closed tab “${space.name}”`);
+        const undo = notice.querySelector('.notice-undo');
+        undo.hidden = false;
+        undo.onclick = () => {
+          if (store.state.settings.workspaces.some(item => item.id === space.id)) return;
+          const current = workspace();
+          store.state.settings.workspaces.splice(Math.min(index, store.state.settings.workspaces.length), 0, space);
+          store.selected = store.state.settings.workspaces.indexOf(current);
+          scheduleSave();
+          render();
+          notice.hidden = true;
+          clearTimeout(store.noticeTimer);
+        };
+      }
+    };
+    if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });
+    else remove();
+  }
+
+  document.addEventListener('pointerdown', event => {
+    if (!store.revealedWorkspaceId || event.target.closest('.tab[data-workspace-index]')) return;
+    store.editingWorkspaceId = null;
+    store.revealedWorkspaceId = null;
+    updateTabs();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (notice.contains(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      dismissNotice();
+    } else if (store.revealedWorkspaceId && !store.editingWorkspaceId) {
+      event.stopPropagation();
+      store.revealedWorkspaceId = null;
+      updateTabs();
+    }
+  }, true);
+
+  return { updateTabs, closeWorkspace };
+}

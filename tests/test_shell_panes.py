@@ -32,31 +32,33 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
             directory = Path(tmp)
             layout = write_layout(directory, [{'workspace': 'Shells', 'panes': []}], recipes=shell_recipes())
             before = (layout.read_bytes(), layout.stat().st_mtime_ns)
-            with (patch.dict(os.environ, {'TERMGRID_INSTANCE_CONFIG': str(layout)}), patch.object(service, 'PANES', {})):
-                async with service.lifespan(service.app):
-                    boot = await service.bootstrap()
-                    created = await service.create_pane({
+            app = service.create_app()
+            state = app.state.termgrid
+            with patch.dict(os.environ, {'TERMGRID_INSTANCE_CONFIG': str(layout)}):
+                async with service.lifespan(app):
+                    boot = await service.bootstrap(state)
+                    created = await service.create_pane(state, {
                         'workspaceId': boot['settings']['activeWorkspaceId'], 'template': 'prompt', 'name': 'Custom shell',
                         'revision': boot['revision'], 'cwd': tmp, 'command': 'echo one', 'autoStart': False,
                     })
                     pane_id = created['pane']['id']
-                    pane = service.PANES[pane_id]
+                    pane = state.panes[pane_id]
                     self.assertNotIn('echo one', pane.definition['command'])
                     self.assertEqual(pane.terminal_launch()[1]['TERMGRID_CMD_RAW'], 'echo one')
-                    edited = await service.update_pane(pane_id, {'name': 'Script shell', 'template': 'script',
+                    edited = await service.update_pane(state, pane_id, {'name': 'Script shell', 'template': 'script',
                                                                  'command': 'Write-Output ${literal}',
                                                                  'revision': created['revision']})
                     self.assertEqual(edited['pane']['shellConfig']['command'], 'Write-Output ${literal}')
                     self.assertEqual(pane.terminal_launch()[0][-2:], ['-Command', 'Write-Output ${literal}'])
                     self.assertNotIn('TERMGRID_CMD_RAW', pane.terminal_launch()[1])
                     self.assertIsNone(pane.process)
-                    draft = service.layout_runtime().config
+                    draft = service.layout_runtime(state).config
                     self.assertEqual(draft.raw['workspaces'][0]['panes'][0]['startupCommand'], 'Write-Output ${literal}')
                     self.assertEqual(draft.panes[0]['command'][1:], ['-NoExit'])
                     with self.assertRaises(HTTPException):
-                        await service.update_pane(pane_id, {'cwd': str(directory / 'missing'), 'revision': edited['revision']})
+                        await service.update_pane(state, pane_id, {'cwd': str(directory / 'missing'), 'revision': edited['revision']})
                     self.assertEqual((layout.read_bytes(), layout.stat().st_mtime_ns), before)
-                    self.assertEqual((await service.bootstrap())['revision'], edited['revision'])
+                    self.assertEqual((await service.bootstrap(state))['revision'], edited['revision'])
 
     async def test_start_reports_missing_configured_executable_without_launching(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:

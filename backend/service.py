@@ -9,16 +9,20 @@ import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from functools import partial
 from graphlib import TopologicalSorter
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.requests import HTTPConnection
 
+from backend.app_state import AppState
 from backend.bridge import PaneBridge
 from backend.core import Presence, local_headers, token_matches
-from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, Diagnostics, ParserDiagnostics
+from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
 from backend.error_report import format_error
 from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
@@ -31,7 +35,6 @@ from backend.paths import (
     PARSER_DIAGNOSTICS_LOG,
     app_root,
     configured_layout_path,
-    profile_data_dir,
     runtime_log_path,
     select_layout,
     static_root,
@@ -40,27 +43,23 @@ from backend.ports import claim_port
 from backend.service_readiness import ServiceUnavailable, wait_for_service
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
-from backend.tickets import Tickets
 
 ROOT = app_root()
-DATA = profile_data_dir(ROOT, "default")
 WEB = static_root(ROOT, os.environ)
-PORT = None
-TOKEN = secrets.token_urlsafe(32)
-INSTANCE_ID = secrets.token_hex(16)
-TICKETS = Tickets()
-DIAGNOSTICS = Diagnostics()
-PRESENCE = Presence()
-PANES = {}
-SHUTDOWN = None
-CONTROL_TOKEN = None
-LAYOUT = None
+router = APIRouter()
 
 
-def layout_runtime():
-    if LAYOUT is None:
+def get_app_state(connection: HTTPConnection) -> AppState:
+    return connection.app.state.termgrid
+
+
+ServiceState = Annotated[AppState, Depends(get_app_state)]
+
+
+def layout_runtime(state: AppState):
+    if state.layout is None:
         raise HTTPException(503, "The selected layout is not loaded")
-    return LAYOUT
+    return state.layout
 
 
 def valid_pane_name(name):
@@ -71,13 +70,13 @@ def valid_workspace_id(workspace_id):
     return isinstance(workspace_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,48}", workspace_id)
 
 
-async def presence_watch():
-    if LAYOUT and LAYOUT.config.keep_running_without_browser:
+async def presence_watch(state: AppState):
+    if state.layout and state.layout.config.keep_running_without_browser:
         return
     while True:
         await asyncio.sleep(1)
-        if PRESENCE.expired() and SHUTDOWN:
-            SHUTDOWN()
+        if state.presence.expired() and state.shutdown:
+            state.shutdown()
             return
 
 
@@ -236,30 +235,30 @@ async def start_automatic(panes):
 
 
 @asynccontextmanager
-async def lifespan(_app):
-    global LAYOUT, PRESENCE
-    selected = getattr(_app.state, "selected_layout", None)
-    LAYOUT = selected or LayoutRuntime(configured_layout_path(), ROOT)
-    LAYOUT.check_disk()
-    PRESENCE = Presence()
-    PANES.clear()
+async def lifespan(app):
+    state = app.state.termgrid
+    selected = state.selected_layout
+    state.layout = selected or LayoutRuntime(configured_layout_path(), ROOT)
+    state.layout.check_disk()
+    state.presence = Presence()
+    state.panes.clear()
     loop = asyncio.get_running_loop()
     parser = None
     if os.environ.get(PARSER_DIAGNOSTICS_ENV) == "1":
-        parser_path = runtime_log_path(ROOT, PARSER_DIAGNOSTICS_LOG, LAYOUT.config.profile)
+        parser_path = runtime_log_path(ROOT, PARSER_DIAGNOSTICS_LOG, state.layout.config.profile)
         parser = ParserDiagnostics(parser_path.parent, ROOT, loop)
-    _app.state.parser_diagnostics = parser
-    for definition in LAYOUT.config.panes:
-        pane = Pane(definition, loop, instance_id=INSTANCE_ID, parser_diagnostics=parser)
+    state.parser_diagnostics = parser
+    for definition in state.layout.config.panes:
+        pane = Pane(definition, loop, instance_id=state.instance_id, parser_diagnostics=parser)
         if starts_automatically(definition):
             pane.status = "starting"
-        PANES[definition["id"]] = pane
+        state.panes[definition["id"]] = pane
     task = None
     automatic = None
     parser_task = asyncio.create_task(parser.run()) if parser else None
     try:
-        automatic = asyncio.create_task(start_automatic(list(PANES.values())))
-        task = asyncio.create_task(presence_watch())
+        automatic = asyncio.create_task(start_automatic(list(state.panes.values())))
+        task = asyncio.create_task(presence_watch(state))
         yield
     finally:
         try:
@@ -270,50 +269,45 @@ async def lifespan(_app):
             if task:
                 task.cancel()
             # Let bridge clients exit gracefully before closing their owned process trees.
-            for pane in PANES.values():
+            for pane in state.panes.values():
                 if pane.bridge:
                     pane.bridge.request_shutdown()
             for _ in range(20):
-                if not any(p.bridge and p.process and p.process.isalive() for p in PANES.values()):
+                if not any(p.bridge and p.process and p.process.isalive() for p in state.panes.values()):
                     break
                 await asyncio.sleep(0.1)
-            for pane in PANES.values():
+            for pane in state.panes.values():
                 pane.stop(grace=2)
                 if pane.bridge:
                     await pane.bridge.close()
             for _ in range(60):
-                if not any(p.process and p.process.isalive() for p in PANES.values()):
+                if not any(p.process and p.process.isalive() for p in state.panes.values()):
                     break
                 await asyncio.sleep(0.1)
-            for pane in PANES.values():
+            for pane in state.panes.values():
                 if pane.reader:
                     await asyncio.to_thread(pane.reader.join, 2)
         finally:
             if parser is not None:
                 parser.close()
                 await parser_task
-            _app.state.parser_diagnostics = None
-            LAYOUT = None
+            state.parser_diagnostics = None
+            state.layout = None
 
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-if WEB.is_dir():
-    app.mount("/static", StaticFiles(directory=WEB), name="static")
-
-
-@app.middleware("http")
 async def guard(request, call_next):
+    state = get_app_state(request)
     host, origin = request.headers.get("host", ""), request.headers.get("origin")
-    if request.client.host not in ("127.0.0.1", "::1") or not local_headers(host, origin, PORT):
+    if request.client.host not in ("127.0.0.1", "::1") or not local_headers(host, origin, state.port):
         response = JSONResponse({"error": "invalid host or origin"}, status_code=403)
     elif request.url.path.startswith("/api/control/") and not token_matches(
-        request.headers.get("x-control-token"), CONTROL_TOKEN
+        request.headers.get("x-control-token"), state.control_token
     ):
         response = JSONResponse({"error": "control token required"}, status_code=403)
     elif (
         not request.url.path.startswith("/api/control/")
         and request.method in ("POST", "PUT", "PATCH", "DELETE")
-        and (origin is None or not token_matches(request.headers.get("x-termgrid-token"), TOKEN))
+        and (origin is None or not token_matches(request.headers.get("x-termgrid-token"), state.token))
     ):
         response = JSONResponse({"error": "origin or session token required"}, status_code=403)
     else:
@@ -326,31 +320,31 @@ async def guard(request, call_next):
     return response
 
 
-@app.get("/api/control/status")
-async def control_status():
-    selected = getattr(app.state, "selected_layout", None)
-    return {"service": "termgrid", "managed": SHUTDOWN is not None, "instanceId": INSTANCE_ID,
-            "port": PORT, "layoutPath": str(selected.path) if selected else None}
+@router.get("/api/control/status")
+async def control_status(state: ServiceState):
+    selected = state.selected_layout
+    return {"service": "termgrid", "managed": state.shutdown is not None, "instanceId": state.instance_id,
+            "port": state.port, "layoutPath": str(selected.path) if selected else None}
 
 
-@app.post("/api/diagnostics")
-async def report_diagnostic(request: Request):
-    log_path = runtime_log_path(ROOT, DIAGNOSTICS_LOG, layout_runtime().config.profile)
-    return await DIAGNOSTICS.report(request, log_path.parent, ROOT)
+@router.post("/api/diagnostics")
+async def report_diagnostic(state: ServiceState, request: Request):
+    log_path = runtime_log_path(ROOT, DIAGNOSTICS_LOG, layout_runtime(state).config.profile)
+    return await state.diagnostics.report(request, log_path.parent, ROOT)
 
 
-@app.post("/api/control/stop")
-async def control_stop(force: bool = False):
-    if SHUTDOWN is None:
+@router.post("/api/control/stop")
+async def control_stop(state: ServiceState, force: bool = False):
+    if state.shutdown is None:
         raise HTTPException(409, "Not a managed instance")
-    if not force and any(p.status == "running" for p in PANES.values()):
+    if not force and any(p.status == "running" for p in state.panes.values()):
         raise HTTPException(409, "Running panes require --force")
-    SHUTDOWN()
+    state.shutdown()
     return {"ok": True}
 
 
-def control_pane(pane_id):
-    pane = PANES.get(pane_id)
+def control_pane(state: AppState, pane_id):
+    pane = state.panes.get(pane_id)
     if pane is None:
         raise HTTPException(404, "Unknown pane")
     if pane.status == "starting" or pane.action_gate.locked():
@@ -365,10 +359,10 @@ def session_running(process):
         raise HTTPException(409, "Cannot verify the pane process") from exc
 
 
-@app.get("/api/control/panes/{pane_id}")
-async def control_pane_session(pane_id: str):
-    pane = control_pane(pane_id)
-    return {"instanceId": INSTANCE_ID, "paneId": pane_id,
+@router.get("/api/control/panes/{pane_id}")
+async def control_pane_session(state: ServiceState, pane_id: str):
+    pane = control_pane(state, pane_id)
+    return {"instanceId": state.instance_id, "paneId": pane_id,
             "sessionGeneration": pane.session_generation, "running": session_running(pane.process)}
 
 
@@ -383,15 +377,15 @@ async def wait_for_session_exit(process, timeout):
     return True
 
 
-@app.post("/api/control/panes/{pane_id}/stop")
-async def control_stop_pane_session(pane_id: str, expected: dict):
-    if expected.get("instanceId") != INSTANCE_ID:
+@router.post("/api/control/panes/{pane_id}/stop")
+async def control_stop_pane_session(state: ServiceState, pane_id: str, expected: dict):
+    if expected.get("instanceId") != state.instance_id:
         raise HTTPException(409, "TermGrid instance changed")
-    pane = control_pane(pane_id)
+    pane = control_pane(state, pane_id)
     async with pane.action_gate:
         generation = expected.get("sessionGeneration")
         process, job, bridge = pane.process, pane.job, pane.bridge
-        if (PANES.get(pane_id) is not pane or pane.status == "starting" or pane.instance_id != INSTANCE_ID
+        if (state.panes.get(pane_id) is not pane or pane.status == "starting" or pane.instance_id != state.instance_id
                 or not generation or generation != pane.session_generation or process is None):
             raise HTTPException(409, "Pane session changed or could not be verified")
         if not session_running(process):
@@ -403,7 +397,7 @@ async def control_stop_pane_session(pane_id: str, expected: dict):
             if bridge:
                 bridge.request_shutdown()
                 await wait_for_session_exit(process, 2)
-            if PANES.get(pane_id) is not pane or pane.process is not process or pane.session_generation != generation:
+            if state.panes.get(pane_id) is not pane or pane.process is not process or pane.session_generation != generation:
                 raise HTTPException(409, "Pane session changed during stop")
             if session_running(process):
                 await asyncio.wait_for(asyncio.to_thread(job.close), timeout=5)
@@ -421,17 +415,17 @@ async def control_stop_pane_session(pane_id: str, expected: dict):
         return {"outcome": "stopped"}
 
 
-@app.get("/")
+@router.get("/")
 async def index():
     if not (WEB / "index.html").is_file():
         raise HTTPException(503, "Frontend not installed")
     return FileResponse(WEB / "index.html")
 
 
-@app.get("/api/bootstrap")
-async def bootstrap():
-    runtime = layout_runtime()
-    await prune_unplaced_panes(runtime)
+@router.get("/api/bootstrap")
+async def bootstrap(state: ServiceState):
+    runtime = layout_runtime(state)
+    await prune_unplaced_panes(state, runtime)
     catalog = runtime.config.catalog.metadata
     return {
         "settings": runtime.settings(),
@@ -443,14 +437,14 @@ async def bootstrap():
         "shells": [{"id": recipe["id"], "label": recipe["label"]} for recipe in catalog if recipe["kind"] == "shell"],
         "defaultCwd": str(ROOT.parent),
         "currentCwd": os.getcwd(),
-        "panes": [PANES[definition["id"]].snapshot() for definition in runtime.config.panes],
+        "panes": [state.panes[definition["id"]].snapshot() for definition in runtime.config.panes],
         "replayBoundary": True,
-        "sessionToken": TOKEN,
+        "sessionToken": state.token,
         "notice": "",
     }
 
 
-@app.get("/api/health")
+@router.get("/api/health")
 async def health():
     return {"ok": True, "app": "termgrid"}
 
@@ -490,10 +484,10 @@ def pane_running(pane):
     return pane.process is not None and pane.process.isalive()
 
 
-async def prune_unplaced_panes(runtime):
+async def prune_unplaced_panes(state: AppState, runtime):
     placed = {definition["id"] for definition in runtime.config.panes}
-    for pane_id in PANES.keys() - placed:
-        pane = PANES.get(pane_id)
+    for pane_id in state.panes.keys() - placed:
+        pane = state.panes.get(pane_id)
         if pane is None or pane_busy(pane) or pane_running(pane):
             continue
         async with pane.action_gate:
@@ -501,13 +495,13 @@ async def prune_unplaced_panes(runtime):
                 await pane.bridge.close()
                 pane.bridge = None
                 pane.bridge_env = {}
-            PANES.pop(pane_id, None)
+            state.panes.pop(pane_id, None)
 
 
-def check_process_changes(candidate):
+def check_process_changes(state: AppState, candidate):
     definitions = {definition["id"]: definition for definition in candidate.panes}
     unplaced = 0
-    for pane_id, pane in PANES.items():
+    for pane_id, pane in state.panes.items():
         definition = definitions.get(pane_id)
         if definition is None:
             unplaced += pane_running(pane) or pane_busy(pane)
@@ -517,28 +511,28 @@ def check_process_changes(candidate):
         raise ValueError("The 32-pane limit includes running panes in closed workspaces")
 
 
-def sync_panes(runtime):
+def sync_panes(state: AppState, runtime):
     definitions = {definition["id"]: definition for definition in runtime.config.panes}
-    for pane_id in PANES.keys() - definitions.keys():
-        pane = PANES[pane_id]
+    for pane_id in state.panes.keys() - definitions.keys():
+        pane = state.panes[pane_id]
         if not pane_busy(pane) and not pane_running(pane) and pane.bridge is None:
-            del PANES[pane_id]
+            del state.panes[pane_id]
     for pane_id, definition in definitions.items():
-        pane = PANES.get(pane_id)
+        pane = state.panes.get(pane_id)
         if pane is None:
-            PANES[pane_id] = Pane(
-                definition, asyncio.get_running_loop(), instance_id=INSTANCE_ID,
-                parser_diagnostics=getattr(app.state, "parser_diagnostics", None),
+            state.panes[pane_id] = Pane(
+                definition, asyncio.get_running_loop(), instance_id=state.instance_id,
+                parser_diagnostics=state.parser_diagnostics,
             )
         else:
             pane.definition = definition
 
 
-def commit_layout(revision, edit):
-    runtime = layout_runtime()
+def commit_layout(state: AppState, revision, edit):
+    runtime = layout_runtime(state)
     try:
         runtime.check_revision(revision)
-        runtime.commit(edit(runtime), validate=check_process_changes)
+        runtime.commit(edit(runtime), validate=partial(check_process_changes, state))
     except LayoutConflict as exc:
         raise HTTPException(409, {
             "code": "layout_conflict", "message": format_error(exc), "revision": runtime.revision,
@@ -547,40 +541,40 @@ def commit_layout(revision, edit):
         raise HTTPException(400, format_error("Invalid layout:", exc)) from exc
     except OSError as exc:
         raise HTTPException(409, format_error("Could not save session selection:", exc)) from exc
-    sync_panes(runtime)
+    sync_panes(state, runtime)
     return {"settings": runtime.settings(), "revision": runtime.revision}
 
 
-@app.put("/api/settings")
-async def put_settings(body: dict):
+@router.put("/api/settings")
+async def put_settings(state: ServiceState, body: dict):
     settings = body.get("settings")
 
     def edit(runtime):
         validate_settings(settings)
         return runtime.settings_update(settings)
 
-    return commit_layout(body.get("revision"), edit)
+    return commit_layout(state, body.get("revision"), edit)
 
 
-@app.post("/api/heartbeat")
-async def heartbeat(body: dict):
+@router.post("/api/heartbeat")
+async def heartbeat(state: ServiceState, body: dict):
     client = body.get("clientId")
     if not isinstance(client, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", client):
         raise HTTPException(400, "Invalid clientId")
-    PRESENCE.heartbeat(client)
+    state.presence.heartbeat(client)
     return {"ok": True}
 
 
-@app.post("/api/ws-ticket")
-async def ticket(body: dict):
+@router.post("/api/ws-ticket")
+async def ticket(state: ServiceState, body: dict):
     if body.get("purpose") == "presence":
         scope = "presence"
     else:
         pane_id = body.get("paneId")
-        if pane_id not in PANES:
+        if pane_id not in state.panes:
             raise HTTPException(404, "Unknown pane")
         scope = "pane:" + pane_id
-    return {"ticket": TICKETS.issue(scope)}
+    return {"ticket": state.tickets.issue(scope)}
 
 
 def pane_fields(runtime, body, *, current=None):
@@ -613,8 +607,8 @@ def pane_fields(runtime, body, *, current=None):
     return fields
 
 
-@app.post("/api/panes")
-async def create_pane(body: dict):
+@router.post("/api/panes")
+async def create_pane(state: ServiceState, body: dict):
     workspace_id = body.get("workspaceId")
     if not valid_workspace_id(workspace_id):
         raise HTTPException(400, "Choose a valid workspace")
@@ -624,20 +618,20 @@ async def create_pane(body: dict):
         definition = pane_fields(runtime, body) | {"id": pane_id}
         return runtime.pane_add(workspace_id, body.get("workspaceName"), definition)
 
-    updated = commit_layout(body.get("revision"), edit)
-    return updated | {"pane": PANES[pane_id].snapshot()}
+    updated = commit_layout(state, body.get("revision"), edit)
+    return updated | {"pane": state.panes[pane_id].snapshot()}
 
 
-@app.put("/api/panes/{pane_id}")
-async def update_pane(pane_id: str, body: dict):
+@router.put("/api/panes/{pane_id}")
+async def update_pane(state: ServiceState, pane_id: str, body: dict):
     def edit(runtime):
-        pane = PANES.get(pane_id)
+        pane = state.panes.get(pane_id)
         if pane is None:
             raise HTTPException(404, "Unknown pane")
         return runtime.pane_update(pane.definition, pane_fields(runtime, body, current=pane.definition))
 
-    updated = commit_layout(body.get("revision"), edit)
-    return updated | {"pane": PANES[pane_id].snapshot()}
+    updated = commit_layout(state, body.get("revision"), edit)
+    return updated | {"pane": state.panes[pane_id].snapshot()}
 
 
 async def wait_for_pane_exit(pane, attempts):
@@ -647,12 +641,14 @@ async def wait_for_pane_exit(pane, attempts):
         await asyncio.sleep(0.1)
 
 
-@app.post("/api/panes/{pane_id}/{action}")
-async def pane_action(pane_id: str, action: str):
-    pane = PANES.get(pane_id)
+@router.post("/api/panes/{pane_id}/{action}")
+async def pane_action(state: ServiceState, pane_id: str, action: str):
+    pane = state.panes.get(pane_id)
     if not pane or action not in ("start", "stop", "restart"):
         raise HTTPException(404, "Unknown pane or action")
-    if action != "stop" and LAYOUT and not any(definition["id"] == pane_id for definition in LAYOUT.config.panes):
+    if action != "stop" and state.layout and not any(
+        definition["id"] == pane_id for definition in state.layout.config.panes
+    ):
         raise HTTPException(404, "This pane is no longer in the layout")
     if pane.status == "starting":
         raise HTTPException(409, "Pane is starting; try again when startup finishes")
@@ -677,7 +673,7 @@ async def pane_action(pane_id: str, action: str):
                         await bridge.close()
             if action == "restart":
                 await wait_for_pane_exit(pane, 60)
-                if PANES.get(pane_id) is not pane:
+                if state.panes.get(pane_id) is not pane:
                     raise HTTPException(404, "Unknown pane or action")
             if action in ("start", "restart"):
                 pane.start_error = None
@@ -696,25 +692,25 @@ async def pane_action(pane_id: str, action: str):
     return {"pane": pane.snapshot()}
 
 
-async def authorize_socket(ws, scope):
+async def authorize_socket(state: AppState, ws, scope):
     host, origin = ws.headers.get("host", ""), ws.headers.get("origin")
     if (
         not ws.client
         or ws.client.host not in ("127.0.0.1", "::1")
         or not origin
-        or not local_headers(host, origin, PORT)
-        or not TICKETS.consume(ws.query_params.get("ticket", ""), scope)
+        or not local_headers(host, origin, state.port)
+        or not state.tickets.consume(ws.query_params.get("ticket", ""), scope)
     ):
         await ws.close(code=1008)
         return False
     await ws.accept()
-    PRESENCE.connected(ws)
+    state.presence.connected(ws)
     return True
 
 
-@app.websocket("/ws/presence")
-async def presence_socket(ws: WebSocket):
-    if not await authorize_socket(ws, "presence"):
+@router.websocket("/ws/presence")
+async def presence_socket(state: ServiceState, ws: WebSocket):
+    if not await authorize_socket(state, ws, "presence"):
         return
     try:
         while True:
@@ -722,7 +718,7 @@ async def presence_socket(ws: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        PRESENCE.disconnected(ws)
+        state.presence.disconnected(ws)
 
 
 async def guarded_terminal_write(pane, owner, data, timeout=10):
@@ -745,10 +741,10 @@ async def guarded_terminal_write(pane, owner, data, timeout=10):
             raise RuntimeError("pane write timed out; pane stopped") from None
 
 
-@app.websocket("/ws/term/{pane_id}")
-async def terminal_socket(ws: WebSocket, pane_id: str):
-    pane = PANES.get(pane_id)
-    if not pane or not await authorize_socket(ws, "pane:" + pane_id):
+@router.websocket("/ws/term/{pane_id}")
+async def terminal_socket(state: ServiceState, ws: WebSocket, pane_id: str):
+    pane = state.panes.get(pane_id)
+    if not pane or not await authorize_socket(state, ws, "pane:" + pane_id):
         if not pane:
             await ws.close(code=1008)
         return
@@ -835,8 +831,21 @@ async def terminal_socket(ws: WebSocket, pane_id: str):
             if pane.owner is queue:
                 pane.owner = None
         pane.clients.discard(queue)
-        PRESENCE.disconnected(ws)
+        state.presence.disconnected(ws)
         task.cancel()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.termgrid = AppState()
+    if WEB.is_dir():
+        app.mount("/static", StaticFiles(directory=WEB), name="static")
+    app.middleware("http")(guard)
+    app.include_router(router)
+    return app
+
+
+app = create_app()
 
 
 def main():
@@ -844,14 +853,15 @@ def main():
 
     import uvicorn
 
-    global DATA, PORT, SHUTDOWN, CONTROL_TOKEN
     reject_recursive_launch()
     migrate_logs(ROOT)
     selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT, allow_missing_workspaces=None)
     profile = Profile.for_launch(ROOT, selected.config)
-    DATA = profile.data
+    data = profile.data
+    app = create_app()
+    state = app.state.termgrid
     defaults = selected.config._defaults
-    DATA.mkdir(parents=True, exist_ok=True)
+    data.mkdir(parents=True, exist_ok=True)
     if not (WEB / "index.html").is_file():
         raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
     preferred = os.environ.pop("TERMGRID_RESTART_PORT", "")
@@ -859,7 +869,7 @@ def main():
     deadline = time.monotonic() + profile.startup_timeout
     while True:
         try:
-            lock = InstanceLock(profile.lock, {"layoutPath": str(selected.path), "instanceId": INSTANCE_ID})
+            lock = InstanceLock(profile.lock, {"layoutPath": str(selected.path), "instanceId": state.instance_id})
         except InstanceBusy:
             current = profile.find(deadline=deadline)
             if current is not None:
@@ -881,16 +891,16 @@ def main():
             verified = LayoutRuntime(selected.path, ROOT)
             selected.check_disk()
             selected = verified
-        for stale in control_files(DATA):
+        for stale in control_files(data):
             stale.unlink(missing_ok=True)
         with claim_port(
             profile.name, selected.path, fixed=selected.config.port,
             minimum=defaults["min_port"], maximum=defaults["max_port"], preferred=preferred,
         ) as endpoint:
-            PORT = endpoint.getsockname()[1]
+            state.port = endpoint.getsockname()[1]
             # Windows Proactor can fail to detach a reset socket. Keep the bounded Selector shutdown.
             server = uvicorn.Server(uvicorn.Config(
-                app, host="127.0.0.1", port=PORT, proxy_headers=False, access_log=False,
+                app, host="127.0.0.1", port=state.port, proxy_headers=False, access_log=False,
                 loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
                 timeout_graceful_shutdown=5,
             ))
@@ -898,22 +908,24 @@ def main():
             def shut_down():
                 server.should_exit = True
 
-            SHUTDOWN = shut_down
-            CONTROL_TOKEN = secrets.token_urlsafe(32)
-            control_path = DATA / f".termgrid-control-{PORT}.json"
-            write_text(control_path, json.dumps({"token": CONTROL_TOKEN, "layoutPath": str(selected.path),
-                                                 "instanceId": INSTANCE_ID, "port": PORT}))
-            app.state.selected_layout = selected
+            state.shutdown = shut_down
+            state.control_token = secrets.token_urlsafe(32)
+            control_path = data / f".termgrid-control-{state.port}.json"
+            write_text(control_path, json.dumps({"token": state.control_token, "layoutPath": str(selected.path),
+                                                 "instanceId": state.instance_id, "port": state.port}))
+            state.selected_layout = selected
             server.run(sockets=[endpoint])
             if not server.started:
-                raise RuntimeError(f"TermGrid server failed to start on port {PORT}")
+                raise RuntimeError(f"TermGrid server failed to start on port {state.port}")
     finally:
         try:
             if control_path is not None:
                 control_path.unlink(missing_ok=True)
         finally:
-            app.state.selected_layout = None
-            SHUTDOWN = CONTROL_TOKEN = PORT = None
+            state.selected_layout = None
+            state.shutdown = None
+            state.control_token = None
+            state.port = None
             lock.close()
 
 
