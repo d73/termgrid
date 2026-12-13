@@ -1,6 +1,6 @@
 const labels = {
   rules: { passed: 'Rules ready' },
-  chatroom: { passed: 'dChatroom ready' },
+  chatroom: { passed: 'aiChat ready' },
   sync: {
     started: 'Syncing instructions…',
     passed: 'Synced instructions',

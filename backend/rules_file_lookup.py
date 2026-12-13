@@ -1,4 +1,4 @@
-"""Return a selected profile's dChatroom rules path without starting TermGrid."""
+"""Return a selected profile's aiChat rules path without starting TermGrid."""
 
 import argparse
 import os
@@ -25,7 +25,7 @@ def lookup_rules_file(layout: Path) -> Path | None:
     if not stat.S_ISREG(info.st_mode):
         raise ValueError(f"{path}: expected a regular rules file")
 
-    # Check read access without consuming contents. dChatroom validates them on startup.
+    # Check read access without consuming contents. aiChat validates them on startup.
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     fd = os.open(path, flags)
     try:

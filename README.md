@@ -33,10 +33,11 @@ instantiated recipe needs, and `readyAfter` lists pane names that should finish
 startup first. The default workspace starts empty and its shell recipes require
 no AgentChattr integration.
 
-### dChatroom pane workspaces
+### aiChat pane workspaces
 
-Use these commands after restoring your personal dChatroom layout and catalog.
-The profile requires a dChatroom wrapper that supports `--inherit-cwd`. From the
+Use these commands after restoring your personal aiChat layout and catalog.
+The examples use the existing personal layout filename.
+The profile requires an aiChat wrapper that supports `--inherit-cwd`. From the
 TermGrid checkout, prepare the folders before starting the profile:
 
 ```powershell

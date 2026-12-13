@@ -1,5 +1,5 @@
 #Requires AutoHotkey v2.0
-#Include ..\config\launch-termgrid-dchatroom.ahk
+#Include ..\config\launch-termgrid-aichat.ahk
 
 ; Run with AutoHotkey64.exe /ErrorStdOut tests\test_ahk_launcher.ahk <empty scratch directory>.
 try {
@@ -14,12 +14,13 @@ try {
 RunLauncherTests(root, headless) {
     termGrid := root "\TermGrid"
     configDir := termGrid "\config"
-    restartDir := root "\dChatroom\windows"
+    restartDir := root "\aiChat\windows"
     DirCreate configDir
     DirCreate restartDir
     FileAppend "{}", configDir "\default.jsonc"
 
-    restart := restartDir "\server_ctl.ps1"
+    restart := AiChatRestartController(root)
+    Check(restart = restartDir "\server_ctl.ps1", "Uses the sibling aiChat controller")
     start := termGrid "\start.bat"
     trace := root "\trace.txt"
     argv := root "\argv.txt"
@@ -73,6 +74,7 @@ RunLauncherTests(root, headless) {
     ClickButton(pendingPicker["Launch"])
     Await(() => confirmed.Length = 1, "Launch feedback before background work")
     Check(WinGetClass(pendingPicker.Hwnd) = "AutoHotkeyGUI", "Picker window class for display handoff")
+    Check(WinGetTitle(pendingPicker.Hwnd) = "Launch TermGrid + aiChat", "Canonical picker title")
     displayed := []
     message := DllCall("RegisterWindowMessageW", "Str", "TermGrid.Startup.SplashDisplayed.v1", "UInt")
     receiver := (wParam, lParam, messageId, hwnd) =>
@@ -205,7 +207,7 @@ RunLauncherTests(root, headless) {
         Check(LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup,
             (text) => stages.Push(text), "100:200"), "Launch sequence for " name)
         Check(stages.Length = 5 && stages[1] = "Looking up rules…" && stages[2] = "Rules ready"
-            && stages[3] = "Restarting dChatroom…" && stages[4] = "dChatroom ready"
+            && stages[3] = "Restarting aiChat…" && stages[4] = "aiChat ready"
             && stages[5] = "Opening TermGrid…", "Sanitized progress order")
         Check(EnvGet("TERMGRID_PICKER_WINDOW") = "", "Picker handoff is removed from the parent")
         Check(NormalizedFile(trace) = "restart`ntermgrid`nbrowser`n", "Successful step order for " name)
@@ -224,9 +226,9 @@ RunLauncherTests(root, headless) {
     EnvSet "PICKER_TEST_RESTART_EXIT", "7"
     Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Fail step 1")
     Check(NormalizedFile(trace) = "restart`n" && !FileExist(argv), "Step 1 failure stopped launch")
-    Check(errors[1][1] = "dChatroom restart failed (exit code 7)", "Step 1 error title")
+    Check(errors[1][1] = "aiChat restart failed (exit code 7)", "Step 1 error title")
     Check(InStr(errors[1][2], "Step 1 of 3 failed for " profile.Name) && InStr(errors[1][2], profile.Path)
-        && InStr(errors[1][2], "Check dChatroom output"), "Step 1 error details")
+        && InStr(errors[1][2], "Check aiChat output"), "Step 1 error details")
     FileDelete trace
 
     EnvSet "PICKER_TEST_RESTART_EXIT", "0"
@@ -276,7 +278,7 @@ RunLauncherTests(root, headless) {
     FileDelete invalidRules
     FileAppend "invalid rules", invalidRules, "UTF-8"
     Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Invalid rules failed")
-    Check(errors[7][1] = "dChatroom restart failed (exit code 8)" && NormalizedFile(trace) = "restart`n"
+    Check(errors[7][1] = "aiChat restart failed (exit code 8)" && NormalizedFile(trace) = "restart`n"
         && !FileExist(argv) && FileRead(savedRules, "UTF-8") == rulesBefore,
         "Invalid rules stopped panes and preserved the room's current rules")
     FileDelete trace
