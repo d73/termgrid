@@ -208,18 +208,24 @@ Run these commands from the checkout root.
 - Check Python lint with `ruff check --config tooling/python/pyproject.toml .`.
   Ruff stores its cache under the ignored `data/.ruff_cache` directory.
 
-To install the test-only HTTP client and run the non-ConPTY Python unit tests,
-use PowerShell from the checkout root after setup creates `data/.venv`. Set
-`PYTHONDONTWRITEBYTECODE` for the test process and its Python children.
+Use 64-bit Python 3.13 and PowerShell from the checkout root. Create a
+disposable virtual environment for tests, then install the locked runtime
+dependencies and the `dev` dependency group, which includes the HTTP client
+for Starlette's TestClient. Pip 25.1 or later supports `--group`.
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE = '1'
-.\data\.venv\Scripts\python.exe -m pip install httpx2
-.\data\.venv\Scripts\python.exe -m unittest discover -s tests
+$testVenv = Join-Path $env:TEMP ("termgrid-tests-" + [guid]::NewGuid().ToString('N'))
+py -3.13 -m venv $testVenv
+$testPython = Join-Path $testVenv 'Scripts\python.exe'
+& $testPython -m pip install 'pip>=25.1'
+& $testPython -m pip install --require-hashes --only-binary=:all: -r .\scripts\setup\requirements.lock
+& $testPython -m pip install --group .\tooling\python\pyproject.toml:dev
+& $testPython -B -m unittest discover -s tests
 ```
 
 For the opt-in Windows ConPTY and launcher suite, run
-`.\data\.venv\Scripts\python.exe tests\run_isolated.py` from an existing terminal or hidden process. It creates a
+`& $testPython -B tests\run_isolated.py` from an existing terminal or hidden process. It creates a
 never-switched Windows desktop and verifies that the test child is on that desktop
 before launching any test panes. The suite uses disposable data in the workspace's
 `Temp` directory and a spare loopback port. Set `TERMGRID_TEST_TEMP` to use a different
