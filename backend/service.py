@@ -28,7 +28,17 @@ from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, workspace_layout_option_error
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
-from backend.panes import Pane, enqueue_client, starts_automatically
+from backend.panes import (
+    Pane,
+    PaneError,
+    PaneNotFound,
+    PaneProcessError,
+    PaneShutdownTimeout,
+    enqueue_client,
+    process_running,
+    starts_automatically,
+    wait_for_process_exit,
+)
 from backend.path_migration import migrate_logs, open_runtime_log
 from backend.paths import (
     DIAGNOSTICS_LOG,
@@ -95,12 +105,12 @@ async def start_pane(pane):
     """Start one pane and its optional authenticated bridge; clean up on failure."""
     cwd = pane.definition.get('cwd')
     if cwd is not None and not Path(cwd).is_dir():
-        raise RuntimeError(f"Working directory does not exist: {Path(cwd).resolve()}")
-    if pane.process and pane.process.isalive():
-        raise RuntimeError("pane is still running or stopping")
+        raise PaneError(f"Working directory does not exist: {Path(cwd).resolve()}")
+    if process_running(pane.process):
+        raise PaneError("pane is still running or stopping")
     executable = Path(pane.definition["command"][0])
     if executable.is_absolute() and not executable.is_file():
-        raise RuntimeError(f"Executable does not exist: {executable}")
+        raise PaneError(f"Executable does not exist: {executable}")
     cancelled = asyncio.Event()
     started = False
     started_process = None
@@ -111,12 +121,12 @@ async def start_pane(pane):
         try:
             await asyncio.wait_for(pane.input_gate.acquire(), 1)
         except TimeoutError as exc:
-            raise RuntimeError("pane input is still in progress") from exc
+            raise PaneError("pane input is still in progress") from exc
         try:
             if cancelled.is_set():
                 return
-            if pane.process and pane.process.isalive():
-                raise RuntimeError("pane is still running or stopping")
+            if process_running(pane.process):
+                raise PaneError("pane is still running or stopping")
             try:
                 if pane.bridge:
                     await pane.bridge.close()
@@ -346,73 +356,52 @@ async def control_stop(state: ServiceState, force: bool = False):
 def control_pane(state: AppState, pane_id):
     pane = state.panes.get(pane_id)
     if pane is None:
-        raise HTTPException(404, "Unknown pane")
+        raise PaneNotFound("Unknown pane")
     if pane.status == "starting" or pane.action_gate.locked():
-        raise HTTPException(409, "Another action is in progress for this pane")
+        raise PaneError("Another action is in progress for this pane")
     return pane
 
 
-def session_running(process):
-    try:
-        return process is not None and process.isalive()
-    except (OSError, RuntimeError) as exc:
-        raise HTTPException(409, "Cannot verify the pane process") from exc
+def control_pane_error(exc: PaneError):
+    if isinstance(exc, PaneNotFound):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, PaneShutdownTimeout):
+        return HTTPException(504, str(exc))
+    if isinstance(exc, PaneProcessError):
+        return HTTPException(409, "Cannot verify the pane process")
+    return HTTPException(409, str(exc))
 
 
 @router.get("/api/control/panes/{pane_id}")
 async def control_pane_session(state: ServiceState, pane_id: str):
-    pane = control_pane(state, pane_id)
+    try:
+        pane = control_pane(state, pane_id)
+        running = process_running(pane.process)
+    except PaneError as exc:
+        raise control_pane_error(exc) from exc
     return {"instanceId": state.instance_id, "paneId": pane_id,
-            "sessionGeneration": pane.session_generation, "running": session_running(pane.process)}
-
-
-async def wait_for_session_exit(process, timeout):
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    while session_running(process):
-        remaining = deadline - loop.time()
-        if remaining <= 0:
-            return False
-        await asyncio.sleep(min(remaining, 0.1))
-    return True
+            "sessionGeneration": pane.session_generation, "running": running}
 
 
 @router.post("/api/control/panes/{pane_id}/stop")
 async def control_stop_pane_session(state: ServiceState, pane_id: str, expected: dict):
     if expected.get("instanceId") != state.instance_id:
         raise HTTPException(409, "TermGrid instance changed")
-    pane = control_pane(state, pane_id)
-    async with pane.action_gate:
+    try:
+        pane = control_pane(state, pane_id)
         generation = expected.get("sessionGeneration")
-        process, job, bridge = pane.process, pane.job, pane.bridge
-        if (state.panes.get(pane_id) is not pane or pane.status == "starting" or pane.instance_id != state.instance_id
-                or not generation or generation != pane.session_generation or process is None):
-            raise HTTPException(409, "Pane session changed or could not be verified")
-        if not session_running(process):
-            return {"outcome": "already_exited"}
-        if job is None:
-            raise HTTPException(409, "The pane has no verified process ownership")
 
-        try:
-            if bridge:
-                bridge.request_shutdown()
-                await wait_for_session_exit(process, 2)
-            if state.panes.get(pane_id) is not pane or pane.process is not process or pane.session_generation != generation:
-                raise HTTPException(409, "Pane session changed during stop")
-            if session_running(process):
-                await asyncio.wait_for(asyncio.to_thread(job.close), timeout=5)
-                if not await wait_for_session_exit(process, 5):
-                    raise HTTPException(504, "Pane process exit could not be confirmed")
-            pane.status = "stopped"
-            if bridge:
-                await asyncio.wait_for(bridge.close(), timeout=2)
-                pane.bridge = None
-                pane.bridge_env = {}
-        except TimeoutError as exc:
-            raise HTTPException(504, "Pane session stop timed out") from exc
-        except (OSError, RuntimeError) as exc:
-            raise HTTPException(409, "The verified pane session could not be stopped") from exc
-        return {"outcome": "stopped"}
+        def still_current():
+            return state.panes.get(pane_id) is pane and pane.session_generation == generation
+
+        async with pane.action_gate:
+            if (pane.status == "starting" or pane.instance_id != state.instance_id
+                    or not generation or not still_current()):
+                raise PaneError("Pane session changed or could not be verified")
+            outcome = await pane.shutdown(grace=5, still_current=still_current)
+    except PaneError as exc:
+        raise control_pane_error(exc) from exc
+    return {"outcome": outcome}
 
 
 @router.get("/")
@@ -627,18 +616,43 @@ async def update_pane(state: ServiceState, pane_id: str, body: dict):
     def edit(runtime):
         pane = state.panes.get(pane_id)
         if pane is None:
-            raise HTTPException(404, "Unknown pane")
+            raise PaneNotFound("Unknown pane")
         return runtime.pane_update(pane.definition, pane_fields(runtime, body, current=pane.definition))
 
-    updated = commit_layout(state, body.get("revision"), edit)
+    try:
+        updated = commit_layout(state, body.get("revision"), edit)
+    except PaneNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
     return updated | {"pane": state.panes[pane_id].snapshot()}
 
 
-async def wait_for_pane_exit(pane, attempts):
-    for _ in range(attempts):
-        if not pane.process or not pane.process.isalive():
-            break
-        await asyncio.sleep(0.1)
+async def start_pane_action(pane):
+    if process_running(pane.process):
+        raise PaneError("pane is still running or stopping")
+    await start_with_requirements(pane)
+
+
+async def stop_pane_action(pane):
+    await pane.shutdown(grace=5)
+
+
+async def restart_pane_action(state: AppState, pane_id, pane):
+    await stop_pane_action(pane)
+    await wait_for_process_exit(pane.process, 6)
+    if state.panes.get(pane_id) is not pane:
+        raise PaneNotFound("Unknown pane or action")
+    await start_with_requirements(pane)
+
+
+async def start_with_requirements(pane):
+    pane.start_error = None
+    requirements = pane.definition.get("requiresServices", [])
+    if requirements:
+        results = await asyncio.gather(*(wait_for_service(item) for item in requirements))
+        for error in results:
+            if error:
+                raise ServiceUnavailable(error)
+    await start_pane(pane)
 
 
 @router.post("/api/panes/{pane_id}/{action}")
@@ -656,38 +670,18 @@ async def pane_action(state: ServiceState, pane_id: str, action: str):
         raise HTTPException(409, "Another action is in progress for this pane")
     async with pane.action_gate:
         try:
-            if action == "start" and pane.process and pane.process.isalive():
-                raise RuntimeError("pane is still running or stopping")
-            if action in ("stop", "restart"):
-                bridge = pane.bridge
-                try:
-                    if bridge and pane.process and pane.process.isalive():
-                        bridge.request_shutdown()
-                        await wait_for_pane_exit(pane, 20)
-                finally:
-                    # Keep the existing five-second budget for forcing process-tree cleanup.
-                    pane.stop(grace=3 if bridge else 5)
-                    if bridge:
-                        pane.bridge = None
-                        pane.bridge_env = {}
-                        await bridge.close()
-            if action == "restart":
-                await wait_for_pane_exit(pane, 60)
-                if state.panes.get(pane_id) is not pane:
-                    raise HTTPException(404, "Unknown pane or action")
-            if action in ("start", "restart"):
-                pane.start_error = None
-                requirements = pane.definition.get("requiresServices", [])
-                if requirements:
-                    results = await asyncio.gather(*(wait_for_service(item) for item in requirements))
-                    for error in results:
-                        if error:
-                            raise ServiceUnavailable(error)
-                await start_pane(pane)
+            if action == "start":
+                await start_pane_action(pane)
+            elif action == "stop":
+                await stop_pane_action(pane)
+            else:
+                await restart_pane_action(state, pane_id, pane)
+        except PaneNotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
         except ServiceUnavailable as exc:
             record_start_failure(pane, exc)
             raise HTTPException(409, format_error("Pane action failed:", exc)) from exc
-        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+        except (PaneError, OSError) as exc:
             raise HTTPException(409, format_error("Pane action failed:", exc)) from exc
     return {"pane": pane.snapshot()}
 
