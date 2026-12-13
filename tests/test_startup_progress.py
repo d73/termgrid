@@ -7,11 +7,12 @@ import site
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend import control
+from backend import control, launcher
 from backend.instance import Profile
 from backend.layout_config import load_layout
 from tests._test_paths import ROOT, TEMP
@@ -155,6 +156,63 @@ asyncio.run(main())
             if process.poll() is None:
                 process.kill()
                 process.wait()
+
+    @unittest.skipUnless(os.name == 'nt' and os.environ.get('TERMGRID_TEST_CONPTY') == '1',
+                         "opt-in hidden ConPTY test")
+    def test_picker_context_is_not_inherited_by_service_or_pane(self):
+        with RetryTemporaryDirectory(prefix='termgrid-picker-context-', dir=TEMP) as directory:
+            parent = Path(directory)
+            root = isolated_app(parent)
+            expected_context = '1234:5678'
+            service_receipt = parent / 'service-environment'
+            pane_receipt = parent / 'pane-environment'
+            key = launcher.PICKER_CONTEXT
+
+            # Record presence only, before the fixture service has changed its environment.
+            service = root / 'backend' / 'service.py'
+            source = service.read_text(encoding='utf-8')
+            entry = 'if __name__ == "__main__":\n'
+            self.assertEqual(source.count(entry), 1)
+            probe = f"    Path({str(service_receipt)!r}).write_text(str({key!r} in os.environ), encoding='utf-8')\n"
+            service.write_text(source.replace(entry, entry + probe), encoding='utf-8')
+
+            pane = parent / 'pane_probe.py'
+            pane.write_text(
+                "import os\nfrom pathlib import Path\n"
+                f"Path({str(pane_receipt)!r}).write_text(str({key!r} in os.environ), encoding='utf-8')\n",
+                encoding='utf-8',
+            )
+            path = write_layout(
+                parent, [{'workspace': 'Test', 'panes': ['envprobe']}],
+                recipes={'envprobe': {'executable': sys.executable, 'args': ['-B', str(pane)],
+                                      'cwd': str(parent), 'autoStart': True}},
+                port=free_port(), keep_running=True,
+            )
+            layout = load_layout(path, root=root)
+            profile = Profile.for_launch(root, layout)
+            with (
+                patch.dict(os.environ, {key: expected_context}),
+                patch.object(launcher, 'app_root', return_value=root),
+                patch.object(control, 'app_root', return_value=root),
+                patch.object(launcher, 'StartupWindow'),
+                patch.object(launcher, 'open_app'),
+                patch.object(launcher, 'picker_notifier', return_value=None) as notify,
+            ):
+                try:
+                    self.assertEqual(launcher.main(layout), 0)
+                    notify.assert_called_once_with(expected_context)
+                    self.assertNotIn(key, os.environ)
+                    self.assertEqual(service_receipt.read_text(encoding='utf-8'), 'False')
+                    deadline = time.monotonic() + 8
+                    observed = ''
+                    while not observed and time.monotonic() < deadline:
+                        if pane_receipt.is_file():
+                            observed = pane_receipt.read_text(encoding='utf-8')
+                        if not observed:
+                            time.sleep(0.05)
+                    self.assertEqual(observed, 'False', 'the pane inherited the picker value or did not start')
+                finally:
+                    control.stop(profile, force=True)
 
     @unittest.skipUnless(os.name == 'nt', "the launcher starts pythonw.exe")
     def test_isolated_service_reports_hook_failure_and_warm_reuse(self):
