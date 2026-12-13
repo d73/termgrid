@@ -3,7 +3,7 @@
 
 ; Run with AutoHotkey64.exe /ErrorStdOut tests\test_ahk_launcher.ahk <empty scratch directory>.
 try {
-    RunLauncherTests(A_Args[1])
+    RunLauncherTests(A_Args[1], A_Args.Length >= 2 && A_Args[2] = "--headless")
     FileAppend "AutoHotkey launcher checks passed.`n", "*"
     ExitApp 0
 } catch Error as err {
@@ -11,7 +11,7 @@ try {
     ExitApp 1
 }
 
-RunLauncherTests(root) {
+RunLauncherTests(root, headless) {
     termGrid := root "\TermGrid"
     configDir := termGrid "\config"
     restartDir := root "\dChatroom\windows"
@@ -19,18 +19,22 @@ RunLauncherTests(root) {
     DirCreate restartDir
     FileAppend "{}", configDir "\default.jsonc"
 
-    restart := restartDir "\restart.bat"
+    restart := restartDir "\server_ctl.ps1"
     start := termGrid "\start.bat"
     trace := root "\trace.txt"
     argv := root "\argv.txt"
+    restartArgs := root "\restart-argv.txt"
     FileAppend "
     (
-    @echo off
-    powershell -NoProfile -NonInteractive -Command "if (-not [Console]::IsInputRedirected) { exit 99 }"
-    if errorlevel 1 exit /b 99
-    echo restart>> ..\..\trace.txt
-    exit /b %PICKER_TEST_RESTART_EXIT%
+    param([string]$Action, [string]$RulesFile = '')
+    if ($Action -ne 'restart' -or $args.Count -ne 0 -or
+        ($PSBoundParameters.ContainsKey('RulesFile') -and !$RulesFile)) { exit 98 }
+    [IO.File]::WriteAllText((Join-Path $PSScriptRoot '..\..\restart-argv.txt'), $RulesFile)
+    [IO.File]::AppendAllText((Join-Path $PSScriptRoot '..\..\trace.txt'), 'restart' + [Environment]::NewLine)
+    exit [int]$env:PICKER_TEST_RESTART_EXIT
     )", restart
+    rulesName := "rules é & ^ %PATH% !PATH! (one).txt"
+    lookup := LookupRulesFile.Bind(A_ScriptDir "\..")
     FileAppend "
     (
     @echo off
@@ -55,96 +59,107 @@ RunLauncherTests(root) {
         (profile) => launched.Push(profile), () => cancelled.Push(true))
 
     Check(FindProfiles(configDir).Length = 1, "Default-only discovery")
-    picker := newPicker()
-    Check(picker["Profiles"].GetCount() = 1, "Default-only list")
-    PostMessage 0x0010, 0, 0, picker.Hwnd ; WM_CLOSE is the title-bar close action.
-    Await(() => cancelled.Length = 1, "Window close")
-    Check(launched.Length = 0 && !FileExist(trace), "Window close ran nothing")
+    if !headless {
+        picker := newPicker()
+        Check(picker["Profiles"].GetCount() = 1, "Default-only list")
+        PostMessage 0x0010, 0, 0, picker.Hwnd ; WM_CLOSE is the title-bar close action.
+        Await(() => cancelled.Length = 1, "Window close")
+        Check(launched.Length = 0 && !FileExist(trace), "Window close ran nothing")
+    }
 
     adversarial := "z & ^ %PATH% !PATH! (one)"
     for name in ["dChatroom - 4 Leaders", adversarial, "dChatroom"] {
         DirCreate configDir "\" name
-        FileAppend "{}", configDir "\" name "\start.jsonc"
+        FileAppend '{"dchatroom_rules_file": "' rulesName '"}', configDir "\" name "\start.jsonc", "UTF-8"
     }
     DirCreate configDir "\Ignored\Nested"
     FileAppend "{}", configDir "\Ignored\Nested\start.jsonc"
     DirCreate configDir "\FolderOnly\start.jsonc"
 
-    picker := newPicker()
-    list := picker["Profiles"]
-    Check(list.GetCount() = 4, "Immediate folders with a real start.jsonc only")
-    Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "Default selected and list focused")
     expected := ["Default", "dChatroom", "dChatroom - 4 Leaders", adversarial]
-    for index, name in expected {
-        Check(list.GetText(index, 2) = name, "Sorted entries, row " index)
-        relativePath := index = 1 ? "default.jsonc" : name "\start.jsonc"
-        Check(list.GetText(index, 3) = relativePath, "Relative path, row " index)
-    }
-    Check(picker["Hint"].Text = "1–9, ↑/↓ select · Enter launch · Esc cancel", "Number-key hint")
-    Check(picker["Target"].Text = "Target: " configDir "\default.jsonc", "Default target preview")
-    ControlSend "{Down}", list.Hwnd
-    Await(() => picker["Target"].Text = "Target: " configDir "\dChatroom\start.jsonc", "Selection preview")
-    ClickButton(picker["Cancel"])
-    Await(() => cancelled.Length = 2, "Cancel button")
-    Check(launched.Length = 0 && !FileExist(trace), "Cancel button ran nothing")
+    if !headless {
+        picker := newPicker()
+        list := picker["Profiles"]
+        Check(list.GetCount() = 4, "Immediate folders with a real start.jsonc only")
+        Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "Default selected and list focused")
+        for index, name in expected {
+            Check(list.GetText(index, 2) = name, "Sorted entries, row " index)
+            relativePath := index = 1 ? "default.jsonc" : name "\start.jsonc"
+            Check(list.GetText(index, 3) = relativePath, "Relative path, row " index)
+        }
+        Check(picker["Hint"].Text = "1–9, ↑/↓ select · Enter launch · Esc cancel", "Number-key hint")
+        Check(picker["Target"].Text = "Target: " configDir "\default.jsonc", "Default target preview")
+        ControlSend "{Down}", list.Hwnd
+        Await(() => picker["Target"].Text = "Target: " configDir "\dChatroom\start.jsonc", "Selection preview")
+        ClickButton(picker["Cancel"])
+        Await(() => cancelled.Length = 2, "Cancel button")
+        Check(launched.Length = 0 && !FileExist(trace), "Cancel button ran nothing")
 
-    picker := newPicker()
-    ControlSend "{Tab}", picker["Profiles"].Hwnd
-    Await(() => picker.FocusedCtrl = picker["Cancel"], "Tab from list to Cancel")
-    ControlSend "{Tab}", picker["Cancel"].Hwnd
-    Await(() => picker.FocusedCtrl = picker["Launch"], "Tab from Cancel to Launch")
-    ControlSend "{Tab}", picker["Launch"].Hwnd
-    Await(() => picker.FocusedCtrl = picker["Profiles"], "Tab from Launch to list")
-    ControlSend "{Esc}", picker["Profiles"].Hwnd
-    Await(() => cancelled.Length = 3, "Escape key")
-    Check(launched.Length = 0 && !FileExist(trace), "Escape key ran nothing")
+        picker := newPicker()
+        ControlSend "{Tab}", picker["Profiles"].Hwnd
+        Await(() => picker.FocusedCtrl = picker["Cancel"], "Tab from list to Cancel")
+        ControlSend "{Tab}", picker["Cancel"].Hwnd
+        Await(() => picker.FocusedCtrl = picker["Launch"], "Tab from Cancel to Launch")
+        ControlSend "{Tab}", picker["Launch"].Hwnd
+        Await(() => picker.FocusedCtrl = picker["Profiles"], "Tab from Launch to list")
+        ControlSend "{Esc}", picker["Profiles"].Hwnd
+        Await(() => cancelled.Length = 3, "Escape key")
+        Check(launched.Length = 0 && !FileExist(trace), "Escape key ran nothing")
 
-    ; Exercise both physical key locations with focus on each interactive control.
-    picker := newPicker()
-    list := picker["Profiles"]
-    for name in ["Profiles", "Cancel", "Launch"] {
-        control := picker[name]
-        for firstKey in [0x31, 0x61] {
-            Loop 9 {
-                digit := Mod(A_Index, 9) + 1 ; Start at 2 so each valid digit changes selection.
-                key := "{vk" Format("{:02X}", firstKey + digit - 1) "}"
-                target := ""
-                if digit <= expected.Length
-                    target := "Target: " configDir "\" (digit = 1 ? "default.jsonc" : expected[digit] "\start.jsonc")
-                CheckDigit(picker, control, key, digit, target)
-                Check(launched.Length = 0 && cancelled.Length = 3 && !FileExist(trace),
-                    "Digit did not launch or cancel from " name)
+        ; Exercise both physical key locations with focus on each interactive control.
+        picker := newPicker()
+        list := picker["Profiles"]
+        for name in ["Profiles", "Cancel", "Launch"] {
+            control := picker[name]
+            for firstKey in [0x31, 0x61] {
+                Loop 9 {
+                    digit := Mod(A_Index, 9) + 1 ; Start at 2 so each valid digit changes selection.
+                    key := "{vk" Format("{:02X}", firstKey + digit - 1) "}"
+                    target := ""
+                    if digit <= expected.Length
+                        target := "Target: " configDir "\" (digit = 1 ? "default.jsonc" : expected[digit] "\start.jsonc")
+                    CheckDigit(picker, control, key, digit, target)
+                    Check(launched.Length = 0 && cancelled.Length = 3 && !FileExist(trace),
+                        "Digit did not launch or cancel from " name)
+                }
             }
         }
+        ClickButton(picker["Cancel"])
+        Await(() => cancelled.Length = 4, "Cancel after digits")
+
+    } else {
+        launched := FindProfiles(configDir)
     }
-    ClickButton(picker["Cancel"])
-    Await(() => cancelled.Length = 4, "Cancel after digits")
 
     EnvSet "PICKER_TEST_RESTART_EXIT", "0"
     EnvSet "PICKER_TEST_START_EXIT", "0"
     for index, name in expected {
-        picker := newPicker()
-        if index = 3 {
-            ControlSend "{vk63}", picker["Profiles"].Hwnd
-            Await(() => picker["Profiles"].GetNext() = 3, "Numpad selects profile before Enter")
-            ControlSend "{Enter}", picker["Profiles"].Hwnd
-        } else {
-            picker["Profiles"].Modify(index, "Select Focus Vis")
-            if index = 1
+        if !headless {
+            picker := newPicker()
+            if index = 3 {
+                ControlSend "{vk63}", picker["Profiles"].Hwnd
+                Await(() => picker["Profiles"].GetNext() = 3, "Numpad selects profile before Enter")
                 ControlSend "{Enter}", picker["Profiles"].Hwnd
-            else if index = 2
-                DoubleClickRow(picker["Profiles"], index)
-            else
-                ClickButton(picker["Launch"])
+            } else {
+                picker["Profiles"].Modify(index, "Select Focus Vis")
+                if index = 1
+                    ControlSend "{Enter}", picker["Profiles"].Hwnd
+                else if index = 2
+                    DoubleClickRow(picker["Profiles"], index)
+                else
+                    ClickButton(picker["Launch"])
+            }
+            Await(((records, count) => records.Length = count).Bind(launched, index), "Launch " name)
         }
-        Await(((records, count) => records.Length = count).Bind(launched, index), "Launch " name)
         profile := launched[index]
         expectedPath := configDir "\" (index = 1 ? "default.jsonc" : name "\start.jsonc")
         Check(profile.Name = name && profile.Path = expectedPath, "Selected absolute path for " name)
-        Check(LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Launch sequence for " name)
+        Check(LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Launch sequence for " name)
         Check(NormalizedFile(trace) = "restart`ntermgrid`nbrowser`n", "Successful step order for " name)
         Check(NormalizedFile(argv) = "PICKER_TEST_ARG1=--config`nPICKER_TEST_ARG2=" expectedPath "`n",
             "Exact batch arguments for " name)
+        expectedRules := index = 1 ? "" : configDir "\" name "\" rulesName
+        Check(FileRead(restartArgs, "UTF-8") == expectedRules, "Exact restart argument for " name)
         Check(errors.Length = 0, "Unexpected failure for " name)
         FileDelete trace
         FileDelete argv
@@ -152,7 +167,7 @@ RunLauncherTests(root) {
 
     profile := launched[3]
     EnvSet "PICKER_TEST_RESTART_EXIT", "7"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Fail step 1")
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Fail step 1")
     Check(NormalizedFile(trace) = "restart`n" && !FileExist(argv), "Step 1 failure stopped launch")
     Check(errors[1][1] = "dChatroom restart failed (exit code 7)", "Step 1 error title")
     Check(InStr(errors[1][2], "Step 1 of 3 failed for " profile.Name) && InStr(errors[1][2], profile.Path)
@@ -161,7 +176,7 @@ RunLauncherTests(root) {
 
     EnvSet "PICKER_TEST_RESTART_EXIT", "0"
     EnvSet "PICKER_TEST_START_EXIT", "13"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Fail step 2")
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Fail step 2")
     Check(NormalizedFile(trace) = "restart`ntermgrid`n", "Step 2 failure stopped launch")
     Check(errors[2][1] = "TermGrid failed to start (exit code 13)", "Step 2 error title")
     Check(InStr(errors[2][2], "Step 2 of 3 failed for " profile.Name) && InStr(errors[2][2], profile.Path)
@@ -171,23 +186,31 @@ RunLauncherTests(root) {
     FileDelete argv
     EnvSet "PICKER_TEST_START_EXIT", "0"
     FileMove restart, restart ".disabled"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Missing restart batch")
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Missing restart batch")
     CheckMissingBatch(errors[3], 1, 2, restart)
     Check(!FileExist(trace) && !FileExist(argv), "Missing restart batch ran no steps")
     FileMove restart ".disabled", restart
 
     FileMove start, start ".disabled"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure), "Missing TermGrid batch")
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Missing TermGrid batch")
     CheckMissingBatch(errors[4], 2, 2, start)
     Check(NormalizedFile(trace) = "restart`n" && !FileExist(argv),
         "Missing TermGrid batch stopped before TermGrid and browser")
     FileDelete trace
     FileMove start ".disabled", start
 
-    missingParentBatch := restartDir "\missing\restart.bat"
-    Check(!LaunchProfile(profile, missingParentBatch, start, fakeBrowser, expectedFailure), "Missing batch directory")
+    missingParentBatch := restartDir "\missing\server_ctl.ps1"
+    Check(!LaunchProfile(profile, missingParentBatch, start, fakeBrowser, expectedFailure, lookup), "Missing batch directory")
     CheckMissingBatch(errors[5], 1, 3, missingParentBatch)
     Check(!FileExist(trace) && !FileExist(argv), "Missing batch directory ran no steps")
+
+    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, FailedRulesLookup),
+        "Failed lookup stopped the launcher")
+    Check(errors[6][1] = "TermGrid rules-file lookup failed" && !FileExist(trace) && !FileExist(argv),
+        "Failed lookup ran no steps")
+
+    if headless
+        return
 
     Loop 7 {
         extraProfile := configDir "\Fixture " A_Index
@@ -207,6 +230,10 @@ RunLauncherTests(root) {
     Await(() => list.GetNext() = 10, "Arrows can select a row without a key label")
     ClickButton(picker["Cancel"])
     Await(() => cancelled.Length = 5, "Cancel after selecting a row without a key label")
+}
+
+FailedRulesLookup(path) {
+    throw Error("Profile cannot be read.")
 }
 
 CheckDigit(picker, control, key, digit, target) {
@@ -264,7 +291,7 @@ DescribeFocus(control) {
 
 CheckMissingBatch(failure, step, code, batchPath) {
     Check(InStr(failure[1], "(Windows error " code ")"), "Windows error " code " for " batchPath)
-    Check(InStr(failure[2], "Step " step " of 3") && InStr(failure[2], "Batch: " batchPath),
+    Check(InStr(failure[2], "Step " step " of 3") && InStr(failure[2], "File: " batchPath),
         "Missing-batch details for " batchPath)
 }
 

@@ -1,227 +1,95 @@
 import json
 import os
-import subprocess
-import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from backend import service, startup_hook
-from backend.instance import Profile, START_TIMEOUT
+from backend import rules_file_lookup
 from backend.layout_config import LayoutConfigError, load_layout
 from tests._test_paths import TEMP
 
 
-class ProfileRulesFileTests(unittest.TestCase):
+class RulesFileLookupTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP))).resolve()
-        self.layout = self.root / "profiles" / "room.jsonc"
-        self.layout.parent.mkdir()
-        (self.layout.parent / "templates.jsonc").write_text('{"pane_templates": {}}', encoding="utf-8")
-        self.profile = {
-            "template_file": "templates.jsonc",
-            "dchatroom_install_dir": "dChatroom",
-            "dchatroom_data_dir": "room data",
-            "workspaces": [{"workspace": "Room", "panes": []}],
-        }
-
-    def load(self):
-        self.layout.write_text(json.dumps(self.profile), encoding="utf-8")
-        return load_layout(self.layout, root=self.root, defaults={})
-
-    def test_relative_rules_path_is_based_on_profile_directory(self):
-        self.profile.update(dchatroom_rules_file="rules folder/rules.txt")
-
-        self.assertEqual(self.layout.parent / "rules folder" / "rules.txt", self.load().dchatroom_rules_file)
-
-    def test_absolute_rules_path_is_used_directly(self):
-        rules_file = self.root / "rules.txt"
-        self.profile.update(dchatroom_rules_file=str(rules_file))
-
-        self.assertEqual(rules_file, self.load().dchatroom_rules_file)
-
-    def test_rules_path_must_be_nonempty_text(self):
-        for value in (None, False, [], "", "  ", "rules\n.txt"):
-            with self.subTest(value=value):
-                self.profile.update(dchatroom_rules_file=value)
-                with self.assertRaisesRegex(LayoutConfigError, "dchatroom_rules_file:"):
-                    self.load()
-
-    @unittest.skipUnless(os.name == "nt", "requires Windows path semantics")
-    def test_ambiguous_windows_path_is_rejected(self):
-        for value in ("C:rules.txt", "/rules.txt"):
-            with self.subTest(value=value):
-                self.profile.update(dchatroom_rules_file=value)
-                with self.assertRaisesRegex(LayoutConfigError, "relative to the profile"):
-                    self.load()
-
-    def test_removing_field_keeps_source_file(self):
-        rules_file = self.layout.parent / "rules.txt"
-        original = b"Use isolated test fixtures.\n"
-        rules_file.write_bytes(original)
-        self.profile.update(dchatroom_rules_file=rules_file.name)
-        self.assertEqual(rules_file, self.load().dchatroom_rules_file)
-
-        del self.profile["dchatroom_rules_file"]
-
-        self.assertIsNone(self.load().dchatroom_rules_file)
-        self.assertEqual(original, rules_file.read_bytes())
-
-
-    def test_target_paths_are_required_and_resolved_from_the_profile(self):
-        self.profile.update(dchatroom_rules_file="rules.txt")
-
-        config = self.load()
-
-        self.assertEqual(self.layout.parent / "dChatroom", config.dchatroom_install_dir)
-        self.assertEqual(self.layout.parent / "room data", config.dchatroom_data_dir)
-        for key in ("dchatroom_install_dir", "dchatroom_data_dir"):
-            with self.subTest(key=key):
-                with patch.dict(self.profile):
-                    del self.profile[key]
-                    with self.assertRaisesRegex(LayoutConfigError, "requires dchatroom_install_dir and"):
-                        self.load()
-
-    def test_startup_deadline_includes_both_pre_start_operations(self):
-        self.profile.update(dchatroom_rules_file="rules.txt", startup_cmd=["./hook.exe"])
-        layout = self.load()
-
-        profile = Profile.for_launch(self.root, layout)
-
-        self.assertEqual(START_TIMEOUT + startup_hook.HOOK_TIMEOUT + startup_hook.RULES_IMPORT_TIMEOUT,
-                         profile.startup_timeout)
-
-
-class StartupRulesImportTests(unittest.TestCase):
-    RULES = b"#all Report blockers.\r\n#leader Review the release.\r\n#worker Run assigned checks.\r\n"
-
-    def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=TEMP))).resolve()
-        self.source = self.root / "rules folder" / "rules.txt"
-        self.install = self.root / "dChatroom install"
-        self.room = self.root / "room data"
-        self.program = self.install / "run.py"
-        self.python = self.install / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
-        self.python.parent.mkdir(parents=True)
-        self.python.touch()
-        self.program.touch()
-        self.room.mkdir()
-        self.source.parent.mkdir()
-        self.source.write_bytes(self.RULES)
-        self.profile = self.root / "room.jsonc"
-        (self.root / "templates.jsonc").write_text('{"pane_templates": {}}', encoding="utf-8")
         config = self.root / "config"
         config.mkdir()
         (config / "default.template.jsonc").write_text(
-            '{"min_port": 8792, "max_port": 8792, "settings": {}}', encoding="utf-8",
+            '{"min_port": 8792, "max_port": 8792, "settings": {}, "pane_templates": {}}',
+            encoding="utf-8",
         )
+        self.profile = config / "3-AI" / "start.jsonc"
+        self.profile.parent.mkdir()
+        self.enterContext(patch.object(rules_file_lookup, "app_root", return_value=self.root))
+
+    def write_profile(self, **fields):
+        body = {"workspaces": [{"workspace": "Room", "panes": []}], **fields}
+        self.profile.write_text("// Isolated fixture\n" + json.dumps(body), encoding="utf-8")
+
+    def invoke(self, *args):
+        with redirect_stdout(StringIO()) as stdout, redirect_stderr(StringIO()) as stderr:
+            result = rules_file_lookup.main(["--config", str(self.profile), *args])
+        return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_relative_path_uses_selected_profile_and_preserves_literal_characters(self):
+        self.write_profile(template_file="not-installed-yet.jsonc", dchatroom_rules_file="R\u00e9sum\u00e9 & ^ %PATH% ! (A)/rules.txt",
+                           startup_cmd=["must-not-run.exe"])
+        files = sorted(self.root.rglob("*"))
+
+        result, stdout, stderr = self.invoke()
+
+        expected = self.profile.parent / "R\u00e9sum\u00e9 & ^ %PATH% ! (A)" / "rules.txt"
+        self.assertEqual((0, str(expected), ""), (result, stdout, stderr))
+        self.assertEqual(files, sorted(self.root.rglob("*")))
+
+    def test_selected_profiles_resolve_independent_files_and_omission_is_empty(self):
+        first = self.profile
+        self.write_profile(dchatroom_rules_file="first.txt")
+        self.profile = first.parent.parent / "Other" / "start.jsonc"
+        self.profile.parent.mkdir()
+        self.write_profile(dchatroom_rules_file="second.txt")
+        self.assertEqual((0, str(self.profile.parent / "second.txt"), ""), self.invoke())
         self.write_profile()
-        self.layout = load_layout(self.profile, root=self.root)
-        self.layout.data_dir.mkdir(parents=True)
-        web = self.root / "static"
-        web.mkdir()
-        (web / "index.html").touch()
-        self.enterContext(patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(self.profile)}))
-        self.enterContext(patch.multiple(service, ROOT=self.root, WEB=web, DATA=service.DATA, PORT=None,
-                                         CONTROL_TOKEN=None, SHUTDOWN=None))
-        self.enterContext(patch.object(service, "claim_port"))
-        service.claim_port.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 8792)
-        self.server = self.enterContext(patch("uvicorn.Server"))
+        self.assertEqual((0, "", ""), self.invoke())
+        self.profile = first
+        self.assertEqual((0, str(first.parent / "first.txt"), ""), self.invoke())
 
-    def write_profile(self, *, include_rules=True):
-        profile = {
-            "template_file": "templates.jsonc",
-            "dchatroom_install_dir": self.install.name,
-            "dchatroom_data_dir": self.room.name,
-            "workspaces": [{"workspace": "Room", "panes": []}],
-        }
-        if include_rules:
-            profile["dchatroom_rules_file"] = str(self.source.relative_to(self.root))
-        self.profile.write_text(json.dumps(profile), encoding="utf-8")
+    def test_expand_path_using_selected_catalog_without_resolving_panes(self):
+        (self.profile.parent / "catalog.jsonc").write_text(json.dumps({
+            "variables": {"RULES": "rules folder"},
+            "pane_templates": {"fixture": {"executable": "not-installed-yet.exe"}},
+        }), encoding="utf-8")
+        self.write_profile(template_file="catalog.jsonc", dchatroom_rules_file="${RULES}/rules.txt",
+                           workspaces=[{"workspace": "Room", "panes": ["fixture"]}])
+        self.assertEqual((0, str(self.profile.parent / "rules folder" / "rules.txt"), ""), self.invoke())
 
-    def test_hidden_runner_forwards_binary_stdin(self):
-        with tempfile.TemporaryFile(dir=self.root) as stdin, tempfile.TemporaryFile(dir=self.root) as output:
-            stdin.write(self.RULES)
-            stdin.seek(0)
-            code = startup_hook.run_command(
-                [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
-                service.app_root(), os.environ.copy(), output, timeout=10, stdin=stdin, cwd=self.install,
-            )
-            output.seek(0)
-            self.assertEqual(self.RULES, output.read())
-        self.assertEqual(0, code)
+    def test_output_file_is_utf8_and_empty_when_field_is_omitted(self):
+        output = self.root / "lookup.out"
+        rules_path = self.root / "r\u00e8gles.txt"
+        self.write_profile(dchatroom_rules_file=str(rules_path))
+        self.assertEqual((0, "", ""), self.invoke("--output", str(output)))
+        self.assertEqual(str(rules_path).encode("utf-8"), output.read_bytes())
+        self.write_profile()
+        self.assertEqual((0, "", ""), self.invoke("--output", str(output)))
+        self.assertEqual(b"", output.read_bytes())
 
-    def test_import_acknowledgment_precedes_server_and_omitting_field_skips_next_import(self):
-        steps = []
+    def test_invalid_path_fails_lookup_and_writes_diagnostics(self):
+        output = self.root / "lookup.out"
+        for value in (None, False, [], "", "  ", "rules\n.txt"):
+            with self.subTest(value=value):
+                self.write_profile(dchatroom_rules_file=value)
+                result, stdout, stderr = self.invoke("--output", str(output))
+                self.assertEqual((1, ""), (result, stdout))
+                self.assertIn("dchatroom_rules_file:", stderr)
+                self.assertIn("dchatroom_rules_file:", output.read_text(encoding="utf-8"))
 
-        def import_command(argv, root, env, output, *, timeout, stdin, cwd):
-            self.assertEqual([str(self.python), str(self.program), "--data-dir", str(self.room),
-                              "--import-rules-stdin"], argv)
-            self.assertEqual(self.install, cwd)
-            self.assertEqual(self.RULES, stdin.read())
-            self.assertEqual(startup_hook.RULES_IMPORT_TIMEOUT, timeout)
-            self.assertFalse(list(self.layout.data_dir.glob(".termgrid-control-*")))
-            steps.append("imported")
-            return 0
-
-        self.server.return_value.run.side_effect = lambda **kwargs: steps.append("serve")
-        with patch.object(startup_hook, "run_command", side_effect=import_command) as importer:
-            service.main()
-            service.main()
-            self.write_profile(include_rules=False)
-            service.main()
-
-        self.assertEqual(["imported", "serve", "imported", "serve", "serve"], steps)
-        self.assertEqual(2, importer.call_count)
-        self.assertEqual(self.RULES, self.source.read_bytes())
-
-    def test_reusing_running_profile_skips_import(self):
-        from backend.instance_lock import InstanceBusy
-
-        with (patch.object(service, "InstanceLock", side_effect=InstanceBusy),
-              patch.object(Profile, "find") as find,
-              patch.object(startup_hook, "run_command") as importer):
-            find.return_value.port = 8792
-            service.main()
-
-        importer.assert_not_called()
-        self.server.assert_not_called()
-
-    def test_missing_input_stops_before_server(self):
-        self.source.unlink()
-        with patch.object(startup_hook, "run_command") as importer:
-            with self.assertRaisesRegex(RuntimeError, "rules file does not exist"):
-                service.main()
-
-        importer.assert_not_called()
-        self.server.assert_not_called()
-
-    def test_oversized_input_stops_before_server(self):
-        self.source.write_bytes(b"x" * (startup_hook.RULES_IMPORT_MAX_BYTES + 1))
-        with patch.object(startup_hook, "run_command") as importer:
-            with self.assertRaisesRegex(RuntimeError, "rules file exceeds"):
-                service.main()
-
-        importer.assert_not_called()
-        self.server.assert_not_called()
-
-    def test_invalid_rules_or_post_commit_audit_failure_stops_before_server(self):
-        for error in (b"Invalid rules text on line 2.", b"Rules committed. Import audit failed."):
-            with self.subTest(error=error):
-                def rejected(argv, root, env, output, **kwargs):
-                    output.write(error)
-                    return 1
-
-                with patch.object(startup_hook, "run_command", side_effect=rejected):
-                    with self.assertRaisesRegex(RuntimeError, error.decode("ascii")):
-                        service.main()
-
-        self.server.assert_not_called()
-
-    def test_timeout_reports_outcome_unknown_and_stops_before_server(self):
-        with patch.object(startup_hook, "run_command", side_effect=subprocess.TimeoutExpired("importer", 30)):
-            with self.assertRaisesRegex(RuntimeError, "import outcome is unknown"):
-                service.main()
-
-        self.server.assert_not_called()
+    @unittest.skipUnless(os.name == "nt", "requires Windows path semantics")
+    def test_drive_or_root_relative_path_is_rejected(self):
+        for path in ("C:rules.txt", "/rules.txt"):
+            with self.subTest(path=path):
+                self.write_profile(dchatroom_rules_file=path)
+                with self.assertRaisesRegex(LayoutConfigError, "relative to the profile"):
+                    load_layout(self.profile, root=self.root)

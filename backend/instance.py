@@ -10,7 +10,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from backend.instance_lock import lock_owner, locked
 from backend.paths import DATA_LOCK_NAME, legacy_layout_for, profile_data_dir, shipped_default_predecessors
-from backend.startup_hook import HOOK_TIMEOUT, RULES_IMPORT_TIMEOUT
+from backend.startup_hook import HOOK_TIMEOUT
 
 START_TIMEOUT = 15
 CONTROL_FILE = re.compile(r"\.termgrid-control-([1-9][0-9]{0,4})\.json")
@@ -33,11 +33,7 @@ class Profile:
 
     @classmethod
     def for_launch(cls, root, layout):
-        timeout = START_TIMEOUT
-        if layout.startup_cmd:
-            timeout += HOOK_TIMEOUT
-        if layout.dchatroom_rules_file is not None:
-            timeout += RULES_IMPORT_TIMEOUT
+        timeout = START_TIMEOUT + HOOK_TIMEOUT if layout.startup_cmd else START_TIMEOUT
         return cls(root, layout.path, layout.profile, timeout)
 
     @property
