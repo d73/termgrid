@@ -39,8 +39,7 @@ class StartupHookTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(self.layout)}))
         self.enterContext(patch.object(launch_entry, "app_root", return_value=self.root))
         self.enterContext(patch.object(control, "app_root", return_value=self.root))
-        self.enterContext(patch.multiple(service, ROOT=self.root, WEB=self.root / "static",
-                                        DATA=service.DATA, PORT=None, CONTROL_TOKEN=None, SHUTDOWN=None))
+        self.enterContext(patch.multiple(service, ROOT=self.root, WEB=self.root / "static"))
 
     def configure(self, source, command=None):
         self.script.write_text(source, encoding="utf-8")
@@ -68,14 +67,14 @@ class StartupHookTests(unittest.TestCase):
             with self.transitions.open("a", encoding="utf-8") as trace:
                 trace.write("pane\n")
 
-        async def serve():
-            async with service.lifespan(service.app):
+        async def serve(app):
+            async with service.lifespan(app):
                 await asyncio.sleep(0)
 
         with (patch("uvicorn.Server") as server,
               patch.object(service, "claim_port") as port,
               patch.object(service, "start_automatic", side_effect=automatic)):
-            server.return_value.run.side_effect = lambda **_: asyncio.run(serve())
+            server.return_value.run.side_effect = lambda **_: asyncio.run(serve(server.call_args.args[0].app))
             port.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 8792)
             service.main()
 

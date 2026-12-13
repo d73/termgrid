@@ -28,10 +28,10 @@ class DefaultConfigTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             directory = Path(tmp)
             layout = write_pane_layout(directory)
-            with (patch.object(service, 'PANES', {}), patch.object(service, 'DATA', directory),
-                  patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(layout)})):
-                async with service.lifespan(service.app):
-                    boot = await service.bootstrap()
+            app = service.create_app()
+            with patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(layout)}):
+                async with service.lifespan(app):
+                    boot = await service.bootstrap(app.state.termgrid)
                     self.assertEqual(boot['panes'], [])
                     self.assertEqual([(space['name'], space['layout']) for space in boot['settings']['workspaces']],
                                      [('Workspace', {})])

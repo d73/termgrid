@@ -26,17 +26,15 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
             await write_frame(writer, {"type": "hello", "token": bridge.token})
             self.assertEqual(await read_frame(reader), {"type": "ready"})
             await write_frame(writer, {"type": "wait_shutdown"})
-            with (
-                patch.object(service, "PANES", {"coordinator": pane}),
-                patch.object(service, "start_pane", new_callable=AsyncMock) as start,
-            ):
-                restart = asyncio.create_task(service.pane_action("coordinator", "restart"))
+            state = service.AppState(panes={"coordinator": pane})
+            with patch.object(service, "start_pane", new_callable=AsyncMock) as start:
+                restart = asyncio.create_task(service.pane_action(state, "coordinator", "restart"))
                 try:
                     self.assertEqual(await asyncio.wait_for(read_frame(reader), 1), {"type": "shutdown"})
                     self.assertIs(pane.bridge, bridge)
                     start.assert_not_awaited()
                     with self.assertRaises(HTTPException) as error:
-                        await service.pane_action("coordinator", "stop")
+                        await service.pane_action(state, "coordinator", "stop")
                     self.assertEqual(error.exception.status_code, 409)
                     pane.process.isalive.return_value = False
                     pane._exited(pane.process)
@@ -59,12 +57,12 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
         pane.process = Mock()
         pane.process.isalive.return_value = True
         bridge = pane.bridge = service.PaneBridge(pane)
+        state = service.AppState(panes={"coordinator": pane})
         with (
-            patch.object(service, "PANES", {"coordinator": pane}),
             patch.object(pane, "stop") as stop,
             patch.object(service.asyncio, "sleep", new_callable=AsyncMock) as sleep,
         ):
-            await service.pane_action("coordinator", "stop")
+            await service.pane_action(state, "coordinator", "stop")
         self.assertTrue(bridge.shutdown.is_set())
         self.assertEqual(sleep.await_count, 20)
         stop.assert_called_once_with(grace=3)
@@ -114,10 +112,9 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
                 cancelled.set()
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             config = write_pane_layout(Path(directory))
-            with (patch.object(service, 'PANES', {}),
-                  patch.object(service, 'start_automatic', side_effect=slow_start),
+            with (patch.object(service, 'start_automatic', side_effect=slow_start),
                   patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(config)})):
-                async with service.lifespan(service.app):
+                async with service.lifespan(service.create_app()):
                     await asyncio.wait_for(entered.wait(), 1)
                     self.assertFalse(cancelled.is_set())
         self.assertTrue(cancelled.is_set())

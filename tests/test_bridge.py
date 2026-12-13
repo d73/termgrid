@@ -123,23 +123,23 @@ class BridgeSessionTests(unittest.IsolatedAsyncioTestCase):
             process.isalive.return_value = False
             return process, Mock(), Mock()
 
-        with (patch.object(service, "PANES", {"test": pane}), patch.object(service, "LAYOUT", None),
-              patch("backend.winjob.spawn_gated_pty", side_effect=[
-                  spawn_with_output("first session"), spawn_with_output("second session"),
-                  spawn_with_output("bridge disabled"),
-              ])):
+        state = service.AppState(panes={"test": pane})
+        with patch("backend.winjob.spawn_gated_pty", side_effect=[
+            spawn_with_output("first session"), spawn_with_output("second session"),
+            spawn_with_output("bridge disabled"),
+        ]):
             try:
-                await service.pane_action("test", "start")
+                await service.pane_action(state, "test", "start")
                 first_model = pane.screen
                 await self.assert_screen_contains(pane, "first session")
 
-                await service.pane_action("test", "restart")
+                await service.pane_action(state, "test", "restart")
                 self.assertIsNot(pane.screen, first_model)
                 await self.assert_screen_contains(pane, "second session", absent="first session")
 
                 pane.definition["ptyBridge"] = False
                 await self.assert_screen_contains(pane, "second session")
-                await service.pane_action("test", "restart")
+                await service.pane_action(state, "test", "restart")
                 self.assertIsNone(pane.screen)
                 self.assertIsNone(pane.bridge)
             finally:

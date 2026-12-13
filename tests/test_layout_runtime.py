@@ -25,9 +25,9 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             {'workspace': 'Notes', 'panes': []},
         ])
         self.enterContext(patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(self.layout)}))
-        self.enterContext(patch.object(service, 'DATA', self.directory))
         self.enterContext(patch.object(service, 'LayoutRuntime', side_effect=self.make_runtime))
-        self.enterContext(patch.object(service, 'PANES', {}))
+        self.app = service.create_app()
+        self.state = self.app.state.termgrid
         self.enterContext(patch.object(service, 'start_automatic', new_callable=AsyncMock))
 
     def make_runtime(self, path, root):
@@ -39,8 +39,8 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_bootstrap_uses_selected_layout_even_with_invalid_sidecars(self):
         for name in ('panes.json', 'settings.json'):
             (self.directory / name).write_text('{invalid', encoding='utf-8')
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
             self.assertEqual([pane['title'] for pane in boot['panes']], ['Alpha', 'Beta'])
             self.assertEqual(boot['catalogName'], 'templates.jsonc')
             self.assertEqual(boot['catalog'][0]['id'], 'terminal')
@@ -49,41 +49,41 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((self.directory / name).read_text(encoding='utf-8'), '{invalid')
 
     async def test_creation_adds_a_session_pane_and_workspace_and_rejects_stale_revision(self):
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
             payload = {'workspaceId': 'new-space', 'workspaceName': 'New workspace', 'name': 'Big Bird 1',
                        'template': 'terminal', 'revision': boot['revision']}
-            first, second = await asyncio.gather(service.create_pane(payload), service.create_pane(payload),
+            first, second = await asyncio.gather(service.create_pane(self.state, payload), service.create_pane(self.state, payload),
                                                  return_exceptions=True)
             self.assertNotEqual(first['revision'], boot['revision'])
             self.assertEqual(second.status_code, 409)
             self.assertEqual(second.detail['code'], 'layout_conflict')
             pane = first['pane']
             self.assertEqual(pane['title'], 'Big Bird 1')
-            self.assertEqual(service.PANES[pane['id']].definition['command'][1:], ['Big Bird 1'])
+            self.assertEqual(self.state.panes[pane['id']].definition['command'][1:], ['Big Bird 1'])
             self.assertEqual(first['settings']['activeWorkspaceId'], 'new-space')
             self.assertEqual(first['settings']['workspaces'][-1]['layout'],
                              {pane['id']: {'x': 0, 'y': 0, 'w': 12, 'h': 12}})
         self.assertEqual([space['name'] for space in self.persisted().workspaces], ['Workers', 'Notes'])
 
     async def test_rename_keeps_live_pane_object_and_updates_the_next_command(self):
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
-            pane = service.PANES['Alpha']
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
+            pane = self.state.panes['Alpha']
             process = Mock()
             process.isalive.return_value = True
             pane.process, pane.status = process, 'running'
             try:
-                updated = await service.update_pane('Alpha', {'name': 'Big Bird 1', 'revision': boot['revision']})
+                updated = await service.update_pane(self.state, 'Alpha', {'name': 'Big Bird 1', 'revision': boot['revision']})
                 self.assertEqual(updated['pane']['id'], 'Alpha')
-                self.assertIs(service.PANES['Alpha'], pane)
+                self.assertIs(self.state.panes['Alpha'], pane)
                 self.assertIs(pane.process, process)
                 self.assertEqual(pane.definition['command'][1:], ['Big Bird 1'])
                 self.assertIn('Alpha', updated['settings']['workspaces'][0]['layout'])
             finally:
                 pane.process = None
-        async with service.lifespan(service.app):
-            restarted = service.PANES['Alpha']
+        async with service.lifespan(self.app):
+            restarted = self.state.panes['Alpha']
             self.assertEqual(restarted.definition['title'], 'Alpha')
             self.assertEqual(restarted.definition['command'][1:], ['Alpha'])
 
@@ -92,13 +92,13 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             {'name': 'Primary Worker', 'template': 'terminal'},
             {'name': 'Follower', 'template': 'terminal', 'readyAfter': ['Primary Worker']},
         ]}])
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
             primary = boot['panes'][0]['id']
-            result = await service.update_pane(primary, {'name': 'Renamed worker', 'revision': boot['revision']})
+            result = await service.update_pane(self.state, primary, {'name': 'Renamed worker', 'revision': boot['revision']})
             self.assertEqual(result['pane']['id'], primary)
-            self.assertEqual(service.PANES['Follower'].definition['readyAfter'], [primary])
-            draft = service.layout_runtime().config
+            self.assertEqual(self.state.panes['Follower'].definition['readyAfter'], [primary])
+            draft = service.layout_runtime(self.state).config
             self.assertEqual(draft.raw['workspaces'][0]['panes'][1]['readyAfter'], [primary])
             self.assertEqual(draft.panes[0]['title'], 'Renamed worker')
 
@@ -109,10 +109,10 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             {'template': 'terminal', 'name': 'Kasparov', 'id': 'ReviewerPane', 'job_title': 'Reviewer'},
         ]}])
         self.enterContext(patch.dict('os.environ', {'TG_JOB_TITLE_PEER': 'Peer'}))
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
-            await service.update_pane('Karpov', {'name': 'Renamed backup', 'revision': boot['revision']})
-            draft = service.layout_runtime().config
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
+            await service.update_pane(self.state, 'Karpov', {'name': 'Renamed backup', 'revision': boot['revision']})
+            draft = service.layout_runtime(self.state).config
             first, peer, reviewer = draft.raw['workspaces'][0]['panes']
             self.assertEqual(('Karpov', 'Renamed backup', 'Backup'), (first['id'], first['name'], first['job_title']))
             self.assertEqual(('${TG_JOB_TITLE_PEER}', 'Backup'), (peer['name'], peer['job_title']))
@@ -122,123 +122,123 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reordered_tabs_preserve_the_current_tab_when_selection_was_implicit(self):
         self.assertNotIn('activeWorkspace', self.persisted().raw)
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
             settings = boot['settings']
             active = settings['activeWorkspaceId']
             settings['workspaces'].reverse()
-            updated = await service.put_settings({'settings': settings, 'revision': boot['revision']})
+            updated = await service.put_settings(self.state, {'settings': settings, 'revision': boot['revision']})
             self.assertEqual(updated['settings']['activeWorkspaceId'], active)
             self.assertEqual(updated['settings']['workspaces'][0]['name'], 'Notes')
         self.assertNotIn('activeWorkspace', self.persisted().raw)
 
     async def test_legacy_settings_changes_are_session_only(self):
         before = (self.layout.read_bytes(), self.layout.stat().st_mtime_ns)
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
-            enabled = await service.put_settings({'settings': boot['settings'] | {'saveLayoutOnEdit': True},
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
+            enabled = await service.put_settings(self.state, {'settings': boot['settings'] | {'saveLayoutOnEdit': True},
                                                   'revision': boot['revision']})
             self.assertEqual(enabled['revision'], boot['revision'])
-            draft = await service.create_pane({'workspaceId': enabled['settings']['activeWorkspaceId'],
+            draft = await service.create_pane(self.state, {'workspaceId': enabled['settings']['activeWorkspaceId'],
                                                'template': 'terminal', 'name': 'Session draft',
                                                'revision': enabled['revision']})
-            result = await service.put_settings({'settings': draft['settings'] | {
+            result = await service.put_settings(self.state, {'settings': draft['settings'] | {
                 'theme': 'dark', 'saveLayoutOnEdit': False,
             }, 'revision': draft['revision']})
             self.assertEqual(result['settings']['theme'], 'dark')
             self.assertNotIn('saveLayoutOnEdit', result['settings'])
             self.assertIn(draft['pane']['id'], result['settings']['workspaces'][0]['layout'])
             self.assertEqual((self.layout.read_bytes(), self.layout.stat().st_mtime_ns), before)
-        async with service.lifespan(service.app):
-            restarted = await service.bootstrap()
+        async with service.lifespan(self.app):
+            restarted = await service.bootstrap(self.state)
             self.assertEqual(restarted['settings']['theme'], boot['settings']['theme'])
             self.assertEqual([pane['title'] for pane in restarted['panes']], ['Alpha', 'Beta'])
         self.assertEqual((self.layout.read_bytes(), self.layout.stat().st_mtime_ns), before)
 
     async def test_edits_use_startup_snapshot_after_external_layout_and_catalog_changes(self):
         catalog = self.directory / 'templates.jsonc'
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
             layout_bytes = self.layout.read_bytes().replace(b'"Workers"', b'"Operator edit"')
             catalog_bytes = catalog.read_bytes() + b'\n// External catalog edit\n'
             self.layout.write_bytes(layout_bytes)
             catalog.write_bytes(catalog_bytes)
             timestamps = [path.stat().st_mtime_ns for path in (self.layout, catalog)]
-            edited = await service.update_pane('Alpha', {'name': 'Session title', 'revision': boot['revision']})
+            edited = await service.update_pane(self.state, 'Alpha', {'name': 'Session title', 'revision': boot['revision']})
             self.assertEqual(edited['pane']['title'], 'Session title')
             self.assertEqual(edited['settings']['workspaces'][0]['name'], 'Workers')
-            updated = await service.put_settings({'settings': edited['settings'] | {'theme': 'dark'},
+            updated = await service.put_settings(self.state, {'settings': edited['settings'] | {'theme': 'dark'},
                                                    'revision': edited['revision']})
             self.assertEqual(updated['settings']['theme'], 'dark')
-        async with service.lifespan(service.app):
-            restarted = await service.bootstrap()
+        async with service.lifespan(self.app):
+            restarted = await service.bootstrap(self.state)
             self.assertEqual(restarted['panes'][0]['title'], 'Alpha')
             self.assertEqual(restarted['settings']['workspaces'][0]['name'], 'Operator edit')
         self.assertEqual([path.read_bytes() for path in (self.layout, catalog)], [layout_bytes, catalog_bytes])
         self.assertEqual([path.stat().st_mtime_ns for path in (self.layout, catalog)], timestamps)
 
     async def test_workspace_layout_options_are_independent_and_session_only(self):
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
             settings = boot['settings']
             workers, notes = settings['workspaces']
             canonical = workers['layout'].copy()
             workers.update(layoutStyle='columns', minColumnWidthPx=405, minRowHeightPx=255)
             notes['layoutStyle'] = 'rows'
-            draft = await service.put_settings({'settings': settings, 'revision': boot['revision']})
+            draft = await service.put_settings(self.state, {'settings': settings, 'revision': boot['revision']})
             self.assertEqual(draft['settings']['workspaces'], [workers, notes])
             self.assertNotIn('layoutStyle', self.persisted().raw['workspaces'][0])
             with self.assertRaises(HTTPException) as stale:
-                await service.put_settings({'settings': settings, 'revision': boot['revision']})
+                await service.put_settings(self.state, {'settings': settings, 'revision': boot['revision']})
             self.assertEqual(stale.exception.detail['code'], 'layout_conflict')
 
             workers['layoutStyle'] = 'auto-retile'
             del workers['minColumnWidthPx']
-            reset = await service.put_settings({'settings': settings, 'revision': draft['revision']})
+            reset = await service.put_settings(self.state, {'settings': settings, 'revision': draft['revision']})
             reset_worker = reset['settings']['workspaces'][0]
             self.assertEqual(reset_worker['layout'], canonical)
             self.assertEqual(reset_worker['minRowHeightPx'], 255)
             self.assertNotIn('layoutStyle', reset_worker)
             self.assertNotIn('minColumnWidthPx', reset_worker)
-        async with service.lifespan(service.app):
-            self.assertEqual((await service.bootstrap())['settings']['workspaces'], self.persisted().workspaces)
+        async with service.lifespan(self.app):
+            self.assertEqual((await service.bootstrap(self.state))['settings']['workspaces'], self.persisted().workspaces)
             self.assertNotIn('layoutStyle', self.persisted().workspaces[1])
 
     async def test_invalid_workspace_layout_options_do_not_change_the_revision(self):
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
             settings = boot['settings']
             workspace = settings['workspaces'][0]
             for key, value in [('layoutStyle', 'grid'), ('minColumnWidthPx', True), ('minRowHeightPx', 1.5)]:
                 with self.subTest(key=key), self.assertRaises(HTTPException) as invalid:
-                    await service.put_settings({'settings': settings | {
+                    await service.put_settings(self.state, {'settings': settings | {
                         'workspaces': [workspace | {key: value}, settings['workspaces'][1]],
                     }, 'revision': boot['revision']})
                 self.assertEqual(invalid.exception.status_code, 400)
                 self.assertIn(key, invalid.exception.detail)
-            self.assertEqual((await service.bootstrap())['revision'], boot['revision'])
+            self.assertEqual((await service.bootstrap(self.state))['revision'], boot['revision'])
 
     async def test_closing_a_workspace_preserves_ownership_of_its_running_pane(self):
-        async with service.lifespan(service.app):
-            boot = await service.bootstrap()
-            pane = service.PANES['Alpha']
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
+            pane = self.state.panes['Alpha']
             process = Mock()
             process.isalive.return_value = True
             pane.process, pane.status = process, 'running'
             try:
                 notes = boot['settings']['workspaces'][-1]
                 updated = boot['settings'] | {'workspaces': [notes], 'activeWorkspaceId': notes['id']}
-                await service.put_settings({'settings': updated, 'revision': boot['revision']})
-                self.assertIs(service.PANES['Alpha'], pane)
-                self.assertEqual((await service.bootstrap())['panes'], [])
+                await service.put_settings(self.state, {'settings': updated, 'revision': boot['revision']})
+                self.assertIs(self.state.panes['Alpha'], pane)
+                self.assertEqual((await service.bootstrap(self.state))['panes'], [])
                 self.assertEqual([pane['title'] for pane in self.persisted().panes], ['Alpha', 'Beta'])
                 with self.assertRaises(HTTPException) as error:
-                    await service.pane_action('Alpha', 'restart')
+                    await service.pane_action(self.state, 'Alpha', 'restart')
                 self.assertEqual(error.exception.status_code, 404)
             finally:
                 pane.process = None
-            await service.bootstrap()
-            self.assertNotIn('Alpha', service.PANES)
+            await service.bootstrap(self.state)
+            self.assertNotIn('Alpha', self.state.panes)
 
 
 class PersonalLayoutTests(unittest.TestCase):
