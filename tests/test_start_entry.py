@@ -70,7 +70,10 @@ class StartEntryTests(unittest.TestCase):
             env = os.environ.copy()
             env.pop("PYTHONPATH", None)
             env.pop("PYTHONHOME", None)
-            for key in ("TERMGRID_PORT", "TERMGRID_GENERIC_PORT", "TERMGRID_DATA_DIR", "TERMGRID_PROFILE"):
+            for key in (
+                "TERMGRID_PORT", "TERMGRID_GENERIC_PORT", "TERMGRID_DATA_DIR",
+                "TERMGRID_PROFILE", "TERMGRID_INSTANCE_CONFIG",
+            ):
                 env.pop(key, None)
             if inherited_generic:
                 env.update(TERMGRID_PROFILE="generic", TERMGRID_PORT="1234", TERMGRID_DATA_DIR=str(app / "wrong-data"))

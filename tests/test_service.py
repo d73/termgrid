@@ -351,7 +351,7 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
         self.assertFalse(path.with_suffix(".json.bad").exists())
 
-    def test_reordering_workspaces_without_selection_preserves_it_after_relaunch(self):
+    def test_workspace_edits_preserve_selection_in_session_and_reload_authored_layout(self):
         boot = self.client.get("/api/bootstrap").json()
         original = boot["settings"]["activeWorkspaceId"]
         other = {"id": "second", "name": "Second", "layout": {}, "maximized": None}
@@ -370,22 +370,19 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(reordered.status_code, 200, reordered.text)
         self.assertEqual(reordered.json()["settings"]["activeWorkspaceId"], original)
 
+        reordered_state = reordered.json()
+        self.assertEqual(
+            [space["id"] for space in reordered_state["settings"]["workspaces"]], ["second", original],
+        )
+        selected = self.client.put("/api/settings", headers=self.auth, json={
+            "settings": reordered_state["settings"] | {"activeWorkspaceId": "second"},
+            "revision": reordered_state["revision"],
+        })
+        self.assertEqual(selected.status_code, 200, selected.text)
+        self.assertEqual(selected.json()["settings"]["activeWorkspaceId"], "second")
+
         self.client.__exit__(None, None, None)
         with TestClient(self.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345)) as relaunched:
             restored = relaunched.get("/api/bootstrap").json()
             self.assertEqual(restored["settings"]["activeWorkspaceId"], original)
-            self.assertEqual(restored["settings"]["workspaces"][0]["id"], "second")
-            selected = relaunched.put("/api/settings", headers=self.auth, json={
-                "settings": restored["settings"] | {"activeWorkspaceId": "second"},
-                "revision": restored["revision"],
-            })
-            self.assertEqual(selected.status_code, 200, selected.text)
-            self.assertEqual(selected.json()["settings"]["activeWorkspaceId"], "second")
-            remaining = selected.json()["settings"]
-            remaining["workspaces"].pop(0)
-            del remaining["activeWorkspaceId"]
-            removed = relaunched.put("/api/settings", headers=self.auth, json={
-                "settings": remaining, "revision": selected.json()["revision"],
-            })
-            self.assertEqual(removed.status_code, 200, removed.text)
-            self.assertEqual(removed.json()["settings"]["activeWorkspaceId"], original)
+            self.assertEqual([space["id"] for space in restored["settings"]["workspaces"]], [original])

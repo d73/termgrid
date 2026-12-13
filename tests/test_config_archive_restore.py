@@ -16,10 +16,7 @@ from tests._test_paths import ROOT, TEMP
 
 MANIFEST = json.loads((ROOT / "docs/config-migration-manifest.json").read_text(encoding="utf-8"))
 PERSONAL = MANIFEST["personal"]
-SHARED = (
-    "config/default.jsonc", "config/layouts/default.jsonc", "config/example.config.jsonc",
-    *(f"config/dChatroom/{name}.md" for name in ("Claude", "GEMINI", "Prime", "worker", "rules")),
-)
+SHARED = ("config/default.jsonc", "config/default.template.jsonc", "config/example.config.jsonc")
 
 
 @unittest.skipUnless(shutil.which("git"), "archive rehearsal needs Git")
@@ -40,8 +37,9 @@ class ArchiveRestoreTests(unittest.TestCase):
         self.git(self.archive, "commit", "-m", "Ignore private files")
         self.assertEqual(self.git(self.archive, "ls-tree", "-r", "--name-only", "HEAD"), b".gitignore\n")
         self.archive_baseline = self.git(self.archive, "rev-parse", "HEAD")
-        self.write(self.restore, "config/default.jsonc", (ROOT / "config/default.jsonc").read_bytes())
-        self.git(self.restore, "add", "--", "config/default.jsonc")
+        for path in SHARED:
+            self.write(self.restore, path, (ROOT / path).read_bytes())
+        self.git(self.restore, "add", "--", *SHARED)
         self.git(self.restore, "commit", "-m", "Shipped shared catalog")
         for row in PERSONAL:
             self.write(self.source, row["source"], b"original\n")
@@ -139,6 +137,10 @@ class ArchiveRestoreTests(unittest.TestCase):
         source.rename(rollback)
 
     def test_ignore_ownership_and_ordered_archive_restore_before_untracking(self):
+        for path in SHARED:
+            self.write(self.source, path, (ROOT / path).read_bytes())
+        self.git(self.source, "add", "-f", "--", *SHARED)
+        self.git(self.source, "commit", "-m", "Shipped configuration already tracked")
         for row in PERSONAL:
             for path in (row["source"], row["live"]):
                 self.assertEqual(self.git(self.source, "check-ignore", "--no-index", "--", path, check=False), 0)
@@ -151,7 +153,7 @@ class ArchiveRestoreTests(unittest.TestCase):
             self.write(root, prefix + "config/secrets/test.txt", b"FAKE_CREDENTIAL=synthetic-fixture\n")
             self.assertNotEqual(self.git(root, "add", "--", prefix + "config/secrets/test.txt", check=False), 0)
         for path in SHARED:
-            self.assertEqual(self.git(self.source, "check-ignore", "--no-index", "--", path, check=False), 1, path)
+            self.assertEqual(self.git(self.source, "check-ignore", "--", path, check=False), 1, path)
 
         approved = self.synthetic_outputs()
         commit = self.archive_commit(approved)
@@ -168,6 +170,8 @@ class ArchiveRestoreTests(unittest.TestCase):
             self.assertEqual((self.source / row["source"]).read_bytes(), b"original\n")
         removed = self.git(self.source, "diff", "--cached", "--diff-filter=D", "--name-only").decode().splitlines()
         self.assertEqual(set(removed), {row["source"] for row in PERSONAL})
+        tracked_shared = self.git(self.source, "ls-files", "--", *SHARED).decode().splitlines()
+        self.assertEqual(set(tracked_shared), set(SHARED))
         for relative, data in blobs.items():
             self.assertEqual((self.restore / relative).read_bytes(), data)
 

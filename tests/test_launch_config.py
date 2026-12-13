@@ -80,7 +80,7 @@ class LaunchConfigTests(unittest.TestCase):
     def test_legacy_layout_data_directory_is_unknown(self):
         self.definition['data_dir'] = 'previous data'
         self.write_layout()
-        with self.assertRaisesRegex(ValueError, r":\d+:\d+: unknown field 'data_dir'") as raised:
+        with self.assertRaisesRegex(ValueError, r":\d+:\d+: data_dir: unknown field 'data_dir'") as raised:
             launch_entry.apply_config(self.path, {})
         self.assertIn(str(self.path), str(raised.exception))
 
