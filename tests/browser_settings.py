@@ -139,6 +139,7 @@ try:
         page.get_by_label('Pane name').press('Enter')
         page.get_by_role('button', name='Tiling test').wait_for()
         page.get_by_role('button', name='Add pane', exact=True).click()
+        page.get_by_role('radio', name='Builder').click()
         page.get_by_label('Pane name').fill('tiling-second')
         page.get_by_label('Pane name').press('Enter')
         page.wait_for_function("document.querySelectorAll('.tile').length === 2")

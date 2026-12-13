@@ -111,10 +111,13 @@ def check_layout_writes(browser, url):
     assert settings["workspaces"][0]["name"] == "Saved after rejection"
 
     stale.get_by_role("button", name="Add pane", exact=True).click()
-    assert stale.locator(".pane-picker > *").evaluate_all("items => items.map(item => item.className)") == [
-        "shell-picker", "agent-picker", "agent-card",
-    ]
-    expect(stale.locator(".agent-preview")).to_have_text("manual · Manual start")
+    dialog = stale.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="Create Fixture shell pane")).to_be_visible()
+    expect(dialog.get_by_role("button", name="Create Other pane")).to_be_visible()
+    services = dialog.get_by_role("radiogroup", name="Services")
+    expect(services.get_by_role("radio")).to_have_count(2)
+    services.get_by_role("radio", name="Manual fixture").click()
+    expect(dialog.locator(".agent-preview")).to_have_text("manual · Manual start")
     expect(stale.get_by_role("button", name="Create", exact=True)).to_be_enabled()
     stale.get_by_role("textbox", name="Pane name").fill("Big Bird 1")
     stale.get_by_role("textbox", name="Pane name").press("Enter")
