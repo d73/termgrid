@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import threading
 import unittest
 from types import SimpleNamespace
@@ -11,9 +13,144 @@ from backend.panes import (
     injection_delay,
     launches_codex,
 )
+from backend.screen_model import ScreenModel
+
+
+def shaded_frame(text, *, cursor_x=2, footer="  GPT-6.2-Astra medium", width=88):
+    padding = " " * width
+    return (
+        f"\x1b[51;1H\x1b[39;48;5;236m{padding}"
+        f"\x1b[52;1H{text.ljust(width)}"
+        f"\x1b[53;1H{padding}"
+        f"\x1b[54;1H\x1b[0m\x1b[K{footer}"
+        f"\x1b[52;{cursor_x + 1}H"
+    ).encode()
 
 
 class InjectionTests(unittest.TestCase):
+    def test_shaded_codex_composer_after_startup_redraw(self):
+        screen = ScreenModel(88, 55)
+        composer = CodexComposer(screen)
+        rule = "─" * screen.cols
+        screen.feed(f"\x1b[52;1H{rule}\x1b[53;1H› \x1b[54;1H{rule}\x1b[53;3H".encode())
+        self.assertEqual(composer.frame(), (("",), True))
+
+        # A previous rule pair may remain higher in the viewport.
+        screen.feed(f"\x1b[46;1H{rule}\x1b[48;1H{rule}".encode())
+        screen.feed(shaded_frame("› Ask Codex to do anything"))
+        self.assertEqual(composer.frame(), (("Ask Codex to do anything",), True))
+
+        screen.feed(shaded_frame("› draft", cursor_x=7))
+        self.assertEqual(composer.frame(), (("draft",), False))
+
+        marker = "[Pasted Content 2,951 chars]"
+        screen.feed(shaded_frame("› " + marker, cursor_x=2 + len(marker)))
+        # Selected or reverse-styled paste text can use a different background.
+        screen.feed(b"\x1b[52;3H\x1b[48;5;237m[\x1b[0m\x1b[52;30H")
+        rows, empty = composer.frame()
+        self.assertFalse(empty)
+        self.assertTrue(composer_contains_prompt(rows, "x" * 2951))
+
+    def test_shaded_composer_rejects_setup_dialog_and_unrelated_shaded_regions(self):
+        for footer in ("Esc back", "Trust this folder", "Set up the Codex"):
+            with self.subTest(footer=footer):
+                screen = ScreenModel(88, 55)
+                screen.feed(shaded_frame("› ", footer=footer))
+                self.assertIsNone(CodexComposer(screen).frame())
+
+        screen = ScreenModel(88, 55)
+        composer = CodexComposer(screen)
+        screen.feed(shaded_frame("Select an option", cursor_x=4))
+        self.assertIsNone(composer.frame())
+
+        screen.feed(b"\x1bc")
+        screen.feed(shaded_frame("› Ask Codex to do anything", width=60))
+        self.assertIsNone(composer.frame())
+
+        screen.feed(shaded_frame("› Ask Codex to do anything"))
+        screen.feed(b"\x1b[53;80H \x1b[52;3H")
+        self.assertIsNone(composer.frame())
+
+    def test_hidden_codex_fixture_injects_after_busy_to_shaded_redraw(self):
+        pane = Pane({"command": ["codex"], "ptyBridge": True}, None)
+        pane.status = "running"
+        screen = ScreenModel(88, 55)
+        composer = pane._codex_composer = CodexComposer(screen)
+        prompt = "synthetic mention"
+        paste = f"\x1b[200~{prompt}\x1b[201~".encode()
+        reply = b"\x1b[52;3R"
+        busy = shaded_frame("Working...", cursor_x=9) + b"\x1b[6n"
+        idle = shaded_frame("› Ask Codex to do anything")
+        pasted = shaded_frame("› " + prompt, cursor_x=2 + len(prompt))
+        script = f"""
+import sys
+source, output = sys.stdin.buffer, sys.stdout.buffer
+def show(frame):
+    output.write(frame + b'\\n')
+    output.flush()
+def expect(data):
+    if source.read(len(data)) != data:
+        raise SystemExit(2)
+show({busy!r})
+expect({reply!r})
+expect({reply!r})
+show({idle!r})
+expect({paste!r})
+show({pasted!r})
+expect(b'\\r')
+if source.read(1):
+    raise SystemExit(3)
+"""
+        with subprocess.Popen(
+            [sys.executable, "-B", "-c", script],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ) as child:
+            ready = threading.Event()
+
+            def read_frames():
+                for frame in child.stdout:
+                    data = frame.removesuffix(b"\n")
+                    screen.feed(data)
+                    composer.observe_output(data.decode())
+                    ready.set()
+
+            def write(data):
+                child.stdin.write(data.encode())
+                child.stdin.flush()
+                return len(data)
+
+            pane.process = SimpleNamespace(isalive=lambda: child.poll() is None, write=write)
+            reader = threading.Thread(target=read_frames, daemon=True)
+            reader.start()
+            try:
+                self.assertTrue(ready.wait(5), "The hidden child did not deliver its busy frame")
+                pane.write(reply.decode())
+                self.assertTrue(composer.cursor_answered)
+                with (
+                    patch("backend.panes.CODEX_COMPOSER_TIMEOUT", .2),
+                    self.assertRaises(RuntimeError) as failure,
+                ):
+                    pane.inject(prompt)
+                self.assertEqual(_injection_failure(failure.exception), {
+                    "stage": "composer", "reason": "composer_readiness_timeout", "exception_type": "RuntimeError",
+                })
+
+                # The child emits its idle frame only after this second terminal reply.
+                pane.write(reply.decode())
+                try:
+                    with patch("backend.panes.CODEX_COMPOSER_TIMEOUT", 3):
+                        pane.inject(prompt)
+                except RuntimeError as exc:
+                    self.fail(f"Redrawn composer rejected injection: {_injection_failure(exc)}")
+                child.stdin.close()
+                self.assertEqual(child.wait(timeout=5), 0, "Expected exactly one bracketed paste and Enter")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+                reader.join(timeout=5)
+
     def test_delay_scales_and_caps_with_valid_base_extremes(self):
         for base, length, expected in (
             (2, 0, 2),
