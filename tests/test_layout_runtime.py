@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 
+from backend import app_factory
 from backend import service
 from backend.layout_config import LayoutConfigError, load_layout
 from backend.layout_runtime import LayoutRuntime
@@ -26,10 +27,10 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             {'workspace': 'Notes', 'panes': []},
         ])
         self.enterContext(patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(self.layout)}))
-        self.enterContext(patch.object(service, 'LayoutRuntime', side_effect=self.make_runtime))
+        self.enterContext(patch.object(app_factory, 'LayoutRuntime', side_effect=self.make_runtime))
         self.app = service.create_app()
         self.state = self.app.state.termgrid
-        self.enterContext(patch.object(service, 'start_automatic', new_callable=AsyncMock))
+        self.enterContext(patch.object(app_factory, 'start_automatic', new_callable=AsyncMock))
 
     def make_runtime(self, path, root):
         return LayoutRuntime(path, root, session_dir=self.directory)

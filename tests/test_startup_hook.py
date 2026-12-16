@@ -13,6 +13,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from backend import app_factory
 from backend import control, jsonc, launch_entry, service, startup_hook
 from backend.instance import START_TIMEOUT
 from backend.jsonc import Document
@@ -74,7 +75,7 @@ class StartupHookTests(unittest.TestCase):
 
         with (patch("uvicorn.Server") as server,
               patch.object(service, "claim_port") as port,
-              patch.object(service, "start_automatic", side_effect=automatic)):
+              patch.object(app_factory, "start_automatic", side_effect=automatic)):
             server.return_value.run.side_effect = lambda **_: asyncio.run(serve(server.call_args.args[0].app))
             port.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 8792)
             service.main()
@@ -176,7 +177,7 @@ class StartupHookTests(unittest.TestCase):
                   patch.object(startup_hook, "HOOK_TIMEOUT", timeout),
                   patch.object(service, "claim_port") as claim,
                   patch.object(control, "ServiceStartupEvents") as events,
-                  patch.object(service, "start_automatic") as panes):
+                  patch.object(app_factory, "start_automatic") as panes):
                 self.configure(source)
                 with self.assertRaisesRegex((RuntimeError, ValueError), diagnostic):
                     service.main()
