@@ -11,7 +11,6 @@ export const store = {
   paneLayoutPending: false,
   dragging: null,
   fitFramePending: false,
-  noticeTimer: undefined,
   revealedWorkspaceId: null,
   editingWorkspaceId: null,
   tooltipTarget: null,

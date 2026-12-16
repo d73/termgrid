@@ -188,11 +188,74 @@ export function createDialogs(dialog, {
     return input;
   }
 
-  function submitPaneDialogOnEnter(form, confirm) {
+  function addJobTitleField(body, onChange, { showRequirement = false } = {}) {
+    const select = el('select', { attrs: {
+      id: 'pane-job-title', required: '', 'aria-required': 'true', 'aria-describedby': 'pane-job-title-error',
+    } });
+    const label = el('label', { attrs: { for: select.id }, text: 'Job title' });
+    const heading = el('div', { className: 'job-title-heading' }, label);
+    if (showRequirement) heading.append(el('small', { attrs: { 'aria-hidden': 'true' }, text: 'Required for ${job_title}' }));
+    const error = el('small', { className: 'agent-error', attrs: { id: 'pane-job-title-error', role: 'status' } });
+    const field = el('div', { className: 'job-title-field' }, heading, select, error);
+    const position = document.createComment('job title field');
+    body.append(position);
+
+    let repairing = false;
+    function showError(message) {
+      error.textContent = message;
+      error.hidden = !message;
+      if (message && !select.disabled) select.setAttribute('aria-invalid', 'true');
+      else select.removeAttribute('aria-invalid');
+    }
+    function flagInvalid() {
+      if (select.disabled || select.value) return;
+      showError(repairing ? 'This pane is missing a required job title. Select one to save.' : 'Select a job title.');
+      select.focus();
+    }
+    select.addEventListener('invalid', event => { event.preventDefault(); flagInvalid(); });
+    select.addEventListener('blur', event => {
+      if (dialog.open && event.relatedTarget?.closest('form') && event.relatedTarget.value !== 'cancel') flagInvalid();
+    });
+    select.addEventListener('change', () => {
+      if (select.value) {
+        repairing = false;
+        showError('');
+      }
+      onChange();
+    });
+    return {
+      select,
+      flagInvalid,
+      get blocked() { return field.isConnected && !select.value; },
+      setRecipe(recipe, value, repair = false) {
+        const required = recipe?.kind !== 'shell' && recipe?.usesJobTitle === true;
+        if (!required) {
+          select.replaceChildren();
+          select.disabled = true;
+          field.remove();
+          return;
+        }
+        const titles = recipe.jobTitles || [];
+        const placeholder = new Option(titles.length ? 'Select a job title…' : 'No job titles available', '');
+        placeholder.disabled = true;
+        select.replaceChildren(placeholder, ...titles.map(title => new Option(title, title)));
+        select.value = titles.includes(value) ? value : repair ? '' : titles[0] || '';
+        if (!field.isConnected) position.after(field);
+        select.disabled = !titles.length;
+        repairing = repair && !select.value;
+        showError(!titles.length
+          ? 'No pane using this template has a job title in this layout yet. Pick another template or add a job_title to a pane entry in this layout.'
+          : repairing ? 'This pane is missing a required job title. Select one to save.' : '');
+      },
+    };
+  }
+
+  function submitPaneDialogOnEnter(form, confirm, onBlocked) {
     const listener = event => {
       if (event.key !== 'Enter' || event.isComposing || event.target.tagName === 'BUTTON') return;
       event.preventDefault();
       if (!confirm.disabled) form.requestSubmit(confirm);
+      else onBlocked?.();
     };
     form.addEventListener('keydown', listener);
     return () => form.removeEventListener('keydown', listener);
@@ -209,30 +272,54 @@ export function createDialogs(dialog, {
     const body = dialog.querySelector('.dialog-body');
     body.replaceChildren();
     body.className = 'dialog-body agent-fields';
-    const name = paneDialogField(body, 'Pane name', document.createElement('input'));
+    const paneIdentity = el('div', { className: 'pane-configure-identity' });
+    body.append(paneIdentity);
+    const name = paneDialogField(paneIdentity, 'Pane name', document.createElement('input'));
     name.required = true;
     name.maxLength = 80;
     name.value = paneName(pane);
-    const recipe = paneDialogField(body, 'Recipe', document.createElement('input'));
-    recipe.value = paneChoices(store.state).find(choice => choice.id === pane.template)?.label || pane.template;
+    const selectedRecipe = paneChoices(store.state).find(choice => choice.id === pane.template);
+    const recipe = paneDialogField(paneIdentity, 'Recipe', document.createElement('input'));
+    recipe.value = selectedRecipe?.label || pane.template;
     recipe.readOnly = true;
 
     const form = dialog.querySelector('form');
     const confirm = dialog.querySelector('[value="confirm"]');
     confirm.textContent = 'Apply';
-    const removeEnterListener = submitPaneDialogOnEnter(form, confirm);
-    dialog.returnValue = '';
-    dialog.addEventListener('close', async () => {
-      removeEnterListener();
-      confirm.textContent = 'Confirm';
-      body.className = 'dialog-body';
-      if (dialog.returnValue !== 'confirm') return;
+    let submitting = false;
+    const title = addJobTitleField(body, () => { confirm.disabled = submitting || title.blocked; });
+    title.setRecipe(selectedRecipe, pane.job_title, true);
+    confirm.disabled = title.blocked;
+    if (selectedRecipe?.usesJobTitle) {
+      body.append(el('small', { className: 'agent-preview', text: 'Changes apply when this pane is next started.' }));
+    }
+    const removeEnterListener = submitPaneDialogOnEnter(form, confirm, title.flagInvalid);
+    const submit = async event => {
+      if (event.submitter?.value !== 'confirm') return;
+      event.preventDefault();
+      if (submitting || title.blocked || confirm.disabled) return;
+      submitting = confirm.disabled = true;
       try {
-        await writePaneLayout(revision => transport.updateLayoutPane(pane.id, { name: name.value.trim() }, revision), updated => applyUpdatedPane(pane, updated));
+        const changes = { name: name.value.trim() };
+        if (!title.select.disabled) changes.job_title = title.select.value;
+        await writePaneLayout(revision => transport.updateLayoutPane(pane.id, changes, revision),
+          updated => applyUpdatedPane(pane, updated));
+        if (dialog.open) dialog.close('confirm');
         showNotice('Pane settings updated for this session.');
       } catch (error) {
-        showNotice(error.message || 'Could not apply pane settings. Try again. (E_PANE_UPDATE)');
+        submitting = false;
+        if (dialog.open) confirm.disabled = title.blocked;
+        showNotice(error.message || 'Could not apply pane settings. Try again. (E_PANE_UPDATE)', { kind: 'error' });
       }
+    };
+    form.addEventListener('submit', submit);
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => {
+      form.removeEventListener('submit', submit);
+      removeEnterListener();
+      confirm.textContent = 'Confirm';
+      confirm.disabled = false;
+      body.className = 'dialog-body';
     }, { once: true });
     dialog.showModal();
     name.focus();
@@ -443,7 +530,7 @@ export function createDialogs(dialog, {
     picker.setAttribute('aria-label', 'Services');
     const shells = choices.filter(choice => choice.kind === 'shell' && choice.configurable);
     const options = choices.filter(choice => !shells.includes(choice));
-    let selectedRecipe, edited = false;
+    let selectedRecipe, jobTitle, edited = false, submitting = false;
     const nameLabel = document.createElement('label');
     nameLabel.textContent = 'Name';
     const name = document.createElement('input');
@@ -463,15 +550,17 @@ export function createDialogs(dialog, {
       const starts = selectedRecipe.autoStart !== false;
       const description = [selectedRecipe.id, starts ? 'Auto-start' : 'Manual start'];
       if (selectedRecipe.usesPaneName) description.push('Passes pane name');
+      if (jobTitle.select.value) description.push(jobTitle.select.value);
       preview.textContent = description.join(' · ');
       confirm.textContent = starts ? 'Create & start' : 'Create';
       const message = !value ? 'Enter a name.' : /[\x00-\x1f]/.test(name.value) ? 'Use a single line for the name.'
         : existing.has(value.toLowerCase()) ? 'That name is unavailable.' : '';
       error.textContent = message;
-      confirm.disabled = Boolean(message);
+      confirm.disabled = submitting || Boolean(message) || jobTitle.blocked;
     }
     function select(index, focus = false) {
       selectedRecipe = options[index];
+      jobTitle.setRecipe(selectedRecipe, jobTitle.select.value);
       name.disabled = false;
       [...picker.children].forEach((card, i) => {
         card.setAttribute('aria-checked', String(i === index));
@@ -520,14 +609,17 @@ export function createDialogs(dialog, {
       body.append(el('section', { className: 'shell-section' }, el('h3', { text: 'Shells & Custom' }), shellPicker));
     }
     const form = dialog.querySelector('form');
-    const removeEnterListener = submitPaneDialogOnEnter(form, confirm);
+    const removeEnterListener = submitPaneDialogOnEnter(form, confirm, () => jobTitle?.flagInvalid());
     name.addEventListener('input', () => {
       edited = true;
       validate();
     });
     if (options.length) {
       nameLabel.append(name);
-      body.append(nameLabel, preview, error);
+      body.append(nameLabel);
+      jobTitle = addJobTitleField(body, validate, { showRequirement: true });
+      jobTitle.setRecipe(null);
+      body.append(preview, error);
       const initial = paneChoiceIndex(options, preselected);
       if (initial !== -1) select(initial);
     } else confirm.hidden = true;
@@ -536,8 +628,26 @@ export function createDialogs(dialog, {
       unavailable.textContent = 'No pane recipes are available in this layout.';
       body.append(unavailable);
     }
+    const submit = async event => {
+      if (event.submitter?.value !== 'confirm') return;
+      event.preventDefault();
+      if (!selectedRecipe || submitting || jobTitle.blocked || confirm.disabled) return;
+      submitting = confirm.disabled = true;
+      const options = { template: selectedRecipe.id, name: name.value.trim() };
+      if (!jobTitle.select.disabled) options.job_title = jobTitle.select.value;
+      try {
+        await addCatalogPane(target, options, selectedRecipe.autoStart !== false);
+        if (dialog.open) dialog.close('confirm');
+      } catch (error) {
+        submitting = false;
+        if (dialog.open) validate();
+        showNotice(error.message || 'Could not add pane. Try again. (E_PANE_CREATE)', { kind: 'error' });
+      }
+    };
+    form.addEventListener('submit', submit);
     dialog.returnValue = '';
-    dialog.addEventListener('close', async () => {
+    dialog.addEventListener('close', () => {
+      form.removeEventListener('submit', submit);
       removeEnterListener();
       const result = dialog.returnValue;
       confirm.textContent = 'Confirm';
@@ -545,13 +655,7 @@ export function createDialogs(dialog, {
       confirm.hidden = false;
       body.className = 'dialog-body';
       dialog.classList.remove('add-pane-dialog');
-      if (result === 'shell') {
-        shellDialog(target, shellChoice);
-        return;
-      }
-      if (result !== 'confirm' || !selectedRecipe) return;
-      try { await addCatalogPane(target, { template: selectedRecipe.id, name: name.value.trim() }, selectedRecipe.autoStart !== false); }
-      catch (error) { showNotice(error.message || 'Could not add pane. Try again. (E_PANE_CREATE)'); }
+      if (result === 'shell') shellDialog(target, shellChoice);
     }, { once: true });
     dialog.showModal();
     if (preselected === null) shellPicker.firstElementChild?.focus();

@@ -20,24 +20,78 @@ const transport = mockMode ? new MockTransport() : new ServerTransport(showNotic
 const grid = document.querySelector('.grid');
 const tabs = document.querySelector('.tabs');
 const dialog = document.querySelector('.dialog');
-const notice = document.querySelector('.notice');
+const noticeStack = document.querySelector('.notice-stack');
+const noticeList = noticeStack.querySelector('.notice-list');
+const noticeTemplate = document.querySelector('#notice-template');
+const noticeState = new WeakMap();
+let editorFocus;
 const terminals = new Map();
 const tiles = new Map();
 
-function showNotice(message) {
-  clearTimeout(store.noticeTimer);
-  notice.querySelector('.notice-undo').hidden = true;
+function updateNoticeLayer() {
+  const container = dialog.open ? dialog : document.body;
+  if (noticeStack.parentElement !== container) {
+    if (noticeStack.matches(':popover-open')) noticeStack.hidePopover();
+    container.append(noticeStack);
+  }
+  if (noticeList.childElementCount && !noticeStack.matches(':popover-open')) noticeStack.showPopover();
+  if (!noticeList.childElementCount && noticeStack.matches(':popover-open')) noticeStack.hidePopover();
+}
+
+new MutationObserver(() => {
+  if (!dialog.open) editorFocus = null;
+  updateNoticeLayer();
+}).observe(dialog, { attributeFilter: ['open'] });
+dialog.addEventListener('focusin', event => {
+  if (!noticeStack.contains(event.target)) editorFocus = event.target;
+});
+
+function showNotice(message, { kind = /\((E_[A-Z_]+|layout_conflict)\)/.test(message) ? 'error' : 'info' } = {}) {
+  const notice = noticeTemplate.content.firstElementChild.cloneNode(true);
+  const focus = document.activeElement;
+  notice.dataset.kind = kind;
+  notice.setAttribute('role', kind === 'error' ? 'alert' : 'status');
   notice.querySelector('.notice-text').textContent = formatError(message);
-  notice.hidden = false;
-  if (!/\((E_[A-Z_]+|layout_conflict)\)/.test(message)) store.noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
+  notice.querySelector('.notice-close').addEventListener('click', () => dismissNotice(notice));
+  let timer;
+  if (kind === 'info') {
+    noticeList.querySelectorAll('[data-kind="info"]').forEach(item => dismissNotice(item));
+    timer = setTimeout(() => dismissNotice(notice), 5000);
+  }
+  noticeState.set(notice, { focus, timer });
+  noticeList.append(notice);
+  updateNoticeLayer();
+  return notice;
 }
-function dismissNotice() {
-  const focusWasInNotice = notice.contains(document.activeElement);
-  clearTimeout(store.noticeTimer);
-  notice.hidden = true;
-  if (focusWasInNotice) tabs.querySelector('.tab[aria-selected="true"]')?.focus();
+
+function dismissNotice(notice, restoreEditor = false) {
+  const focused = document.activeElement;
+  const restore = notice.contains(focused) || restoreEditor;
+  const previous = noticeState.get(notice);
+  clearTimeout(previous?.timer);
+  notice.remove();
+  updateNoticeLayer();
+  if (!restore) return;
+  if (dialog.open) {
+    const control = editorFocus?.isConnected && !editorFocus.disabled && !editorFocus.closest('[hidden]')
+      ? editorFocus : dialog.querySelector('form [aria-invalid="true"]:not(:disabled), form input:not(:disabled)');
+    (control || dialog.querySelector('form button'))?.focus();
+  } else if (notice.contains(focused)) {
+    const control = previous?.focus;
+    if (control?.isConnected && !noticeStack.contains(control) && control !== document.body) control.focus();
+    else tabs.querySelector('.tab[aria-selected="true"]')?.focus();
+  }
 }
-notice.querySelector('.notice-close').addEventListener('click', dismissNotice);
+
+window.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.isComposing) return;
+  const stack = noticeList.querySelectorAll('[data-kind="error"], [data-kind="warning"]');
+  const notice = stack[stack.length - 1] || event.target.closest?.('.notice');
+  if (!notice && !event.repeat) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (notice && !event.repeat) dismissNotice(notice, true);
+}, true);
 
 const retileButton = document.querySelector('[data-action="retile"]');
 const retileLabel = retileButton.getAttribute('aria-label');
@@ -65,7 +119,7 @@ const dialogs = createDialogs(dialog, {
   renderPositions, scheduleFit, scheduleSave, showNotice, terminals,
   updateTabs: () => tabBar.updateTabs(), writePaneLayout,
 });
-const tabBar = createTabBar(tabs, notice, {
+const tabBar = createTabBar(tabs, {
   confirmAction: dialogs.confirmAction, dismissNotice,
   render: () => tileView.render(), scheduleSave, showNotice,
 });
@@ -131,6 +185,7 @@ function writeLayout(write, settings) {
     try {
       const result = await write(store.state.revision);
       if (result?.revision !== undefined) store.state.revision = result.revision;
+      if (result?.catalog) store.state.catalog = result.catalog;
       if (result && (result.settings || settings)) store.savedSettings = structuredClone(result.settings || settings);
       return result;
     } catch (error) {
@@ -167,6 +222,8 @@ async function addCatalogPane(target, options, startNow) {
         const started = await transport.action(pane.id, 'start');
         Object.assign(pane, started?.pane || { status: 'running' });
       }
+    } catch (error) {
+      showNotice(error.message, { kind: 'error' });
     } finally {
       store.state.panes.push(pane);
       applySavedSettings(created.settings, target.id);
@@ -291,7 +348,7 @@ function setupTerminal(pane, element) {
     } };
     if (store.state.settings.multilinePasteGuard === true && /[\r\n]/.test(text)) {
       if (dialog.open) {
-        showNotice('Close the open dialog before pasting multiple lines.');
+        showNotice('Close the open dialog before pasting multiple lines.', { kind: 'warning' });
         return;
       }
       dialogs.confirmAction('Paste multiple lines?', 'This will send multiple lines to the terminal.', perform);
@@ -581,7 +638,7 @@ function retile() {
   const after = JSON.stringify(space.layout);
   scheduleSave();
   render();
-  showNotice(`Retiled ${Object.keys(space.layout).length} panes`);
+  const notice = showNotice(`Retiled ${Object.keys(space.layout).length} panes`);
   const undo = notice.querySelector('.notice-undo');
   undo.hidden = false;
   undo.onclick = () => {
@@ -593,8 +650,7 @@ function retile() {
     space.maximized = maximized;
     scheduleSave();
     render();
-    notice.hidden = true;
-    clearTimeout(store.noticeTimer);
+    dismissNotice(notice);
   };
 }
 retileButton.addEventListener('click', () => {
@@ -617,7 +673,7 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
 document.querySelector('[data-action="settings"]').addEventListener('click', dialogs.openSettings);
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !store.paneLayoutPending) {
+  if (event.key === 'Escape' && !dialog.open && !store.paneLayoutPending && store.state) {
     if (workspace().maximized) toggleMaximize(workspace().maximized);
   }
 });
@@ -633,7 +689,7 @@ start().catch(error => showNotice(formatError('Workspace could not load:', error
 const tooltip = el('div', { className: 'floating-tooltip', attrs: { hidden: '', role: 'tooltip' } });
 document.body.append(tooltip);
 function showTooltip(target) {
-  const container = target.closest('dialog[open]') || document.body;
+  const container = target.closest('.notice-stack, dialog[open]') || document.body;
   if (tooltip.parentElement !== container) container.append(tooltip);
   store.tooltipTarget = target;
   tooltip.textContent = target.dataset.tooltip;

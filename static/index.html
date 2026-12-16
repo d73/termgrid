@@ -29,7 +29,8 @@
     <button class="icon-button" type="button" data-action="settings" aria-label="Settings" data-tooltip="Settings">⚙</button>
   </header>
   <main class="grid" aria-label="Terminal workspace"></main>
-  <div class="notice" role="status" hidden><span class="notice-text"></span><button type="button" class="notice-undo" hidden>Undo</button><button type="button" class="notice-close" aria-label="Dismiss notice" data-tooltip="Dismiss notice">×</button></div>
+  <div class="notice-stack" popover="manual"><div class="notice-list"></div></div>
+  <template id="notice-template"><div class="notice"><span class="notice-text"></span><button type="button" class="notice-undo" hidden>Undo</button><button type="button" class="notice-close" aria-label="Dismiss message" data-tooltip="Dismiss (Esc)">×</button></div></template>
   <dialog class="dialog"><form method="dialog"><h2 class="dialog-title"></h2><div class="dialog-body"></div><div class="dialog-actions"><button value="cancel" formnovalidate autofocus>Cancel</button><button value="confirm">Confirm</button></div></form></dialog>
 </body>
 </html>

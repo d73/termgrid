@@ -246,6 +246,22 @@ class LayoutConfigTests(unittest.TestCase):
                 first["job_title"] = invalid
                 self.load(profile)
 
+    def test_job_title_metadata_uses_effective_fields_and_transitive_catalog_variables(self):
+        catalog = self.load_catalog({
+            "variables": {"job_title": "Legacy", "ALIAS": "${job_title}", "NESTED": "${ALIAS}"},
+            "template_types": {"base": {"executable": "${FIXTURE_PYTHON}", "args": ["${job_title}"]}},
+            "pane_templates": {
+                "inherited": {"template_type": "base"},
+                "overridden": {"template_type": "base", "args": ["fixed"]},
+                "indirect": {"template_type": "base", "args": ["${NESTED}"]},
+                "literal": {"template_type": "base", "args": ["$${job_title}"],
+                            "startupCommand": "echo ${job_title}"},
+            },
+        })
+        self.assertEqual({"inherited": True, "overridden": False, "indirect": True, "literal": False},
+                         {recipe["id"]: recipe["usesJobTitle"] for recipe in catalog.metadata})
+        self.assertEqual(["Legacy"], catalog.resolve("indirect", "Fixture")["command"][1:])
+
     def test_shell_command_is_literal_through_inheritance_save_and_handoff(self):
         inherited = 'Write-Output "${name} $${name} ${env:PATH} ${UNKNOWN}"\r\n# ${'
         override = 'echo %TEMP% ${name} $${name} ${UNKNOWN}'

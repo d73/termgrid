@@ -1,7 +1,7 @@
 import { button, el } from './dom.js';
 import { store, workspace, addPaneToWorkspace, removePaneFromWorkspace } from './workspace-store.js';
 
-export function createTabBar(tabs, notice, {
+export function createTabBar(tabs, {
   confirmAction, dismissNotice, render, scheduleSave, showNotice,
 }) {
   function selectWorkspace(index) {
@@ -174,7 +174,7 @@ export function createTabBar(tabs, notice, {
       scheduleSave();
       render();
       if (!Object.keys(space.layout).length) {
-        showNotice(`Closed tab “${space.name}”`);
+        const notice = showNotice(`Closed tab “${space.name}”`);
         const undo = notice.querySelector('.notice-undo');
         undo.hidden = false;
         undo.onclick = () => {
@@ -184,8 +184,7 @@ export function createTabBar(tabs, notice, {
           store.selected = store.state.settings.workspaces.indexOf(current);
           scheduleSave();
           render();
-          notice.hidden = true;
-          clearTimeout(store.noticeTimer);
+          dismissNotice(notice);
         };
       }
     };
@@ -201,11 +200,7 @@ export function createTabBar(tabs, notice, {
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
-    if (notice.contains(event.target)) {
-      event.preventDefault();
-      event.stopPropagation();
-      dismissNotice();
-    } else if (store.revealedWorkspaceId && !store.editingWorkspaceId) {
+    if (store.revealedWorkspaceId && !store.editingWorkspaceId) {
       event.stopPropagation();
       store.revealedWorkspaceId = null;
       updateTabs();
