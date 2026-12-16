@@ -86,15 +86,25 @@ def profile_files(directory, name):
         agent = agents[member]
         if agent.get("status") == "on_leave":
             continue
-        key = f"member-{index}"
+        key = team.get("paneIds", {}).get(member, f"member-{index}")
         recipes[key] = recipe(agent)
         panes.append({"id": key, "template": key, "name": member, "job_title": team["members"][member]["jobTitle"]})
         outputs[key + ".md"] = render_member(team, member)
     catalog = {"extends": {"pane_templates": ["powershell", "cmd", "other"],
                            "template_types": sorted({r["template_type"] for r in recipes.values()})},
                "pane_templates": recipes}
+    spaces = {}
+    if team.get("positions") and panes:
+        for pane in panes:
+            rect = team["positions"][pane["name"]].copy()
+            space = rect.pop("workspace")
+            group = spaces.setdefault(space, {"workspace": space, "panes": [], "layout": {}})
+            group["panes"].append(pane)
+            group["layout"][pane["id"]] = rect
+    else:
+        spaces["AI"] = {"workspace": "AI", "panes": panes, "layout": seating(team, panes)}
     layout = {"profile": "team-" + sha256(name.encode()).hexdigest()[:20], "config_file": "config.jsonc",
-              "workspaces": [{"workspace": "AI", "panes": panes, "layout": seating(team, panes)}]}
+              "workspaces": list(spaces.values())}
     for filename, value in (("start.jsonc", layout), ("config.jsonc", catalog)):
         outputs[filename] = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     return {key: text.encode() for key, text in outputs.items()}
@@ -109,8 +119,10 @@ def preview(store, directory, name):
     catalog = Catalog.load(folder / "config.jsonc", store.root, environment(), source=files["config.jsonc"].decode())
     layout = load_layout(folder / "start.jsonc", root=store.root, source=files["start.jsonc"].decode(),
                          catalog_snapshot=catalog, allow_missing_workspaces=True, offline=True)
+    spaces = {key: space for space in layout.workspaces for key in space["layout"]}
     members = [{"name": p["title"], "destination": DESTINATIONS[directory["agents"][p["title"]]["ai"]],
-                "text": files[p["id"] + ".md"].decode(), "rect": layout.workspaces[0]["layout"][p["id"]]}
+                "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
+                "text": files[p["id"] + ".md"].decode()}
                for p in layout.panes]
     return folder, files, members
 
@@ -156,8 +168,8 @@ def create_team(store, directory, name, revision):
     if name in old["teams"] or directory["teams"] != (old["teams"] | {name: directory["teams"][name]}):
         raise TeamConflict("Create one new team without changing other teams.")
     if any(directory["agents"].get(n) != a for n, a in old["agents"].items()):
-        raise TeamConflict("Reuse existing agents with their saved AI settings.")
-    result = store.save(directory, revision, stage=lambda: stage_profile(store, folder, files))
+        raise TeamConflict("Creating a team cannot change existing agents.")
+    result = store.save(directory, revision, stage=lambda _: stage_profile(store, folder, files))
     return result | {"path": str(folder / "start.jsonc"), "members": members}
 
 

@@ -50,15 +50,48 @@ def validate_agent(entry):
                 raise fields[key].error("expected a provider setting without flags or padding")
 
 
+def validate_positions(field, members):
+    entries = field.members()
+    if set(entries) != set(members):
+        raise field.error("positions must include every team member exactly once")
+    occupied = {}
+    for name, position in entries.items():
+        values = position.members()
+        check_keys(values, {"workspace", "x", "y", "w", "h"})
+        space = require(values, "workspace", position).text()
+        if space != space.strip() or len(space) > 80 or "${" in space:
+            raise position.error("invalid workspace name")
+        coords = [require(values, k, position).value for k in ("x", "y", "w", "h")]
+        if any(type(v) is not int for v in coords):
+            raise position.error("pane positions must be integers")
+        x, y, w, h = coords
+        if min(x, y) < 0 or min(w, h) < 3 or x + w > 12 or y + h > 96:
+            raise position.error("outside the 12-column grid or smaller than 3 by 3")
+        for col in range(x, x + w):
+            for row in range(y, y + h):
+                key = (name_key(space), col, row)
+                if key in occupied:
+                    raise position.error(f"{name!r} overlaps {occupied[key]!r}")
+                occupied[key] = name
+
+
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "agreement", "order"})
+    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds"})
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)
     members = dict(named_entries(roster, agents=True))
     if not 1 <= len(members) <= 32:
         raise roster.error("a team needs 1 to 32 members")
+    if "positions" in fields:
+        validate_positions(fields["positions"], members)
+    if "paneIds" in fields:
+        ids = fields["paneIds"].members()
+        values = [v.text() for v in ids.values()]
+        if (set(ids) != set(members) or len(set(values)) != len(ids)
+                or any(not re.fullmatch(r"member-[1-9][0-9]?", v) for v in values)):
+            raise fields["paneIds"].error("expected a unique managed pane ID for each member")
     if "order" in fields:
         order = [item.text() for item in fields["order"].elements()]
         if len(order) != len(members) or set(order) != members.keys():
@@ -105,8 +138,14 @@ def validate_directory(document):
     for name, entry in named_entries(require(fields, "agents", root), agents=True):
         validate_agent(entry)
         agents[name_key(name)] = (name, entry.value)
-    for _, team in named_entries(require(fields, "teams", root)):
+    owners = {}
+    for team_name, team in named_entries(require(fields, "teams", root)):
         validate_team(team, agents)
+        for name, member in team.members()["members"].members().items():
+            if name in owners:
+                raise member.error(f"{name!r} already belongs to {owners[name]!r}. "
+                                   f"Use a new name for {team_name!r}.")
+            owners[name] = team_name
     return document
 
 

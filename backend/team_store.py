@@ -26,6 +26,11 @@ def check_directory_change(before, after, activation):
         if any(n not in remaining or before["agents"][n].get("status", "active")
                != after["agents"][n].get("status", "active") for n in previous):
             raise TeamConflict(f"Stop {active!r} before removing members or changing employment status.")
+    for team, roster in after["teams"].items():
+        previous_members = before["teams"].get(team, {}).get("members", {})
+        for name in roster["members"]:
+            if name in before["agents"] and name not in previous_members:
+                raise TeamConflict(f"{name!r} is already registered. Choose a new name for {team!r}.")
     for name, agent in before["agents"].items():
         if name not in after["agents"]:
             raise TeamConflict(f"Removing a membership must retain {name!r} in the directory.")
@@ -44,6 +49,7 @@ class TeamStore:
         self.data = self.root / "data"
         self.activation_lock = self.data / ".termgrid-team.lock"
         self.owner = self.data / ".termgrid-active-team.json"
+        self.journal = self.data / ".termgrid-team-edit.json"
 
     def activation(self):
         try:
@@ -65,6 +71,9 @@ class TeamStore:
         except InstanceBusy as exc:
             raise TeamConflict("Another team change is in progress. Retry the operation.") from exc
         with closing(lock):
+            if self.journal.exists():
+                from backend.team_edits import recover_edit
+                recover_edit(self)
             yield
 
     def read(self):
@@ -74,6 +83,9 @@ class TeamStore:
         return doc, sha256(doc.source.encode("utf-8")).hexdigest()
 
     def snapshot(self):
+        if self.journal.exists():
+            with self.transaction():
+                pass
         doc, revision = self.read()
         return {"directory": doc.root.value, "revision": revision, **self.activation()}
 
@@ -105,6 +117,6 @@ class TeamStore:
                     raise TeamConflict("The team directory changed during save.")
 
             content = candidate.source.encode("utf-8")
-            with stage() if stage else nullcontext():
+            with stage(candidate) if stage else nullcontext():
                 write_bytes(self.path, content, before_replace=check_revision, replace=latest != "new")
             return {"revision": sha256(content).hexdigest(), "affectedTeams": changed}

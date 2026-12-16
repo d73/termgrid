@@ -1,3 +1,5 @@
+import { autoRetile, intersects } from './grid.js';
+
 // Team creation is isolated from the live terminal workspace until explicit launch.
 const steps = ['Members', 'Reporting', 'Instructions', 'Layout'];
 const providers = { claude: 'Claude', codex: 'Codex', agy: 'Agy' };
@@ -26,6 +28,16 @@ export async function openTeams(transport, build) {
   if (document.querySelector('.team-wizard')) return;
   const {directory, revision, activeTeam} = snapshot;
   const saved = Object.keys(directory.teams);
+  const owners = new Map(saved.flatMap(n => Object.keys(directory.teams[n].members).map(agent => [agent,n])));
+  let editingName = null, manual = false;
+  const history = [], chartHistory = [];
+  const manager = i => leader === -2 ? rows[i].manager ?? -1 : leader === i ? -1 : leader;
+  const indices = () => [...rows.keys()];
+  const children = i => indices().filter(j => manager(j) === i);
+  const branch = i => [i, ...children(i).flatMap(branch)];
+  const ordered = () => children(-1).flatMap(branch);
+  const owner = name => owners.get(name) !== editingName && owners.get(name);
+  const assigned = name => `${name} belongs to ${owner(name)}. Choose a new name.`;
   const dialog = document.createElement('dialog');
   dialog.className = 'team-wizard';
   dialog.setAttribute('aria-labelledby', 'team-heading');
@@ -50,7 +62,7 @@ export async function openTeams(transport, build) {
   function candidate() {
     const name = team.trim();
     if (!name) throw new Error('Enter a team name.');
-    if (saved.some(n => n.toLowerCase() === name.toLowerCase())) throw new Error('Choose a unique team name.');
+    if (!editingName && saved.some(n => n.toLowerCase() === name.toLowerCase())) throw new Error('Choose a unique team name.');
     const next = structuredClone(directory);
     const members = Object.create(null);
     for (const [i, row] of rows.entries()) {
@@ -59,67 +71,147 @@ export async function openTeams(transport, build) {
         throw new Error(`Check the job title for ${row.name}. Use a role like Reviewer or Team_Lead. Rules and Worker1–Worker8 are reserved.`);
       }
       if (Object.hasOwn(members, row.name)) throw new Error(`${row.name} is already on this team.`);
-      if (!row.existing) {
-        const existing = Object.keys(directory.agents).find(n => n.toLowerCase() === row.name.toLowerCase());
-        if (existing) throw new Error(`${existing} is already in the directory. Choose Add existing.`);
-        const settings = {ai: row.ai};
-        if (row.model.trim()) settings.model = row.model.trim();
-        if (row.effort) settings.effort = row.effort;
-        next.agents = {...next.agents, [row.name]: settings};
-      }
-      members[row.name] = {jobTitle: row.title.trim(), reportsTo: leader < 0 || i === leader ? null : rows[leader].name,
-        instructions: responsibilities(i)};
+      const existing = Object.keys(directory.agents).find(n => n.toLowerCase() === row.name.toLowerCase());
+      if (existing && owner(existing)) throw new Error(assigned(existing));
+      if (existing && !row.existing) throw new Error(`${existing} is reserved. Choose a new name.`);
+      const previous = editingName && directory.teams[editingName].members[row.name];
+      if (row.existing && !previous) throw new Error('Use a new agent name.');
+      const settings = {ai: row.ai};
+      if (row.existing && directory.agents[row.name].status) settings.status = directory.agents[row.name].status;
+      if (row.model.trim()) settings.model = row.model.trim();
+      if (row.effort) settings.effort = row.effort;
+      next.agents = {...next.agents, [row.name]: settings};
+      const member = {jobTitle: row.title.trim()};
+      if (manager(i)>=0 || !previous || 'reportsTo' in previous) member.reportsTo = rows[manager(i)]?.name ?? null;
+      if (responsibilities(i) || !previous || 'instructions' in previous) member.instructions = responsibilities(i);
+      members[row.name] = member;
     }
-    const order = (seats.length ? seats : rows.map((_, i) => i)).map(i => rows[i].name);
-    next.teams = {...next.teams, [name]: {members, order, agreement}};
+    const order = (seats.length ? seats : indices()).map(i => rows[i].name);
+    const original = editingName && directory.teams[editingName];
+    const profile = {members};
+    if (!original || original.order || order.some((n,i)=>n!==rows[i].name)) profile.order=order;
+    if (!original || agreement || 'agreement' in original) profile.agreement=agreement;
+    if (rows.some(row=>row.position)) profile.positions=Object.fromEntries(rows.map(r=>[r.name,r.position]));
+    if (original) {
+      const used = new Set(rows.map(r=>r.id));
+      let id=1;
+      for (const row of rows.filter(r=>!r.id)) {
+        while (used.has('member-'+id)) id++;
+        row.id='member-'+id++;
+      }
+      if (original.paneIds || seats.some((j,i)=>rows[j].id!=='member-'+(i+1)))
+        profile.paneIds=Object.fromEntries(rows.map(r=>[r.name,r.id]));
+    }
+    next.teams = {...next.teams, [name]: profile};
     return {name, directory: next, revision};
   }
 
   function responsibilities(i) {
     const row = rows[i];
-    return row.instructions ?? (i === leader
+    return row.instructions ?? (children(i).length && manager(i)<0
       ? 'Coordinate requests, assign work, review results and report completion to the human manager.'
-      : `Carry out the work of the ${row.title} on ${team.trim()}. Confirm scope, report blockers and hand off results to ${leader < 0 ? 'the human manager' : rows[leader].name}.`);
+      : `Carry out the work of the ${row.title} on ${team.trim()}. Confirm scope, report blockers and hand off results to ${manager(i) < 0 ? 'the human manager' : rows[manager(i)].name}.`);
   }
 
   function roster() {
-    const available = Object.keys(directory.agents).filter(n => directory.agents[n].status !== 'retired'
-      && !rows.some(row => row.existing && row.name === n));
-    const shared = rows.filter(r => r.existing).map(r => {
-      const teams = saved.filter(n => Object.hasOwn(directory.teams[n].members, r.name));
-      return teams.length ? `<p><b>${esc(r.name)} also belongs to ${esc(teams.join(', '))}.</b> AI settings are shared. The job title applies here only.</p>` : '';
-    }).join('');
-    return `<div class="row"><div><h2>Who’s on the team?</h2><p>Add a new agent or choose someone from your directory.</p></div>
-      <label>Team name<input data-field="team" value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
+    return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
+      <label>Team name<input data-field="team" ${editingName?"disabled":""} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
       <div class="scroll"><table><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th><th></th></tr></thead><tbody>
       ${rows.map((r, i) => {
-        const lock = r.existing ? 'disabled' : '';
         const field = (key, text) => `data-field="${key}" aria-label="${text} ${i + 1}"`;
-        return `<tr data-row="${i}"><td><input ${field('name','Name')} ${lock} value="${esc(r.name)}" maxlength="80" placeholder="Name">
+        return `<tr data-row="${i}"><td><input ${field('name','Name')} ${r.existing?'disabled':''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
           ${r.existing ? `<small>${directory.agents[r.name].status === 'on_leave' ? 'On Leave' : 'Directory'}</small>` : ''}</td>
-          <td><div class="person">${icon(r.ai)}<select ${field('ai','AI')} ${lock}>${Object.entries(providers).map(([k,v])=>option(k,v,r.ai)).join('')}</select></div></td>
-          <td><input ${field('model','Model')} ${lock} value="${esc(r.model)}" placeholder="Provider default"></td>
-          <td><select ${field('effort','Effort')} ${lock || (r.ai === 'agy' ? 'disabled title="Effort unavailable for Agy"' : '')}>
+          <td><div class="person">${icon(r.ai)}<select ${field('ai','AI')}>${Object.entries(providers).map(([k,v])=>option(k,v,r.ai)).join('')}</select></div></td>
+          <td><input ${field('model','Model')} value="${esc(r.model)}" placeholder="Provider default"></td>
+          <td><select ${field('effort','Effort')} ${(r.ai === 'agy' ? 'disabled title="Effort unavailable for Agy"' : '')}>
           ${['','low','medium','high',r.ai === 'claude' ? 'max' : 'xhigh'].map(e=>option(e,e || 'Default',r.effort)).join('')}</select></td>
           <td><input ${field('title','Job title')} value="${esc(r.title)}" placeholder="Job title"></td>
           <td>${button('remove','×','quiet',`aria-label="Remove member ${i+1}"`)}</td></tr>`;
       }).join('')}</tbody></table></div>
-      <div class="tools">${button('add','＋ Add agent')}<select aria-label="Add existing" data-field="existing" ${available.length?'':'disabled'}>
-        <option value="">Add existing</option>${available.map(n=>option(n,n,'')).join('')}</select>
-        ${button('trio','Use Trio preset','quiet')}<div class="grow"></div><small>${rows.length} members</small></div>
-      <div class="hint">${shared} ${Object.entries(providers).map(([key,label])=>label+' '+(detected[key]?'detected':'missing')).join(' · ')}
+      <div class="tools">${button('add','＋ Add agent')}
+        ${editingName?'':button('trio','Use Trio preset','quiet')}<div class="grow"></div><small>${rows.length} members</small></div>
+      <div class="hint">${Object.entries(providers).map(([key,label])=>label+' '+(detected[key]?'detected':'missing')).join(' · ')}
       ${button('refresh','Refresh','quiet')}<p>Use a single role name such as Reviewer or Team_Lead. Leave model blank for provider defaults.</p></div>`;
   }
 
   function reporting() {
+    const tree = i => {
+      const row=rows[i];
+      return `<li><div class="node" draggable="true" data-drop="${i}">⠿ ${icon(row.ai)}
+        <div class="grow"><b>${esc(row.name)}</b><small>${esc(row.title)}</small></div>
+        <label>Reports to <select data-field="parent" data-index="${i}" aria-label="Manager of ${esc(row.name)}">
+        ${option(-1,'You',manager(i))}${indices().filter(j=>!branch(i).includes(j)).map(j=>option(j,rows[j].name,manager(i))).join('')}
+        </select></label></div>${children(i).length?`<ul>${children(i).map(tree).join('')}</ul>`:''}</li>`;
+    };
     const node = r => `<div class="node">${icon(r.ai)}<div><b>${esc(r.name)}</b><small>${esc(r.title)}</small></div></div>`;
-    return `<div class="row"><div><h2>Who reports to whom?</h2><p>Choose a lead or have everyone report to you.</p></div>
+    return `<div class="row"><div><h2>Who reports to whom?</h2><p>Choose Custom to organize multiple groups or reporting levels.</p></div>
       <select data-field="leader" aria-label="Reporting structure">${option(-1,'Flat team',leader)}
-      ${rows.map((r,i)=>option(i,'Single leader · '+r.name,leader)).join('')}</select></div>
+      ${rows.map((r,i)=>option(i,'Single leader · '+r.name,leader)).join('')}${option(-2,'Custom',leader)}</select></div>
+      ${leader===-2?`<div class="tree"><div class="row"><span class="you" data-drop="-1">You</span>
+      <small>Drag a member onto a manager or choose Reports to.</small></div><ul>${children(-1).map(tree).join('')}</ul></div>`:`
       <div class="chart"><div class="you">You</div><div class="stem"></div>
       ${leader<0?'':node(rows[leader]) + (rows.length>1?'<div class="stem"></div>':'')}
       <div class="leaf">${rows.filter((_,i)=>i!==leader).map(r=>`<div><div class="stem"></div>${node(r)}</div>`).join('')}</div></div>
-      <p>Reporting guides instructions and suggested seating. Permissions stay the same.</p>`;
+      `}
+      <div class="tools"><p class="grow">Reporting guides instructions. Permissions stay the same.</p>
+      ${button('undoChart','Undo','',chartHistory.length?'':'disabled')}${button('flat','Reset to flat')}</div>`;
+  }
+
+  function draftSection(){
+    const panel=document.createElement('dialog');
+    panel.className='writing';
+    const section=rows[tab]?.name??null;
+    const current=section===null?agreement:responsibilities(tab);
+    const controller=new AbortController();
+    panel.innerHTML=`<h2>Draft · ${esc(section??'Team agreement')}</h2>
+      <p>Review the prompt before sending. Your current edits stay local.</p>
+      <div class="tools hint"><label>Provider <select aria-label="Draft provider">
+      ${['codex','claude'].map(k=>option(k,providers[k],detected.codex?'codex':'claude')).join('')}</select></label>
+      <small>Uses the selected CLI’s default model and quota.</small></div>
+      <textarea aria-label="Guidance" maxlength="4000" placeholder="Optional guidance for this section"></textarea>
+      <div class="review"></div><div role="alert"></div>
+      <div class="tools">${button('discard','Discard','quiet')}<div class="grow"></div>${button('review','Review prompt','primary')}</div>`;
+    const get=selector=>panel.querySelector(selector);
+    const provider=get('select'),guidance=get('textarea'),review=get('.review'),next=get('.primary');
+    let body,result;
+    function reset(){
+      review.replaceChildren();body=null;
+      next.textContent='Review prompt';get('[role=alert]').textContent='';
+    }
+    panel.oninput=e=>{e.stopPropagation();reset();};
+    panel.onclose=()=>{controller.abort();panel.remove();};
+    panel.onclick=async e=>{
+      e.stopPropagation();
+      if(e.target.dataset.do==='discard')return panel.close();
+      if(e.target!==next)return;
+      if(result){
+        if(section===null)agreement=result;else rows[tab].instructions=result;
+        dirty=true;panel.close();render();return;
+      }
+      next.disabled=provider.disabled=guidance.disabled=true;
+      get('[role=alert]').textContent='';
+      try{
+        if(!body){
+          const data={provider:provider.value,section,template:agreements[template],guidance:guidance.value,
+            roster:rows.map((row,i)=>({name:row.name,jobTitle:row.title,reportsTo:rows[manager(i)]?.name??'You'}))};
+          const approved=await request('/draft-preview',data);
+          body={...data,approved};
+          review.innerHTML=`<h3>Prompt for ${providers[approved.provider]}</h3><pre>${esc(approved.prompt)}</pre>`;
+          next.textContent='Send to '+providers[approved.provider];
+        }else{
+          next.textContent='Drafting…';
+          const reply=await transport.request('/api/teams/draft',{method:'POST',body:JSON.stringify(body),signal:controller.signal});
+          result=reply.text;
+          guidance.hidden=true;
+          review.innerHTML=`<div class="comparison"><div><h3>Current</h3><pre>${esc(current)}</pre></div>
+            <div><h3>Suggested</h3><pre>${esc(result)}</pre></div></div>`;
+          next.textContent='Use suggestion';
+        }
+      }catch(error){reset();get('[role=alert]').textContent=error.message;}
+      finally{next.disabled=false;provider.disabled=guidance.disabled=!!result;}
+    };
+    dialog.append(panel);
+    panel.showModal();
   }
 
   function instructions() {
@@ -128,45 +220,98 @@ export async function openTeams(transport, build) {
     return `<div class="row"><div><h2>How should ${esc(team)} work together?</h2><p>Review the shared agreement and each member’s responsibilities.</p></div>
       <select aria-label="Local agreement template" data-field="template">${Object.keys(agreements).map(t=>option(t,t,template)).join('')}</select></div>
       <div class="split"><aside>${[-1,...rows.keys()].map(i=>button('member',i<0?'Team agreement':rows[i].name,i===tab?'on':'',`data-index="${i}"`)).join('')}</aside>
-      <div><h3>${member?esc(member.name+' · '+member.title):esc(template)}</h3>
+      <div><div class="row"><h3>${member?esc(member.name+' · '+member.title):esc(template)}</h3>${button('write','Draft with AI')}</div>
       <textarea data-field="instructions" aria-label="Instructions">${esc(member?responsibilities(tab):agreement)}</textarea>
-      ${file?`<details><summary>Preview ${file.destination}</summary><pre></pre></details>`:'<small>Local template · No AI requests</small>'}</div></div>`;
+      ${file?`<details><summary>Preview ${file.destination}</summary><pre></pre></details>`:'<small>Local editing · AI drafting is optional</small>'}</div></div>`;
   }
 
   function layout() {
-    return `<div class="row"><div><h2>Arrange terminals</h2><p>Select two panes to swap seats. Reporting stays the same.</p></div>
-      ${button('reset','Reset layout')}</div><div class="hint"><b>AI</b> &nbsp; / &nbsp; ${preview.length} terminals</div>
+    const spaces=[...new Set(preview.map(p=>p.workspace))];
+    const selected=preview[swap];
+    return `<div class="row"><div><h2>Arrange terminals</h2><p>Drag or select two panes to swap. Select one to move or resize it.</p></div>
+      <div class="tools">${button('undo','Undo','',history.length?'':'disabled')}${button('reset','Reset layout')}</div></div>
+      <div class="tools hint">${button('balanced','Balanced')}${button('hierarchy','Hierarchy')}${button('groups','Group workspaces')}</div>
+      ${selected?`<div class="tools placement"><b>${esc(selected.name)}</b>
+        <label>Workspace<input data-place="workspace" value="${esc(selected.workspace)}" maxlength="80"></label>
+        ${['x','y','w','h'].map((k,i)=>`<label>${['X','Y','Width','Height'][i]}<input type="number" data-place="${k}" value="${selected.rect[k]}"></label>`).join('')}
+        ${button('place','Apply','primary')}</div>`:''}
+      ${spaces.map(space=>`<div class="hint"><b>${esc(space)}</b></div>
       <div class="seats">${preview.map((p,i)=>{
+        if(p.workspace!==space)return '';
         const r=rows.find(row=>row.name===p.name);
-        return `<button class="seat" data-do="swap" data-index="${i}" aria-pressed="${swap===i}">
+        return `<button draggable="true" data-drop="${i}" class="seat" data-do="swap" data-index="${i}" aria-pressed="${swap===i}">
         <span class="row"><span class="person">${icon(r.ai)}<b>${esc(p.name)}</b><small>${esc(r.title)}</small></span>⠿</span>
         <code><strong>❯</strong> ${providers[r.ai]} &nbsp;▏</code></button>`;
-      }).join('')}</div>`;
+      }).join('')}</div>`).join('')}`;
+  }
+
+  function rememberPositions() {
+    for(const p of preview) rows.find(r=>r.name===p.name).position={workspace:p.workspace,...p.rect};
+    for(const row of rows)if(!row.position)fillSeat(row);
+  }
+  function tile(group,workspace) {
+    const rects=autoRetile(Object.fromEntries(group.map((i,y)=>[i,{x:0,y}])));
+    for(const i of group)rows[i].position={workspace,...rects[i]};
+  }
+  function restore(state) {
+    seats=state.seats;manual=state.manual;
+    rows.forEach((r,j)=>r.position=state.positions[j]);
+  }
+  async function arrange(action,i) {
+    if(action==='swap'&&(swap===null||swap===i)){swap=swap===null?i:null;return;}
+    const before={manual,seats:[...seats],positions:rows.map(r=>r.position)};
+    try {
+      if(action==='undo')restore(history.at(-1));
+      else if(action==='reset'||action==='hierarchy')resetSeats();
+      else if(action==='balanced'){seats=indices();tile(seats,'AI');manual=true;}
+      else if(action==='groups'){
+        seats=ordered();
+        children(-1).forEach((root,k)=>tile(branch(root),'Group '+(k+1)));
+        manual=true;
+      }else{
+        rememberPositions();
+        const a=rows.findIndex(r=>r.name===preview[swap].name);
+        if(action==='place'){
+          rows[a].position=Object.fromEntries([...dialog.querySelectorAll('[data-place]')].map(el=>
+            [el.dataset.place,el.type==='number'?el.valueAsNumber:el.value.trim()]));
+        }else{
+          const b=rows.findIndex(r=>r.name===preview[i].name);
+          [rows[a].position,rows[b].position]=[rows[b].position,rows[a].position];
+          const first=seats.indexOf(a),second=seats.indexOf(b);
+          [seats[first],seats[second]]=[b,a];
+        }
+        manual=true;
+      }
+      await refreshPreview();
+      if(action==='undo')history.pop();else history.push(before);
+      swap=null;dirty=true;
+    }catch(error){restore(before);throw error;}
   }
 
   function list() {
     return `<div class="row"><h2>Saved teams</h2>${button('new','New team','primary')}</div>
       ${draft ? button('resume','Resume draft') : ''}
       ${saved.map((n,i)=>`<div class="row summary"><div><b>${esc(n)}</b><p>${Object.keys(directory.teams[n].members).length} members</p></div>
-        ${button('launch',activeTeam===n?'Open running team':'Launch','',`data-index="${i}"`)}</div>`).join('')}`;
+        <div class="tools">${button('edit','Edit','',`data-index="${i}" aria-label="Edit ${esc(n)}"`)}
+        ${button('launch',activeTeam===n?'Open running team':'Launch','',`data-index="${i}"`)}</div></div>`).join('')}`;
   }
 
   function finish() {
     return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
-      <p>${rows.length} members · 1 workspace · No project required</p>
+      <p>${rows.length} members · ${new Set(preview.map(p=>p.workspace)).size} workspace${new Set(preview.map(p=>p.workspace)).size===1?'':'s'} · No project required</p>
       ${button('launch','Launch without project','primary')}<small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
   }
 
   function render() {
     const editing = page>=0 && page<4;
-    dialog.innerHTML=`<div class="wrap"><div class="row"><h1 id="team-heading">${page<0?'Teams':'Build a team'}</h1>
+    dialog.innerHTML=`<div class="wrap"><div class="row"><h1 id="team-heading">${page<0?'Teams':editingName?'Edit '+esc(editingName):'Build a team'}</h1>
       ${activeTeam?`<span class="tag">${esc(activeTeam)} active</span>`:'<small>No active team</small>'}</div>
-      ${page<0?'':`<nav aria-label="Team setup">${steps.map((s,i)=>`<button data-do="step" data-index="${i}" class="${i===page?'selected':i<page?'done':''}" ${i>=page||!editing?'disabled':''}><i>${i<page?'✓':i+1}</i>${s}</button>`).join('<hr>')}</nav>`}
+      ${page<0?'':`<nav aria-label="Team setup">${steps.map((s,i)=>`<button data-do="step" data-index="${i}" class="${i===page?'selected':i<page?'done':''}" ${i===page||(!editingName&&i>page)||!editing?'disabled':''}><i>${i<page?'✓':i+1}</i>${s}</button>`).join('<hr>')}</nav>`}
       <main><article>${page<0?list():[roster,reporting,instructions,layout,finish][page]()}<div role="alert" tabindex="-1"></div></article>
       <footer>${button('cancel',editing?'Cancel':'Done','quiet')}<div class="grow"></div>
       ${editing?button('draft','Save draft','quiet')+(page?button('back','Back'):'')+button('next',['Next →','Next →','Approve & continue →','Save team'][page],'primary'):''}</footer></main></div>`;
-    dialog.querySelectorAll('.seat').forEach((el,i)=>{
-      const {x,y,w,h}=preview[i].rect;
+    dialog.querySelectorAll('.seat').forEach(el=>{
+      const {x,y,w,h}=preview[el.dataset.index].rect;
       el.style.gridArea=`${y+1} / ${x+1} / span ${h} / span ${w}`;
     });
     const details=find('details');
@@ -180,13 +325,40 @@ export async function openTeams(transport, build) {
   }
 
   function resetSeats() {
-    seats=rows.map((_,i)=>i).filter(i=>i!==leader);
-    if(leader>=0)seats.unshift(leader);
-    swap=null;
+    seats=ordered();swap=null;manual=false;
+    rows.forEach(r=>delete r.position);
+  }
+  function clearHistory(){history.length=chartHistory.length=0;swap=null;}
+  function setChart(next,i,parent) {
+    const parents=indices().map(manager);
+    if(i!==undefined && branch(i).includes(parent)){problem('A manager cannot report to a member of their own group.');return;}
+    if(leader===-2 && next!==-2 && !confirm(next===-1?'Everyone will report to you. Continue?':
+      'Everyone except '+rows[next].name+' will report to '+rows[next].name+'. Continue?')){render();return;}
+    chartHistory.push({leader,parents});
+    rows.forEach((r,j)=>r.manager=j===i?parent:parents[j]);
+    leader=next;
+    if(!manual){resetSeats();history.length=0;}
+    dirty=true;render();
+  }
+  function fillSeat(row){
+    const spaces=new Set(rows.map(r=>r.position?.workspace).filter(Boolean));
+    for(const workspace of spaces){
+      for(let y=0;y<=9;y++)for(let x=0;x<=9;x++){
+        const rect={workspace,x,y,w:3,h:3};
+        if(!rows.some(r=>r.position?.workspace===workspace && intersects(rect,r.position))){
+          row.position=rect;return;
+        }
+      }
+    }
+    let n=1;
+    while(spaces.has('AI '+n))n++;
+    row.position={workspace:'AI '+n,x:0,y:0,w:12,h:12};
   }
   function append(row) {
     if(rows.length===1&&!rows[0].name&&!rows[0].title)rows=[];
-    rows.push(row); seats=[]; dirty=true; render();
+    if(rows.some(r=>r.position))fillSeat(row);
+    rows.push(row);clearHistory();
+    if(manual && seats.length)seats.push(rows.length-1);else seats=[]; dirty=true; render();
     find(`[data-row="${rows.length-1}"] input:not(:disabled)`)?.focus();
   }
   function close() {
@@ -209,13 +381,8 @@ export async function openTeams(transport, build) {
         row.model='';row.effort='';row.ai=value;render();
       } else row[key]=value;
     } else if(key==='team')team=value;
-    else if(key==='existing'&&value){
-      const agent=directory.agents[value];
-      const match=rows.findIndex(row=>row.name.toLowerCase()===value.toLowerCase());
-      const row={...blank(value,agent.ai),model:agent.model||'',effort:agent.effort||'',existing:true};
-      if(match<0)append(row);
-      else {rows[match]={...row,title:rows[match].title};render();}
-    } else if(key==='leader'){leader=Number(value);resetSeats();render();}
+    else if(key==='leader')setChart(Number(value));
+    else if(key==='parent')setChart(-2,Number(e.target.dataset.index),Number(value));
     else if(key==='template'){
       if(agreement===agreements[template]||confirm('Replace the edited shared agreement?')){
         template=value;agreement=agreements[value];tab=-1;
@@ -230,6 +397,31 @@ export async function openTeams(transport, build) {
   async function refreshPreview() {
     preview=(await post('/preview',candidate())).members;
   }
+  let dragging=null;
+  dialog.addEventListener('dragstart',e=>{
+    const item=e.target.closest('[draggable=true]');
+    if(!item)return;
+    dragging=Number(item.dataset.drop);
+    e.dataTransfer.setData('text/plain',String(dragging));
+    e.dataTransfer.effectAllowed='move';
+  });
+  dialog.addEventListener('dragover',e=>{
+    const item=e.target.closest('[data-drop]');
+    if(dragging===null||!item)return;
+    e.preventDefault();
+    find('.target')?.classList.remove('target');
+    item.classList.add('target');
+  });
+  dialog.addEventListener('dragend',()=>{dragging=null;find('.target')?.classList.remove('target');});
+  dialog.addEventListener('drop',e=>{
+    const item=e.target.closest('[data-drop]');
+    if(dragging===null||!item)return;
+    e.preventDefault();
+    const source=dragging;
+    dragging=null;item.classList.remove('target');
+    if(page===1)setChart(-2,source,Number(item.dataset.drop));
+    if(page===3){swap=source;item.click();}
+  });
   dialog.addEventListener('click',async e=>{
     const control=e.target.closest('[data-do]');
     if(!control||dialog.inert)return;
@@ -237,17 +429,41 @@ export async function openTeams(transport, build) {
     try {
       if(action==='cancel')return close();
       if(action==='new')page=0;
+      if(action==='edit'){
+        team=editingName=saved[i];
+        const original=directory.teams[team], names=Object.keys(original.members);
+        const order=original.order||names;
+        seats=order.map(n=>names.indexOf(n));
+        agreement=original.agreement??'';
+        template=Object.keys(agreements).find(t=>agreements[t]===agreement)||'Blank';
+        rows=names.map(name=>{
+          const m=original.members[name], agent=directory.agents[name];
+          return {...blank(name,agent.ai,m.jobTitle),existing:true,model:agent.model||'',effort:agent.effort||'',
+            manager:names.indexOf(m.reportsTo),instructions:m.instructions??'',position:original.positions?.[name],
+            id:original.paneIds?.[name]??'member-'+(order.indexOf(name)+1)};
+        });
+        leader=-2;
+        const roots=children(-1);
+        if(roots.length===rows.length)leader=-1;
+        else if(roots.length===1&&children(roots[0]).length===rows.length-1)leader=roots[0];
+        rows.forEach((r,j)=>{
+          const text=r.instructions;
+          delete r.instructions;
+          if(text!==responsibilities(j))r.instructions=text;
+        });
+        manual=true;page=0;
+      }
       if(action==='resume'){
-        ({rows,team,leader,seats,agreement,template}=draft);page=0;resumed=true;
+        if(draft.editingName && revision!==draft.revision)throw new Error('This team changed since the draft. Open the saved team to review it.');
+        ({rows,team,leader,seats,agreement,template,editingName=null,manual=false}=draft);page=0;resumed=true;
         for(const row of rows.filter(r=>r.existing)){
           const agent=directory.agents[row.name];
-          if(!agent||agent.status==='retired')row.existing=false;
-          else Object.assign(row,{ai:agent.ai,model:agent.model||'',effort:agent.effort||''});
+          if(!editingName||!agent||agent.status==='retired')row.existing=false;
         }
       }
       if(action==='draft'){
         if(draft&&!resumed&&!confirm('Replace the previously saved draft?'))return;
-        localStorage.setItem(draftKey,JSON.stringify({revision,rows,team,leader,seats,agreement,template}));
+        localStorage.setItem(draftKey,JSON.stringify({revision,rows,team,leader,seats,agreement,template,editingName,manual}));
         dirty=false;dialog.close();return;
       }
       if(action==='refresh')Object.assign(detected,await request('/providers'));
@@ -255,35 +471,56 @@ export async function openTeams(transport, build) {
       if(action==='trio'){
         if(rows.some(r=>r.name||r.title)&&!confirm('Replace the current roster with Trio?'))return;
         rows=[blank('Claude','claude','Reviewer'),blank('Agy','agy','Artist'),blank('Codex','codex','Architect')];
-        team=team||'Trio';leader=-1;seats=[];dirty=true;
+        team=team||'Trio';leader=-1;seats=[];dirty=true;manual=false;clearHistory();
+        const taken=rows.find(r=>owner(r.name));
+        if(taken){render();problem(assigned(taken.name));return;}
       }
       if(action==='remove'){
         const removed=Number(control.closest('tr').dataset.row);
+        const directs=children(removed);
+        const notice=[rows[removed].existing?'Removing '+rows[removed].name+' keeps the name reserved. This agent cannot join another team.':'',
+          directs.length?'Direct reports will move under You.':''].filter(Boolean);
+        if(notice.length && !confirm([...notice,'Remove member?'].join('\n')))return;
         rows.splice(removed,1);
+        const reindex=j=>j===removed?-1:j>removed?j-1:j;
+        rows.forEach(r=>r.manager=reindex(r.manager??-1));
+        seats=seats.filter(j=>j!==removed).map(reindex);
+        clearHistory();
         if(leader===removed)leader=-1;
         else if(leader>removed)leader--;
         if(!rows.length)rows.push(blank());
-        seats=[];tab=-1;dirty=true;
+        if(!manual)seats=[];
+        tab=-1;dirty=true;
       }
+      if(action==='flat')return setChart(-1);
+      if(action==='undoChart'){
+        const previous=chartHistory.pop();
+        leader=previous.leader;
+        rows.forEach((r,j)=>r.manager=previous.parents[j]);
+        if(!manual)resetSeats();
+        dirty=true;
+      }
+      if(action==='write')return draftSection();
       if(action==='member')tab=i;
-      if(action==='step'||action==='back')page=action==='step'?i:page-1;
-      if(action==='reset'){resetSeats();await refreshPreview();dirty=true;}
-      if(action==='swap'){
-        if(swap===null)swap=i;
-        else{
-          const index=k=>seats.findIndex(j=>rows[j].name===preview[k].name);
-          const a=index(swap), b=index(i);
-          [seats[a],seats[b]]=[seats[b],seats[a]];
-          swap=null;dirty=true;await refreshPreview();
-        }
+      if(action==='step'||action==='back'){
+        if(i>page){if(!seats.length)resetSeats();await refreshPreview();}
+        page=action==='step'?i:page-1;swap=null;tab=-1;
       }
+      if(['reset','undo','place','swap','balanced','hierarchy','groups'].includes(action))await arrange(action,i);
       if(action==='next'){
         if(page<3){
           if(!seats.length)resetSeats();
           await refreshPreview();
           tab=-1;swap=null;
         }else{
-          const result=await post('/create',candidate());
+          const payload=candidate();
+          if(editingName){
+            const summary=await post('/edit',payload);
+            if(summary.affectedTeams.length && !confirm(['Save changes to '+team+'?', ...summary.files,
+              summary.restart?'Restart the active team to apply changes.':''].join('\n')))return;
+            payload.confirm=summary;
+          }
+          const result=await post(editingName?'/edit':'/create',payload);
           path=result.path;dirty=false;
           if(resumed)try {localStorage.removeItem(draftKey);} catch { /* storage is optional */ }
         }

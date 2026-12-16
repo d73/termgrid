@@ -125,10 +125,11 @@ class TeamProfileTests(unittest.TestCase):
         start.assert_not_called()
         self.assertEqual(path.read_text(encoding="utf-8"), "// operator edit")
 
-    def test_shared_agents_keep_separate_approved_sources(self):
+    def test_create_blocks_assigned_agent_before_writing(self):
         result = create_team(self.store, self.value, "Trio", "new")
         self.value["teams"]["Second"] = {"members": {"Codex": {"jobTitle": "Reviewer"}}}
-        second = create_team(self.store, self.value, "Second", result["revision"])
-        self.assertIn("Reviewer", second["members"][0]["text"])
+        with self.assertRaisesRegex(ValueError, "Codex.*Trio.*Second"):
+            create_team(self.store, self.value, "Second", result["revision"])
+        self.assertFalse((self.root / "config/teams/Second").exists())
         self.assertIn("Architect", Path(result["path"]).with_name("member-1.md").read_text(encoding="utf-8"))
         self.assertFalse(self.workspace.exists())

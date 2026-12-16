@@ -3,9 +3,9 @@
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryFile
-
 
 HOOK_TIMEOUT = 30
 HOOK_ACTIVE = "TERMGRID_STARTUP_HOOK_ACTIVE"
@@ -17,11 +17,29 @@ def reject_recursive_launch():
         raise RuntimeError("startup_cmd cannot start or restart TermGrid from inside a startup hook")
 
 
-def run_command(argv, root, env, output):
-    options = dict(cwd=root, env=env, shell=False, stdin=subprocess.DEVNULL,
-                   stdout=output, stderr=subprocess.STDOUT)
+def run_command(argv, root, env, output, *, cwd=None, stdin=subprocess.DEVNULL,
+                stderr=subprocess.STDOUT, timeout=None, cancel=None):
+    options = dict(cwd=cwd or root, env=env, shell=False, stdin=stdin, stdout=output, stderr=stderr)
+    limit = HOOK_TIMEOUT if timeout is None else timeout
+
+    def wait(process):
+        if cancel is None:
+            return process.wait(timeout=limit)
+        deadline = time.monotonic() + limit
+        while process.poll() is None:
+            if cancel.wait(0.15):
+                raise RuntimeError("Draft cancelled.")
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(argv, limit)
+        return process.returncode
+
     if os.name != "nt":
-        return subprocess.run(argv, timeout=HOOK_TIMEOUT, **options).returncode
+        with subprocess.Popen(argv, **options) as process:
+            try:
+                return wait(process)
+            finally:
+                if process.poll() is None:
+                    process.kill()
 
     from backend.winjob import spawn_gated
 
@@ -43,7 +61,7 @@ def run_command(argv, root, env, output):
         [str(python), "-I", str(script)], ["--hidden", *argv], event_prefix="termgrid-startup-",
     )
     try:
-        return process.wait(timeout=HOOK_TIMEOUT)
+        return wait(process)
     finally:
         job.close()
         gate.close()

@@ -24,10 +24,10 @@ from tests._test_paths import ROOT, TEMP
 def directory():
     return {
         "version": 1,
-        "agents": {"Jim": {"ai": "codex"}, "Susan": {"ai": "claude"}, "Pat": {"ai": "agy"}},
+        "agents": {"Jim": {"ai": "codex"}, "Susan": {"ai": "claude"}, "Pat": {"ai": "agy"}, "Lee": {"ai": "codex"}},
         "teams": {
             "Alpha": {"members": {"Jim": {"jobTitle": "Architect", "reportsTo": None}}},
-            "Beta": {"members": {"Jim": {"jobTitle": "Reviewer", "reportsTo": "Susan"},
+            "Beta": {"members": {"Lee": {"jobTitle": "Reviewer", "reportsTo": "Susan"},
                                  "Susan": {"jobTitle": "Lead"}}},
         },
     }
@@ -49,12 +49,12 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(self.value, snapshot["directory"])
         with patch("backend.team_store.write_bytes", side_effect=AssertionError("unexpected write")):
             self.assertEqual([], self.store.save(self.value, snapshot["revision"])["affectedTeams"])
-        self.value["teams"]["Beta"]["members"]["Jim"]["jobTitle"] = "Lead"
+        self.value["teams"]["Beta"]["members"]["Lee"]["jobTitle"] = "Lead"
         saved = self.store.save(self.value, snapshot["revision"])
         self.assertEqual(["Beta"], saved["affectedTeams"])
         self.assertTrue(self.store.path.read_text(encoding="utf-8").startswith("// Local roster"))
         self.value["agents"]["Jim"].update(model="fixture", effort="high")
-        self.assertEqual(["Alpha", "Beta"], self.store.save(self.value, saved["revision"])["affectedTeams"])
+        self.assertEqual(["Alpha"], self.store.save(self.value, saved["revision"])["affectedTeams"])
         self.assertEqual(self.value, self.store.snapshot()["directory"])
 
     def test_stale_and_concurrent_saves_preserve_external_edits(self):
@@ -100,10 +100,10 @@ class TeamTests(unittest.TestCase):
     def test_member_order_is_per_team_and_must_be_a_permutation(self):
         saved = self.store.save(self.value, "new")
         beta = self.value["teams"]["Beta"]
-        beta["order"] = ["Susan", "Jim"]
+        beta["order"] = ["Susan", "Lee"]
         self.assertEqual(["Beta"], self.store.save(self.value, saved["revision"])["affectedTeams"])
         self.assertEqual(self.value, self.store.snapshot()["directory"])
-        for invalid in [["Susan"], ["Jim", "Jim"], ["Pat", "Jim"]]:
+        for invalid in [["Susan"], ["Lee", "Lee"], ["Pat", "Lee"]]:
             beta["order"] = invalid
             with self.assertRaisesRegex(ValueError, "exactly once"):
                 self.store.preview(self.value)
@@ -115,13 +115,27 @@ class TeamTests(unittest.TestCase):
             self.store.save(self.value, saved["revision"])
         self.assertEqual(directory(), self.store.snapshot()["directory"])
 
-    def test_unassigned_and_on_leave_agents_retain_identity(self):
-        self.value["agents"]["Jim"]["status"] = "on_leave"
+    def test_leave_removal_and_direct_transfer_do_not_allow_reassignment(self):
+        self.value["agents"]["Lee"]["status"] = "on_leave"
         saved = self.store.save(self.value, "new")
-        del self.value["teams"]["Beta"]["members"]["Jim"]
+        alpha = self.value["teams"]["Alpha"]["members"]
+        alpha["Lee"] = {"jobTitle": "Builder"}
+        with self.assertRaisesRegex(ValueError, "Lee.*Alpha.*Beta"):
+            self.store.save(self.value, saved["revision"])
+        self.assertNotIn("Lee", self.store.snapshot()["directory"]["teams"]["Alpha"]["members"])
+        del self.value["teams"]["Beta"]["members"]["Lee"]
+        with self.assertRaisesRegex(TeamConflict, "Lee.*registered"):
+            self.store.save(self.value, saved["revision"])
+        del alpha["Lee"]
         self.assertEqual(["Beta"], self.store.save(self.value, saved["revision"])["affectedTeams"])
-        self.assertIn("Jim", self.store.snapshot()["directory"]["agents"])
-        self.value["agents"]["Jim"]["status"] = "retired"
+        self.assertIn("Lee", self.store.snapshot()["directory"]["agents"])
+        alpha["Lee"] = {"jobTitle": "Builder"}
+        revision = self.store.snapshot()["revision"]
+        with self.assertRaisesRegex(TeamConflict, "Lee.*registered"):
+            self.store.preview(self.value)
+        with self.assertRaisesRegex(TeamConflict, "Lee.*registered"):
+            self.store.save(self.value, revision)
+        self.value["agents"]["Lee"]["status"] = "retired"
         with self.assertRaisesRegex(ValueError, "retired"):
             self.store.preview(self.value)
 
@@ -154,7 +168,7 @@ class TeamTests(unittest.TestCase):
         return SimpleNamespace(path=self.root / "config/teams" / name / "start.jsonc", panes=panes)
 
     def test_exclusive_across_disjoint_profiles_and_released_after_shutdown(self):
-        del self.value["teams"]["Beta"]["members"]["Jim"]
+        del self.value["teams"]["Beta"]["members"]["Lee"]
         saved = self.store.save(self.value, "new")
         first, second = TeamLease(self.root), TeamLease(self.root)
         first.acquire(self.profile("Alpha"))

@@ -1,11 +1,15 @@
-"""Offline team directory operations behind TermGrid's local request guard."""
+"""Team operations behind TermGrid's local request guard."""
 
+import asyncio
 from contextlib import contextmanager
+from threading import Event
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
+from backend.team_drafts import draft, review
+from backend.team_edits import edit_team
 from backend.team_profiles import create_team, launch_team, preview, providers
 from backend.team_store import TeamStore
 
@@ -20,6 +24,27 @@ def team_store(state):
         raise HTTPException(409, format_error(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, format_error(exc)) from exc
+
+
+@router.post("/draft-preview")
+def review_draft(state: ServiceState, body: dict):
+    with team_store(state):
+        return review(body)
+
+
+@router.post("/draft")
+async def generate_draft(state: ServiceState, body: dict, request: Request):
+    with team_store(state) as store:
+        cancel = Event()
+        task = asyncio.create_task(asyncio.to_thread(draft, store.root, body, cancel))
+        try:
+            while not task.done():
+                if await request.is_disconnected():
+                    cancel.set()
+                await asyncio.wait({task}, timeout=0.25)
+            return await task
+        finally:
+            cancel.set()
 
 
 @router.get("")
@@ -48,6 +73,7 @@ def provider_status():
 @router.post("/preview")
 def preview_team(state: ServiceState, body: dict):
     with team_store(state) as store:
+        store.preview(body.get("directory"))
         _, _, members = preview(store, body.get("directory"), body.get("name"))
         return {"members": members}
 
@@ -62,3 +88,10 @@ def create_profile(state: ServiceState, body: dict):
 def launch_profile(state: ServiceState, body: dict):
     with team_store(state) as store:
         return launch_team(store, body.get("name"))
+
+
+@router.post("/edit")
+def edit_profile(state: ServiceState, body: dict):
+    with team_store(state) as store:
+        return edit_team(store, body.get("directory"), body.get("name"), body.get("revision"),
+                         confirm=body.get("confirm"))

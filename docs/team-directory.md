@@ -6,10 +6,14 @@ TermGrid uses one optional `config/teams.jsonc` per installation. The directory 
 
 Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. When there are saved teams, choose **New team**.
 
-1. Choose **Use Trio preset** or enter the roster yourself. Reuse an agent through **Add existing** to share provider settings while assigning a different job title. Use a single role stem such as `Reviewer` or `Team_Lead`. Model is a manual override. Detection checks executable availability only.
-2. Keep the team flat or choose a single leader. The reporting chart updates immediately.
+1. Choose **Use Trio preset** or enter the roster yourself. Each agent can belong to only one saved team, even while on leave. Use a new name for each agent. Existing agents cannot transfer between teams. Removed names stay reserved. Use a single role stem such as `Reviewer` or `Team_Lead`. Model is a manual override. Detection checks executable availability only.
+2. Keep the team flat, choose a single leader or select **Custom**. Drag a member onto a manager or choose **Reports to**. The member’s direct reports move with them.
 3. Choose a local agreement template and edit each member’s responsibilities. Expand the Markdown preview to review the content. **Approve & continue** requires no AI request.
-4. Select two terminals to swap them. **Save team** writes the directory and a new profile under `config/teams/<team name>/`. Saving works offline and leaves live workspaces alone.
+4. Drag or select two terminals to swap them. Select one to set its workspace or grid coordinates. **Save team** writes the directory and a new profile under `config/teams/<team name>/`. Saving works offline and leaves live workspaces alone.
+
+**Teams → Edit** opens the saved roster. Jump to a step, review your changes and save from Layout. Saved names are locked. Removing an agent reserves its name. To change a reporting line, use Reporting. A change to a running team takes effect on the next launch.
+
+**Draft with AI** works on the selected section only. Review the provider, roster, reporting lines, template and guidance before sending. The request runs the selected Codex or Claude CLI in a temporary folder with its default model. Review the proposed text and choose **Use suggestion** or **Discard**. Cancelling stops local generation. A submitted request may still consume quota. Navigation and saving never call an AI.
 
 **Save draft** keeps one draft in the current browser origin. Reopen **Teams** on the same host, port and browser profile to resume. A draft does not reserve names.
 
@@ -33,10 +37,9 @@ Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. 
     },
     "Beta": {
       "agreement": "Review each change before handoff.",
-      "order": ["Susan", "Jim", "Pat"],
+      "order": ["Susan", "Pat"],
       "members": {
         "Susan": { "jobTitle": "Lead" },
-        "Jim": { "jobTitle": "Reviewer", "reportsTo": "Susan", "instructions": "Check regression coverage." },
         "Pat": { "jobTitle": "Designer", "reportsTo": "Susan" }
       }
     }
@@ -60,9 +63,12 @@ Use the same origin and session token as other TermGrid edits. The request guard
 | GET /api/teams/providers | None | Local CLI availability |
 | POST /api/teams/preview | `{"directory": …, "name": …}` | Rendered Markdown, provider filenames and grid rectangles |
 | POST /api/teams/create | `{"directory": …, "name": …, "revision": …}` | New profile path, members, affectedTeams and revision |
+| POST /api/teams/edit | Same as create, then repeat with the returned summary as `confirm` | Review affected files, then save |
+| POST /api/teams/draft-preview | Provider, section, roster, template and guidance | Exact provider and prompt |
+| POST /api/teams/draft | Same as draft-preview plus the review result as `approved` | Suggested text only |
 | POST /api/teams/launch | `{"name": …}` | Port of the selected managed service |
 
-Pass the revision originally loaded for editing. Keep edits on a 409 conflict and reconcile them against a fresh GET. A 400 response identifies invalid input. Global model changes affect every team containing that member. A title change affects only that team. Saves preserve comments on retained JSONC entries and leave unchanged bytes alone.
+Pass the revision originally loaded for editing. Keep edits on a 409 conflict and reconcile them against a fresh GET. A 400 response identifies invalid input. An agent can appear in only one team. Transfers are rejected even after removal. Saves preserve comments on retained JSONC entries and leave unchanged bytes alone.
 
 ## Managed launch boundary
 
@@ -80,4 +86,4 @@ The create route stages `config.jsonc`, `start.jsonc` and member Markdown togeth
 
 The launch profile uses stock wrapper types. The service checks the saved files and obtains exclusive ownership before copying approved instructions into the name-based workspaces. A generated file carries a content hash. An existing unrecognized or modified destination blocks publication before startup. Review the reported path and preserve local edits before retrying. The check-only CLI can inspect generated profiles without publishing them.
 
-The directory-only PUT operation does not rewrite generated profiles. If authoring data and the profile diverge, launch blocks until they match. Editing saved teams, automatic team switching, retirement archival and project linking are later phases.
+The directory-only PUT operation does not rewrite generated profiles. If authoring data and the profile diverge, launch blocks until they match. Automatic team switching, retirement archival and project linking are later phases.

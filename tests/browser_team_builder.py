@@ -73,15 +73,83 @@ def exercise(page, root):
     page.get_by_text("Trio", exact=True).wait_for()
     click("New team")
     page.get_by_label("Team name").fill("Second")
-    page.get_by_label("Add existing").select_option("Claude")
+    assert page.get_by_label("Add existing").count() == 0
+    page.get_by_label("Name 1", exact=True).fill("claude")
     page.get_by_label("Job title 1").fill("Lead")
-    page.get_by_text("Claude also belongs to Trio.", exact=True).wait_for()
+    click("Next →")
+    page.get_by_text("Claude belongs to Trio.", exact=False).wait_for()
+    page.get_by_label("Name 1", exact=True).fill("Taylor")
     click("Next →")
     click("Next →")
     click("Approve & continue →")
     click("Save team")
     page.get_by_role("heading", name="Second is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
+    click("Done")
+    click("Teams")
+    capture("saved")
+    click("Edit Trio")
+    page.locator('nav [data-index="3"]').click()
+    click("Save team")
+    page.get_by_role("heading", name="Trio is ready").wait_for()
+    assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
+    click("Done")
+    click("Teams")
+    click("Edit Trio")
+    click("Next →")
+    page.get_by_label("Reporting structure").select_option("-2")
+    page.locator('[data-drop="1"]').drag_to(page.locator('[data-drop="0"]'))
+    assert page.get_by_label("Manager of Agy").input_value() == "0"
+    click("Undo")
+    page.get_by_label("Manager of Agy").select_option("0")
+    capture("custom")
+    click("Next →")
+    click("Claude")
+    click("Draft with AI")
+    page.get_by_label("Draft provider").select_option("codex")
+    page.get_by_label("Guidance").fill("Keep reviews short. Mention escalation.")
+    click("Review prompt")
+    page.get_by_text("Prompt for Codex").wait_for()
+    assert "Check the patch" not in page.locator(".writing pre").inner_text()
+    capture("prompt")
+    click("Send to Codex")
+    page.get_by_text("Suggested", exact=True).wait_for()
+    capture("compare")
+    click("Discard")
+    assert page.get_by_label("Instructions", exact=True).input_value() == "Check the patch before handoff."
+    click("Approve & continue →")
+    seats.first.drag_to(seats.nth(1))
+    seats.first.get_by_text("Agy", exact=True).first.wait_for()
+    click("Undo")
+    seats.first.click()
+    page.get_by_label("Workspace", exact=True).fill("Planning")
+    click("Apply")
+    page.locator(".hint b").get_by_text("Planning").wait_for()
+    capture("workspaces")
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("Save team")
+    page.get_by_role("heading", name="Trio is ready").wait_for()
+    edited = TeamStore(root).snapshot()["directory"]["teams"]["Trio"]
+    assert edited["positions"]["Codex"]["workspace"] == "Planning"
+    assert edited["members"]["Agy"]["reportsTo"] == "Claude"
+    assert edited["members"]["Claude"]["instructions"] == "Check the patch before handoff."
+    click("Done")
+    click("Teams")
+    click("Edit Trio")
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("Remove member 2")
+    page.locator('nav [data-index="3"]').click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("Save team")
+    page.get_by_role("heading", name="Trio is ready").wait_for()
+    click("Done")
+    click("Teams")
+    click("Edit Second")
+    click("＋ Add agent")
+    page.get_by_label("Name 2", exact=True).fill("AGY")
+    page.get_by_label("Job title 2").fill("Artist")
+    click("Next →")
+    page.get_by_text("Agy is reserved.", exact=False).wait_for()
 
 
 def main():
@@ -98,7 +166,10 @@ def main():
         app.state.termgrid.selected_layout = LayoutRuntime(config / "default.jsonc", root)
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", loop="asyncio"))
         thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
-        with (patch("backend.team_profiles.providers", return_value={}),
+        with (patch("backend.api.team_routes.draft", return_value={
+                  "text": "Review each change for regressions. "
+                          "Give Agy a short list of fixes. Escalate blockers to Codex before handoff."}) as draft,
+              patch("backend.team_profiles.providers", return_value={}),
               patch("backend.control.start", side_effect=AssertionError("unexpected service launch"))):
             thread.start()
             try:
@@ -110,6 +181,7 @@ def main():
                     page.goto(f"http://127.0.0.1:{port}/")
                     try:
                         exercise(page, root)
+                        draft.assert_called_once()
                         assert not errors, errors
                     except Exception:
                         print(errors, ascii(page.locator("body").inner_text()[-1000:]))
