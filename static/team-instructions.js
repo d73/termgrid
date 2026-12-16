@@ -1,5 +1,5 @@
 import { button, esc, option, providers } from './team-ui.js';
-import { agreements, responsibilities, hierarchy } from './team-model.js';
+import { agreements, responsibilities, hierarchy, AGREEMENT_TAB } from './team-model.js';
 
 export function draftSection(state, { dialog, render, request, transport }) {
   const { rows, tab, template, agreement, detected } = state;
@@ -101,7 +101,7 @@ export function instructions(state) {
       <select aria-label="Local agreement template" data-field="template">${Object.keys(agreements)
         .map((t) => option(t, t, template))
         .join('')}</select></div>
-      <div class="split"><aside>${[-1, ...rows.keys()].map((i) => button('member', i < 0 ? 'Team agreement' : rows[i].name, i === tab ? 'on' : '', `data-index="${i}"`)).join('')}</aside>
+      <div class="split"><aside>${[AGREEMENT_TAB, ...rows.keys()].map((i) => button('member', i === AGREEMENT_TAB ? 'Team agreement' : rows[i].name, i === tab ? 'on' : '', `data-index="${i}"`)).join('')}</aside>
       <div><div class="row"><h3>${member ? esc(member.name + ' · ' + member.title) : esc(template)}</h3>${button('write', 'Draft with AI')}</div>
       <textarea data-field="instructions" aria-label="Instructions">${esc(member ? responsibilities(state, tab) : agreement)}</textarea>
       ${file ? `<details><summary>Preview ${file.destination}</summary><pre></pre></details>` : '<small>Local editing · AI drafting is optional</small>'}</div></div>`;
@@ -111,11 +111,11 @@ export function selectTemplate(state, value) {
   if (state.agreement === agreements[state.template] || confirm('Replace the edited shared agreement?')) {
     state.template = value;
     state.agreement = agreements[value];
-    state.tab = -1;
+    state.tab = AGREEMENT_TAB;
   }
 }
 
 export function editInstructions(state, value) {
-  if (state.tab < 0) state.agreement = value;
+  if (state.tab === AGREEMENT_TAB) state.agreement = value;
   else state.rows[state.tab].instructions = value;
 }

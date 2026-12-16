@@ -1,6 +1,6 @@
 import { autoRetile, intersects } from './grid.js';
 import { button, esc, icon, providers } from './team-ui.js';
-import { hierarchy } from './team-model.js';
+import { hierarchy, HUMAN_MANAGER } from './team-model.js';
 
 export function layout({ rows, preview, swap, history, imported }) {
   const spaces = [...new Set(preview.map((p) => p.workspace))];
@@ -112,7 +112,7 @@ export async function arrange(state, action, i, position, refreshPreview) {
         break;
       case 'groups':
         state.seats = ordered();
-        children(-1).forEach((root, k) => tile(rows, branch(root), 'Group ' + (k + 1)));
+        children(HUMAN_MANAGER).forEach((root, k) => tile(rows, branch(root), 'Group ' + (k + 1)));
         state.manual = true;
         break;
       default:

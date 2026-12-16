@@ -9,8 +9,20 @@ const agreements = {
 const blank = (name = '', ai = 'codex', title = '') => ({ name, ai, title, model: '', effort: '' });
 const draftKey = 'termgrid.buildTeam.v1';
 export { agreements, blank, draftKey };
-export const FLAT = -1,
-  CUSTOM = -2;
+export const PAGE = Object.freeze({
+  SAVED: -1,
+  MEMBERS: 0,
+  REPORTING: 1,
+  INSTRUCTIONS: 2,
+  LAYOUT: 3,
+  COMPLETE: 4,
+});
+
+// Keep the numeric values used by existing drafts and DOM controls.
+export const FLAT = -1;
+export const CUSTOM = -2;
+export const HUMAN_MANAGER = -1;
+export const AGREEMENT_TAB = -1;
 
 export function initialState(snapshot, detected, draft, build) {
   const { directory } = snapshot;
@@ -25,7 +37,7 @@ export function initialState(snapshot, detected, draft, build) {
     owners,
     template,
     agreement: agreements[template],
-    page: build || (!saved.length && !Object.keys(directory.agents).length && !draft) ? 0 : -1,
+    page: build || (!saved.length && !Object.keys(directory.agents).length && !draft) ? PAGE.MEMBERS : PAGE.SAVED,
     editingName: null,
     manual: false,
     imported: null,
@@ -36,7 +48,7 @@ export function initialState(snapshot, detected, draft, build) {
     team: '',
     leader: FLAT,
     seats: [],
-    tab: -1,
+    tab: AGREEMENT_TAB,
     swap: null,
     preview: [],
     path: '',
@@ -46,11 +58,14 @@ export function initialState(snapshot, detected, draft, build) {
 }
 
 export function hierarchy({ rows, leader }) {
-  const manager = (i) => (leader === CUSTOM ? (rows[i].manager ?? -1) : leader === i ? -1 : leader);
+  const manager = (i) => {
+    if (leader === CUSTOM) return rows[i].manager ?? HUMAN_MANAGER;
+    return leader === FLAT || leader === i ? HUMAN_MANAGER : leader;
+  };
   const indices = () => [...rows.keys()];
   const children = (i) => indices().filter((j) => manager(j) === i);
   const branch = (i) => [i, ...children(i).flatMap(branch)];
-  const ordered = () => children(-1).flatMap(branch);
+  const ordered = () => children(HUMAN_MANAGER).flatMap(branch);
   return { manager, indices, children, branch, ordered };
 }
 
@@ -66,9 +81,9 @@ export function responsibilities(state, i) {
   const row = rows[i];
   return (
     row.instructions ??
-    (children(i).length && manager(i) < 0
+    (children(i).length && manager(i) === HUMAN_MANAGER
       ? 'Coordinate requests, assign work, review results and report completion to the human manager.'
-      : `Carry out the work of the ${row.title} on ${team.trim()}. Confirm scope, report blockers and hand off results to ${manager(i) < 0 ? 'the human manager' : rows[manager(i)].name}.`)
+      : `Carry out the work of the ${row.title} on ${team.trim()}. Confirm scope, report blockers and hand off results to ${manager(i) === HUMAN_MANAGER ? 'the human manager' : rows[manager(i)].name}.`)
   );
 }
 
@@ -123,7 +138,8 @@ export function candidate(state) {
     if (row.existing && !previous) throw new Error('Use a new agent name.');
     next.agents[row.name] = agentSettings(row, directory.agents[row.name]);
     const member = { jobTitle: row.title.trim() };
-    if (manager(i) >= 0 || !previous || 'reportsTo' in previous) member.reportsTo = rows[manager(i)]?.name ?? null;
+    if (manager(i) !== HUMAN_MANAGER || !previous || 'reportsTo' in previous)
+      member.reportsTo = rows[manager(i)]?.name ?? null;
     const text = responsibilities(state, i);
     if (text || !previous || 'instructions' in previous) member.instructions = text;
     members[row.name] = member;
@@ -171,7 +187,7 @@ export function openSavedTeam(state, team) {
       status: agent.status || 'active',
       model: agent.model || '',
       effort: agent.effort || '',
-      manager: names.indexOf(m.reportsTo),
+      manager: m.reportsTo == null ? HUMAN_MANAGER : names.indexOf(m.reportsTo),
       instructions: m.instructions ?? '',
       position: original.positions?.[name],
       id: original.paneIds?.[name] ?? 'member-' + (order.indexOf(name) + 1),
@@ -187,11 +203,11 @@ export function openSavedTeam(state, team) {
     template,
     leader: CUSTOM,
     manual: true,
-    page: 0,
+    page: PAGE.MEMBERS,
   });
   const { children } = hierarchy(state);
-  const roots = children(-1);
-  if (roots.length === rows.length) state.leader = -1;
+  const roots = children(HUMAN_MANAGER);
+  if (roots.length === rows.length) state.leader = FLAT;
   else if (roots.length === 1 && children(roots[0]).length === rows.length - 1) state.leader = roots[0];
   rows.forEach((r, j) => {
     const text = r.instructions;
@@ -222,7 +238,7 @@ export function resumeDraft(state) {
     throw new Error('This team changed since the draft. Open the saved team to review it.');
   const values = draftData(draft);
   delete values.revision;
-  Object.assign(state, values, { page: 0, resumed: true });
+  Object.assign(state, values, { page: PAGE.MEMBERS, resumed: true });
   for (const row of state.rows.filter((r) => r.existing)) {
     const agent = directory.agents[row.name];
     if (!state.editingName || !agent || agent.status === 'retired') row.existing = false;

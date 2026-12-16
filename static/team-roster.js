@@ -1,5 +1,5 @@
 import { button, esc, icon, option, providers } from './team-ui.js';
-import { assigned, blank, clearHistory, hierarchy, FLAT } from './team-model.js';
+import { assigned, blank, clearHistory, hierarchy, FLAT, HUMAN_MANAGER, AGREEMENT_TAB } from './team-model.js';
 import { fillSeat } from './team-layout.js';
 
 export function roster({ editingName, team, activeTeam, rows, receipt, imported, directory, detected, efforts }) {
@@ -135,14 +135,14 @@ export function removeMember(state, removed) {
   ].filter(Boolean);
   if (notice.length && !confirm([...notice, 'Remove member?'].join('\n'))) return;
   rows.splice(removed, 1);
-  const reindex = (j) => (j === removed ? -1 : j > removed ? j - 1 : j);
-  rows.forEach((r) => (r.manager = reindex(r.manager ?? -1)));
+  const reindex = (j) => (j === removed ? HUMAN_MANAGER : j > removed ? j - 1 : j);
+  rows.forEach((r) => (r.manager = reindex(r.manager ?? HUMAN_MANAGER)));
   state.seats = seats.filter((j) => j !== removed).map(reindex);
   clearHistory(state);
   if (leader === removed) state.leader = FLAT;
   else if (leader > removed) state.leader--;
   if (!rows.length) rows.push(blank());
   if (!manual) state.seats = [];
-  state.tab = -1;
+  state.tab = AGREEMENT_TAB;
   state.dirty = true;
 }

@@ -1,6 +1,6 @@
 // Translate browser gestures into wizard operations.
 import { append, editMember, pasteRows } from './team-roster.js';
-import { blank, CUSTOM } from './team-model.js';
+import { blank, CUSTOM, PAGE } from './team-model.js';
 import { changeManager } from './team-reporting.js';
 import { selectTemplate, editInstructions } from './team-instructions.js';
 
@@ -107,8 +107,8 @@ export function bindEvents(state, ui) {
     const source = dragging;
     dragging = null;
     item.classList.remove('target');
-    if (state.page === 1) setChart(-2, source, Number(item.dataset.drop));
-    if (state.page === 3) {
+    if (state.page === PAGE.REPORTING) setChart(CUSTOM, source, Number(item.dataset.drop));
+    if (state.page === PAGE.LAYOUT) {
       state.swap = source;
       item.click();
     }

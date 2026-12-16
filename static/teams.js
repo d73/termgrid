@@ -10,6 +10,8 @@ import {
   draftKey,
   clearHistory,
   FLAT,
+  PAGE,
+  AGREEMENT_TAB,
 } from './team-model.js';
 import { roster, duplicate, removeMember, useTrio } from './team-roster.js';
 import { reporting, changeManager, undoChart } from './team-reporting.js';
@@ -65,9 +67,9 @@ async function importTeam(state, { dialog, request }) {
     imported,
     receipt,
     seats: [...rows.keys()],
-    page: 0,
+    page: PAGE.MEMBERS,
     leader: FLAT,
-    tab: -1,
+    tab: AGREEMENT_TAB,
     manual: true,
     dirty: true,
   });
@@ -113,13 +115,13 @@ export async function openTeams(transport, build) {
   }
   function render() {
     const { page, editingName, activeTeam, preview, rows, tab } = state;
-    const editing = page >= 0 && page < 4;
-    dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page < 0 ? 'Teams' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
+    const editing = page >= PAGE.MEMBERS && page <= PAGE.LAYOUT;
+    dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page === PAGE.SAVED ? 'Teams' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
       ${activeTeam ? `<span class="tag">${esc(activeTeam)} active</span>` : '<small>No active team</small>'}</div>
-      ${page < 0 ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
-      <main><article>${page < 0 ? list(state) : screens[page](state)}<div role="alert" tabindex="-1"></div></article>
+      ${page === PAGE.SAVED ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
+      <main><article>${page === PAGE.SAVED ? list(state) : screens[page](state)}<div role="alert" tabindex="-1"></div></article>
       <footer>${button('cancel', editing ? 'Cancel' : 'Done', 'quiet')}<div class="grow"></div>
-      ${editing ? button('draft', 'Save draft', 'quiet') + (page ? button('back', 'Back') : '') + button('next', ['Next →', 'Next →', 'Approve & continue →', 'Save team'][page], 'primary') : ''}</footer></main></div>`;
+      ${editing ? button('draft', 'Save draft', 'quiet') + (page !== PAGE.MEMBERS ? button('back', 'Back') : '') + button('next', ['Next →', 'Next →', 'Approve & continue →', 'Save team'][page], 'primary') : ''}</footer></main></div>`;
     dialog.querySelectorAll('.seat').forEach((el) => {
       const { x, y, w, h } = preview[el.dataset.index].rect;
       el.style.gridArea = `${y + 1} / ${x + 1} / span ${h} / span ${w}`;
@@ -154,7 +156,7 @@ export async function openTeams(transport, build) {
       if (!state.seats.length) resetSeats(state);
       await refreshPreview();
     }
-    Object.assign(state, { page: next, tab: -1, swap: null });
+    Object.assign(state, { page: next, tab: AGREEMENT_TAB, swap: null });
   }
 
   async function dispatch(control) {
@@ -169,7 +171,7 @@ export async function openTeams(transport, build) {
         if (await showAgents(dialog, request, state, state.owners, esc)) await reopen();
         return;
       case 'new':
-        state.page = 0;
+        state.page = PAGE.MEMBERS;
         break;
       case 'import':
         await importTeam(state, ui);
@@ -228,8 +230,8 @@ export async function openTeams(transport, build) {
         await arrange(state, action, i, action === 'place' ? readPosition(dialog) : null, refreshPreview);
         break;
       case 'next':
-        if (state.page < 3) await navigate(state.page + 1);
-        else if (await saveTeam(state, post)) state.page = 4;
+        if (state.page < PAGE.LAYOUT) await navigate(state.page + 1);
+        else if (await saveTeam(state, post)) state.page = PAGE.COMPLETE;
         break;
       case 'launch':
       case 'stop':

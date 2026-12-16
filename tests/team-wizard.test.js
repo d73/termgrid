@@ -9,6 +9,10 @@ import {
   resumeDraft,
   hierarchy,
   CUSTOM,
+  FLAT,
+  HUMAN_MANAGER,
+  AGREEMENT_TAB,
+  PAGE,
 } from '../static/team-model.js';
 import { append, duplicate, pasteRows, useTrio } from '../static/team-roster.js';
 import { changeManager, undoChart } from '../static/team-reporting.js';
@@ -19,6 +23,22 @@ function wizard(directory = { teams: {}, agents: {} }) {
   const efforts = { codex: ['medium'], claude: ['high'], agy: [] };
   return initialState({ directory, revision: 'v1', efforts }, {}, null, false);
 }
+
+test('wizard starts on the correct page and preserves draft reporting values', () => {
+  const state = wizard();
+  assert.equal(state.page, PAGE.MEMBERS);
+  assert.equal(state.tab, AGREEMENT_TAB);
+  assert.equal(state.leader, FLAT);
+  const saved = wizard(candidate(trio()).directory);
+  assert.equal(saved.page, PAGE.SAVED);
+  openSavedTeam(saved, 'Trio');
+  assert.equal(saved.page, PAGE.MEMBERS);
+  const legacy = { ...draftData(saved), leader: -2 };
+  const resumed = initialState(saved, {}, legacy, false);
+  resumeDraft(resumed);
+  assert.equal(resumed.leader, CUSTOM);
+  assert.equal(hierarchy(resumed).manager(0), HUMAN_MANAGER);
+});
 
 function trio() {
   const state = wizard();
@@ -56,7 +76,7 @@ test('reparenting rejects cycles, preserves custom instructions and supports und
   assert.deepEqual(hierarchy(state).branch(0), [0, 1, 2]);
   assert.throws(() => changeManager(state, CUSTOM, 0, 2), /own group/);
   undoChart(state);
-  assert.equal(hierarchy(state).manager(2), -1);
+  assert.equal(hierarchy(state).manager(2), HUMAN_MANAGER);
   assert.equal(candidate(state).directory.teams.Trio.members.Agy.instructions, 'Keep this text.');
 });
 

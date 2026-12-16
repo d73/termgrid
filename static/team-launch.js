@@ -1,3 +1,4 @@
+import { PAGE } from './team-model.js';
 import { chooseProject } from './team-projects.js';
 import { button, esc } from './team-ui.js';
 
@@ -116,11 +117,11 @@ async function refreshLinks(state, request) {
 export async function launchAction(state, ui, action, i) {
   const { dialog, request, post, render, reopen } = ui;
   const { page, team, saved, localTeam } = state;
-  const name = action === 'stop' ? null : page === 4 ? team.trim() : saved[i];
+  const name = action === 'stop' ? null : page === PAGE.COMPLETE ? team.trim() : saved[i];
   let project;
   if (action === 'projects') {
     const choice = await chooseProject(dialog, request, name, localTeam, esc);
-    if (choice.changed && page < 0 && !(await refreshLinks(state, request))) return reopen();
+    if (choice.changed && page === PAGE.SAVED && !(await refreshLinks(state, request))) return reopen();
     if (!choice.launch) return;
     project = choice.project;
   }

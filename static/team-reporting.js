@@ -1,5 +1,5 @@
 import { button, esc, icon, option } from './team-ui.js';
-import { hierarchy, CUSTOM, FLAT } from './team-model.js';
+import { hierarchy, CUSTOM, FLAT, HUMAN_MANAGER } from './team-model.js';
 import { resetSeats } from './team-layout.js';
 export function reporting(state) {
   const { rows, leader, chartHistory } = state;
@@ -9,7 +9,7 @@ export function reporting(state) {
     return `<li><div class="node" draggable="true" data-drop="${i}">⠿ ${icon(row.ai)}
         <div class="grow"><b>${esc(row.name)}</b><small>${esc(row.title)}</small></div>
         <label>Reports to <select data-field="parent" data-index="${i}" aria-label="Manager of ${esc(row.name)}">
-        ${option(-1, 'You', manager(i))}${indices()
+        ${option(HUMAN_MANAGER, 'You', manager(i))}${indices()
           .filter((j) => !branch(i).includes(j))
           .map((j) => option(j, rows[j].name, manager(i)))
           .join('')}
@@ -18,15 +18,15 @@ export function reporting(state) {
   const node = (r) =>
     `<div class="node">${icon(r.ai)}<div><b>${esc(r.name)}</b><small>${esc(r.title)}</small></div></div>`;
   return `<div class="row"><div><h2>Who reports to whom?</h2><p>Choose Custom to organize multiple groups or reporting levels.</p></div>
-      <select data-field="leader" aria-label="Reporting structure">${option(-1, 'Flat team', leader)}
-      ${rows.map((r, i) => option(i, 'Single leader · ' + r.name, leader)).join('')}${option(-2, 'Custom', leader)}</select></div>
+      <select data-field="leader" aria-label="Reporting structure">${option(FLAT, 'Flat team', leader)}
+      ${rows.map((r, i) => option(i, 'Single leader · ' + r.name, leader)).join('')}${option(CUSTOM, 'Custom', leader)}</select></div>
       ${
-        leader === -2
-          ? `<div class="tree"><div class="row"><span class="you" data-drop="-1">You</span>
-      <small>Drag a member onto a manager or choose Reports to.</small></div><ul>${children(-1).map(tree).join('')}</ul></div>`
+        leader === CUSTOM
+          ? `<div class="tree"><div class="row"><span class="you" data-drop="${HUMAN_MANAGER}">You</span>
+      <small>Drag a member onto a manager or choose Reports to.</small></div><ul>${children(HUMAN_MANAGER).map(tree).join('')}</ul></div>`
           : `
       <div class="chart"><div class="you">You</div><div class="stem"></div>
-      ${leader < 0 ? '' : node(rows[leader]) + (rows.length > 1 ? '<div class="stem"></div>' : '')}
+      ${leader === FLAT ? '' : node(rows[leader]) + (rows.length > 1 ? '<div class="stem"></div>' : '')}
       <div class="leaf">${rows
         .filter((_, i) => i !== leader)
         .map((r) => `<div><div class="stem"></div>${node(r)}</div>`)
