@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
+from backend.api import startup
 from backend import service
 from backend.service_readiness import MAX_RESPONSE_BYTES, read_ready_json, wait_for_service
 
@@ -132,8 +133,8 @@ class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
         async def wait_until_ready(item):
             await ready.wait()
 
-        with (patch.object(service, "wait_for_service", side_effect=wait_until_ready) as probe,
-              patch.object(service, "start_pane", side_effect=start),
+        with (patch.object(startup, "wait_for_service", side_effect=wait_until_ready) as probe,
+              patch.object(startup, "start_pane", side_effect=start),
               patch.object(service.asyncio, "sleep", new_callable=AsyncMock)):
             task = asyncio.create_task(service.start_automatic([follower, primary, console]))
             try:
@@ -156,8 +157,8 @@ class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
             pane.status = "running"
 
         state = service.AppState(panes={"wrapper": wrapper})
-        with (patch.object(service, "wait_for_service", side_effect=[error, error, None]) as probe,
-              patch.object(service, "start_pane", side_effect=start) as spawn):
+        with (patch.object(startup, "wait_for_service", side_effect=[error, error, None]) as probe,
+              patch.object(startup, "start_pane", side_effect=start) as spawn):
             await service.start_automatic([wrapper])
             self.assertEqual(wrapper.status, "failed")
             self.assertIn(error, wrapper.start_error)

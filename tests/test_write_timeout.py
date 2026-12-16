@@ -5,6 +5,7 @@ import threading
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from backend.api import ws_routes
 from backend import service
 from backend.panes import Pane
 from backend.service import guarded_terminal_write
@@ -32,7 +33,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
 
         await pane.input_gate.acquire()
         try:
-            with patch.object(service, "authorize_socket", AsyncMock(return_value=True)):
+            with patch.object(ws_routes, "authorize_socket", AsyncMock(return_value=True)):
                 task = asyncio.create_task(service.terminal_socket(state, Socket(), "x"))
                 await asyncio.sleep(0)
                 pane._publish(b"during-connect")

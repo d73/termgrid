@@ -7,6 +7,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 
+from backend.api import startup
+from backend.api import pane_routes
+from backend import app_factory
 from backend import service
 from backend.bridge import read_frame, write_frame
 from tests._test_paths import TEMP
@@ -28,8 +31,8 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
             await write_frame(writer, {"type": "wait_shutdown"})
             state = service.AppState(panes={"coordinator": pane})
             with (
-                patch.object(service, "start_pane", new_callable=AsyncMock) as start,
-                patch.object(service, "wait_for_process_exit", wraps=service.wait_for_process_exit) as wait,
+                patch.object(startup, "start_pane", new_callable=AsyncMock) as start,
+                patch.object(pane_routes, "wait_for_process_exit", wraps=service.wait_for_process_exit) as wait,
             ):
                 restart = asyncio.create_task(service.pane_action(state, "coordinator", "restart"))
                 try:
@@ -102,7 +105,7 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
                 pane.bridge = service.PaneBridge(pane)
                 primary_started.set()
 
-        with (patch.object(service, "start_pane", side_effect=start),
+        with (patch.object(startup, "start_pane", side_effect=start),
               patch.object(service.asyncio, "sleep", new_callable=AsyncMock)):
             task = asyncio.create_task(service.start_automatic(panes))
             try:
@@ -127,7 +130,7 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
                 cancelled.set()
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             config = write_pane_layout(Path(directory))
-            with (patch.object(service, 'start_automatic', side_effect=slow_start),
+            with (patch.object(app_factory, 'start_automatic', side_effect=slow_start),
                   patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(config)})):
                 async with service.lifespan(service.create_app()):
                     await asyncio.wait_for(entered.wait(), 1)
@@ -140,7 +143,7 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
             if pane.definition['id'] == 'first':
                 raise RuntimeError('failed')
             pane.status = 'running'
-        with patch.object(service, 'start_pane', side_effect=start), patch('backend.service.asyncio.sleep', new_callable=AsyncMock):
+        with patch.object(startup, 'start_pane', side_effect=start), patch('backend.service.asyncio.sleep', new_callable=AsyncMock):
             await service.start_automatic(panes)
         self.assertEqual([pane.status for pane in panes], ['failed', 'running'])
 
@@ -151,7 +154,7 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
             SimpleNamespace(definition={"id": "last", "autoStart": True}),
         ]
         with (
-            patch.object(service, "start_pane", new_callable=AsyncMock) as start,
+            patch.object(startup, "start_pane", new_callable=AsyncMock) as start,
             patch("backend.service.asyncio.sleep", new_callable=AsyncMock),
         ):
             await service.start_automatic(panes)
@@ -161,7 +164,7 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
         definition = {"id": "admin", "title": "Admin", "role": "shell", "shellType": "cmd",
                       "cwd": ".", "command": ["cmd.exe"], "autoStart": True, "elevated": True}
         pane = service.Pane(definition, asyncio.get_running_loop())
-        with patch.object(service, "start_pane", new_callable=AsyncMock) as start:
+        with patch.object(startup, "start_pane", new_callable=AsyncMock) as start:
             await service.start_automatic([pane])
             self.assertEqual(pane.status, "stopped")
             self.assertFalse(pane.snapshot()["shellConfig"]["autoStart"])

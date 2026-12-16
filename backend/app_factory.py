@@ -1,0 +1,133 @@
+import asyncio
+import contextlib
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.api import control_routes, pane_routes, settings_routes, ws_routes
+from backend.api.dependencies import ROOT, WEB, get_app_state
+from backend.api.startup import start_automatic
+from backend.app_state import AppState
+from backend.core import Presence, local_headers, token_matches
+from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
+from backend.layout_runtime import LayoutRuntime
+from backend.pane_start import close_pane_bridge
+from backend.panes import Pane, starts_automatically
+from backend.paths import (
+    PARSER_DIAGNOSTICS_LOG,
+    configured_layout_path,
+    runtime_log_path,
+)
+
+
+async def presence_watch(state: AppState):
+    if state.layout and state.layout.config.keep_running_without_browser:
+        return
+    while True:
+        await asyncio.sleep(1)
+        if state.presence.expired() and state.shutdown:
+            state.shutdown()
+            return
+
+
+@asynccontextmanager
+async def lifespan(app):
+    state = app.state.termgrid
+    selected = state.selected_layout
+    state.layout = selected or LayoutRuntime(configured_layout_path(), ROOT)
+    state.layout.check_disk()
+    state.presence = Presence()
+    state.panes.clear()
+    loop = asyncio.get_running_loop()
+    parser = None
+    if os.environ.get(PARSER_DIAGNOSTICS_ENV) == "1":
+        parser_path = runtime_log_path(ROOT, PARSER_DIAGNOSTICS_LOG, state.layout.config.profile)
+        parser = ParserDiagnostics(parser_path.parent, ROOT, loop)
+    state.parser_diagnostics = parser
+    for definition in state.layout.config.panes:
+        pane = Pane(definition, loop, instance_id=state.instance_id, parser_diagnostics=parser)
+        if starts_automatically(definition):
+            pane.status = "starting"
+        state.panes[definition["id"]] = pane
+    task = None
+    automatic = None
+    parser_task = asyncio.create_task(parser.run()) if parser else None
+    try:
+        automatic = asyncio.create_task(start_automatic(list(state.panes.values())))
+        task = asyncio.create_task(presence_watch(state))
+        yield
+    finally:
+        try:
+            if automatic:
+                automatic.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await automatic
+            if task:
+                task.cancel()
+            # Let bridge clients exit gracefully before closing their owned process trees.
+            for pane in state.panes.values():
+                if pane.bridge:
+                    pane.bridge.request_shutdown()
+            for _ in range(20):
+                if not any(p.bridge and p.process and p.process.isalive() for p in state.panes.values()):
+                    break
+                await asyncio.sleep(0.1)
+            for pane in state.panes.values():
+                pane.stop(grace=2)
+                await close_pane_bridge(pane)
+            for _ in range(60):
+                if not any(p.process and p.process.isalive() for p in state.panes.values()):
+                    break
+                await asyncio.sleep(0.1)
+            for pane in state.panes.values():
+                if pane.reader:
+                    await asyncio.to_thread(pane.reader.join, 2)
+        finally:
+            if parser is not None:
+                parser.close()
+                await parser_task
+            state.parser_diagnostics = None
+            state.layout = None
+
+
+async def guard(request, call_next):
+    state = get_app_state(request)
+    host, origin = request.headers.get("host", ""), request.headers.get("origin")
+    if request.client.host not in ("127.0.0.1", "::1") or not local_headers(host, origin, state.port):
+        response = JSONResponse({"error": "invalid host or origin"}, status_code=403)
+    elif request.url.path.startswith("/api/control/") and not token_matches(
+        request.headers.get("x-control-token"), state.control_token
+    ):
+        response = JSONResponse({"error": "control token required"}, status_code=403)
+    elif (
+        not request.url.path.startswith("/api/control/")
+        and request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and (origin is None or not token_matches(request.headers.get("x-termgrid-token"), state.token))
+    ):
+        response = JSONResponse({"error": "origin or session token required"}, status_code=403)
+    else:
+        response = await call_next(request)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.termgrid = AppState()
+    if WEB.is_dir():
+        app.mount("/static", StaticFiles(directory=WEB), name="static")
+    app.middleware("http")(guard)
+    # Keep ticket issuance before pane actions and sockets after them.
+    app.include_router(control_routes.router)
+    app.include_router(settings_routes.router)
+    app.include_router(ws_routes.ticket_router)
+    app.include_router(pane_routes.router)
+    app.include_router(ws_routes.router)
+    return app

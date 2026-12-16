@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock, call, patch
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from backend.api import startup
 from backend import service
 from backend.quota_pause import ClaudeHookEvent
 
@@ -40,6 +41,15 @@ class ServiceSecurityTests(unittest.TestCase):
         self.origin = {"Origin": "http://127.0.0.1:8791"}
         self.token = self.client.get("/api/bootstrap").json()["sessionToken"]
         self.auth = self.origin | {"X-Termgrid-Token": self.token}
+
+    def test_all_routers_reject_foreign_host_and_origin(self):
+        for method, path in (("GET", "/api/control/status"), ("PUT", "/api/settings"),
+                             ("POST", "/api/panes"), ("POST", "/api/ws-ticket")):
+            for invalid in ({"Host": "other:8791"}, {"Origin": "http://other:8791"}):
+                with self.subTest(path=path, invalid=invalid):
+                    response = self.client.request(method, path, headers=self.auth | invalid, json={})
+                    self.assertEqual(response.status_code, 403)
+                    self.assertEqual(response.json(), {"error": "invalid host or origin"})
 
     def test_writes_need_origin_and_token(self):
         self.assertEqual(self.client.post("/api/ws-ticket", json={"purpose": "presence"}).status_code, 403)
@@ -251,7 +261,7 @@ class ServiceSecurityTests(unittest.TestCase):
                                   (ValueError("coding error"), 500), (RuntimeError("coding error"), 500)):
                 with self.subTest(error=error):
                     with (patch.object(pane, "process", None),
-                          patch.object(service, "start_pane", side_effect=error)):
+                          patch.object(startup, "start_pane", side_effect=error)):
                         response = client.post("/api/panes/exact/start", headers=self.auth)
                     self.assertEqual(response.status_code, status)
                     if status == 409:
@@ -281,6 +291,21 @@ class ServiceSecurityTests(unittest.TestCase):
         with self.assertRaises(WebSocketDisconnect):  # noqa: SIM117
             with self.client.websocket_connect("ws://127.0.0.1:8791/ws/presence?ticket=" + ticket, headers=self.origin):
                 pass
+
+    def test_terminal_ticket_is_single_use(self):
+        self.state.panes["test"] = SimpleNamespace(
+            clients=set(), owner=None, buffer=deque(), input_gate=asyncio.Lock(),
+            status="running", exit_code=None, quota_pause=None,
+        )
+        self.addCleanup(self.state.panes.pop, "test", None)
+        ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"paneId": "test"}).json()["ticket"]
+        address = "ws://127.0.0.1:8791/ws/term/test?ticket=" + ticket
+        with self.client.websocket_connect(address, headers=self.origin) as socket:
+            self.assertEqual(socket.receive_json(), {"inputOwner": True})
+        with self.assertRaises(WebSocketDisconnect) as denied:
+            with self.client.websocket_connect(address, headers=self.origin):
+                self.fail("A consumed terminal ticket was accepted")
+        self.assertEqual(denied.exception.code, 1008)
 
     def test_focus_transfer_waits_for_prior_input(self):
         entered, release, transferred = threading.Event(), threading.Event(), threading.Event()
