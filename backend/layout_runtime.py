@@ -23,7 +23,7 @@ class LayoutConflict(ValueError):
 
 
 class LayoutRuntime:
-    def __init__(self, path, root, *, allow_missing_workspaces=False, session_dir=None):
+    def __init__(self, path, root, *, allow_missing_workspaces=False, session_dir=None, restore=True):
         self.root = Path(root).resolve()
         self.project = None
         self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)
@@ -35,7 +35,8 @@ class LayoutRuntime:
         self.catalog_bytes = self.config.catalog.source.encode('utf-8')
         self.check_disk()
         self.session_path = (session_dir or self.config.data_dir) / 'layout-session.json'
-        self.config = self.restore_session(allow_missing_workspaces)
+        if restore:
+            self.config = self.restore_session(allow_missing_workspaces)
         self.last_selection = self.selection(self.config)
         self.revision = secrets.token_urlsafe(18)
 

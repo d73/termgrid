@@ -61,7 +61,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 self.assertEqual(load_layout(layout, root=ROOT).panes, [])
                 base = f'http://127.0.0.1:{port}'
                 headers = {'Origin': base, 'Content-Type': 'application/json', 'X-Termgrid-Token': boot['sessionToken']}
-                payload = {'name': 'New cmd', 'template': 'prompt', 'cwd': tmp, 'command': '', 'autoStart': False,
+                payload = {'name': 'NewCmd', 'template': 'prompt', 'cwd': tmp, 'command': '', 'autoStart': False,
                            'workspaceId': boot['settings']['activeWorkspaceId'], 'revision': boot['revision']}
                 req = Request(base + '/api/panes', data=json.dumps(payload).encode(), method='POST', headers=headers)
                 with OPENER.open(req, timeout=10) as response:
@@ -104,7 +104,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 def request(method, route, value):
                     req = Request(base + route, data=json.dumps(value).encode(), method=method, headers=headers)
                     with OPENER.open(req, timeout=15) as response: return json.load(response)
-                options = {'name': 'Test shell', 'template': 'prompt', 'cwd': tmp,
+                options = {'name': 'TestShell', 'template': 'prompt', 'cwd': tmp,
                            'command': 'echo TERMGRID_API_PROBE', 'autoStart': True}
                 created_response = request('POST', '/api/panes', options | {
                     'workspaceId': boot['settings']['activeWorkspaceId'], 'revision': boot['revision'],
@@ -115,10 +115,10 @@ class ProfileIsolationTests(unittest.TestCase):
                 started = request('POST', f'/api/panes/{pane_id}/start', {})['pane']
                 self.assertEqual(started['status'], 'running')
                 updated_response = request('PUT', f'/api/panes/{pane_id}',
-                                           options | {'name': 'Updated shell', 'revision': created_response['revision']})
+                                           options | {'name': 'UpdatedShell', 'revision': created_response['revision']})
                 updated = updated_response['pane']
                 self.assertEqual(updated['status'], 'running')
-                self.assertEqual(updated['title'], 'Updated shell')
+                self.assertEqual(updated['title'], 'UpdatedShell')
                 self.assertEqual((layout.read_bytes(), layout.stat().st_mtime_ns), original)
                 settings = updated_response['settings']
                 settings['workspaces'][0]['name'] = 'Renamed workspace'
@@ -147,7 +147,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     process.kill(); process.wait(timeout=5)
 
-    def test_two_servers_and_control_files_remain_independent(self):
+    def test_direct_service_start_cannot_bypass_single_instance(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             app = isolated_app(Path(tmp))
             processes, layouts = [], []
@@ -163,17 +163,18 @@ class ProfileIsolationTests(unittest.TestCase):
                     processes.append(subprocess.Popen([sys.executable, '-m', 'backend.service'], cwd=app, env=env,
                                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                                       creationflags=subprocess.CREATE_NO_WINDOW))
-                deadline = time.monotonic() + 20
-                while not all(ready(port) for port in ports) and time.monotonic() < deadline:
-                    time.sleep(.1)
-                self.assertTrue(all(ready(port) for port in ports), 'Both isolated servers should start')
-                for profile, port in zip(('ai', 'generic'), ports):
-                    self.assertTrue((app / 'data' / profile / f'.termgrid-control-{port}.json').is_file())
-                result = subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--config', str(layouts[1])], cwd=app,
-                                        capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
-                self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+                    if profile == 'ai':
+                        deadline = time.monotonic() + 15
+                        while not ready(port) and time.monotonic() < deadline:
+                            time.sleep(.1)
+                        self.assertTrue(ready(port))
+                self.assertNotEqual(0, processes[1].wait(timeout=10))
                 self.assertFalse(ready(ports[1]))
-                self.assertTrue(ready(ports[0]), 'Stopping generic must leave the AI instance running')
+                self.assertFalse(list((app / 'data/generic').glob('.termgrid-control-*.json')))
+                self.assertTrue(ready(ports[0]))
+                result = subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--config', str(layouts[0])],
+                                        cwd=app, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+                self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
             finally:
                 for process in processes:
                     if process.poll() is None:

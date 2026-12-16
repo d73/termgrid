@@ -13,7 +13,7 @@ from pathlib import Path
 
 from backend.error_report import format_error
 from backend.instance import Profile
-from backend.instance_lock import InstanceBusy, InstanceLock, lock_owner, locked
+from backend.instance_lock import InstanceBusy, InstanceLock, check_service_available, lock_owner, locked
 from backend.path_migration import migrate_logs, open_runtime_log
 from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, logs_dir, runtime_log_path, select_layout
 from backend.startup_hook import reject_recursive_launch
@@ -194,6 +194,7 @@ def start_instance(profile, *, preferred=None, on_startup_event=None, project=No
             raise RuntimeError("Stop the running team before selecting a project.")
         print(f"{APP_NAME} is already running on port {current.port}.")
         return current
+    check_service_available(profile.root)
     pythonw = Path(sys.executable).with_name("termgrid-service.exe" if getattr(sys, "frozen", False) else "pythonw.exe")
     if os.name != "nt" or not pythonw.is_file():
         raise RuntimeError(

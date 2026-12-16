@@ -5,7 +5,7 @@ import json
 import os
 import re
 import secrets
-import time
+from contextlib import ExitStack
 
 from backend import startup_hook
 from backend.api.dependencies import ROOT, WEB, layout_runtime
@@ -17,7 +17,7 @@ from backend.app_factory import create_app, lifespan, presence_watch
 from backend.app_state import AppState
 from backend.bridge import PaneBridge
 from backend.instance import Profile, control_files
-from backend.instance_lock import InstanceBusy, InstanceLock
+from backend.instance_lock import InstanceLock, service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.pane_start import cleanup_completed_start, start_pane
 from backend.panes import Pane, PaneError, wait_for_process_exit
@@ -33,6 +33,18 @@ app = create_app()
 
 
 def main():
+    reject_recursive_launch()
+    with service_lock(ROOT), ExitStack() as resources:
+        migrate_logs(ROOT)
+        selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT, allow_missing_workspaces=None)
+        selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
+        endpoint = None
+        while selected is not None:
+            # serve_layout returns only after shutdown, lease release and profile unlock.
+            selected, endpoint = serve_layout(selected, endpoint, resources)
+
+
+def serve_layout(selected, endpoint, resources):
     import sys
 
     import uvicorn
@@ -40,9 +52,6 @@ def main():
     from backend.control import ServiceStartupEvents
 
     startup_events = ServiceStartupEvents()
-    reject_recursive_launch()
-    migrate_logs(ROOT)
-    selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT, allow_missing_workspaces=None)
     profile = Profile.for_launch(ROOT, selected.config)
     data = profile.data
     app = create_app()
@@ -53,21 +62,11 @@ def main():
         raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
     preferred = os.environ.pop("TERMGRID_RESTART_PORT", "")
     preferred = int(preferred) if re.fullmatch(r"[0-9]{1,5}", preferred) else None
-    deadline = time.monotonic() + profile.startup_timeout
-    while True:
-        try:
-            lock = InstanceLock(profile.lock, {"layoutPath": str(selected.path), "instanceId": state.instance_id})
-        except InstanceBusy:
-            current = profile.find(deadline=deadline)
-            if current is not None:
-                print(f"TermGrid profile {profile.name!r} is already running on port {current.port}.")
-                return
-        else:
-            break
+    lock = InstanceLock(profile.lock, {"layoutPath": str(selected.path), "instanceId": state.instance_id})
     control_path = None
     team = TeamLease(ROOT)
     try:
-        selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
+        selected.check_disk()
         team.acquire(selected.config, project=selected.project)
         migrate_logs(ROOT, profile.name)
         if sys.stdout is None or sys.stderr is None:
@@ -94,30 +93,36 @@ def main():
             startup_events.close()
         for stale in control_files(data):
             stale.unlink(missing_ok=True)
-        with claim_port(
-            profile.name, selected.path, fixed=selected.config.port,
-            minimum=defaults["min_port"], maximum=defaults["max_port"], preferred=preferred,
-        ) as endpoint:
-            state.port = endpoint.getsockname()[1]
-            # Windows Proactor can fail to detach a reset socket. Keep the bounded Selector shutdown.
-            server = uvicorn.Server(uvicorn.Config(
-                app, host="127.0.0.1", port=state.port, proxy_headers=False, access_log=False,
-                loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
-                timeout_graceful_shutdown=5,
+        if endpoint is None:
+            endpoint = resources.enter_context(claim_port(
+                profile.name, selected.path, fixed=selected.config.port,
+                minimum=defaults["min_port"], maximum=defaults["max_port"], preferred=preferred,
             ))
+        state.port = endpoint.getsockname()[1]
+        # Windows Proactor can fail to detach a reset socket. Keep the bounded Selector shutdown.
+        server = uvicorn.Server(uvicorn.Config(
+            app, host="127.0.0.1", port=state.port, proxy_headers=False, access_log=False,
+            loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
+            timeout_graceful_shutdown=5,
+        ))
 
-            def shut_down():
-                server.should_exit = True
+        def shut_down():
+            server.should_exit = True
 
-            state.shutdown = shut_down
-            state.control_token = secrets.token_urlsafe(32)
-            control_path = data / f".termgrid-control-{state.port}.json"
-            write_text(control_path, json.dumps({"token": state.control_token, "layoutPath": str(selected.path),
-                                                 "instanceId": state.instance_id, "port": state.port}))
-            state.selected_layout = selected
-            server.run(sockets=[endpoint])
-            if not server.started:
-                raise RuntimeError(f"TermGrid server failed to start on port {state.port}")
+        state.shutdown = shut_down
+        state.control_token = secrets.token_urlsafe(32)
+        control_path = data / f".termgrid-control-{state.port}.json"
+        write_text(control_path, json.dumps({"token": state.control_token, "layoutPath": str(selected.path),
+                                             "instanceId": state.instance_id, "port": state.port}))
+        state.selected_layout = selected
+        # Uvicorn closes its listener. Keep the original port reserved for the next layout.
+        with endpoint.dup() as listener:
+            server.run(sockets=[listener])
+        if not server.started:
+            raise RuntimeError(f"TermGrid server failed to start on port {state.port}")
+        if state.next_layout is not None and not state.disconnected:
+            raise RuntimeError("Could not verify that all terminals disconnected. Team switch cancelled.")
+        return state.next_layout, endpoint
     finally:
         try:
             if control_path is not None:

@@ -14,6 +14,7 @@ from backend.api.startup import start_automatic
 from backend.app_state import AppState
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
+from backend.instance_lock import service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.pane_start import close_pane_bridge
 from backend.panes import starts_automatically
@@ -38,6 +39,14 @@ async def presence_watch(state: AppState):
 @asynccontextmanager
 async def lifespan(app):
     state = app.state.termgrid
+    with service_lock(ROOT) if state.selected_layout is None else contextlib.nullcontext():
+        async with layout_session(state):
+            yield
+
+
+@asynccontextmanager
+async def layout_session(state):
+    state.disconnected = False
     selected = state.selected_layout
     state.layout = selected or LayoutRuntime(configured_layout_path(), ROOT)
     if selected is None and managed_team(ROOT, state.layout.path) is not None:
@@ -95,6 +104,7 @@ async def lifespan(app):
                 await parser_task
             state.parser_diagnostics = None
             state.layout = None
+        state.disconnected = not any(p.process and p.process.isalive() for p in state.panes.values())
 
 
 async def guard(request, call_next):
@@ -112,6 +122,8 @@ async def guard(request, call_next):
         and (origin is None or not token_matches(request.headers.get("x-termgrid-token"), state.token))
     ):
         response = JSONResponse({"error": "origin or session token required"}, status_code=403)
+    elif state.next_layout is not None:
+        response = JSONResponse({"detail": "Disconnecting sessions."}, status_code=503)
     else:
         response = await call_next(request)
     response.headers["Content-Security-Policy"] = (

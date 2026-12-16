@@ -13,7 +13,7 @@ from backend import app_factory, service
 from backend.layout_config import load_layout
 from backend.pane_instructions import sync_instructions
 from backend.team_activation import TeamLease
-from backend.team_profiles import create_team, launch_team, preview
+from backend.team_profiles import create_team, preflight_team, preview
 from backend.team_store import TeamConflict, TeamStore
 from tests._test_paths import ROOT, TEMP
 
@@ -53,7 +53,7 @@ class TeamProfileTests(unittest.TestCase):
             self.assertEqual(self.store.snapshot()["directory"], self.value)
             self.assertFalse(self.workspace.exists())
             with patch("backend.team_profiles.providers", return_value={}), self.assertRaisesRegex(ValueError, "PATH"):
-                launch_team(self.store, "Trio")
+                preflight_team(self.store, "Trio")
             self.install_stubs()
             layout = load_layout(result["path"], root=self.root)
             self.assertEqual(["Codex", "Claude", "Agy"], [p["title"] for p in layout.panes])
@@ -61,10 +61,8 @@ class TeamProfileTests(unittest.TestCase):
             self.assertIn('model_reasoning_effort="medium"', layout.panes[0]["command"])
             self.assertEqual([p["rect"] for p in members], list(layout.workspaces[0]["layout"].values()))
             detected = dict.fromkeys(["agy", "claude", "codex"], True)
-            with (patch("backend.team_profiles.providers", return_value=detected),
-                  patch("backend.control.start", return_value=SimpleNamespace(port=8799)) as start):
-                self.assertEqual(launch_team(self.store, "Trio"), {"port": 8799})
-                self.assertEqual(start.call_args.args[0].layout, layout.path)
+            with patch("backend.team_profiles.providers", return_value=detected):
+                self.assertEqual(preflight_team(self.store, "Trio").path, layout.path)
             lease = TeamLease(self.root)
             lease.acquire(layout)
             try:
@@ -89,7 +87,7 @@ class TeamProfileTests(unittest.TestCase):
               self.assertRaisesRegex(TeamConflict, "running CODEX")):
             records.return_value = [SimpleNamespace(request=lambda _: {
                 "panes": [{"name": "CODEX", "status": "running"}]})]
-            launch_team(self.store, "Trio")
+            preflight_team(self.store, "Trio")
         start.assert_not_called()
         self.assertFalse(self.workspace.exists())
 
@@ -132,7 +130,7 @@ class TeamProfileTests(unittest.TestCase):
         path = Path(result["path"])
         path.write_text("// operator edit", encoding="utf-8")
         with patch("backend.control.start") as start, self.assertRaisesRegex(TeamConflict, "externally changed"):
-            launch_team(self.store, "Trio")
+            preflight_team(self.store, "Trio")
         start.assert_not_called()
         self.assertEqual(path.read_text(encoding="utf-8"), "// operator edit")
 

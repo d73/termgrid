@@ -110,13 +110,12 @@ test('a stale saved-team draft cannot overwrite a new directory revision', () =>
   assert.equal(reopened.editingName, null);
 });
 
-test('the saved team list keeps switch and local ownership controls distinct', () => {
+test('the saved team list offers stop and switch in the current window', () => {
   const state = wizard(candidate(trio()).directory);
   state.activeTeam = 'Second';
   assert.match(list(state), /Switch team/);
   state.activeTeam = 'Trio';
   assert.match(list(state), /Stop team/);
-  state.localTeam = 'Trio';
   assert.match(list(state), /Running here/);
-  assert.doesNotMatch(list(state), /Stop team/);
+  assert.doesNotMatch(list(state), /Open team controls|Open running team/);
 });

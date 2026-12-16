@@ -235,7 +235,6 @@ export async function openTeams(transport, build) {
         break;
       case 'launch':
       case 'stop':
-      case 'manage':
       case 'projects':
         return launchAction(state, ui, action, i);
       default:

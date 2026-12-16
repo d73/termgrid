@@ -16,6 +16,8 @@ class AppState:
     panes: dict[str, Pane] = field(default_factory=dict)
     layout: LayoutRuntime | None = None
     selected_layout: LayoutRuntime | None = None
+    next_layout: LayoutRuntime | None = None
+    disconnected: bool = False
     port: int | None = None
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
     instance_id: str = field(default_factory=lambda: secrets.token_hex(16))

@@ -228,13 +228,15 @@ def create_team(store, directory, name, revision, *, receipt=None):
     return result | {"path": str(folder / "start.jsonc"), "members": members}
 
 
-def preflight_team(store, name):
+def preflight_team(store, name, *, switching=False):
     from backend.team_activation import check_sessions, launch_roster, validate_profile
 
     directory = store.read()[0].root.value
     folder, files, _ = preview(store, directory, name)
     active = launch_roster(directory, name)
-    check_sessions(store, active)
+    # A switch disconnects the local sessions before TeamLease checks again.
+    if not switching:
+        check_sessions(store, active)
     verify_files(store.root, folder, files)
     available = providers()
     required = {directory["agents"][member]["ai"] for member in active}
@@ -245,21 +247,6 @@ def preflight_team(store, name):
     validate_profile(store.root, layout)
     instruction_plan(store, layout, name)
     return layout
-
-
-def launch_team(store, name, *, project=None):
-    from backend.control import start
-    from backend.instance import Profile
-
-    layout = preflight_team(store, name)
-    if project is not None:
-        from backend.team_projects import verify_project
-        verify_project(store, name, project)
-    current = store.activation()
-    if current["recoveryRequired"] or current["activeTeam"] not in (None, name):
-        raise TeamConflict("Stop the previous team and verify shutdown before launching this one.")
-    instance = start(Profile.for_launch(store.root, layout), **({"project": project} if project is not None else {}))
-    return {"port": instance.port}
 
 
 def instruction_plan(store, layout, name):

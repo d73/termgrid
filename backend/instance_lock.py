@@ -3,6 +3,7 @@
 import json
 import msvcrt
 import os
+from contextlib import closing, contextmanager
 
 
 class InstanceBusy(RuntimeError):
@@ -71,3 +72,35 @@ def locked(path):
         return True
     probe.close()
     return False
+
+
+def service_lock_path(root):
+    return root / "data" / ".termgrid-service.lock"
+
+
+def service_busy(path):
+    pid = lock_owner(path).get("pid", "unknown")
+    return InstanceBusy(f"TermGrid is already running (service PID {pid}). Close it before starting another layout.")
+
+
+def check_service_available(root):
+    path = service_lock_path(root)
+    if locked(path):
+        raise service_busy(path)
+
+
+@contextmanager
+def service_lock(root):
+    """Own the installation across startup, all layout switches and final shutdown."""
+    path = service_lock_path(root)
+    path.parent.mkdir(exist_ok=True)
+    try:
+        lock = InstanceLock(path, {})
+    except InstanceBusy as exc:
+        raise service_busy(path) from exc
+    with closing(lock):
+        from backend.paths import DATA_LOCK_NAME
+        # Older releases only took the per-profile lock.
+        if any(locked(item) for item in path.parent.glob(f"*/{DATA_LOCK_NAME}")):
+            raise InstanceBusy("Close the existing TermGrid profile before starting TermGrid.")
+        yield

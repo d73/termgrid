@@ -1,5 +1,5 @@
 // A link is remembered. Directory access is selected again for each launch.
-export async function chooseProject(dialog, request, team, localTeam, esc) {
+export async function chooseProject(dialog, request, team, esc) {
   const panel = document.createElement('dialog');
   panel.className = 'writing projects';
   panel.setAttribute('aria-labelledby', 'project-heading');
@@ -16,7 +16,7 @@ export async function chooseProject(dialog, request, team, localTeam, esc) {
   }
 
   function list() {
-    const canLaunch = !localTeam && state.activeTeam !== team;
+    const canLaunch = state.activeTeam !== team;
     const links = [], recent = [];
     state.items.forEach((item, index) => {
       const linked = item.teams.includes(team);
@@ -30,7 +30,7 @@ export async function chooseProject(dialog, request, team, localTeam, esc) {
     });
     view('Projects for ' + team, `
       <p>Link folders now. Choose one for access when you launch.</p>
-      ${canLaunch ? '' : '<p>Use separate team controls and stop this team to change access. Running sessions keep their current access.</p>'}
+      ${canLaunch ? '' : '<p>Stop this team to change access. Running sessions keep their current access.</p>'}
       <div class="tools top">${button('create','New project')}${button('open','Open existing folder')}</div>
       <h3>Linked to this team</h3>${links.join('') || '<p>No linked projects yet.</p>'}
       ${recent.length ? '<h3>Recent projects from other teams</h3>' + recent.join('') : ''}`,

@@ -11,9 +11,14 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
     const confirm = await request('/transition', payload);
     if (!dialog.open) return;
     const sessions = confirm.sessions.panes;
-    panel.innerHTML = `<h2>${incoming ? 'Switch from ' + esc(activeTeam) + ' to ' + esc(incoming) + '?' : 'Stop ' + esc(activeTeam) + '?'}</h2>
+    if (!activeTeam && !sessions.length) {
+      result = confirm;
+      return;
+    }
+    const source = esc(activeTeam || 'this layout');
+    panel.innerHTML = `<h2>${incoming ? 'Switch from ' + source + ' to ' + esc(incoming) + '?' : 'Stop ' + source + '?'}</h2>
          ${project ? `<p>Project · ${esc(project.path)}</p>` : ''}
-        <p>This closes every terminal in ${esc(activeTeam)}. Save any unfinished work first.</p>
+        <p>This closes every terminal in ${source}. Save any unfinished work first.</p>
         <div class="scroll">${
           sessions
             .map(
@@ -51,6 +56,7 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
   } finally {
     dialog.inert = false;
   }
+  if (result) return { ...payload, confirm: result };
   dialog.append(panel);
   panel.showModal();
   await new Promise((resolve) => (panel.onclose = resolve));
@@ -58,16 +64,14 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
   return result ? { ...payload, confirm: result } : null;
 }
 
-function launchControls(name, index, vacant, activeTeam, localTeam) {
+function launchControls(name, index, vacant, activeTeam) {
   if (vacant) return '<small>Add a member to launch</small>';
   const running = activeTeam === name;
-  if (localTeam) return running ? '<span class="tag">Running here</span>' : '';
-  const stop = running ? button('stop', 'Stop team') : '';
-  const label = running ? 'Open running team' : activeTeam ? 'Switch team' : 'Launch';
-  return stop + button('launch', label, '', `data-index="${index}"`);
+  if (running) return '<span class="tag">Running here</span>' + button('stop', 'Stop team');
+  return button('launch', activeTeam ? 'Switch team' : 'Launch', '', `data-index="${index}"`);
 }
 
-export function list({ draft, localTeam, saved, directory, activeTeam }) {
+export function list({ draft, saved, directory, activeTeam }) {
   function teamRow(name, index) {
     const { members, vacant } = directory.teams[name];
     const count = Object.keys(members).length;
@@ -81,25 +85,24 @@ export function list({ draft, localTeam, saved, directory, activeTeam }) {
     const edit = button('edit', 'Edit', '', `data-index="${index}" aria-label="Edit ${label}"`);
     return `<div class="row summary">
       <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
-      <div class="tools">${projects}${edit}${launchControls(name, index, vacant, activeTeam, localTeam)}</div>
+      <div class="tools">${projects}${edit}${launchControls(name, index, vacant, activeTeam)}</div>
     </div>`;
   }
   const actions =
     button('agents', 'Agents') + button('import', 'Import layout') + button('new', 'New team', 'primary');
   return `<div class="row"><h2>Saved teams</h2><div class="tools">${actions}</div></div>
       ${draft ? button('resume', 'Resume draft') : ''}
-      ${localTeam ? `<div class="row hint"><p>Keep a separate window open to verify shutdown and switch teams.</p>${button('manage', 'Open team controls')}</div>` : ''}
       ${saved.map(teamRow).join('')}`;
 }
 
-export function finish({ preview, imported, team, rows, localTeam, activeTeam, path }) {
+export function finish({ preview, imported, team, rows, activeTeam, path }) {
   const count = new Set([
     ...preview.map((p) => p.workspace),
     ...(imported?.workspaces || []).map((s) => s.workspace),
   ]).size;
   return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
       <p>${rows.length} member${rows.length === 1 ? '' : 's'} · ${count} workspace${count === 1 ? '' : 's'} · No project required</p>
-      <div class="tools">${button('projects', 'Open project')}${localTeam ? button('manage', 'Open team controls', 'primary') : button('launch', activeTeam && activeTeam !== team.trim() ? 'Switch team' : 'Launch without project', 'primary')}</div><small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
+      <div class="tools">${button('projects', 'Open project')}${button('launch', activeTeam && activeTeam !== team.trim() ? 'Switch team' : 'Launch without project', 'primary')}</div><small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
 }
 
 async function refreshLinks(state, request) {
@@ -115,41 +118,41 @@ async function refreshLinks(state, request) {
 }
 
 export async function launchAction(state, ui, action, i) {
-  const { dialog, request, post, render, reopen } = ui;
-  const { page, team, saved, localTeam } = state;
+  const { dialog, request, post, transport, reopen } = ui;
+  const { page, team, saved } = state;
   const name = action === 'stop' ? null : page === PAGE.COMPLETE ? team.trim() : saved[i];
   let project;
   if (action === 'projects') {
-    const choice = await chooseProject(dialog, request, name, localTeam, esc);
+    const choice = await chooseProject(dialog, request, name, esc);
     if (choice.changed && page === PAGE.SAVED && !(await refreshLinks(state, request))) return reopen();
     if (!choice.launch) return;
     project = choice.project;
   }
   const { activeTeam } = state;
-  const changing = action !== 'manage' && activeTeam && name !== activeTeam;
-  const payload = changing ? await reviewStop(ui, activeTeam, name, project) : { name, project };
+  if (name === activeTeam) return dialog.close();
+  const payload = await reviewStop(ui, activeTeam, name, project);
   if (!payload) return;
-  const target = action === 'stop' ? null : window.open('about:blank', '_blank');
+  const previousToken = transport.token;
+  await post('/transition', payload);
+  dialog.inert = true;
   try {
-    const route = changing ? '/transition' : action === 'manage' ? '/manager' : '/launch';
-    const { port } = await post(route, payload);
-    if (action === 'stop') {
-      state.activeTeam = null;
-      render();
-      return;
+    // The listener stays on this port while the service drains the previous layout.
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      try {
+        const data = await transport.request('/api/bootstrap', { signal: AbortSignal.timeout(2500) });
+        if (data.sessionToken && data.sessionToken !== previousToken && data.managedTeam === name) {
+          location.hash = name ? '' : 'teams';
+          location.reload();
+          return;
+        }
+      } catch {
+        // Shutdown temporarily interrupts requests.
+      }
     }
-    const url = `http://127.0.0.1:${port}/${action === 'manage' ? '#teams' : ''}`;
-    if (target) {
-      target.opener = null;
-      target.location.replace(url);
-      dialog.close();
-    } else location.assign(url);
-  } catch (error) {
-    target?.close();
-    if (changing) {
-      state.activeTeam = (await request('')).activeTeam;
-      render();
-    }
-    throw error;
+    throw new Error('Could not verify the new session. Reopen TermGrid and check the service log.');
+  } finally {
+    dialog.inert = false;
   }
 }

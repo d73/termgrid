@@ -89,6 +89,12 @@ check, `1` for an unsafe or failed operation, `2` for invalid command usage,
 and `3` when check mode finds missing scratch directories or missing,
 outdated, or protected instructions.
 
+Each TermGrid installation runs one service at a time. Reopening the same layout
+reuses its service. Close TermGrid before opening a different standalone layout.
+Use Teams to switch teams in place. The service keeps its PID and browser port
+until exit. Windows releases the lock on `data/.termgrid-service.lock` even
+after a crash. Its recorded PID is diagnostic and may be stale after exit.
+
 Set `profile` in the selected JSONC layout to choose the data directory
 `data/<profile>` under the application directory. Chrome user data lives there.
 Launcher and service logs go to `data/logs/<profile>/`. Set `port` in the

@@ -31,7 +31,7 @@ Links are saved in the optional `projects` list in `config/teams.jsonc`. **Locat
 
 ## Stop, switch and manage availability
 
-From **Teams**, choose **Stop team** on the running team or **Switch team** on an inactive team. If you are in the running team's window, **Open team controls** opens the default TermGrid profile in a separate tab so it can verify shutdown. TermGrid will only start that profile automatically if it has no panes or startup command. You can also use Teams in an existing standalone layout.
+From **Teams**, choose **Stop team** on the running team or **Switch team** on an inactive team. TermGrid keeps the same window and port. Stopping returns to the empty default layout without restoring saved panes. Launching from a layout with terminals also requires reviewing those sessions.
 
 Review the outgoing terminals and save unfinished work. Running sessions may be doing work even when no activity is visible. **Wait and recheck** refreshes the list. **Cancel** leaves sessions untouched. **Stop and switch** checks the target, closes every outgoing session and verifies that the service released ownership before starting the next team. A changed session or failed preflight invalidates the review. A failed shutdown blocks the incoming team. If the new launch fails after shutdown, reopen Teams to check the current state.
 
@@ -105,10 +105,8 @@ Use the same origin and session token as other TermGrid edits. The request guard
 | POST /api/teams/retire | Name and revision, then repeat with `confirm`, `typedName` and optional `deleteFolders` | Review, then archive and report cleanup |
 | GET /api/teams/projects?team=… | None | Linked teams and folder availability |
 | POST /api/teams/projects | Team, revision, path and action (link, create, locate or unlink). Create requires `confirmCreate` matching the path. Locate requires `replacement`. | Save links and return the new revision |
-| POST /api/teams/project-review | Team and linked path | Access review for the optional `project` field of launch or transition |
-| POST /api/teams/launch | `{"name": …}` and optional project review | Port of the selected managed service |
-| POST /api/teams/manager | Empty object | Port of the separate default profile |
-| POST /api/teams/transition | Outgoing team and incoming team or null for stop. Repeat with the returned review as `confirm`. | Review sessions, then stop or switch |
+| POST /api/teams/project-review | Team and linked path | Access review for the optional `project` field of transition |
+| POST /api/teams/transition | Outgoing and incoming team names, optional project review. Use null for the standalone layout. Repeat with the returned review as `confirm`. | Review sessions, then queue disconnection. Reconnect after the session token changes. |
 
 Pass the revision originally loaded for editing. Keep edits on a 409 conflict and reconcile them against a fresh GET. A 400 response identifies invalid input. An agent can appear in only one team. Transfers are rejected even after removal. Saves preserve comments on retained JSONC entries and leave unchanged bytes alone.
 

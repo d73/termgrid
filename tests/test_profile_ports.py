@@ -11,6 +11,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
+from backend.instance_lock import lock_owner, locked, service_lock_path
 from tests._test_paths import TEMP
 from tests.layout_fixture import RetryTemporaryDirectory, isolated_app
 
@@ -105,6 +106,7 @@ class ProfilePortTests(unittest.TestCase):
                   'if not gate.exists():\n    raise RuntimeError("start barrier timed out")\n'
                   'runpy.run_module("backend.control", run_name="__main__", alter_sys=True)\n')
         processes = []
+        results = []
         try:
             for layout in layouts:
                 processes.append(subprocess.Popen(
@@ -115,7 +117,8 @@ class ProfilePortTests(unittest.TestCase):
             barrier.touch()
             for process in processes:
                 output, _ = process.communicate(timeout=35)
-                self.assertEqual(0, process.returncode, output)
+                results.append((process.returncode, output))
+            return results
         finally:
             for process in processes:
                 if process.poll() is None:
@@ -141,25 +144,27 @@ class ProfilePortTests(unittest.TestCase):
         self.assertEqual(1, len(live), f'Expected one authenticated instance for {profile}')
         return live[0]
 
-    def test_different_profiles_racing_use_distinct_exclusive_ports(self):
-        first, second = self.layout('first'), self.layout('second')
-        self.race_starts(first, second)
-        first_record = self.live_record('first', first)
-        second_record = self.live_record('second', second)
-        self.assertEqual({self.low, self.high}, {first_record[0], second_record[0]})
-        for port, _ in (first_record, second_record):
-            with socket.socket() as contender:
-                contender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                with self.assertRaises(OSError):
-                    contender.bind(('127.0.0.1', port))
-        self.assert_success(self.run_control('status', second))
-        self.assert_success(self.run_control('stop', first))
-        self.assertEqual(second_record, self.live_record('second', second))
+    def test_different_profiles_racing_only_one_service_wins(self):
+        layouts = [self.layout('first'), self.layout('second')]
+        results = self.race_starts(*layouts)
+        self.assertEqual(1, sum(code == 0 for code, _ in results), results)
+        winner = next(i for i, (code, _) in enumerate(results) if code == 0)
+        self.assertIn("already running", results[1 - winner][1])
+        profile = ('first', 'second')[winner]
+        port, owner = self.live_record(profile, layouts[winner])
+        with socket.socket() as contender:
+            contender.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            with self.assertRaises(OSError):
+                contender.bind(('127.0.0.1', port))
+        self.assertEqual((port, owner), self.live_record(profile, layouts[winner]))
+        self.assert_success(self.run_control('stop', layouts[winner]))
+        self.assert_success(self.run_control('start', layouts[1 - winner]))
 
     def test_same_layout_reuses_owner_and_case_only_profile_cannot_steal_it(self):
         first = self.layout('first/owner', profile='RaceProfile')
         second = self.layout('second/owner', profile='raceprofile')
-        self.race_starts(first, first)
+        for code, output in self.race_starts(first, first):
+            self.assertEqual(0, code, output)
         owned = self.live_record('RaceProfile', first)
         result = self.run_control('start', second)
         self.assertNotEqual(0, result.returncode)
@@ -195,9 +200,11 @@ class ProfilePortTests(unittest.TestCase):
         layout = self.layout('crash')
         service_log = self.root / 'crash-test.log'
         with service_log.open('w+b') as output:
+            # A Windows venv launcher can be a different PID from the interpreter.
+            env = self.env | {'TERMGRID_INSTANCE_CONFIG': str(layout), 'PYTHONPATH': os.pathsep.join(sys.path[1:])}
             process = subprocess.Popen(
-                [sys.executable, '-B', '-m', 'backend.service'], cwd=self.root,
-                env=self.env | {'TERMGRID_INSTANCE_CONFIG': str(layout)}, stdin=subprocess.DEVNULL,
+                [sys._base_executable, '-B', '-m', 'backend.service'], cwd=self.root,
+                env=env, stdin=subprocess.DEVNULL,
                 stdout=output, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
             )
             try:
@@ -205,6 +212,9 @@ class ProfilePortTests(unittest.TestCase):
                 while True:
                     try:
                         port, previous = self.live_record('crash', layout)
+                        lock = service_lock_path(self.root)
+                        self.assertTrue(locked(lock))
+                        self.assertEqual(process.pid, lock_owner(lock)["pid"])
                         break
                     except AssertionError:
                         if process.poll() is not None or time.monotonic() >= deadline:
@@ -216,7 +226,10 @@ class ProfilePortTests(unittest.TestCase):
                 process.wait(timeout=5)
         stale = self.root / 'data' / 'crash' / f'.termgrid-control-{port}.json'
         self.assertTrue(stale.is_file())
+        self.assertFalse(locked(lock))
         self.assert_success(self.run_control('start', layout))
+        self.assertTrue(locked(lock))
+        self.assertNotEqual(process.pid, lock_owner(lock)['pid'])
         self.assertNotEqual(previous, self.live_record('crash', layout)[1])
         self.assert_success(self.run_control('status', layout))
 
