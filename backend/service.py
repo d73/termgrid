@@ -11,7 +11,6 @@ import time
 from contextlib import asynccontextmanager
 from functools import partial
 from graphlib import TopologicalSorter
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -19,8 +18,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import HTTPConnection
 
+from backend import startup_hook
 from backend.app_state import AppState
-from backend.bridge import PaneBridge
+from backend.bridge import PaneBridge as PaneBridge
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
 from backend.error_report import format_error
@@ -28,13 +28,14 @@ from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, workspace_layout_option_error
 from backend.layout_runtime import LayoutConflict, LayoutRuntime
+from backend.pane_start import cleanup_completed_start as cleanup_completed_start
+from backend.pane_start import close_pane_bridge, start_pane
 from backend.panes import (
     Pane,
     PaneError,
     PaneNotFound,
     PaneProcessError,
     PaneShutdownTimeout,
-    enqueue_client,
     process_running,
     starts_automatically,
     wait_for_process_exit,
@@ -51,9 +52,10 @@ from backend.paths import (
 )
 from backend.ports import claim_port
 from backend.service_readiness import ServiceUnavailable, wait_for_service
-from backend import startup_hook
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
+from backend.terminal_session import guarded_terminal_write as guarded_terminal_write
+from backend.terminal_session import run_terminal_session
 
 ROOT = app_root()
 WEB = static_root(ROOT, os.environ)
@@ -89,94 +91,6 @@ async def presence_watch(state: AppState):
         if state.presence.expired() and state.shutdown:
             state.shutdown()
             return
-
-
-async def cleanup_completed_start(pane, process, bridge):
-    """Stop only the canceled start, never a replacement using the same pane."""
-    async with pane.input_gate:
-        if pane.process is process and pane.bridge is bridge:
-            pane.stop()
-            if pane.bridge:
-                await pane.bridge.close()
-                pane.bridge = None
-                pane.bridge_env = {}
-
-
-async def start_pane(pane):
-    """Start one pane and its optional authenticated bridge; clean up on failure."""
-    cwd = pane.definition.get('cwd')
-    if cwd is not None and not Path(cwd).is_dir():
-        raise PaneError(f"Working directory does not exist: {Path(cwd).resolve()}")
-    if process_running(pane.process):
-        raise PaneError("pane is still running or stopping")
-    executable = Path(pane.definition["command"][0])
-    if executable.is_absolute() and not executable.is_file():
-        raise PaneError(f"Executable does not exist: {executable}")
-    cancelled = asyncio.Event()
-    started = False
-    started_process = None
-    started_bridge = None
-
-    async def finish_start():
-        nonlocal started, started_process, started_bridge
-        try:
-            await asyncio.wait_for(pane.input_gate.acquire(), 1)
-        except TimeoutError as exc:
-            raise PaneError("pane input is still in progress") from exc
-        try:
-            if cancelled.is_set():
-                return
-            if process_running(pane.process):
-                raise PaneError("pane is still running or stopping")
-            try:
-                if pane.bridge:
-                    await pane.bridge.close()
-                    pane.bridge = None
-                    pane.bridge_env = {}
-                pane.screen = None
-                if pane.definition.get("ptyBridge") is True:
-                    pane.bridge = PaneBridge(pane)
-                    pane.bridge_env = await pane.bridge.start()
-                if cancelled.is_set():
-                    return
-                await asyncio.to_thread(pane.start, input_gate_held=True)
-                started = True
-                started_process = pane.process
-                started_bridge = pane.bridge
-                if pane.status == "running":
-                    for queue in tuple(pane.clients):
-                        enqueue_client(pane.clients, queue, ("started", None))
-            except BaseException:
-                if pane.bridge:
-                    await pane.bridge.close()
-                    pane.bridge = None
-                    pane.bridge_env = {}
-                raise
-            finally:
-                if cancelled.is_set():
-                    pane.stop()
-                    if pane.bridge:
-                        await pane.bridge.close()
-                        pane.bridge = None
-                        pane.bridge_env = {}
-        finally:
-            pane.input_gate.release()
-
-    worker = asyncio.create_task(finish_start())
-    worker.add_done_callback(lambda task: None if task.cancelled() else task.exception())
-    try:
-        await asyncio.shield(worker)
-    except asyncio.CancelledError:
-        cancelled.set()
-        if worker.done() and started:
-            cleanup = asyncio.create_task(cleanup_completed_start(pane, started_process, started_bridge))
-            cleanup.add_done_callback(lambda task: None if task.cancelled() else task.exception())
-            await asyncio.shield(cleanup)
-        try:  # noqa: SIM105 -- cancellation must be propagated after worker cleanup
-            await asyncio.shield(worker)
-        except Exception:
-            pass  # The cancelled caller receives cancellation after cleanup.
-        raise
 
 
 def record_start_failure(pane, exc):
@@ -289,8 +203,7 @@ async def lifespan(app):
                 await asyncio.sleep(0.1)
             for pane in state.panes.values():
                 pane.stop(grace=2)
-                if pane.bridge:
-                    await pane.bridge.close()
+                await close_pane_bridge(pane)
             for _ in range(60):
                 if not any(p.process and p.process.isalive() for p in state.panes.values()):
                     break
@@ -504,10 +417,7 @@ async def prune_unplaced_panes(state: AppState, runtime):
         if pane is None or pane_busy(pane) or pane_running(pane):
             continue
         async with pane.action_gate:
-            if pane.bridge:
-                await pane.bridge.close()
-                pane.bridge = None
-                pane.bridge_env = {}
+            await close_pane_bridge(pane)
             state.panes.pop(pane_id, None)
 
 
@@ -519,7 +429,9 @@ def check_process_changes(state: AppState, candidate):
         if definition is None:
             unplaced += pane_running(pane) or pane_busy(pane)
         elif definition != pane.definition and pane_busy(pane):
-            raise LayoutConflict(f"Wait until {pane.definition['title']} finishes its current action before editing it.")
+            raise LayoutConflict(
+                f"Wait until {pane.definition['title']} finishes its current action before editing it."
+            )
     if len(definitions) + unplaced > 32:
         raise ValueError("The 32-pane limit includes running panes in closed workspaces")
 
@@ -746,26 +658,6 @@ async def presence_socket(state: ServiceState, ws: WebSocket):
         state.presence.disconnected(ws)
 
 
-async def guarded_terminal_write(pane, owner, data, timeout=10):
-    """Keep ownership locked until the actual write thread has finished."""
-    async with pane.input_gate:
-        if pane.owner is not owner:
-            return
-        worker = asyncio.create_task(asyncio.to_thread(pane.write, data))
-        try:
-            await asyncio.wait_for(asyncio.shield(worker), timeout)
-        except TimeoutError:
-            pane.status = "stopped"
-            if pane.job:
-                pane.job.close()
-            try:  # noqa: SIM105 -- retain the pywinpty diagnostic context
-                await worker
-            except Exception:
-                # pywinpty raises WinptyError when closing the job aborts I/O.
-                pass
-            raise RuntimeError("pane write timed out; pane stopped") from None
-
-
 @router.websocket("/ws/term/{pane_id}")
 async def terminal_socket(state: ServiceState, ws: WebSocket, pane_id: str):
     pane = state.panes.get(pane_id)
@@ -773,96 +665,7 @@ async def terminal_socket(state: ServiceState, ws: WebSocket, pane_id: str):
         if not pane:
             await ws.close(code=1008)
         return
-    queue = asyncio.Queue(maxsize=512)
-    async with pane.input_gate:
-        history = tuple(pane.buffer)
-        quota_pause_at_connect = pane.quota_pause
-        exited_at_connect = pane.status == "exited"
-        exit_code_at_connect = pane.exit_code if exited_at_connect else None
-        initial_owner = pane.owner is None and not exited_at_connect
-        if initial_owner:
-            pane.owner = queue
-        queue.put_nowait(("owner", initial_owner))
-        pane.clients.add(queue)
-
-    async def sender():
-        _, owner = await queue.get()
-        await ws.send_json({"inputOwner": owner})
-        for item in history:
-            await ws.send_bytes(item)
-        if quota_pause_at_connect is not None:
-            await ws.send_json({"quotaPause": quota_pause_at_connect})
-        await ws.send_json({"replayEnd": True})
-        if exited_at_connect:
-            await ws.send_json({"exit": exit_code_at_connect})
-            await ws.close()
-            return
-        while True:
-            kind, value = await queue.get()
-            if kind == "bytes":
-                await ws.send_bytes(value)
-            elif kind == "exit":
-                await ws.send_json({"exit": value})
-            elif kind == "owner":
-                await ws.send_json({"inputOwner": value})
-            elif kind == "quota_pause":
-                await ws.send_json({"quotaPause": value})
-            elif kind == "started":
-                await ws.send_json({"started": True})
-            else:
-                await ws.close(code=1013)
-                return
-
-    task = asyncio.create_task(sender())
-    try:
-        while True:
-            message = await ws.receive()
-            if message["type"] == "websocket.disconnect":
-                break
-            if message.get("bytes") is not None:
-                data = message["bytes"]
-                if len(data) > 65536:
-                    await ws.close(code=1009)
-                    break
-                try:
-                    write = asyncio.create_task(
-                        guarded_terminal_write(pane, queue, data.decode("utf-8", errors="replace"))
-                    )
-                    # A disconnected/cancelled socket must not cancel the gate owner.
-                    write.add_done_callback(lambda task: None if task.cancelled() else task.exception())
-                    await asyncio.shield(write)
-                except (RuntimeError, OSError, EOFError):
-                    await ws.close(code=1011)
-                    break
-            elif message.get("text"):
-                try:
-                    event = json.loads(message["text"])
-                    if not isinstance(event, dict):
-                        raise ValueError("terminal control frame must be an object")
-                    if event.get("focus") is True:
-                        async with pane.input_gate:
-                            if enqueue_client(pane.clients, queue, ("owner", True)):
-                                pane.owner = queue
-                                for peer in tuple(pane.clients - {queue}):
-                                    enqueue_client(pane.clients, peer, ("owner", False))
-                    elif "resize" in event:
-                        cols, rows = event["resize"]
-                        if type(cols) is int and type(rows) is int and 2 <= cols <= 500 and 1 <= rows <= 300:
-                            async with pane.input_gate:
-                                if pane.owner is queue:
-                                    await asyncio.to_thread(pane.resize, cols, rows)
-                except (ValueError, TypeError, KeyError, json.JSONDecodeError):
-                    await ws.close(code=1003)
-                    break
-    except WebSocketDisconnect:
-        pass
-    finally:
-        async with pane.input_gate:
-            if pane.owner is queue:
-                pane.owner = None
-        pane.clients.discard(queue)
-        state.presence.disconnected(ws)
-        task.cancel()
+    await run_terminal_session(state, ws, pane)
 
 
 def create_app() -> FastAPI:

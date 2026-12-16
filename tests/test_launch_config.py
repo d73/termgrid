@@ -255,7 +255,10 @@ class LayoutVariableValidationTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 layout = load_layout(path, root=self.root)
                 self.assertEqual(layout.catalog.path, catalog)
-                self.assertEqual(layout.startup_cmd, ("./data/.venv/Scripts/python.exe", str(self.root) + f"/config/{name}/{hook.name}"))
+                self.assertEqual(
+                    layout.startup_cmd,
+                    ("./data/.venv/Scripts/python.exe", str(self.root) + f"/config/{name}/{hook.name}"),
+                )
                 with patch("backend.layout_config.app_root", return_value=self.root):
                     self.assertEqual(load_layout_identity(path), (path, "profile-fixture"))
 
@@ -274,12 +277,15 @@ class LayoutVariableValidationTests(unittest.TestCase):
                 path.write_text(json.dumps(raw | changes, indent=2), encoding="utf-8")
                 result = self.validate(path)
                 self.assertEqual(result.returncode, 1)
-                self.assertIn(diagnostic, result.stderr)
-                self.assertRegex(result.stderr.replace("\n\t", ""), r"start\.jsonc:\d+:\d+:")
+                # The temporary path length determines where the CLI wraps the diagnostic.
+                message = result.stderr.replace("\n\t", "")
+                self.assertIn(diagnostic, message)
+                self.assertRegex(message, r"start\.jsonc:\d+:\d+:")
 
         path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
         catalog.write_text('{"variables":{"assets_dir":"collision"},"pane_templates":{}}', encoding="utf-8")
         result = self.validate(path)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("layout variable 'assets_dir' also exists in the selected catalog", result.stderr)
-        self.assertRegex(result.stderr.replace("\n\t", ""), r"start\.jsonc:2:\d+:")
+        message = result.stderr.replace("\n\t", "")
+        self.assertIn("layout variable 'assets_dir' also exists in the selected catalog", message)
+        self.assertRegex(message, r"start\.jsonc:2:\d+:")
