@@ -17,6 +17,7 @@ import {
 import { append, duplicate, pasteRows, useTrio } from '../static/team-roster.js';
 import { changeManager, undoChart } from '../static/team-reporting.js';
 import { arrange, resetSeats } from '../static/team-layout.js';
+import { TeamWizard, DraftStore } from '../static/team-wizard.js';
 import { list, finish } from '../static/team-launch.js';
 
 function wizard(directory = { teams: {}, agents: {} }) {
@@ -144,4 +145,73 @@ test('the saved team list offers stop and switch in the current window', () => {
   assert.match(list(state), /Stop team/);
   assert.match(list(state), /Running here/);
   assert.doesNotMatch(list(state), /Open team controls|Open running team/);
+});
+
+function wizardController(post, directory = { teams: {}, agents: {} }) {
+  let value = null;
+  const storage = {
+    getItem: () => value,
+    setItem: (_, next) => {
+      value = next;
+    },
+    removeItem: () => {
+      value = null;
+    },
+  };
+  const drafts = new DraftStore(() => storage);
+  const create = () => new TeamWizard({ directory, revision: 'v1' }, {}, false, post, drafts);
+  return { create, drafts };
+}
+
+test('navigation rejects skipped setup and preserves state on failed preview', async () => {
+  const { create } = wizardController(async () => {
+    throw new Error('invalid layout');
+  });
+  const wizard = create();
+  useTrio(wizard.state);
+  const before = structuredClone(wizard.state);
+  await assert.rejects(wizard.goTo(PAGE.LAYOUT), /available setup step/);
+  await assert.rejects(wizard.advance(), /invalid layout/);
+  assert.deepEqual(wizard.state, before);
+});
+
+test('cancelled edit keeps layout open and approval is bound to the reviewed payload', async () => {
+  const calls = [];
+  const review = { affectedTeams: ['Trio'], fingerprint: 'reviewed' };
+  const { create } = wizardController(async (route, payload) => {
+    calls.push([route, structuredClone(payload)]);
+    if (route === '/preview') return { members: [] };
+    return payload.confirm ? { path: 'fixture' } : review;
+  }, candidate(trio()).directory);
+  const wizard = create();
+  wizard.edit(0);
+  await wizard.goTo(PAGE.LAYOUT);
+  await wizard.advance(() => false);
+  assert.equal(wizard.state.page, PAGE.LAYOUT);
+  assert.equal(calls.length, 2);
+  await wizard.advance(() => true);
+  assert.equal(wizard.state.page, PAGE.COMPLETE);
+  assert.deepEqual(calls[3][1].confirm, review);
+  assert.equal(wizard.state.path, 'fixture');
+});
+
+test('resuming a draft cannot overwrite or delete another window’s newer draft', async () => {
+  const { create, drafts } = wizardController(async () => ({ members: [], path: 'fixture' }));
+  const first = create();
+  useTrio(first.state);
+  first.saveDraft();
+  const resumed = create();
+  resumed.resume();
+  resumed.state.rows[0].title = 'Tester';
+  assert.equal(resumed.state.draft.rows[0].title, 'Reviewer');
+  const other = create();
+  other.state.team = 'New draft';
+  other.saveDraft(() => true);
+  assert.equal(
+    resumed.saveDraft(() => false),
+    false,
+  );
+  for (let i = 0; i < 4; i++) await resumed.advance();
+  assert.equal(resumed.state.page, PAGE.COMPLETE);
+  assert.equal(drafts.read().team, 'New draft');
 });

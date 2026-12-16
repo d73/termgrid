@@ -256,6 +256,16 @@ def exercise(page, root):
     with (patch.object(TeamStore, "activation", return_value=active),
           patch("backend.api.team_routes.transition", return_value=reviewed) as change):
         click("Teams")
+        click("Edit Trio")
+        page.locator('nav [data-index="3"]').click()
+        click("Save team")
+        page.get_by_role("heading", name="Trio saved").wait_for()
+        capture("active-saved")
+        click("Stop team")
+        page.locator(".shutdown .primary").wait_for()
+        click("Cancel")
+        click("Done")
+        click("Teams")
         page.get_by_role("button", name="Switch team").first.click()
         page.get_by_role("button", name="Stop and switch").wait_for()
         capture("switch")

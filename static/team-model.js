@@ -238,7 +238,7 @@ export function resumeDraft(state) {
   const { revision, draft, directory } = state;
   if (draft.editingName && revision !== draft.revision)
     throw new Error('This team changed since the draft. Open the saved team to review it.');
-  const values = draftData(draft);
+  const values = structuredClone(draftData(draft));
   delete values.revision;
   Object.assign(state, values, { page: PAGE.MEMBERS, resumed: true });
   for (const row of state.rows.filter((r) => r.existing)) {
