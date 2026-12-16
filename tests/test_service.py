@@ -292,6 +292,21 @@ class ServiceSecurityTests(unittest.TestCase):
             with self.client.websocket_connect("ws://127.0.0.1:8791/ws/presence?ticket=" + ticket, headers=self.origin):
                 pass
 
+    def test_terminal_ticket_is_single_use(self):
+        self.state.panes["test"] = SimpleNamespace(
+            clients=set(), owner=None, buffer=deque(), input_gate=asyncio.Lock(),
+            status="running", exit_code=None, quota_pause=None,
+        )
+        self.addCleanup(self.state.panes.pop, "test", None)
+        ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"paneId": "test"}).json()["ticket"]
+        address = "ws://127.0.0.1:8791/ws/term/test?ticket=" + ticket
+        with self.client.websocket_connect(address, headers=self.origin) as socket:
+            self.assertEqual(socket.receive_json(), {"inputOwner": True})
+        with self.assertRaises(WebSocketDisconnect) as denied:
+            with self.client.websocket_connect(address, headers=self.origin):
+                self.fail("A consumed terminal ticket was accepted")
+        self.assertEqual(denied.exception.code, 1008)
+
     def test_focus_transfer_waits_for_prior_input(self):
         entered, release, transferred = threading.Event(), threading.Event(), threading.Event()
 
