@@ -141,8 +141,6 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_opt_in_failure_details_are_safe_and_replayed_without_another_paste(self):
         prompt = "private fixture prompt"
         cases = (
-            (RuntimeError("Codex composer readiness timed out"), "composer", "composer_readiness_timeout", "RuntimeError"),
-            (RuntimeError("Codex paste readiness timed out"), "paste", "paste_readiness_timeout", "RuntimeError"),
             (RuntimeError("interactive input cancelled the injection"), "interactive", "interactive_cancel", "RuntimeError"),
             (ValueError(prompt), "injection", "unknown", "ValueError"),
             (type(prompt, (RuntimeError,), {})(prompt), "injection", "unknown", "Exception"),

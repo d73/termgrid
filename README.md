@@ -172,11 +172,15 @@ stays held and that pane cannot be restarted until the write returns.
 Derek's Codex workers wait for the Prime pane before starting. The default
 layout opens an empty workspace with its shell recipes available through Add Pane.
 
-Agent prompt injection waits between bracketed paste and Enter: the default base
-is 2 seconds plus 1 second per 1,000 characters, capped at an extra 8 seconds.
-Set a pane's `injectDelay` from 0.5 to 10 seconds to adjust the base. Typing in
-that pane waits for the whole delay, up to 18 seconds. Behavior for very long
-prompts beyond the 2,676-character isolated test remains unverified.
+Agent prompt injection is a bracketed paste (`ESC[200~` ... `ESC[201~`), a pause, then
+Enter as a separate write. The pause is a base plus 1 second per 1,000 characters,
+capped at an extra 8 seconds. The base is 2 seconds, or 1 second for Codex panes. Codex
+panes also wait until the process has run for 5 seconds. Set a pane's `injectDelay`
+from 0.5 to 10 seconds to change the base. Typing in a pane holds the paste until
+1 second after the last keystroke, for up to 30 seconds, and typing during the pause
+waits until Enter has been sent. Termgrid does not read the screen to confirm delivery.
+Whether Codex queues a message that arrives mid-turn, and behavior for very long
+prompts beyond the 2,676-character isolated test, remain unverified.
 For an isolated integration test, create a file with content like:
 
 ```json
