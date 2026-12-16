@@ -1,18 +1,17 @@
 """ConPTY pane lifecycle. Output stays in memory and is bounded per pane."""
 
 import asyncio
-import contextlib
 import os
 import re
 import secrets
 import sys
 import threading
 import time
-from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV
+from backend.pane_session import PaneSession
 from backend.quota_pause import PAUSED, PaneQuotaSession
 from backend.screen_model import ScreenModel
 
@@ -113,8 +112,6 @@ def enqueue_client(clients, queue, item):
 
 
 class Pane:
-    LIMIT = 2 * 1024 * 1024
-
     def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None, team_root=None):
         self.definition, self.loop = definition, loop
         self.team_root = team_root
@@ -124,9 +121,8 @@ class Pane:
         self.spawn = spawn
         self.instance_id = instance_id
         self.parser_diagnostics = parser_diagnostics
-        self.session_generation = None
+        self.session = PaneSession()
         self._quota_session = None
-        self.process = None
         self.started_at = None
         self.last_input = None
         self.status = "stopped"
@@ -134,18 +130,53 @@ class Pane:
         self.start_error = None
         self.clients = set()
         self.owner = None
-        self.buffer = deque()
-        self.buffer_size = 0
         self.lock = threading.Lock()
+        self._session_lock = threading.Lock()
         self.input_gate = asyncio.Lock()
         self.action_gate = asyncio.Lock()
-        self.job = None
-        self.reader = None
-        self.monitor = None
         self.bridge = None
         self.bridge_env = {}
-        self.screen = None
         self.running_elevated = False
+
+    @property
+    def process(self):
+        return self.session.process
+
+    @process.setter
+    def process(self, value):
+        self.session.process = value
+
+    @property
+    def job(self):
+        return self.session.job
+
+    @job.setter
+    def job(self, value):
+        self.session.job = value
+
+    @property
+    def session_generation(self):
+        return self.session.generation
+
+    @session_generation.setter
+    def session_generation(self, value):
+        self.session.generation = value
+
+    @property
+    def reader(self):
+        return self.session.reader
+
+    @property
+    def screen(self):
+        return self.session.screen
+
+    @screen.setter
+    def screen(self, value):
+        self.session.screen = value
+
+    @property
+    def buffer(self):
+        return self.session.buffer
 
     def snapshot(self):
         result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
@@ -296,91 +327,39 @@ class Pane:
         self._attach_session(process, job, gate, generation, elevated=True)
 
     def _attach_session(self, process, job, gate, generation, *, elevated):
-        old_quota_session = self._quota_session
-        self._quota_session = None
-        if old_quota_session is not None:
-            self.loop.call_soon_threadsafe(old_quota_session.close)
         screen = ScreenModel() if self.definition.get("ptyBridge") is True else None
-        with self.lock:
-            self.process, self.job, self.session_generation = process, job, generation
+        with self.lock, self._session_lock:
+            old_quota_session, self._quota_session = self._quota_session, None
+            if old_quota_session is not None:
+                self.loop.call_soon_threadsafe(old_quota_session.close)
+            self.session = PaneSession(process, job, gate, generation, screen)
             self.running_elevated = elevated
-            self.screen = screen
             self.started_at = time.monotonic()
             self.last_input = None
             self.status = "running"
         self.exit_code = None
-        self.buffer.clear()
-        self.buffer_size = 0
         session = (
             self.parser_diagnostics.start_session(self.definition["id"], generation)
             if self.screen is not None and self.parser_diagnostics is not None else None
         )
-        self.reader = threading.Thread(
-            target=self._reader, args=(process, job, gate, screen, session), daemon=True,
-        )
-        self.reader.start()
-        self.monitor = threading.Thread(target=self._monitor, args=(process, job), daemon=True)
-        self.monitor.start()
-
-    def _monitor(self, process, job):
-        try:
-            process.wait()
-        finally:
-            # A pane may leave descendants alive after its main command exits.
-            job.close()
-
-    def _reader(self, process, job, gate, screen, session=None):
-        try:
-            while True:
-                text = process.read(4096)
-                if not text:
-                    continue
-                data = text.encode("utf-8", errors="replace")
-                # pyte parses on the pane reader thread, not the asyncio loop.
-                if screen is not None:
-                    if session is None:
-                        screen.feed(data)
-                    else:
-                        session.feed(screen, data)
-                self.loop.call_soon_threadsafe(self._publish, data, process)
-        except (EOFError, OSError, RuntimeError):
-            pass
-        finally:
-            if session is not None:
-                self.parser_diagnostics.finish_session(session)
-            job.close()
-            gate.close()
-            try:
-                process.close(force=True)
-            except (OSError, EOFError, RuntimeError):
-                pass
-            finally:
-                # pywinpty 3.1 marks itself closed in isalive() without closing
-                # its reader sockets, so close those even after process exit.
-                for name in ("fileobj", "_server"):
-                    stream = getattr(process, name, None)
-                    if stream:
-                        stream.close()
-            try:  # noqa: SIM105 -- event loop shutdown is an expected lifecycle race
-                self.loop.call_soon_threadsafe(self._exited, process)
-            except RuntimeError:
-                pass  # event loop is already closed during shutdown
+        self.session.start(self.loop, self._publish, self._exited, self.parser_diagnostics, session)
 
     def _publish(self, data, process=None):
-        if process is not None and process is not self.process:
-            return
-        if len(data) > self.LIMIT:
-            data = data[-self.LIMIT :]
-        self.buffer.append(data)
-        self.buffer_size += len(data)
-        while self.buffer_size > self.LIMIT:
-            self.buffer_size -= len(self.buffer.popleft())
-        for queue in tuple(self.clients):
-            enqueue_client(self.clients, queue, ("bytes", data))
+        # Session attachment runs on a worker. Publish only to the session we checked.
+        with self._session_lock:
+            session = self.session
+            if process is not None and process is not session.process:
+                return
+            data = session.buffer.append(data)
+            for queue in tuple(self.clients):
+                enqueue_client(self.clients, queue, ("bytes", data))
 
     def _exited(self, process):
-        if self.process is not process:
-            return
+        with self._session_lock:
+            if self.process is process:
+                self._record_exit(process)
+
+    def _record_exit(self, process):
         if self.bridge:
             self.bridge.startup_finished.set()
         if self._quota_session is not None:
@@ -393,22 +372,9 @@ class Pane:
             enqueue_client(self.clients, queue, ("exit", code))
 
     def stop(self, grace=5):
-        process = self.process
-        job = self.job
-        if process and self.status == "running":
-            with contextlib.suppress(OSError, EOFError):
-                process.sendintr()
-
-            def terminate_later():
-                try:
-                    if job:
-                        job.close()
-                except (OSError, EOFError):
-                    pass
-
-            timer = threading.Timer(grace, terminate_later)
-            timer.daemon = True
-            timer.start()
+        session = self.session
+        if session.process and self.status == "running":
+            session.interrupt(grace)
         self.status = "stopped"
 
     async def shutdown(self, grace=5, *, still_current: Callable[[], bool] | None = None):

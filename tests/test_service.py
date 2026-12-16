@@ -243,7 +243,7 @@ class ServiceSecurityTests(unittest.TestCase):
                     setattr(pane, changed, Mock())
                     return False
 
-                with (patch.object(pane, changed, getattr(pane, changed)),
+                with (patch.object(pane.session, changed.removeprefix("session_"), getattr(pane, changed)),
                       patch("backend.panes.wait_for_process_exit", side_effect=replace_session)):
                     response = self.client.post("/api/control/panes/exact/stop", headers=headers, json=expected)
                 self.assertEqual(response.status_code, 409)
@@ -260,7 +260,7 @@ class ServiceSecurityTests(unittest.TestCase):
             for error, status in ((service.PaneError("pane is still running or stopping"), 409),
                                   (ValueError("coding error"), 500), (RuntimeError("coding error"), 500)):
                 with self.subTest(error=error):
-                    with (patch.object(pane, "process", None),
+                    with (patch.object(pane.session, "process", None),
                           patch.object(startup, "start_pane", side_effect=error)):
                         response = client.post("/api/panes/exact/start", headers=self.auth)
                     self.assertEqual(response.status_code, status)

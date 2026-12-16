@@ -2,10 +2,20 @@ import threading
 import unittest
 from unittest.mock import Mock
 
+from backend.pane_session import PaneSession, TerminalBuffer
 from backend.panes import Pane
 
 
 class ReaderThreadTests(unittest.TestCase):
+    def test_replay_is_bounded_and_isolated_per_launch(self):
+        history = TerminalBuffer(limit=4)
+        history.append(b"ab")
+        history.append(b"cde")
+        self.assertEqual(list(history), [b"cde"])
+        self.assertEqual(history.append(b"abcdef"), b"cdef")
+        self.assertEqual(list(history), [b"cdef"])
+        self.assertIsNot(PaneSession().buffer, PaneSession().buffer)
+
     def test_screen_feed_runs_before_publish_on_reader_thread(self):
         events = []
         main_thread = threading.get_ident()
@@ -18,7 +28,8 @@ class ReaderThreadTests(unittest.TestCase):
         screen = Mock()
         screen.feed.side_effect = lambda data: events.append(("feed", threading.get_ident(), data))
         pane = Pane({"id": "test"}, loop)
-        reader = threading.Thread(target=pane._reader, args=(process, Mock(), Mock(), screen))
+        pane.session = PaneSession(process, Mock(), Mock(), screen=screen)
+        reader = threading.Thread(target=pane.session.read, args=(loop, pane._publish, pane._exited))
         reader.start()
         reader.join(timeout=3)
         self.assertFalse(reader.is_alive())

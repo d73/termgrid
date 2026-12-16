@@ -1,0 +1,103 @@
+"""Resources scoped to one terminal launch, including its bounded replay history."""
+
+import threading
+from collections import deque
+from contextlib import suppress
+from dataclasses import dataclass, field
+
+
+class TerminalBuffer:
+    def __init__(self, limit=2 * 1024 * 1024):
+        self.limit = limit
+        self._chunks = deque()
+        self._size = 0
+
+    def __iter__(self):
+        return iter(self._chunks)
+
+    def __len__(self):
+        return len(self._chunks)
+
+    def append(self, data):
+        data = data[-self.limit:]
+        self._chunks.append(data)
+        self._size += len(data)
+        while self._size > self.limit:
+            self._size -= len(self._chunks.popleft())
+        return data
+
+
+@dataclass
+class PaneSession:
+    process: object = None
+    job: object = None
+    gate: object = None
+    generation: str | None = None
+    screen: object = None
+    buffer: TerminalBuffer = field(default_factory=TerminalBuffer, init=False)
+    reader: threading.Thread | None = field(default=None, init=False)
+    monitor: threading.Thread | None = field(default=None, init=False)
+
+    def start(self, loop, publish, exited, diagnostics, parser):
+        self.reader = threading.Thread(target=self.read, args=(loop, publish, exited, diagnostics, parser), daemon=True)
+        self.monitor = threading.Thread(target=self._monitor, daemon=True)
+        self.reader.start()
+        self.monitor.start()
+
+    def interrupt(self, grace):
+        with suppress(OSError, EOFError):
+            self.process.sendintr()
+        timer = threading.Timer(grace, self._terminate)
+        timer.daemon = True
+        timer.start()
+
+    def _terminate(self):
+        if self.job:
+            with suppress(OSError, EOFError):
+                self.job.close()
+
+    def _monitor(self):
+        process, job = self.process, self.job
+        try:
+            process.wait()
+        finally:
+            # A pane may leave descendants alive after its main command exits.
+            job.close()
+
+    def read(self, loop, publish, exited, diagnostics=None, session=None):
+        process, job, gate, screen = self.process, self.job, self.gate, self.screen
+        try:
+            while True:
+                text = process.read(4096)
+                if not text:
+                    continue
+                data = text.encode("utf-8", errors="replace")
+                # pyte parses on the pane reader thread, not the asyncio loop.
+                if screen is not None:
+                    if session is None:
+                        screen.feed(data)
+                    else:
+                        session.feed(screen, data)
+                loop.call_soon_threadsafe(publish, data, process)
+        except (EOFError, OSError, RuntimeError):
+            pass
+        finally:
+            if session is not None:
+                diagnostics.finish_session(session)
+            job.close()
+            gate.close()
+            try:
+                process.close(force=True)
+            except (OSError, EOFError, RuntimeError):
+                pass
+            finally:
+                # pywinpty 3.1 marks itself closed in isalive() without closing
+                # its reader sockets, so close those even after process exit.
+                for name in ("fileobj", "_server"):
+                    stream = getattr(process, name, None)
+                    if stream:
+                        stream.close()
+            try:  # noqa: SIM105 -- event loop shutdown is an expected lifecycle race
+                loop.call_soon_threadsafe(exited, process)
+            except RuntimeError:
+                pass  # event loop is already closed during shutdown

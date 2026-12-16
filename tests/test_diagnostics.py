@@ -184,7 +184,10 @@ class ParserDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
 
                 chunk = chunks()
                 process.read.side_effect = lambda _: next(chunk)
-                reader = asyncio.create_task(asyncio.to_thread(pane._reader, process, Mock(), Mock(), screen, session))
+                pane.session.job, pane.session.gate, pane.session.screen = Mock(), Mock(), screen
+                reader = asyncio.create_task(asyncio.to_thread(
+                    pane.session.read, loop, pane._publish, pane._exited, diagnostics, session,
+                ))
                 try:
                     await asyncio.wait_for(first_write.wait(), 2)
                 finally:
