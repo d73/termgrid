@@ -1,48 +1,10 @@
-import threading
 import unittest
-from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from backend.bridge import _injection_failure
-from backend.panes import (
-    CodexComposer,
-    Pane,
-    composer_contains_prompt,
-    injection_delay,
-    launches_codex,
-)
-from backend.screen_model import ScreenModel
+from backend.panes import CODEX_MIN_UPTIME, Pane, injection_delay, launches_codex
 
 
 class InjectionTests(unittest.TestCase):
-    def test_shaded_codex_composer_after_startup_redraw(self):
-        screen = ScreenModel(88, 55)
-        composer = CodexComposer(screen)
-        screen.feed(("\x1b[52;1H" + "─" * 88 + "\x1b[54;1H" + "─" * 88).encode())
-
-        def redraw(text, column=3):
-            screen.feed((
-                "\x1b[51;1H\x1b[39;48;5;236m" + " " * 88
-                + "\x1b[52;1H" + ("› " + text).ljust(88)
-                + "\x1b[53;1H" + " " * 88
-                + "\x1b[54;1H\x1b[0m\x1b[K  GPT-6.2-Astra medium"
-                + f"\x1b[52;{column}H"
-            ).encode())
-
-        redraw("Ask Codex to do anything")
-        self.assertEqual(composer.frame(), (("Ask Codex to do anything",), True))
-        redraw("draft")
-        self.assertEqual(composer.frame(), (("draft",), False))
-        redraw("[Pasted Content 2,951 chars]", 31)
-        rows, empty = composer.frame()
-        self.assertFalse(empty)
-        self.assertTrue(composer_contains_prompt(rows, "x" * 2951))
-        redraw("")
-        screen.feed(b"\x1b[55;1HEsc back\x1b[52;3H")
-        self.assertIsNone(composer.frame())
-        screen.feed(b"\x1b[55;1H\x1b[K\x1b[53;80H \x1b[52;3H")
-        self.assertIsNone(composer.frame())
-
     def test_delay_scales_and_caps_with_valid_base_extremes(self):
         for base, length, expected in (
             (2, 0, 2),
@@ -88,212 +50,157 @@ class InjectionTests(unittest.TestCase):
                 pane.inject("hello")
         self.assertEqual(pane.process.write.call_count, 1)
 
-
-    def make_codex_pane(self, command=None):
-        pane = Pane({"command": command or ["codex"], "ptyBridge": True}, None)
+    def make_codex_pane(self, command=None, **definition):
+        pane = Pane({"id": "x", "command": command or ["codex"]} | definition, None)
         pane.status = "running"
         pane.process = Mock()
-        pane.process.write.side_effect = len
-        display = SimpleNamespace(display=[], cursor=SimpleNamespace(x=2, y=1))
-        screen = SimpleNamespace(lock=threading.Lock(), valid=True, cols=48, screen=SimpleNamespace(current=display))
-        composer = pane._codex_composer = CodexComposer(screen)
+        pane.started_at = 1000.0
+        return pane
 
-        def show(*rows, cursor_x=2):
-            display.display = ["─" * screen.cols, *(row.ljust(screen.cols) for row in rows), "─" * screen.cols]
-            display.cursor.x = cursor_x
+    def run_inject(self, pane, text, now, *, on_sleep=None):
+        """Inject with a fake clock. Returns the list of sleeps."""
+        clock = [now]
+        sleeps = []
 
-        show("›")
-        return pane, composer, show
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+            if on_sleep:
+                on_sleep(seconds)
+
+        with (
+            patch("backend.panes.time.monotonic", side_effect=lambda: clock[0]),
+            patch("backend.panes.time.sleep", side_effect=sleep),
+        ):
+            pane.inject(text)
+        return sleeps
 
     def test_recognizes_codex_entry_points(self):
         self.assertTrue(launches_codex(["C:/OpenAI/codex.exe"]))
         self.assertTrue(launches_codex(["C:/venv/python.exe", "C:/dChatroom/wrapper.py", "codex"]))
         self.assertFalse(launches_codex(["C:/venv/python.exe", "C:/dChatroom/wrapper.py", "claude"]))
+        self.assertFalse(launches_codex(None))
 
-    def test_codex_cold_and_warm_wait_for_exact_paste_and_send_one_enter(self):
-        pane, composer, show = self.make_codex_pane()
-        prompt = "x" * 2951
-        clock = 0
+    def test_codex_waits_out_the_first_five_seconds_then_pastes_pauses_and_sends_enter(self):
+        pane = self.make_codex_pane()
+        sleeps = self.run_inject(pane, "hello", 1002.0)
+        self.assertEqual(sleeps, [CODEX_MIN_UPTIME - 2, 1.005])
+        self.assertEqual(pane.process.write.call_args_list, [call("\x1b[200~hello\x1b[201~"), call("\r")])
 
-        def tick(seconds):
-            nonlocal clock
-            clock += seconds
-            if not composer.cursor_requested:
-                pane.write("\x1b[1;1R")
-                self.assertFalse(composer.cursor_answered)
-                composer.observe_output("\x1b[")
-                composer.observe_output("6n")
-                pane.write("\x1b[1;1R")
-            elif pane.process.write.call_args == call("\x1b[200~" + prompt + "\x1b[201~"):
-                show("› [Pasted Content 2,951 chars]")
+    def test_old_codex_pane_pastes_at_once_and_pause_scales_and_caps(self):
+        for length, pause in ((0, 1), (2000, 3), (50000, 9)):
+            with self.subTest(length=length):
+                pane = self.make_codex_pane()
+                self.assertEqual(self.run_inject(pane, "x" * length, 2000.0), [pause])
 
-        with (
-            patch("backend.panes.time.monotonic", side_effect=lambda: clock),
-            patch("backend.panes.time.sleep", side_effect=tick),
-        ):
-            pane.inject(prompt)
-            show("› Ask Codex to do anything")
-            pane.inject(prompt)
-        self.assertEqual(
-            pane.process.write.call_args_list,
-            [call("\x1b[1;1R")] * 2 + [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")] * 2,
-        )
+    def test_inject_delay_override_applies_to_codex_too(self):
+        pane = self.make_codex_pane(injectDelay=3)
+        self.assertEqual(self.run_inject(pane, "hi", 2000.0), [3.002])
 
-    def test_architect_and_worker_terminal_fixtures_with_idle_and_busy_composers(self):
-        for role in ("architect", "worker"):
-            command = ["python.exe", "wrapper.py", "codex", "--name", role]
-            self.assertTrue(launches_codex(command))
-            for busy in (False, True):
-                for size in (12, 3000):
-                    with self.subTest(role=role, busy=busy, size=size):
-                        pane, composer, show = self.make_codex_pane(command)
-                        composer.cursor_answered = True
-                        prompt = "x" * size
-                        if busy:
-                            show("Working")
-                        clock = [0.0]
+    def test_typing_holds_the_paste_until_the_user_stops(self):
+        pane = self.make_codex_pane()
+        pane.last_input = 1999.5
+        sleeps = self.run_inject(pane, "hello", 2000.0)
+        self.assertEqual(sleeps, [0.5, 1.005])
 
-                        def tick(seconds):
-                            clock[0] += seconds
-                            if not busy:
-                                if size == 3000:
-                                    show("› [Pasted Content 3,000 chars]")
-                                else:
-                                    show("› " + prompt, cursor_x=2 + size)
+    def test_terminal_replies_are_not_typing_but_keystrokes_are(self):
+        pane = self.make_codex_pane()
+        pane.write("\x1b[1;1R")
+        self.assertIsNone(pane.last_input)
+        pane.write("a")
+        self.assertIsNotNone(pane.last_input)
 
-                        with (
-                            patch("backend.panes.time.monotonic", side_effect=lambda: clock[0]),
-                            patch("backend.panes.time.sleep", side_effect=tick),
-                        ):
-                            if busy:
-                                with self.assertRaises(RuntimeError) as failure:
-                                    pane.inject(prompt)
-                                self.assertEqual(_injection_failure(failure.exception)["reason"],
-                                                 "composer_readiness_timeout")
-                                pane.process.write.assert_not_called()
-                            else:
-                                pane.inject(prompt)
-                                self.assertEqual(pane.process.write.call_args_list,
-                                                 [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")])
+    def test_constant_typing_gives_up_without_pasting(self):
+        pane = self.make_codex_pane()
 
-    def test_cursor_confirms_trailing_spaces_and_literal_hint_before_enter(self):
-        for prompt in ("hello ", "hello\n", "Ask Codex to do anything"):
-            with self.subTest(prompt=prompt):
-                pane, composer, show = self.make_codex_pane()
-                composer.cursor_answered = True
-                show("› Ask Codex to do anything")
-                flattened = prompt.replace("\n", " ")
-                clock = [0]
+        clock = [2000.0]
+        pane.last_input = clock[0]
 
-                def tick(seconds, show=show, text=flattened, pane=pane, clock=clock):
-                    clock[0] += seconds
-                    if clock[0] < .35:
-                        self.assertEqual(pane.process.write.call_count, 1)
-                        return
-                    show("› " + text, cursor_x=2 + len(text))
-
-                with (
-                    patch("backend.panes.time.monotonic", side_effect=lambda clock=clock: clock[0]),
-                    patch("backend.panes.time.sleep", side_effect=tick),
-                ):
-                    pane.inject(prompt)
-                self.assertEqual(
-                    pane.process.write.call_args_list,
-                    [call("\x1b[200~" + flattened + "\x1b[201~"), call("\r")],
-                )
-
-    def test_unchanged_hint_and_missing_trailing_space_never_submit(self):
-        for prompt, frame, cursor_x in (
-            ("Ask Codex to do anything", "› Ask Codex to do anything", 2),
-            ("hello ", "› hello", 7),
-        ):
-            with self.subTest(prompt=prompt):
-                pane, composer, show = self.make_codex_pane()
-                composer.cursor_answered = True
-                show("› Ask Codex to do anything")
-                clock = [0]
-
-                def tick(seconds, show=show, frame=frame, cursor_x=cursor_x, clock=clock):
-                    clock[0] += seconds
-                    show(frame, cursor_x=cursor_x)
-
-                with (
-                    patch("backend.panes.time.monotonic", side_effect=lambda clock=clock: clock[0]),
-                    patch("backend.panes.time.sleep", side_effect=tick),
-                    patch("backend.panes.CODEX_PASTE_TIMEOUT", .5),
-                    self.assertRaisesRegex(RuntimeError, "paste readiness timed out"),
-                ):
-                    pane.inject(prompt)
-                pane.process.write.assert_called_once_with("\x1b[200~" + prompt + "\x1b[201~")
-
-    def test_render_accounting_handles_wrapping_and_checks_the_literal_text(self):
-        self.assertTrue(composer_contains_prompt(("test", "phrase"), "test phrase"))
-        self.assertTrue(composer_contains_prompt(("a[Pasted Content 5", "chars] z"), "a12345 z"))
-        self.assertFalse(composer_contains_prompt(("a[Pasted Content 5 chars] y",), "a12345 z"))
-        self.assertFalse(composer_contains_prompt(("[Pasted Content 2,950 chars]",), "x" * 2951))
-
-    def test_missing_composer_or_incomplete_paste_never_sends_enter(self):
-        for gate_open in (False, True):
-            with self.subTest(gate_open=gate_open):
-                pane, composer, _ = self.make_codex_pane()
-                composer.cursor_answered = gate_open
-                with (
-                    patch("backend.panes.CODEX_COMPOSER_TIMEOUT", .08),
-                    patch("backend.panes.CODEX_PASTE_TIMEOUT", .08),
-                    patch("backend.panes.time.sleep", side_effect=lambda _: None),
-                    self.assertRaisesRegex(RuntimeError, "readiness timed out"),
-                ):
-                    pane.inject("hello")
-                expected = [call("\x1b[200~hello\x1b[201~")] if gate_open else []
-                self.assertEqual(pane.process.write.call_args_list, expected)
-
-    def test_terminal_reply_can_progress_after_paste_but_typing_cancels_submission(self):
-        pane, composer, _ = self.make_codex_pane()
-        composer.cursor_answered = True
-
-        def type_during_wait(_):
-            pane.write("\x1b[1;1R")
-            self.assertEqual(composer.input_revision, 0)
-            pane.write("manual")
+        def sleep(seconds):
+            clock[0] += seconds
+            pane.last_input = clock[0]
 
         with (
-            patch("backend.panes.time.sleep", side_effect=type_during_wait),
+            patch("backend.panes.time.monotonic", side_effect=lambda: clock[0]),
+            patch("backend.panes.time.sleep", side_effect=sleep),
             self.assertRaisesRegex(RuntimeError, "interactive input cancelled"),
         ):
             pane.inject("hello")
-        self.assertEqual(
-            pane.process.write.call_args_list,
-            [call("\x1b[200~hello\x1b[201~"), call("\x1b[1;1R"), call("manual")],
-        )
+        pane.process.write.assert_not_called()
 
-    def test_codex_override_and_other_providers_keep_original_delay(self):
-        for definition, delay in (
-            ({"command": ["codex"], "injectDelay": 1.25}, 4.201),
-            ({"command": ["python.exe", "wrapper.py", "claude", "--name", "codex"]}, 4.951),
-            ({"command": ["my-codex-tool.exe"]}, 4.951),
-        ):
-            with self.subTest(definition=definition):
-                pane = Pane(definition, None)
-                pane.process = Mock()
-                pane.status = "running"
-                with patch("backend.panes.time.sleep") as sleep:
-                    pane.inject("x" * 2951)
-                self.assertEqual(sleep.call_count, 1)
-                self.assertAlmostEqual(sleep.call_args.args[0], delay)
-                self.assertEqual(pane.process.write.call_count, 2)
+    def test_stopped_or_replaced_process_never_receives_enter(self):
+        pane = self.make_codex_pane()
+        old = pane.process
+        new = Mock()
+        with self.assertRaisesRegex(RuntimeError, "pane stopped during injection"):
+            self.run_inject(pane, "old", 2000.0, on_sleep=lambda _: setattr(pane, "process", new))
+        self.assertEqual(old.write.call_args_list, [call("\x1b[200~old\x1b[201~")])
+        new.write.assert_not_called()
 
-    def test_replaced_process_never_receives_enter_for_the_old_paste(self):
-        for gate_open in (False, True):
-            with self.subTest(gate_open=gate_open):
-                pane, composer, _ = self.make_codex_pane()
-                composer.cursor_answered = gate_open
-                old_process = pane.process
-                new_process = Mock()
-                with (
-                    patch("backend.panes.time.sleep", side_effect=lambda _, pane=pane, new=new_process: setattr(pane, "process", new)),
-                    self.assertRaisesRegex(RuntimeError, "pane stopped during injection"),
-                ):
-                    pane.inject("old")
-                expected = [call("\x1b[200~old\x1b[201~")] if gate_open else []
-                self.assertEqual(old_process.write.call_args_list, expected)
-                new_process.write.assert_not_called()
+    def test_other_providers_keep_the_two_second_base(self):
+        for command in (["python.exe", "wrapper.py", "claude", "--name", "codex"], ["my-codex-tool.exe"]):
+            with self.subTest(command=command):
+                pane = self.make_codex_pane(command)
+                pane.started_at = 2000.0  # age is ignored for non-Codex panes
+                self.assertAlmostEqual(self.run_inject(pane, "x" * 2951, 2000.0)[0], 4.951)
+
+    def test_restart_while_waiting_never_pastes_into_the_new_session(self):
+        pane = self.make_codex_pane()
+        old, new = pane.process, Mock()
+        pane.last_input = 2000.0  # forces a wait before the paste
+
+        def restart(_):
+            pane.process = new
+            pane.started_at = 3000.0
+
+        with self.assertRaisesRegex(RuntimeError, "pane stopped during injection"):
+            self.run_inject(pane, "hello", 2000.0, on_sleep=restart)
+        old.write.assert_not_called()
+        new.write.assert_not_called()
+
+    def test_zero_or_short_writes_fail_and_never_send_enter(self):
+        for paste_count, enter_count in ((0, None), (3, None), (None, 0)):
+            with self.subTest(paste_count=paste_count, enter_count=enter_count):
+                pane = self.make_codex_pane()
+                pane.process.write.side_effect = [
+                    len("\x1b[200~hello\x1b[201~") if paste_count is None else paste_count, enter_count,
+                ]
+                with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
+                    self.run_inject(pane, "hello", 2000.0)
+                self.assertEqual(pane.process.write.call_count, 1 if enter_count is None else 2)
+
+    def test_non_ascii_prompts_need_the_full_utf8_byte_count(self):
+        for prompt in ("café résumé", "日本語のメッセージ", "party 🎉🎉 ok", "mixed é日🎉 text"):
+            paste = "\x1b[200~" + prompt + "\x1b[201~"
+            with self.subTest(prompt=prompt):
+                pane = self.make_codex_pane()
+                pane.process.write.side_effect = lambda d: len(d.encode("utf-8"))
+                self.run_inject(pane, prompt, 2000.0)
+                self.assertEqual(pane.process.write.call_args_list, [call(paste), call("\r")])
+                # A count in characters is wrong for pywinpty when text is not ASCII.
+                pane = self.make_codex_pane()
+                pane.process.write.side_effect = lambda d: len(d)
+                with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
+                    self.run_inject(pane, prompt, 2000.0)
+
+    def test_cafe_write_one_byte_short_never_sends_enter(self):
+        paste = "\x1b[200~café\x1b[201~"
+        full = len(paste.encode("utf-8"))
+        self.assertEqual(full, len(paste) + 1)
+        for count in (full - 1, len(paste), 0, full + 1):
+            with self.subTest(count=count):
+                pane = self.make_codex_pane()
+                pane.process.write.side_effect = [count, 1]
+                with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
+                    self.run_inject(pane, "café", 2000.0)
+                self.assertEqual(pane.process.write.call_count, 1)
+
+    def test_enter_short_write_fails_and_unreported_counts_are_not_checked(self):
+        pane = self.make_codex_pane()
+        pane.process.write.side_effect = [len("\x1b[200~é\x1b[201~".encode()), 0]
+        with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
+            self.run_inject(pane, "é", 2000.0)
+        pane = self.make_codex_pane()
+        pane.process.write.side_effect = [None, None]
+        self.run_inject(pane, "é", 2000.0)
+        self.assertEqual(pane.process.write.call_count, 2)
