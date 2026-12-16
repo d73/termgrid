@@ -50,10 +50,28 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
         for name in ('panes.json', 'settings.json'):
             self.assertEqual((self.directory / name).read_text(encoding='utf-8'), '{invalid')
 
+    async def test_whitespace_is_rejected_only_for_new_or_changed_pane_names(self):
+        write_layout(self.directory, [{"workspace": "Team A", "panes": [
+            {"name": "Old name", "id": "old", "template": "terminal"},
+        ]}])
+        async with service.lifespan(self.app):
+            boot = await service.bootstrap(self.state)
+            for name in ("codex 2", " codex", "codex ", "codex\u00a02"):
+                changes = {"name": name, "revision": boot["revision"]}
+                with self.assertRaises(HTTPException) as error:
+                    await service.create_pane(self.state, changes | {
+                        "workspaceId": boot["settings"]["activeWorkspaceId"], "template": "terminal"})
+                self.assertEqual(400, error.exception.status_code)
+                with self.assertRaises(HTTPException):
+                    await service.update_pane(self.state, "old", changes)
+            result = await service.update_pane(self.state, "old", {
+                "name": "Old name", "revision": boot["revision"], "autoStart": True})
+            self.assertEqual("Old name", result["pane"]["title"])
+
     async def test_creation_adds_a_session_pane_and_workspace_and_rejects_stale_revision(self):
         async with service.lifespan(self.app):
             boot = await service.bootstrap(self.state)
-            payload = {'workspaceId': 'new-space', 'workspaceName': 'New workspace', 'name': 'Big Bird 1',
+            payload = {'workspaceId': 'new-space', 'workspaceName': 'New workspace', 'name': 'BigBird1',
                        'template': 'terminal', 'revision': boot['revision']}
             first, second = await asyncio.gather(service.create_pane(self.state, payload), service.create_pane(self.state, payload),
                                                  return_exceptions=True)
@@ -61,8 +79,8 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(second.status_code, 409)
             self.assertEqual(second.detail['code'], 'layout_conflict')
             pane = first['pane']
-            self.assertEqual(pane['title'], 'Big Bird 1')
-            self.assertEqual(self.state.panes[pane['id']].definition['command'][1:], ['Big Bird 1'])
+            self.assertEqual(pane['title'], 'BigBird1')
+            self.assertEqual(self.state.panes[pane['id']].definition['command'][1:], ['BigBird1'])
             self.assertEqual(first['settings']['activeWorkspaceId'], 'new-space')
             self.assertEqual(first['settings']['workspaces'][-1]['layout'],
                              {pane['id']: {'x': 0, 'y': 0, 'w': 12, 'h': 12}})
@@ -87,7 +105,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             existing = {pane["title"]: pane for pane in boot["panes"]}
             self.assertEqual("builder", existing["Alpha"]["job_title"])
             self.assertNotIn("job_title", existing["Repair"])
-            payload = {"workspaceId": boot["settings"]["activeWorkspaceId"], "name": "New pane",
+            payload = {"workspaceId": boot["settings"]["activeWorkspaceId"], "name": "Newpane",
                        "template": "worker", "revision": boot["revision"]}
             for invalid in ({}, {"job_title": "Architect"}, {"job_title": "qa"}):
                 with self.assertRaises(HTTPException) as rejected:
@@ -114,11 +132,11 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             process.isalive.return_value = True
             pane.process, pane.status = process, 'running'
             try:
-                updated = await service.update_pane(self.state, 'Alpha', {'name': 'Big Bird 1', 'revision': boot['revision']})
+                updated = await service.update_pane(self.state, 'Alpha', {'name': 'BigBird1', 'revision': boot['revision']})
                 self.assertEqual(updated['pane']['id'], 'Alpha')
                 self.assertIs(self.state.panes['Alpha'], pane)
                 self.assertIs(pane.process, process)
-                self.assertEqual(pane.definition['command'][1:], ['Big Bird 1'])
+                self.assertEqual(pane.definition['command'][1:], ['BigBird1'])
                 self.assertIn('Alpha', updated['settings']['workspaces'][0]['layout'])
             finally:
                 pane.process = None
@@ -135,12 +153,12 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
         async with service.lifespan(self.app):
             boot = await service.bootstrap(self.state)
             primary = boot['panes'][0]['id']
-            result = await service.update_pane(self.state, primary, {'name': 'Renamed worker', 'revision': boot['revision']})
+            result = await service.update_pane(self.state, primary, {'name': 'Renamedworker', 'revision': boot['revision']})
             self.assertEqual(result['pane']['id'], primary)
             self.assertEqual(self.state.panes['Follower'].definition['readyAfter'], [primary])
             draft = service.layout_runtime(self.state).config
             self.assertEqual(draft.raw['workspaces'][0]['panes'][1]['readyAfter'], [primary])
-            self.assertEqual(draft.panes[0]['title'], 'Renamed worker')
+            self.assertEqual(draft.panes[0]['title'], 'Renamedworker')
 
     async def test_rename_keeps_group_titles_expressions_and_stable_ids(self):
         write_layout(self.directory, [{'workspace': 'Workers', 'panes': [
@@ -151,14 +169,14 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict('os.environ', {'TG_JOB_TITLE_PEER': 'Peer'}))
         async with service.lifespan(self.app):
             boot = await service.bootstrap(self.state)
-            await service.update_pane(self.state, 'Karpov', {'name': 'Renamed backup', 'revision': boot['revision']})
+            await service.update_pane(self.state, 'Karpov', {'name': 'Renamedbackup', 'revision': boot['revision']})
             draft = service.layout_runtime(self.state).config
             first, peer, reviewer = draft.raw['workspaces'][0]['panes']
-            self.assertEqual(('Karpov', 'Renamed backup', 'Backup'), (first['id'], first['name'], first['job_title']))
+            self.assertEqual(('Karpov', 'Renamedbackup', 'Backup'), (first['id'], first['name'], first['job_title']))
             self.assertEqual(('${TG_JOB_TITLE_PEER}', 'Backup'), (peer['name'], peer['job_title']))
             self.assertEqual(('ReviewerPane', 'Reviewer'), (reviewer['id'], reviewer['job_title']))
             self.assertEqual(['${name}', '${job_title}'], first['args'])
-            self.assertEqual(['Renamed backup', 'Backup'], draft.panes[0]['command'][1:])
+            self.assertEqual(['Renamedbackup', 'Backup'], draft.panes[0]['command'][1:])
 
     async def test_reordered_tabs_preserve_the_current_tab_when_selection_was_implicit(self):
         self.assertNotIn('activeWorkspace', self.persisted().raw)
@@ -180,7 +198,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
                                                   'revision': boot['revision']})
             self.assertEqual(enabled['revision'], boot['revision'])
             draft = await service.create_pane(self.state, {'workspaceId': enabled['settings']['activeWorkspaceId'],
-                                               'template': 'terminal', 'name': 'Session draft',
+                                               'template': 'terminal', 'name': 'Sessiondraft',
                                                'revision': enabled['revision']})
             result = await service.put_settings(self.state, {'settings': draft['settings'] | {
                 'theme': 'dark', 'saveLayoutOnEdit': False,
@@ -204,8 +222,8 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.layout.write_bytes(layout_bytes)
             catalog.write_bytes(catalog_bytes)
             timestamps = [path.stat().st_mtime_ns for path in (self.layout, catalog)]
-            edited = await service.update_pane(self.state, 'Alpha', {'name': 'Session title', 'revision': boot['revision']})
-            self.assertEqual(edited['pane']['title'], 'Session title')
+            edited = await service.update_pane(self.state, 'Alpha', {'name': 'Sessiontitle', 'revision': boot['revision']})
+            self.assertEqual(edited['pane']['title'], 'Sessiontitle')
             self.assertEqual(edited['settings']['workspaces'][0]['name'], 'Workers')
             updated = await service.put_settings(self.state, {'settings': edited['settings'] | {'theme': 'dark'},
                                                    'revision': edited['revision']})

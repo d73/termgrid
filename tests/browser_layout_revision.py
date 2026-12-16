@@ -98,7 +98,7 @@ def check_layout_writes(browser, url):
     assert settings["workspaces"][0]["name"] == "Saved again"
 
     rename(stale, "Rejected stale edit")
-    expect(stale.get_by_role("status")).to_contain_text("The layout changed. Reload this page to get the current layout.")
+    expect(stale.get_by_role("alert")).to_contain_text("The layout changed. Reload this page to get the current layout.")
     expect(stale.get_by_role("button", name="Original")).to_be_visible()
     rename(stale, "Still stale")
     expect(stale.get_by_role("button", name="Original")).to_be_visible()
@@ -107,7 +107,7 @@ def check_layout_writes(browser, url):
     stale.reload()
     expect(stale.get_by_role("button", name="Saved again")).to_be_visible()
     rename(stale, "Rejected by validation")
-    expect(stale.get_by_role("status")).to_contain_text("Invalid layout.")
+    expect(stale.get_by_role("alert")).to_contain_text("Invalid layout.")
     expect(stale.get_by_role("button", name="Saved again")).to_be_visible()
     with stale.expect_response(lambda response: response.url.endswith("/api/settings") and response.ok):
         rename(stale, "Saved after rejection")
@@ -123,18 +123,18 @@ def check_layout_writes(browser, url):
     services.get_by_role("radio", name="Manual fixture").click()
     expect(dialog.locator(".agent-preview")).to_have_text("manual · Manual start")
     expect(stale.get_by_role("button", name="Create", exact=True)).to_be_enabled()
-    stale.get_by_role("textbox", name="Pane name").fill("Big Bird 1")
+    stale.get_by_role("textbox", name="Pane name").fill("BigBird1")
     stale.get_by_role("textbox", name="Pane name").press("Enter")
-    expect(stale.locator('[data-pane="manual"] .tile-title')).to_have_text("Big Bird 1")
+    expect(stale.locator('[data-pane="manual"] .tile-title')).to_have_text("BigBird1")
     expect(stale.locator('[data-pane="manual"] .tile-status')).to_have_attribute("data-status", "stopped")
     assert starts == []
 
     stale.get_by_role("button", name="Add pane", exact=True).click()
     stale.get_by_role("radio", name="Automatic fixture").click()
     expect(stale.locator(".agent-preview")).to_have_text("ready · Auto-start · Passes pane name")
-    stale.get_by_role("textbox", name="Pane name").fill("big bird 1")
+    stale.get_by_role("textbox", name="Pane name").fill("bigbird1")
     expect(stale.get_by_role("button", name="Create & start")).to_be_disabled()
-    stale.get_by_role("textbox", name="Pane name").fill("Automatic Pane 2")
+    stale.get_by_role("textbox", name="Pane name").fill("AutomaticPane2")
     stale.get_by_role("button", name="Create & start").click()
     expect(stale.locator('[data-pane="ready"] .tile-status')).to_have_attribute("data-status", "running")
     assert starts == ["ready"]

@@ -60,6 +60,7 @@ export function createOpenAddPane(dialog, { addCatalogPane, showNotice, addJobTi
       preview.textContent = description.join(' · ');
       confirm.textContent = starts ? 'Create & start' : 'Create';
       const message = !value ? 'Enter a name.' : /[\x00-\x1f]/.test(name.value) ? 'Use a single line for the name.'
+        : /\s/.test(name.value) ? 'Pane names cannot contain spaces.'
         : existing.has(value.toLowerCase()) ? 'That name is unavailable.' : '';
       error.textContent = message;
       confirm.disabled = submitting || Boolean(message) || jobTitle.blocked;

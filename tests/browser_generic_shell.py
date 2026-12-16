@@ -27,19 +27,19 @@ try:
         assert shell.locator('option').all_text_contents() == ['PowerShell', 'cmd']
         assert shell.input_value() == 'powershell'
         assert page.get_by_label('Pane name').input_value() == 'PowerShell'
-        page.get_by_label('Pane name').fill('Build console')
+        page.get_by_label('Pane name').fill('Buildconsole')
         page.get_by_label('Startup command (optional)').fill('Get-Location')
         assert page.get_by_label('Start automatically when TermGrid starts').is_checked()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         page.get_by_role('button', name='Create & start').click()
-        page.get_by_text('Build console', exact=True).wait_for()
+        page.get_by_text('Buildconsole', exact=True).wait_for()
         page.get_by_role('button', name='Configure pane').click()
-        assert page.get_by_label('Pane name').input_value() == 'Build console'
+        assert page.get_by_label('Pane name').input_value() == 'Buildconsole'
         assert shell.input_value() == 'powershell'
-        page.get_by_label('Pane name').fill('Renamed console')
+        page.get_by_label('Pane name').fill('RenamedConsole')
         page.get_by_role('button', name='Apply', exact=True).click()
-        page.get_by_text('Renamed console', exact=True).wait_for()
+        page.get_by_text('RenamedConsole', exact=True).wait_for()
         assert not errors, errors
         browser.close()
         print('PASS: generic shell creation in mock UI')

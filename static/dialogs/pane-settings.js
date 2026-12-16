@@ -14,6 +14,10 @@ export function createPaneSettingsDialog(dialog, { transport, showNotice, writeP
     const name = paneDialogField(paneIdentity, 'Pane name', document.createElement('input'));
     name.required = true;
     name.maxLength = 80;
+    name.addEventListener('input', () => {
+      name.setCustomValidity(name.value !== paneName(pane) && /\s/.test(name.value)
+        ? 'Pane names cannot contain spaces.' : '');
+    });
     name.value = paneName(pane);
     const selectedRecipe = paneChoices(store.state).find(choice => choice.id === pane.template);
     const recipe = paneDialogField(paneIdentity, 'Recipe', document.createElement('input'));
@@ -34,10 +38,10 @@ export function createPaneSettingsDialog(dialog, { transport, showNotice, writeP
     const submit = async event => {
       if (event.submitter?.value !== 'confirm') return;
       event.preventDefault();
-      if (submitting || title.blocked || confirm.disabled) return;
+      if (submitting || title.blocked || confirm.disabled || !name.reportValidity()) return;
       submitting = true;
       try {
-        const changes = { name: name.value.trim() };
+        const changes = { name: name.value };
         if (!title.select.disabled) changes.job_title = title.select.value;
         await savePaneDraft(form, () => writePaneLayout(
           revision => transport.updateLayoutPane(pane.id, changes, revision),

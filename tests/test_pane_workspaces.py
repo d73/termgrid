@@ -10,7 +10,7 @@ from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from backend import launch_entry
 from backend.jsonc import Document
@@ -45,6 +45,26 @@ class PaneWorkspaceTests(unittest.TestCase):
 
     def prepare(self):
         return launch_entry.main(["--config", str(self.layout), "--prepare-workspaces"])
+
+    def test_session_add_and_rename_prepare_only_the_new_workspace_after_validation(self):
+        from backend.layout_runtime import LayoutRuntime, LayoutConflict
+
+        self.assertEqual(0, self.prepare())
+        runtime = LayoutRuntime(self.layout, self.root)
+        raw = runtime.pane_add(runtime.config.workspaces[0]["id"], None,
+                               {"template": "codex-worker", "name": "codex2", "id": "agent"})
+        with self.assertRaises(LayoutConflict):
+            runtime.commit(raw, validate=Mock(side_effect=LayoutConflict("busy")))
+        self.assertFalse((self.temp / "codex2").exists())
+        runtime.commit(raw)
+        self.assertTrue((self.scratch / "codex2").is_dir())
+        note = self.temp / "codex2" / "AGENTS.md"
+        note.write_bytes(b"keep")
+        agent = next(pane for pane in runtime.config.panes if pane["id"] == "agent")
+        runtime.commit(runtime.pane_update(agent, {"name": "codex3"}))
+        self.assertTrue((self.temp / "codex3").is_dir())
+        self.assertTrue((self.scratch / "codex3").is_dir())
+        self.assertEqual(note.read_bytes(), b"keep")
 
     def test_prepares_named_ai_panes_and_preserves_workspace_guidance(self):
         stderr = StringIO()
