@@ -60,7 +60,7 @@ RunLauncherTests(root, headless) {
     errors := []
     expectedFailure := (message, details) => errors.Push([message, details])
     fakeBrowser := () => FileAppend("browser`n", trace)
-    url := "http://192.168.1.181:8338/"
+    url := "http://127.0.0.1:8338/"
     launched := []
     cancelled := []
     newPicker := () => ShowConfigPicker(configDir, url,
