@@ -78,8 +78,19 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual(len(paths), 2)
         self.assertEqual(len(self.store.snapshot()["directory"]["agents"]), 4)
 
+    def test_explicit_custom_text_is_preserved_even_if_it_matches_a_default(self):
+        from backend.team_instructions import worker_text
+        value = self.store.snapshot()["directory"]
+        lee = value["teams"]["Alpha"]["members"]["Lee"]
+        text = worker_text("Reviewer", "Alpha", "Ada")
+        lee.update(instructionSource="custom", instructions=text)
+        self.revision = self.store.save(value, self.revision)["revision"]
+        self.assertEqual(self.review()["reviewSections"], ["Lee"])
+        self.retire()
+        self.assertIn(text, (self.folder / "member-2.md").read_text(encoding="utf-8"))
+
     def test_last_report_retiring_refreshes_generated_lead(self):
-        from backend.team_profiles import LEAD_TEXT
+        from backend.team_instructions import LEAD_TEXT
         value = self.store.snapshot()["directory"]
         value["teams"]["Alpha"]["members"]["Ada"]["instructions"] = LEAD_TEXT
         rev = self.store.save(value, self.revision)["revision"]

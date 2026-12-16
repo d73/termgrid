@@ -12,6 +12,7 @@ from backend.team_config import EFFORTS
 from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources
+from backend.team_instructions import InstructionGenerator
 from backend.team_profiles import create_team, preview, providers
 from backend.team_projects import change_project, list_projects, project_review
 from backend.team_retirement import retire_agent
@@ -55,7 +56,10 @@ async def generate_draft(state: ServiceState, body: dict, request: Request):
 @router.get("")
 def get_teams(state: ServiceState):
     with team_store(state) as store:
-        return store.snapshot() | {"efforts": EFFORTS}
+        snapshot = store.snapshot()
+        directory = snapshot["directory"]
+        generated = {name: InstructionGenerator(directory, name).generated_sections() for name in directory["teams"]}
+        return snapshot | {"efforts": EFFORTS, "generatedSections": generated}
 
 
 @router.post("/validate")

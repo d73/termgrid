@@ -60,7 +60,12 @@ export function draftSection(state, { dialog, render, request, transport }) {
           template: saved ? '' : agreements[template],
           ...(saved && {
             savedAgreement: saved.agreement ?? '',
-            savedInstructions: section === null ? '' : saved.members[section]?.instructions ?? '',
+            savedInstructions:
+              section === null
+                ? ''
+                : (saved.members[section]?.instructions ??
+                  state.generatedSections?.[state.editingName]?.[section] ??
+                  ''),
           }),
           guidance: guidance.value,
           roster: rows.map((row, i) => ({

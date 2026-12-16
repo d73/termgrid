@@ -181,7 +181,11 @@ def validate_team(entry, agents):
         if agent.get("status") == "retired":
             raise member.error("a retired agent cannot belong to a team")
         values = member.members()
-        check_keys(values, {"jobTitle", "reportsTo", "instructions"})
+        check_keys(values, {"jobTitle", "reportsTo", "instructions", "instructionSource"})
+        if "instructionSource" in values:
+            source = values["instructionSource"].text()
+            if source not in ("generated", "custom") or (source == "custom") != ("instructions" in values):
+                raise values["instructionSource"].error("Only custom responsibilities include instructions")
         pane_job_title(require(values, "jobTitle", member))
         if "instructions" in values:
             values["instructions"].text(allow_empty=True, multiline=True)

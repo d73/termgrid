@@ -76,15 +76,8 @@ export function clearHistory(state) {
 }
 
 export function responsibilities(state, i) {
-  const { team, rows } = state;
-  const { manager, children } = hierarchy(state);
-  const row = rows[i];
-  return (
-    row.instructions ??
-    (children(i).length && manager(i) === HUMAN_MANAGER
-      ? 'Coordinate requests, assign work, review results and report completion to the human manager.'
-      : `Carry out the work of the ${row.title} on ${team.trim()}. Confirm scope, report blockers and hand off results to ${manager(i) === HUMAN_MANAGER ? 'the human manager' : rows[manager(i)].name}.`)
-  );
+  const row = state.rows[i];
+  return row.instructions ?? state.preview.find((p) => p.name === row.name)?.responsibilities ?? '';
 }
 
 export function assigned(name, owner) {
@@ -140,8 +133,12 @@ export function candidate(state) {
     const member = { jobTitle: row.title.trim() };
     if (manager(i) !== HUMAN_MANAGER || !previous || 'reportsTo' in previous)
       member.reportsTo = rows[manager(i)]?.name ?? null;
-    const text = responsibilities(state, i);
-    if (text || !previous || 'instructions' in previous) member.instructions = text;
+    if (row.instructions === undefined) member.instructionSource = 'generated';
+    else if (row.instructions || !previous || 'instructions' in previous || previous.instructionSource) {
+      member.instructions = row.instructions;
+      if (previous?.instructions !== row.instructions || previous.instructionSource)
+        member.instructionSource = 'custom';
+    }
     members[row.name] = member;
   }
   const order = (seats.length ? seats : indices()).map((i) => rows[i].name);
@@ -195,7 +192,10 @@ export function openSavedTeam(state, team) {
       model: agent.model || '',
       effort: agent.effort || '',
       manager: m.reportsTo == null ? HUMAN_MANAGER : names.indexOf(m.reportsTo),
-      instructions: m.instructions ?? '',
+      instructions:
+        m.instructionSource === 'generated' || Object.hasOwn(state.generatedSections?.[team] ?? {}, name)
+          ? undefined
+          : (m.instructions ?? ''),
       position: original.positions?.[name],
       id: original.paneIds?.[name] ?? 'member-' + (order.indexOf(name) + 1),
     };
@@ -216,11 +216,6 @@ export function openSavedTeam(state, team) {
   const roots = children(HUMAN_MANAGER);
   if (roots.length === rows.length) state.leader = FLAT;
   else if (roots.length === 1 && children(roots[0]).length === rows.length - 1) state.leader = roots[0];
-  rows.forEach((r, j) => {
-    const text = r.instructions;
-    delete r.instructions;
-    if (text !== responsibilities(state, j)) r.instructions = text;
-  });
 }
 
 export function draftData({

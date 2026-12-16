@@ -60,6 +60,7 @@ test('preview allocates stable IDs without changing the editor or saved director
   const directory = JSON.parse(JSON.stringify(candidate(trio()).directory));
   delete directory.teams.Trio.includeRoster;
   directory.teams.Trio.agreement = 'Keep weekly reviews.';
+  delete directory.teams.Trio.members.Claude.instructionSource;
   directory.teams.Trio.members.Claude.instructions = 'Check the release.';
   const state = wizard(directory);
   openSavedTeam(state, 'Trio');
@@ -74,6 +75,17 @@ test('preview allocates stable IDs without changing the editor or saved director
   assert.equal(team.agreement, 'Keep weekly reviews.');
   assert.equal(team.members.Claude.instructions, 'Check the release.');
   assert.deepEqual(state, before);
+});
+
+test('generated and custom instructions round-trip separately', () => {
+  const state = trio();
+  state.rows[1].instructions = 'Review only.';
+  const directory = candidate(state).directory;
+  assert.equal(directory.teams.Trio.members.Agy.instructionSource, 'custom');
+  assert.equal(directory.teams.Trio.members.Claude.instructionSource, 'generated');
+  const editor = wizard(directory);
+  openSavedTeam(editor, 'Trio');
+  assert.deepEqual(candidate(editor).directory.teams.Trio.members, directory.teams.Trio.members);
 });
 
 test('reparenting rejects cycles, preserves custom instructions and supports undo', () => {

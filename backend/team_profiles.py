@@ -16,6 +16,7 @@ from backend.pane_instructions import Instruction, digest, regular_file_bytes, u
 from backend.paths import _checked_layout_exists
 from backend.team_config import PROVIDERS, directory_document, generation_for
 from backend.team_folders import prepare_folders
+from backend.team_instructions import InstructionGenerator
 from backend.team_store import TeamConflict, refresh_rosters
 
 DESTINATIONS = {"claude": "CLAUDE.md", "agy": "GEMINI.md", "codex": "AGENTS.md"}
@@ -50,52 +51,6 @@ def recipe(agent):
     return result
 
 
-LEAD_TEXT = "Coordinate requests, assign work, review results and report completion to the human manager."
-
-
-def worker_text(role, team, manager):
-    return (f"Carry out the work of the {role} on {team}. Confirm scope, report blockers and hand off results "
-            f"to {manager or 'the human manager'}.")
-
-
-def launch_text(directory, team_name, member):
-    """Leave is temporary. Resolve reporting for launch without rewriting approved documents."""
-    team = directory["teams"][team_name]
-    members = team["members"]
-    roster = Organization(directory).team(team_name)
-    available = set(roster.active_members())
-    if len(available) == len(members):
-        return render_member(team, member)
-    active = {}
-    for name, role in members.items():
-        if name not in available:
-            continue
-        parent = roster.available_manager(name)
-        active[name] = role | {"reportsTo": parent}
-        if role.get("instructions") == worker_text(role["jobTitle"], team_name, role.get("reportsTo")):
-            active[name]["instructions"] = worker_text(role["jobTitle"], team_name, parent)
-    for name, role in active.items():
-        if role.get("instructions") == LEAD_TEXT and not any(r["reportsTo"] == name for r in active.values()):
-            role["instructions"] = worker_text(role["jobTitle"], team_name, role["reportsTo"])
-    return render_member(team | {"members": active}, member)
-
-
-def render_member(team, name):
-    member = team["members"][name]
-    reports = [n for n, m in team["members"].items() if m.get("reportsTo") == name]
-    lines = [f"# {name} · {member['jobTitle']}", f"Reports to {member.get('reportsTo') or 'the human manager'}.",
-             "Direct reports: " + (", ".join(reports) or "none") + "."]
-    if team.get("includeRoster"):
-        lines.extend(["", "## Current team", ""])
-        for colleague, role in team["members"].items():
-            manager = role.get("reportsTo") or "the human manager"
-            lines.append(f"- {colleague} · {role['jobTitle']} · reports to {manager}")
-    for title, content in (("Responsibilities", member.get("instructions")), ("Team agreement", team.get("agreement"))):
-        if content:
-            lines.extend(["", "## " + title, "", content])
-    return "\n".join(lines) + "\n"
-
-
 def seating(team, panes):
     ids = [p["id"] for p in panes]
     managers = {m.get("reportsTo") for m in team["members"].values()} - {None}
@@ -113,6 +68,7 @@ def profile_name(name):
 
 
 def profile_files(directory, name):
+    generator = InstructionGenerator(directory, name)
     team = directory["teams"][name]
     imported = team.get("imported", {})
     agents = directory["agents"]
@@ -138,7 +94,7 @@ def profile_files(directory, name):
             item["readyAfter"] = binding["readyAfter"]
         panes.append({"id": binding.get("id", key), "template": key, "name": member,
                       "job_title": team["members"][member]["jobTitle"]})
-        outputs[key + ".md"] = render_member(team, member)
+        outputs[key + ".md"] = generator.render(member)
     available = {p["id"] for p in [*panes, *imported.get("shells", [])]}
     for item in recipes.values():
         if "readyAfter" in item:
@@ -188,12 +144,13 @@ def preview(store, directory, name):
     if not isinstance(name, str) or name not in directory["teams"]:
         raise ValueError("Choose a team from the directory.")
     folder = store.profile_folder(name)
+    generator = InstructionGenerator(directory, name)
     files = profile_files(directory, name)
     layout = offline_layout(store, folder, files)
     spaces = {key: space for space in layout.workspaces for key in space["layout"]}
     members = [{"name": p["title"], "destination": DESTINATIONS[directory["agents"][p["title"]]["ai"]],
                 "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
-                "text": launch_text(directory, name, p["title"])}
+                "text": generator.render(p["title"], launch=True)}
                for p in layout.panes if p["kind"] != "shell"]
     team = directory["teams"][name]
     order = list(team.get("order", team["members"]))
@@ -206,8 +163,10 @@ def preview(store, directory, name):
             rect = team.get("positions", {}).get(member, suggested[member]).copy()
             members.append({"name": member, "workspace": rect.pop("workspace", "AI"), "rect": rect,
                             "onLeave": True, "destination": DESTINATIONS[agent["ai"]],
-                            "text": render_member(team, member)})
+                            "text": generator.render(member)})
         members.sort(key=lambda entry: order.index(entry["name"]))
+    for entry in members:
+        entry["responsibilities"] = generator.responsibilities(entry["name"])
     return folder, files, members
 
 
@@ -288,6 +247,7 @@ def preflight_team(store, name, *, switching=False):
 
 def instruction_plan(store, layout, name):
     directory = store.read()[0].root.value
+    generator = InstructionGenerator(directory, name)
     files = profile_files(directory, name)
     verify_files(store.root, layout.path.parent, files)
     location = layout.catalog.location
@@ -301,7 +261,7 @@ def instruction_plan(store, layout, name):
         for path in paths:
             check_workspace_directory(path, location)
         destination = paths[1] / DESTINATIONS[directory["agents"][member]["ai"]]
-        body = launch_text(directory, name, member).encode()
+        body = generator.render(member, launch=True).encode()
         previous = regular_file_bytes(destination)
         if previous is not None:
             header, _, original = previous.partition(b"\n")

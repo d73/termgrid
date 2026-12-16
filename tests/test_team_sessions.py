@@ -102,17 +102,17 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(attempts, [path, self.folder / "start.jsonc", path])
 
     def test_leave_resolves_reporting_without_altering_approved_text(self):
-        from backend.team_profiles import launch_text, worker_text
+        from backend.team_instructions import InstructionGenerator, worker_text
         self.team["includeRoster"] = True
         role = self.team["members"]["Lee"]
         role.update(reportsTo="Ada", instructions=worker_text("Reviewer", "Alpha", "Ada"))
         self.value["agents"]["Ada"]["status"] = "on_leave"
-        text = launch_text(self.value, "Alpha", "Lee")
+        text = InstructionGenerator(self.value, "Alpha").render("Lee", launch=True)
         self.assertNotIn("Ada", text)
         self.assertIn("Reports to the human manager.", text)
         self.assertEqual(role["reportsTo"], "Ada")
         self.value["agents"]["Ada"]["status"] = "active"
-        self.assertIn("Reports to Ada.", launch_text(self.value, "Alpha", "Lee"))
+        self.assertIn("Reports to Ada.", InstructionGenerator(self.value, "Alpha").render("Lee", launch=True))
 
     def test_failed_disconnect_cannot_start_next_layout(self):
         with (patch.multiple(service, ROOT=self.store.root, WEB=ROOT / "static"),
