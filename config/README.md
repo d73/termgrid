@@ -97,7 +97,7 @@ Layout file (e.g. config/3-AI/start.jsonc)
 
 3. **In-file template inheritance (`template_type`):**
    - Within a catalog, `template_types` can inherit from other `template_types` to arbitrary depth (`ai_wrapper` → `codex_wrapper` → `codex-worker`). Circular chains are rejected.
-   - Merges are **shallow** (each child field replaces the parent field completely; arrays like `args` and objects like `env` are replaced, not concatenated):
+   - Merges are **shallow** (each child field replaces the parent field completely; arrays like `args` and objects like `env` are replaced, not concatenated; use `argsAppend` to add entries after the inherited `args`):
      ```
      effective pane = template_type chain (outermost first) | pane_template | layout pane-entry overrides
      ```

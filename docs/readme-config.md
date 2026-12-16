@@ -309,7 +309,7 @@ The loader reports these errors with the file, line, and column.
 
 Errors in inherited fields point to the stock definition. Errors in override fields point to the override. Errors raised while loading a selected catalog also identify the layout's `template_file` selector. The `extends` error in `config/default.template.jsonc` is reported when the shared defaults are loaded, before the layout selects a catalog.
 
-**Inheritance** (`template_type`) is a shallow merge: child fields replace parent fields entirely (arrays and objects are not combined).
+**Inheritance** (`template_type`) is a shallow merge: child fields replace parent fields entirely (arrays and objects are not combined). The one exception is `argsAppend`: an array whose entries are added after the inherited `args`, at any level of the chain. It needs an `args` array from a parent type and cannot be combined with `args` in the same entry. `config/default.template.jsonc` ships `ai_wrapper`, `claude_wrapper`, `antigravity_wrapper`, `codex_wrapper`, `codex_leader` and `codex_worker` for `extends.template_types`; a recipe selects one with `template_type` and adds its model flags with `argsAppend`.
 
 ```
 final = type chain (outermost first) | pane_template | layout pane-entry overrides

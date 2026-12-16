@@ -5,7 +5,7 @@ import ntpath
 import os
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from ipaddress import ip_address
 from pathlib import Path, PureWindowsPath
 from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISLNK
@@ -52,6 +52,15 @@ class ExtendedRecipe(Field):
 
     def members(self):
         return super().members() | self.overrides
+
+
+def join_arrays(head, tail):
+    """Concatenate two array fields; an entry error may point into the other file's text."""
+    head.elements()
+    tail.elements()
+    node = replace(head.node, value=[*head.value, *tail.value],
+                   children=[*head.node.children, *tail.node.children])
+    return Field(head.document, node, trail=head.trail)
 
 
 def resolve_path(value, base):
@@ -149,7 +158,7 @@ def select_catalog_entries(section, selection, stock, local, bindings):
             overrides = location.members()
             if "template_type" in overrides:
                 raise overrides["template_type"].error("template_type cannot be overridden in extends")
-            check_keys(overrides, RECIPE_FIELDS)
+            check_keys(overrides, RECIPE_FIELDS | {"argsAppend"})
             entry = ExtendedRecipe(entry.document, entry.node, overrides, trail=entry.trail)
         selected[name] = local.get(name, entry)
     return selected
@@ -329,15 +338,24 @@ class Catalog:
         """Flatten template inheritance, with child fields overriding the parent."""
         fields = location.members()
         parent = fields.pop("template_type", None)
-        if parent is None:
-            return fields
-        parent = self.bindings.resolve(parent)
-        name = parent.text()
-        if name not in self.types:
-            raise parent.error(f"unknown template type {parent.describe(repr(name))}")
-        if name in stack:
-            raise parent.error(f"circular template type: {' → '.join((*stack, name))}")
-        return self.inherit(self.types[name], (*stack, name)) | fields
+        append = fields.pop("argsAppend", None)
+        inherited = {}
+        if parent is not None:
+            parent = self.bindings.resolve(parent)
+            name = parent.text()
+            if name not in self.types:
+                raise parent.error(f"unknown template type {parent.describe(repr(name))}")
+            if name in stack:
+                raise parent.error(f"circular template type: {' → '.join((*stack, name))}")
+            inherited = self.inherit(self.types[name], (*stack, name))
+        fields = inherited | fields
+        if append is not None:
+            if "args" in location.members():
+                raise append.error("argsAppend cannot be combined with args in the same entry")
+            if "args" not in inherited:
+                raise append.error("argsAppend requires an args array inherited from template_type")
+            fields["args"] = join_arrays(inherited["args"], append)
+        return fields
 
     def resolve_services(self, entries):
         services = {}

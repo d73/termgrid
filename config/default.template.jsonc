@@ -30,6 +30,10 @@
     // Copy selected terminal text automatically.
     "copyOnSelection": false
   },
+  // Referenced by the AI wrapper types below. Profiles override it by declaring the same name.
+  "variables": {
+    "CHATROOM_DIR": "${APP}/../aiChat"
+  },
   "template_types": {
     "command_shell": {
       "icon": "terminal",
@@ -38,6 +42,56 @@
       "configurable": true,
       "executable": "${COMSPEC}",
       "args": ["/d", "/s", "/q", "/k"]
+    },
+    // AI agent wrappers. Select them with extends.template_types, then give a recipe
+    // template_type plus argsAppend for the model flags. argsAppend adds to the inherited args.
+    // Recipes add their own pathPrepend (for example ${USERPROFILE}/.local/bin for claude and
+    // ${LOCALAPPDATA}/agy/bin for antigravity), because this file must load without those variables.
+    "ai_wrapper": {
+      "executable": "${CHATROOM_DIR}/.venv/Scripts/python.exe",
+      "cwd": "${APP}/../Temp/${name}",
+      "paneWorkspace": true,
+      "autoStart": true,
+      "ptyBridge": true,
+      "requires": [
+        "${CHATROOM_DIR}/wrapper.py",
+        "${CHATROOM_DIR}/aichat/wrappers/wrapper_pty.py",
+        "${CHATROOM_DIR}/aichat/common/pty_bridge.py",
+        "${CHATROOM_DIR}/aichat/wrappers/pty_activity.py"
+      ],
+      "args": ["${CHATROOM_DIR}/wrapper.py"]
+    },
+    // Ends at --inherit-cwd. A recipe appends "--" and the model flags.
+    "claude_wrapper": {
+      "template_type": "ai_wrapper",
+      "icon": "claude",
+      "badge": {"colors": ["#da7756"], "iconFile": "assets/badges/claude.svg"},
+      "instructions": {"master": "${job_title}.md", "destination": "CLAUDE.md"},
+      "argsAppend": ["claude", "--name", "${name}", "--role", "${job_title}", "--inherit-cwd"]
+    },
+    "antigravity_wrapper": {
+      "template_type": "ai_wrapper",
+      "icon": "antigravity",
+      "badge": {"colors": ["#4285f4", "#00bfa5"], "iconFile": "assets/badges/antigravity.svg"},
+      "instructions": {"master": "${job_title}.md", "destination": "GEMINI.md"},
+      "argsAppend": ["antigravity", "--name", "${name}", "--role", "${job_title}", "--inherit-cwd"],
+      "env": {"AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
+    },
+    // Ends at --inherit-cwd. Use codex_leader or codex_worker, which add the Codex flags.
+    "codex_wrapper": {
+      "template_type": "ai_wrapper",
+      "icon": "codex",
+      "badge": {"colors": ["#10a37f"], "iconFile": "assets/badges/codex.svg"},
+      "instructions": {"master": "${job_title}.md", "destination": "AGENTS.md"},
+      "argsAppend": ["codex", "--name", "${name}", "--role", "${job_title}", "--inherit-cwd"]
+    },
+    "codex_leader": {
+      "template_type": "codex_wrapper",
+      "argsAppend": ["--", "--no-daemon", "--approve-for-me"]
+    },
+    "codex_worker": {
+      "template_type": "codex_wrapper",
+      "argsAppend": ["--color", "hex:F0F8FF", "--", "--no-daemon", "--approve-for-me"]
     }
   },
   "pane_templates": {
