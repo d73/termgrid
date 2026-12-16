@@ -23,12 +23,20 @@ class TeamConflict(RuntimeError):
     pass
 
 
-def check_availability(root, name, generation=None):
+def check_availability(root, name, generation=None, *, team=None):
     """Apply leave to manual starts, restarts and autostart, including older layouts."""
     store = TeamStore(root)
     if not store.path.exists():
         return
-    agents = store.read()[0].root.value["agents"]
+    directory = store.read()[0].root.value
+    agents = directory["agents"]
+    active = store.activation()["activeTeam"]
+    if team is not None and (not active or name_key(team) != name_key(active)):
+        raise TeamConflict("This team is no longer active.")
+    if active and team is None:
+        members = directory["teams"].get(active, {}).get("members", {})
+        if any(name_key(member) == name_key(name) for member in members):
+            raise TeamConflict(f"{name} belongs to running team {active}. Stop that team first.")
     if generation != generation_for(agents, name):
         raise TeamConflict(f"{name} has a retired workspace. Launch the current managed team instead.")
     for registered, settings in agents.items():
@@ -129,6 +137,16 @@ class TeamStore:
 
     def save(self, value, revision, *, stage=None, retirement=None, projects=False):
         candidate = directory_document(self.path, value)
+        if stage is None and retirement is None:
+            before = self.snapshot()["directory"]
+            changed = affected_teams(before, value)
+            managed = [n for n in changed if n in before["teams"] and (self.path.parent / "teams" / n).exists()]
+            if managed:
+                if len(changed) != 1 or managed[0] not in value["teams"]:
+                    raise TeamConflict("Edit one managed team at a time. Keep saved profiles in the directory.")
+                from backend.team_edits import edit_team
+                args = self, value, managed[0], revision
+                return edit_team(*args, confirm=edit_team(*args))
         with self.transaction():
             current, latest = self.read()
             if revision != latest:

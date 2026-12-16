@@ -18,9 +18,9 @@ from backend.api.control_routes import control_stop, session_review
 from backend.instance_lock import InstanceLock
 from backend.panes import Pane, PaneError
 from backend.team_edits import edit_team
-from backend.team_profiles import create_team, preview
+from backend.team_profiles import create_team, preflight_team, preview
 from backend.team_sessions import transition
-from backend.team_store import TeamConflict, TeamStore
+from backend.team_store import TeamConflict, TeamStore, check_availability
 from tests._test_paths import ROOT, TEMP
 
 
@@ -105,11 +105,28 @@ class SessionTests(unittest.TestCase):
         self.launch.assert_not_called()
         self.assertEqual(self.value, self.store.snapshot()["directory"])
 
-    def test_loopback_shutdown_verifies_real_service_release(self):
+    def test_standalone_cannot_start_active_member(self):
+        self.active()
+        pane = Pane({"kind": "pane", "title": "ADA"}, None, team_root=self.store.root)
+        with self.assertRaisesRegex(PaneError, "running team"):
+            pane.start()
+        check_availability(self.store.root, "Ada", team="Alpha")
+        check_availability(self.store.root, "Unrelated")
+
+    def test_all_on_leave_fails_before_launch(self):
         for agent in self.value["agents"].values():
             agent["status"] = "on_leave"
         args = self.store, self.value, "Alpha", self.revision
         edit_team(*args, confirm=edit_team(*args))
+        with self.assertRaisesRegex(TeamConflict, "on leave"):
+            preflight_team(self.store, "Alpha")
+
+    def test_loopback_shutdown_verifies_real_service_release(self):
+        for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/wrapper_pty.py",
+                     "aichat/common/pty_bridge.py", "aichat/wrappers/pty_activity.py"):
+            path = self.store.root.parent / "aiChat" / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.touch()
         app = service.create_app()
         errors = []
 
@@ -120,6 +137,7 @@ class SessionTests(unittest.TestCase):
                 errors.append(exc)
 
         with (socket.socket() as sock, patch.multiple(service, ROOT=self.store.root, WEB=ROOT / "static"),
+              patch("backend.app_factory.start_automatic"),
               patch.object(service, "select_layout", return_value=self.folder / "start.jsonc"),
               patch.object(service, "claim_port", return_value=sock),
               patch.object(service, "create_app", return_value=app)):
@@ -132,7 +150,7 @@ class SessionTests(unittest.TestCase):
                     time.sleep(0.02)
                 self.assertFalse(errors, errors)
                 review = transition(self.store, "Alpha", None)
-                self.assertEqual([], review["sessions"]["panes"])
+                self.assertEqual(["Ada", "Lee"], [p["name"] for p in review["sessions"]["panes"]])
                 transition(self.store, "Alpha", None, confirm=review)
             finally:
                 if app.state.termgrid.shutdown:

@@ -118,6 +118,7 @@ class Pane:
     def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None, team_root=None):
         self.definition, self.loop = definition, loop
         self.team_root = team_root
+        self.managed_team = None
         self.project = None
         self.team_stopping = False
         self.spawn = spawn
@@ -235,7 +236,8 @@ class Pane:
             from backend.team_store import check_availability
 
             try:
-                check_availability(self.team_root, self.definition["title"], self.definition.get("workspaceGeneration"))
+                check_availability(self.team_root, self.definition["title"],
+                                   self.definition.get("workspaceGeneration"), team=self.managed_team)
             except (OSError, ValueError, RuntimeError) as exc:
                 raise PaneError(str(exc)) from exc
         if self.input_gate.locked() and not input_gate_held:

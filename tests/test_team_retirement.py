@@ -88,6 +88,33 @@ class RetirementTests(unittest.TestCase):
         self.assertFalse((self.temp / "Ada").exists())
         self.assertTrue((self.temp / "Lee").exists())
 
+    def test_locked_file_preserves_entire_folder(self):
+        publish_instructions(self.store, self.layout, "Alpha")
+        folder = self.temp / "Ada"
+        (folder / "notes").touch()
+        with (folder / "zlocked").open("wb"):
+            before = set(folder.iterdir())
+            result = self.retire(delete_folders=True)
+            self.assertIn("locked", result["cleanup"][0]["keep"])
+            self.assertEqual(before, set(folder.iterdir()))
+
+    def test_late_failure_reports_partial_cleanup(self):
+        publish_instructions(self.store, self.layout, "Alpha")
+        folder = self.temp / "Ada"
+        locked = folder / "zlocked"
+        locked.touch()
+        unlink = Path.unlink
+
+        def fail_late(path, *args, **kwargs):
+            if path == locked:
+                raise PermissionError(path)
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", fail_late):
+            result = self.retire(delete_folders=True)
+        self.assertIn("Partial cleanup", result["cleanup"][0]["keep"])
+        self.assertTrue((folder / ".termgrid-agent.json").is_file())
+
     def test_preserve_unverified_and_git_folders(self):
         (self.temp / "Ada").mkdir(parents=True)
         publish_instructions(self.store, self.layout, "Alpha")

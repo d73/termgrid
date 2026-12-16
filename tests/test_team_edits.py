@@ -44,6 +44,13 @@ class EditTests(unittest.TestCase):
             self.edit(summary)
         self.assertIn("Run tests.", (self.folder / "member-2.md").read_text(encoding="utf-8"))
 
+    def test_direct_save_updates_managed_files(self):
+        self.value["agents"]["Ada"]["status"] = "on_leave"
+        result = self.store.save(self.value, self.revision)
+        verify_files(self.root, self.folder, preview(self.store, self.value, "Alpha")[1])
+        self.revision = result["revision"]
+        self.assertEqual(self.edit()["files"], [])
+
     def test_interrupted_commit_recovers_original(self):
         self.team.update(agreement="Changed agreement")
         summary = self.edit()

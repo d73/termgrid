@@ -54,6 +54,7 @@ async def lifespan(app):
         pane = Pane(definition, loop, instance_id=state.instance_id, parser_diagnostics=parser,
                     team_root=state.layout.root)
         pane.project = state.layout.project
+        pane.managed_team = managed_team(state.layout.root, state.layout.path)
         if starts_automatically(definition):
             pane.status = "starting"
         state.panes[definition["id"]] = pane

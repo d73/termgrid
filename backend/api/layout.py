@@ -9,6 +9,7 @@ from backend.error_report import format_error
 from backend.layout_runtime import LayoutConflict
 from backend.pane_start import close_pane_bridge
 from backend.panes import Pane
+from backend.team_activation import managed_team
 
 
 def pane_job_titles(runtime):
@@ -82,6 +83,7 @@ def sync_panes(state: AppState, runtime):
                 parser_diagnostics=state.parser_diagnostics, team_root=runtime.root,
             )
             state.panes[pane_id].project = runtime.project
+            state.panes[pane_id].managed_team = managed_team(runtime.root, runtime.path)
         else:
             pane.definition = definition
 

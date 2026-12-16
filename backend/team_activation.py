@@ -61,6 +61,8 @@ def validate_profile(root, layout):
         raise ValueError("Add a member to this team before launching.")
     agents = directory["agents"]
     expected = {n for n in members if agents[n].get("status", "active") == "active"}
+    if not expected:
+        raise TeamConflict("All members are on leave. Return a member before launching.")
     panes = {p["title"]: p for p in layout.panes if p["kind"] != "shell"}
     if expected != panes.keys():
         mismatch = ", ".join(sorted(expected ^ panes.keys()))

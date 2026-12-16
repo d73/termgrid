@@ -1,14 +1,18 @@
 """Opt-in cleanup of directories created for a particular local agent."""
 
+import _winapi
 import json
 from hashlib import sha256
-from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISREG
+from stat import FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISREG
 
 from backend.pane_catalog import check_workspace_directory, workspace_name
 from backend.pane_instructions import regular_file_bytes
 from backend.state_io import write_bytes
 
 MARKER = ".termgrid-agent.json"
+DELETE_ACCESS = 0x10000
+SHARE_READ_WRITE_DELETE = 7
+OPEN_DIRECTORY_OR_REPARSE_POINT = 0x02000000 | 0x00200000
 
 
 def _ownership(root, path):
@@ -44,6 +48,16 @@ def _inspect(path, entries, fingerprint):
     entries.append((path, S_ISDIR(info.st_mode), info.st_ino))
 
 
+def _check_deletable(entries):
+    """Probe the entire tree for sharing violations before removing the first file."""
+    for target, directory, _ in entries:
+        if not directory and target.lstat().st_file_attributes & FILE_ATTRIBUTE_READONLY:
+            raise PermissionError(target)
+        handle = _winapi.CreateFile(str(target), DELETE_ACCESS, SHARE_READ_WRITE_DELETE, 0,
+                                    _winapi.OPEN_EXISTING, OPEN_DIRECTORY_OR_REPARSE_POINT, 0)
+        _winapi.CloseHandle(handle)
+
+
 def folder_review(root, name, generation, *, delete=None, projects=()):
     """Never accept a client-supplied path. Only delete inventoried entries after a matching review."""
     temp = root.parent / "Temp"
@@ -52,6 +66,7 @@ def folder_review(root, name, generation, *, delete=None, projects=()):
     for parent in (temp, temp / "Scratch"):
         path = parent / folder
         item = {"path": str(path)}
+        removed = 0
         review.append(item)
         try:
             if path.parent != parent or path.resolve() != path or parent.resolve() != parent:
@@ -78,6 +93,9 @@ def folder_review(root, name, generation, *, delete=None, projects=()):
             if item not in delete:
                 item["keep"] = "Folder changed after review"
                 continue
+            _check_deletable(entries)
+            # Keep ownership evidence until all user files have been removed.
+            entries.sort(key=lambda entry: 2 if entry[0] == path else int(entry[0] == path / MARKER))
             for target, directory, inode in entries:
                 current = target.lstat()
                 if (not target.is_relative_to(path) or target.resolve() != target or current.st_ino != inode
@@ -87,7 +105,11 @@ def folder_review(root, name, generation, *, delete=None, projects=()):
                     target.rmdir()
                 else:
                     target.unlink()
+                removed += 1
             item["deleted"] = True
         except (OSError, ValueError, RecursionError):
-            item["keep"] = "Folder unavailable or contains protected files"
+            if removed:
+                item["keep"] = f"Partial cleanup. Removed {removed} entries. Check the remaining files."
+            else:
+                item["keep"] = "Folder unavailable or contains locked or protected files"
     return review

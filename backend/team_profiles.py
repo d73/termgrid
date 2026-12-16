@@ -240,10 +240,13 @@ def preflight_team(store, name):
     folder, files, members = preview(store, directory, name)
     if not members:
         raise TeamConflict("Add a member to this team before launching.")
-    check_sessions(store, [member["name"] for member in members if not member.get("onLeave")])
+    active = [member["name"] for member in members if not member.get("onLeave")]
+    if not active:
+        raise TeamConflict("All members are on leave. Return a member before launching.")
+    check_sessions(store, active)
     verify_files(store.root, folder, files)
     available = providers()
-    required = {directory["agents"][m["name"]]["ai"] for m in members if not m.get("onLeave")}
+    required = {directory["agents"][member]["ai"] for member in active}
     missing = sorted(required - {k for k, v in available.items() if v})
     if missing:
         raise ValueError("Install or add these CLIs to PATH before launching: " + ", ".join(missing))
