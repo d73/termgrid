@@ -1,0 +1,49 @@
+// Offline onboarding fixture. No provider or startup hook is installed.
+{
+  "extends": {
+    "pane_templates": [
+      "powershell",
+      "cmd",
+      "other"
+    ],
+    "template_types": [
+      "claude_wrapper",
+      "antigravity_wrapper",
+      "codex_leader",
+      "codex_worker"
+    ]
+  },
+  "pane_templates": {
+    "claude": {
+      "template_type": "claude_wrapper",
+      "pathPrepend": [
+        "${USERPROFILE}/.local/bin"
+      ]
+    },
+    "antigravity": {
+      "template_type": "antigravity_wrapper",
+      "pathPrepend": [
+        "${LOCALAPPDATA}/agy/bin"
+      ]
+    },
+    "codex-leader": {
+      "template_type": "codex_leader",
+      "argsAppend": [
+        "--model",
+        "fixture-lead",
+        "--config",
+        "model_reasoning_effort=\"high\""
+      ]
+    },
+    "codex-worker": {
+      "template_type": "codex_worker",
+      "readyAfter": "Lead5_5",
+      "argsAppend": [
+        "--model",
+        "fixture-worker",
+        "--config",
+        "model_reasoning_effort=\"medium\""
+      ]
+    }
+  }
+}

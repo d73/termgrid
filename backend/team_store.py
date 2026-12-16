@@ -1,0 +1,109 @@
+"""Revision-checked team saves. No launch files or live workspaces are written here."""
+
+import json
+from contextlib import closing, contextmanager
+from hashlib import sha256
+from pathlib import Path
+
+from backend.instance_lock import InstanceBusy, InstanceLock, locked
+from backend.jsonc import Document, patch
+from backend.paths import _checked_layout_exists
+from backend.state_io import write_bytes
+from backend.team_config import EMPTY_DIRECTORY, affected_teams, directory_document, validate_directory
+
+
+class TeamConflict(RuntimeError):
+    pass
+
+
+def check_directory_change(before, after, activation):
+    if activation["recoveryRequired"]:
+        raise TeamConflict("Verify the previous team shutdown before editing the directory.")
+    active = activation["activeTeam"]
+    if active in before["teams"]:
+        previous = before["teams"][active]["members"]
+        remaining = after["teams"].get(active, {}).get("members", {})
+        if any(n not in remaining or before["agents"][n].get("status", "active")
+               != after["agents"][n].get("status", "active") for n in previous):
+            raise TeamConflict(f"Stop {active!r} before removing members or changing employment status.")
+    for name, agent in before["agents"].items():
+        if name not in after["agents"]:
+            raise TeamConflict(f"Removing a membership must retain {name!r} in the directory.")
+        if agent.get("status") == "retired" and agent != after["agents"][name]:
+            raise TeamConflict(f"Cannot restore or edit retired agent {name!r}.")
+    for name, agent in after["agents"].items():
+        previous = before["agents"].get(name, {})
+        if agent.get("status") == "retired" and previous.get("status") != "retired":
+            raise TeamConflict("Retirement requires a separate archive operation.")
+
+
+class TeamStore:
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.path = self.root / "config" / "teams.jsonc"
+        self.data = self.root / "data"
+        self.activation_lock = self.data / ".termgrid-team.lock"
+        self.owner = self.data / ".termgrid-active-team.json"
+
+    def activation(self):
+        try:
+            name = json.loads(self.owner.read_bytes())["team"]
+            if not isinstance(name, str) or not name:
+                raise ValueError("Invalid team name")
+        except FileNotFoundError:
+            return {"activeTeam": None, "recoveryRequired": False}
+        except (ValueError, KeyError, TypeError) as exc:
+            raise TeamConflict("Cannot verify the previous team session.") from exc
+        running = locked(self.activation_lock)
+        return {"activeTeam": name if running else None, "recoveryRequired": not running}
+
+    @contextmanager
+    def transaction(self):
+        self.data.mkdir(exist_ok=True)
+        try:
+            lock = InstanceLock(self.data / ".termgrid-directory.lock")
+        except InstanceBusy as exc:
+            raise TeamConflict("Another team change is in progress. Retry the operation.") from exc
+        with closing(lock):
+            yield
+
+    def read(self):
+        if not _checked_layout_exists(self.root, self.path):
+            return validate_directory(Document(self.path, EMPTY_DIRECTORY)), "new"
+        doc = validate_directory(Document(self.path))
+        return doc, sha256(doc.source.encode("utf-8")).hexdigest()
+
+    def snapshot(self):
+        doc, revision = self.read()
+        return {"directory": doc.root.value, "revision": revision, **self.activation()}
+
+    def preview(self, value):
+        candidate = directory_document(self.path, value)
+        current, revision = self.read()
+        check_directory_change(current.root.value, value, self.activation())
+        return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
+
+    def save(self, value, revision):
+        candidate = directory_document(self.path, value)
+        with self.transaction():
+            current, latest = self.read()
+            if revision != latest:
+                raise TeamConflict("The team directory changed. Reload it before saving.")
+            before = current.root.value
+            changed = affected_teams(before, value)
+            check_directory_change(before, value, self.activation())
+            if latest != "new":
+                source = patch(current, candidate.root.value)
+                candidate = validate_directory(Document(self.path, source))
+                if candidate.root.value != value:
+                    raise TeamConflict("Could not preserve the team document. Reload before saving.")
+                if source == current.source:
+                    return {"revision": latest, "affectedTeams": []}
+
+            def check_revision():
+                if self.read()[1] != latest:
+                    raise TeamConflict("The team directory changed during save.")
+
+            content = candidate.source.encode("utf-8")
+            write_bytes(self.path, content, before_replace=check_revision, replace=latest != "new")
+            return {"revision": sha256(content).hexdigest(), "affectedTeams": changed}

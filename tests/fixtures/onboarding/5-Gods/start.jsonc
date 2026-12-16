@@ -1,0 +1,117 @@
+// Offline onboarding fixture. No provider or startup hook is installed.
+{
+  "profile": "5-Gods",
+  "config_dir": "${APP}/config/5-Gods",
+  "config_file": "${config_dir}/config.jsonc",
+  "startup_cmd": [
+    "./fixture-only.exe",
+    "${config_dir}/sync_instructions.py"
+  ],
+  "workspaces": [
+    {
+      "workspace": "Consoles",
+      "panes": [
+        {
+          "name": "Powershell A",
+          "template": "powershell"
+        },
+        {
+          "name": "PowerShell B",
+          "template": "powershell"
+        }
+      ]
+    },
+    {
+      "workspace": "Leaders",
+      "panes": [
+        {
+          "name": "Lead5_1",
+          "template": "claude",
+          "job_title": "Orchestrator"
+        },
+        {
+          "name": "Lead5_2",
+          "template": "antigravity",
+          "job_title": "Artist"
+        },
+        {
+          "name": "Lead5_3",
+          "template": "codex-leader",
+          "job_title": "Architect"
+        },
+        {
+          "name": "Lead5_4",
+          "template": "codex-leader",
+          "job_title": "Reviewer"
+        },
+        {
+          "name": "Lead5_5",
+          "template": "codex-leader",
+          "job_title": "Warden"
+        }
+      ]
+    },
+    {
+      "workspace": "Workers",
+      "panes": [
+        {
+          "template": "codex-worker",
+          "id": "Worker1",
+          "name": "a1",
+          "job_title": "Builder"
+        },
+        {
+          "template": "codex-worker",
+          "id": "Worker2",
+          "name": "a2",
+          "job_title": "Builder"
+        },
+        {
+          "template": "codex-worker",
+          "id": "Worker3",
+          "name": "a3",
+          "job_title": "Builder"
+        },
+        {
+          "template": "codex-worker",
+          "id": "Worker4",
+          "name": "a4",
+          "job_title": "Builder"
+        },
+        {
+          "template": "codex-worker",
+          "id": "Worker5",
+          "name": "a5",
+          "job_title": "Builder"
+        },
+        {
+          "template": "codex-worker",
+          "id": "Worker6",
+          "name": "a6",
+          "job_title": "QA"
+        },
+        {
+          "template": "codex-worker",
+          "id": "Worker7",
+          "name": "a7",
+          "job_title": "QA"
+        },
+        {
+          "template": "codex-worker",
+          "id": "Worker8",
+          "name": "a8",
+          "job_title": "Support"
+        }
+      ],
+      "maximized": null
+    }
+  ],
+  "settings": {
+    "rightClick": "paste",
+    "confirmExit": false,
+    "terminalPalette": "dark-slate",
+    "copyOnSelection": true,
+    "theme": "dark",
+    "cursorStyle": "bar"
+  }
+}

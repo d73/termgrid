@@ -37,15 +37,19 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
             with patch.dict(os.environ, {'TERMGRID_INSTANCE_CONFIG': str(layout)}):
                 async with service.lifespan(app):
                     boot = await service.bootstrap(state)
-                    created = await service.create_pane(state, {
+                    definition = {
                         'workspaceId': boot['settings']['activeWorkspaceId'], 'template': 'prompt', 'name': 'Custom shell',
                         'revision': boot['revision'], 'cwd': tmp, 'command': 'echo one', 'autoStart': False,
-                    })
+                    }
+                    with self.assertRaises(HTTPException) as rejected:
+                        await service.create_pane(state, definition)
+                    self.assertIn('cannot contain spaces', rejected.exception.detail)
+                    created = await service.create_pane(state, definition | {'name': 'CustomShell'})
                     pane_id = created['pane']['id']
                     pane = state.panes[pane_id]
                     self.assertNotIn('echo one', pane.definition['command'])
                     self.assertEqual(pane.terminal_launch()[1]['TERMGRID_CMD_RAW'], 'echo one')
-                    edited = await service.update_pane(state, pane_id, {'name': 'Script shell', 'template': 'script',
+                    edited = await service.update_pane(state, pane_id, {'name': 'ScriptShell', 'template': 'script',
                                                                  'command': 'Write-Output ${literal}',
                                                                  'revision': created['revision']})
                     self.assertEqual(edited['pane']['shellConfig']['command'], 'Write-Output ${literal}')

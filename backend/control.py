@@ -287,6 +287,7 @@ def restart(profile, force=False):
 
 def main(argv=None) -> int:
     from backend.layout_config import load_layout, load_layout_identity
+    from backend.team_activation import validate_profile
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("start", "stop", "status", "restart"))
@@ -305,6 +306,7 @@ def main(argv=None) -> int:
         selected = select_layout(root, selected, base=os.environ.get("TERMGRID_CONFIG_CALLER_DIR"), migrate=starting)
         if starting:
             layout = load_layout(selected, root=root)
+            validate_profile(root, layout)
             profile = Profile.for_launch(root, layout)
         else:
             path, name = load_layout_identity(selected)

@@ -26,6 +26,7 @@ from backend.paths import runtime_log_path, select_layout
 from backend.ports import claim_port
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
+from backend.team_activation import TeamLease
 from backend.terminal_session import guarded_terminal_write
 
 app = create_app()
@@ -64,7 +65,9 @@ def main():
         else:
             break
     control_path = None
+    team = TeamLease(ROOT)
     try:
+        team.acquire(selected.config)
         migrate_logs(ROOT, profile.name)
         if sys.stdout is None or sys.stderr is None:
             log_path = runtime_log_path(ROOT, "termgrid.log", profile.name)
@@ -123,7 +126,10 @@ def main():
             state.shutdown = None
             state.control_token = None
             state.port = None
-            lock.close()
+            try:
+                team.release(state.panes.values())
+            finally:
+                lock.close()
 
 
 if __name__ == "__main__":

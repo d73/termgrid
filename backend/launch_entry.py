@@ -13,8 +13,10 @@ from backend.startup_hook import reject_recursive_launch
 
 def apply_config(path, env):
     from backend.layout_config import load_layout
+    from backend.team_activation import validate_profile
 
     layout = load_layout(path, root=app_root(), environ=env)
+    validate_profile(app_root(), layout)
     env.update({
         "TERMGRID_PROFILE": layout.profile,
         "TERMGRID_DATA_DIR": str(layout.data_dir),

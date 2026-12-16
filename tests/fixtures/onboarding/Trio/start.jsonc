@@ -1,0 +1,36 @@
+// Offline onboarding fixture. No provider or startup hook is installed.
+{
+  "profile": "Trio",
+  "config_dir": "${APP}/config/Trio",
+  "config_file": "${config_dir}/config.jsonc",
+  "workspaces": [
+    {
+      "workspace": "AI",
+      "panes": [
+        {
+          "name": "Claude",
+          "template": "claude",
+          "job_title": "Reviewer"
+        },
+        {
+          "name": "Agy",
+          "template": "antigravity",
+          "job_title": "Artist"
+        },
+        {
+          "name": "Codex",
+          "template": "codex",
+          "job_title": "Architect"
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "rightClick": "paste",
+    "confirmExit": false,
+    "terminalPalette": "dark-slate",
+    "copyOnSelection": true,
+    "theme": "dark",
+    "cursorStyle": "bar"
+  }
+}

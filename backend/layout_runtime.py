@@ -15,6 +15,7 @@ from backend.paths import (
     personal_default_layout,
 )
 from backend.state_io import write_text
+from backend.team_activation import validate_profile
 
 
 class LayoutConflict(ValueError):
@@ -120,6 +121,7 @@ class LayoutRuntime:
         if raw == self.config.raw:
             return
         candidate = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
+        validate_profile(self.root, candidate)
         if validate is not None:
             validate(candidate)
         # Prepare only new or renamed managed panes, after process conflict checks.

@@ -250,7 +250,11 @@ def update(item, location):
 
 
 def sync_instructions(path, root, *, check=False):
+    from backend.team_activation import managed_team
+
     layout = load_layout(path, root=root, allow_missing_workspaces=True)
+    if not check and managed_team(Path(root).resolve(), layout.path) is not None:
+        raise ValueError("Managed team instructions can only be published during activation.")
     items = plan(layout)
     if check:
         drift = False

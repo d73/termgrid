@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api import control_routes, pane_routes, settings_routes, ws_routes
+from backend.api import control_routes, pane_routes, settings_routes, team_routes, ws_routes
 from backend.api.dependencies import ROOT, WEB, get_app_state
 from backend.api.startup import start_automatic
 from backend.app_state import AppState
@@ -21,6 +21,7 @@ from backend.paths import (
     configured_layout_path,
     runtime_log_path,
 )
+from backend.team_activation import managed_team
 
 
 async def presence_watch(state: AppState):
@@ -38,6 +39,8 @@ async def lifespan(app):
     state = app.state.termgrid
     selected = state.selected_layout
     state.layout = selected or LayoutRuntime(configured_layout_path(), ROOT)
+    if selected is None and managed_team(ROOT, state.layout.path) is not None:
+        raise RuntimeError("Use the TermGrid launcher or control CLI to start a managed team.")
     state.layout.check_disk()
     state.presence = Presence()
     state.panes.clear()
@@ -127,6 +130,7 @@ def create_app() -> FastAPI:
     # Keep ticket issuance before pane actions and sockets after them.
     app.include_router(control_routes.router)
     app.include_router(settings_routes.router)
+    app.include_router(team_routes.router)
     app.include_router(ws_routes.ticket_router)
     app.include_router(pane_routes.router)
     app.include_router(ws_routes.router)
