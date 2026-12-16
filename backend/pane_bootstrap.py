@@ -2,6 +2,7 @@
 
 import ctypes
 import os
+import signal
 import subprocess
 import sys
 from ctypes import wintypes
@@ -27,9 +28,16 @@ if sys.argv[2] == "--hidden":
     startup.wShowWindow = subprocess.SW_HIDE
     sys.exit(subprocess.call(sys.argv[3:], startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW,
                              stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr))
+# Console Ctrl+C reaches the child directly. Keep waiting for its actual
+# status instead of letting subprocess.call kill it on KeyboardInterrupt.
+# SIG_IGN would also disable interrupts in newly launched console children.
+signal.signal(signal.SIGINT, lambda *_: None)
 raw_cmd = os.environ.pop("TERMGRID_CMD_RAW", None)
 if raw_cmd is not None:
     # cmd /s removes the outer pair; its own parser handles the raw inner syntax.
     command_line = subprocess.list2cmdline(sys.argv[2:]) + ' "' + raw_cmd + '"'
-    sys.exit(subprocess.call(command_line, executable=sys.argv[2]))
-sys.exit(subprocess.call(sys.argv[2:]))
+    code = subprocess.call(command_line, executable=sys.argv[2])
+else:
+    code = subprocess.call(sys.argv[2:])
+# Python's sys.exit takes a signed integer on Windows.
+sys.exit(130 if code == 0xC000013A else code)

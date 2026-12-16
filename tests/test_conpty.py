@@ -91,6 +91,46 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
             if pane.reader:
                 await asyncio.to_thread(pane.reader.join, 5)
 
+    async def test_interrupt_reaches_child_without_killing_bootstrap(self):
+        script = (
+            "import signal,time,sys\n"
+            "def cancel(*args):\n"
+            "    print('CANCELLED', flush=True)\n"
+            "    signal.signal(signal.SIGINT, lambda *_: sys.exit(130))\n"
+            "signal.signal(signal.SIGINT, cancel)\n"
+            "print('READY', flush=True)\n"
+            "while True: time.sleep(.05)\n"
+        )
+        pane = Pane({
+            "id": "interrupt", "title": "Interrupt", "role": "cmd",
+            "command": [sys.executable, "-c", script], "cwd": os.environ["TEMP"],
+        }, asyncio.get_running_loop())
+        queue = asyncio.Queue(maxsize=512)
+        pane.clients.add(queue)
+        try:
+            pane.start()
+            output = b""
+            markers = [b"READY", b"CANCELLED"]
+            async with asyncio.timeout(15):
+                while True:
+                    kind, value = await queue.get()
+                    if kind == "exit":
+                        self.assertEqual(value, 130, output)
+                        break
+                    if kind == "bytes":
+                        output += value
+                        if markers and markers[0] in output:
+                            markers.pop(0)
+                            pane.write("\x03")
+            self.assertFalse(markers, output)
+            self.assertNotIn(b"Traceback", output)
+        finally:
+            pane.stop()
+            if pane.job:
+                pane.job.close()
+            if pane.reader:
+                await asyncio.to_thread(pane.reader.join, 6)
+
     async def test_short_lived_command_output_is_drained_before_exit(self):
         pane = Pane(
             {

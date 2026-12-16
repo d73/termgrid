@@ -3,7 +3,7 @@ import { MockTransport } from './mock.js';
 import { formatError, ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, autoRetile, readingOrder } from './grid.js';
-import { confirmExitNeeded } from './exit-confirm.js';
+import { confirmExitNeeded, paneExitMessage } from './exit-confirm.js';
 import { installSelectionCopy } from './selection-copy.js';
 import { pasteFromClipboard } from './clipboard-paste.js';
 import { startBrowserDiagnostics } from './browser-diagnostics.js';
@@ -481,7 +481,7 @@ function setupTerminal(pane, element) {
         status.setAttribute('aria-label', 'exited');
         status.dataset.tooltip = 'exited';
       }
-      term.write(`\r\n\x1b[33mProcess exited (code ${Number(code)}). Use Restart in the header.\x1b[0m\r\n`);
+      term.write(paneExitMessage(code));
     }, owner => { if (generation === entry.generation) reflectOwnership(owner); }, () => {
       if (generation !== entry.generation) return;
       if (!entry.quotaStateReceived) reflectQuotaPause(null);
