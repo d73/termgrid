@@ -6,7 +6,7 @@ from pathlib import Path
 
 from backend.team_activation import check_sessions
 from backend.team_config import generation_for, name_key
-from backend.team_edits import save_profile_change
+from backend.team_edits import review_profile
 from backend.team_folders import folder_review
 from backend.team_profiles import render_member
 from backend.team_store import TeamConflict
@@ -77,7 +77,7 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
                       approvedText=render_member(team, name))
         effects["reports"] = remove_member(team, name)
         effects["vacant"] = not team["members"]
-        effects["profile"] = save_profile_change(store, old, directory, owner, revision, confirm=None)
+        effects["profile"] = review_profile(store, old, directory, owner)
     check_sessions(store, [name])
     projects = [Path(item["path"]) for item in old.get("projects", [])]
     effects["folders"] = folder_review(store.root, name, generation, projects=projects)
@@ -87,11 +87,8 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
         raise ValueError("Type the exact agent name to confirm permanent retirement.")
     if confirm != effects:
         raise TeamConflict("The retirement details changed. Review them again.")
-    if owner:
-        result = save_profile_change(store, old, directory, owner, revision, confirm=effects["profile"],
-                                     retirement=(name, archive))
-    else:
-        result = store.save(directory, revision, retirement=(name, archive))
+    reviewed = (owner, effects["profile"]) if owner else None
+    result = store.save(directory, revision, retirement=(name, archive), reviewed=reviewed)
     # Recycling a name always uses fresh paths, even if optional cleanup is interrupted.
     cleanup = []
     if delete_folders:

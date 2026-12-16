@@ -101,7 +101,7 @@ def project_review(store, team, path):
     if project is None:
         raise TeamConflict("Link this project to the team before launching.")
     identity = folder_id(Path(path))
-    layout = offline_layout(store, store.path.parent / "teams" / team, profile_files(directory, team))
+    layout = offline_layout(store, store.profile_folder(team), profile_files(directory, team))
     agents = []
     for pane in layout.panes:
         if pane["kind"] == "shell":

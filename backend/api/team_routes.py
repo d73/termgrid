@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
 from backend.team_activation import managed_team
+from backend.team_config import EFFORTS
 from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources
@@ -56,7 +57,8 @@ async def generate_draft(state: ServiceState, body: dict, request: Request):
 def get_teams(state: ServiceState):
     with team_store(state) as store:
         current = getattr(layout_runtime(state), "path", None)
-        return store.snapshot() | {"localTeam": managed_team(store.root, current) if current else None}
+        return store.snapshot() | {"localTeam": managed_team(store.root, current) if current else None,
+                                   "efforts": EFFORTS}
 
 
 @router.post("/validate")

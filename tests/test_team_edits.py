@@ -51,6 +51,32 @@ class EditTests(unittest.TestCase):
         self.revision = result["revision"]
         self.assertEqual(self.edit()["files"], [])
 
+    def test_review_cannot_approve_different_content_for_same_files(self):
+        member = self.team["members"]["Lee"]
+        member["instructions"] = "First draft"
+        summary = self.edit()
+        member["instructions"] = "Second draft"
+        with self.assertRaisesRegex(TeamConflict, "effects"):
+            self.edit(summary)
+        self.assertEqual(self.revision, self.store.snapshot()["revision"])
+
+    def test_multi_profile_save_recovers_together(self):
+        self.value["teams"]["Beta"] = {"members": {"Sol": {"jobTitle": "Designer"}}}
+        self.value["agents"]["Sol"] = {"ai": "agy"}
+        revision = create_team(self.store, self.value, "Beta", self.revision)["revision"]
+        saved = self.store.snapshot()["directory"]
+        for name, team in self.value["teams"].items():
+            team["agreement"] = "New agreement for " + name
+        with (patch("backend.team_store.write_bytes", side_effect=KeyboardInterrupt),
+              self.assertRaises(KeyboardInterrupt)):
+            self.store.save(self.value, revision)
+        self.assertEqual(saved, self.store.snapshot()["directory"])
+        for name in saved["teams"]:
+            verify_files(self.root, self.store.profile_folder(name), preview(self.store, saved, name)[1])
+        self.store.save(self.value, revision)
+        for name in saved["teams"]:
+            verify_files(self.root, self.store.profile_folder(name), preview(self.store, self.value, name)[1])
+
     def test_interrupted_commit_recovers_original(self):
         self.team.update(agreement="Changed agreement")
         summary = self.edit()

@@ -37,14 +37,9 @@ def recipe(agent):
         result["pathPrepend"] = [BIN_DIRS[ai]]
     args = []
     if "model" in agent:
-        if "${" in agent["model"]:
-            raise ValueError("Model names cannot contain configuration variables.")
         args.extend(["--model", agent["model"]])
     effort = agent.get("effort")
     if effort:
-        supported = {"low", "medium", "high", "xhigh" if ai == "codex" else "max"}
-        if ai == "agy" or effort not in supported:
-            raise ValueError(f"Unsupported effort for {ai}. Choose provider default.")
         if ai == "codex":
             args.extend(["--config", f'model_reasoning_effort="{effort}"'])
         else:
@@ -156,7 +151,7 @@ def preview(store, directory, name):
     directory_document(store.path, directory)
     if not isinstance(name, str) or name not in directory["teams"]:
         raise ValueError("Choose a team from the directory.")
-    folder = store.path.parent / "teams" / name
+    folder = store.profile_folder(name)
     files = profile_files(directory, name)
     layout = offline_layout(store, folder, files)
     spaces = {key: space for space in layout.workspaces for key in space["layout"]}
@@ -234,15 +229,11 @@ def create_team(store, directory, name, revision, *, receipt=None):
 
 
 def preflight_team(store, name):
-    from backend.team_activation import check_sessions, validate_profile
+    from backend.team_activation import check_sessions, launch_roster, validate_profile
 
     directory = store.read()[0].root.value
-    folder, files, members = preview(store, directory, name)
-    if not members:
-        raise TeamConflict("Add a member to this team before launching.")
-    active = [member["name"] for member in members if not member.get("onLeave")]
-    if not active:
-        raise TeamConflict("All members are on leave. Return a member before launching.")
+    folder, files, _ = preview(store, directory, name)
+    active = launch_roster(directory, name)
     check_sessions(store, active)
     verify_files(store.root, folder, files)
     available = providers()

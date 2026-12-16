@@ -9,13 +9,14 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.api import control_routes, pane_routes, settings_routes, team_routes, ws_routes
 from backend.api.dependencies import ROOT, WEB, get_app_state
+from backend.api.layout import create_runtime_pane
 from backend.api.startup import start_automatic
 from backend.app_state import AppState
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
 from backend.layout_runtime import LayoutRuntime
 from backend.pane_start import close_pane_bridge
-from backend.panes import Pane, starts_automatically
+from backend.panes import starts_automatically
 from backend.paths import (
     PARSER_DIAGNOSTICS_LOG,
     configured_layout_path,
@@ -51,10 +52,7 @@ async def lifespan(app):
         parser = ParserDiagnostics(parser_path.parent, ROOT, loop)
     state.parser_diagnostics = parser
     for definition in state.layout.config.panes:
-        pane = Pane(definition, loop, instance_id=state.instance_id, parser_diagnostics=parser,
-                    team_root=state.layout.root)
-        pane.project = state.layout.project
-        pane.managed_team = managed_team(state.layout.root, state.layout.path)
+        pane = create_runtime_pane(state, state.layout, definition)
         if starts_automatically(definition):
             pane.status = "starting"
         state.panes[definition["id"]] = pane

@@ -69,6 +69,14 @@ def check_process_changes(state: AppState, candidate):
         raise ValueError("The 32-pane limit includes running panes in closed workspaces")
 
 
+def create_runtime_pane(state: AppState, runtime, definition):
+    pane = Pane(definition, asyncio.get_running_loop(), instance_id=state.instance_id,
+                parser_diagnostics=state.parser_diagnostics, team_root=runtime.root)
+    pane.project = runtime.project
+    pane.managed_team = managed_team(runtime.root, runtime.path)
+    return pane
+
+
 def sync_panes(state: AppState, runtime):
     definitions = {definition["id"]: definition for definition in runtime.config.panes}
     for pane_id in state.panes.keys() - definitions.keys():
@@ -78,12 +86,7 @@ def sync_panes(state: AppState, runtime):
     for pane_id, definition in definitions.items():
         pane = state.panes.get(pane_id)
         if pane is None:
-            state.panes[pane_id] = Pane(
-                definition, asyncio.get_running_loop(), instance_id=state.instance_id,
-                parser_diagnostics=state.parser_diagnostics, team_root=runtime.root,
-            )
-            state.panes[pane_id].project = runtime.project
-            state.panes[pane_id].managed_team = managed_team(runtime.root, runtime.path)
+            state.panes[pane_id] = create_runtime_pane(state, runtime, definition)
         else:
             pane.definition = definition
 

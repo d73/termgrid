@@ -1,7 +1,7 @@
 """Revision-checked team saves. No launch files or live workspaces are written here."""
 
 import json
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import closing, contextmanager
 from hashlib import sha256
 from pathlib import Path
 
@@ -135,18 +135,13 @@ class TeamStore:
         check_directory_change(current.root.value, value, self.activation())
         return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
 
-    def save(self, value, revision, *, stage=None, retirement=None, projects=False):
+    def profile_folder(self, name):
+        return self.path.parent / "teams" / name
+
+    def save(self, value, revision, *, stage=None, retirement=None, projects=False, reviewed=None):
+        from backend.team_edits import publish_edits
+
         candidate = directory_document(self.path, value)
-        if stage is None and retirement is None:
-            before = self.snapshot()["directory"]
-            changed = affected_teams(before, value)
-            managed = [n for n in changed if n in before["teams"] and (self.path.parent / "teams" / n).exists()]
-            if managed:
-                if len(changed) != 1 or managed[0] not in value["teams"]:
-                    raise TeamConflict("Edit one managed team at a time. Keep saved profiles in the directory.")
-                from backend.team_edits import edit_team
-                args = self, value, managed[0], revision
-                return edit_team(*args, confirm=edit_team(*args))
         with self.transaction():
             current, latest = self.read()
             if revision != latest:
@@ -167,6 +162,8 @@ class TeamStore:
                     raise TeamConflict("The team directory changed during save.")
 
             content = candidate.source.encode("utf-8")
-            with stage(candidate) if stage else nullcontext():
+            publication = (stage(candidate) if stage else
+                           publish_edits(self, before, candidate, revision, changed, reviewed, retirement))
+            with publication:
                 write_bytes(self.path, content, before_replace=check_revision, replace=latest != "new")
             return {"revision": sha256(content).hexdigest(), "affectedTeams": changed}

@@ -14,7 +14,7 @@ from backend.team_store import TeamConflict
 def running_instance(store, name):
     if store.activation()["activeTeam"] != name or name not in store.read()[0].root.value["teams"]:
         raise TeamConflict("The active team changed. Reopen Teams to refresh.")
-    path = store.path.parent / "teams" / name / "start.jsonc"
+    path = store.profile_folder(name) / "start.jsonc"
     profile = Profile(store.root, path, profile_name(name))
     current = profile.find()
     if not current:

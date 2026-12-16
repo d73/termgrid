@@ -3,11 +3,13 @@
 import json
 import re
 from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 
 from backend.pane_instructions import digest, regular_file_bytes
 from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
-from backend.team_config import affected_teams, directory_document
+from backend.team_config import affected_teams
 from backend.team_profiles import preview, profile_files, verify_files
 from backend.team_store import TeamConflict
 
@@ -42,7 +44,7 @@ def recover_edit(store):
         for filename, hashes in changes.items():
             if not re.fullmatch(r"(start\.jsonc|config\.jsonc|member-[1-9][0-9]?\.md)", filename):
                 raise TeamConflict("Unexpected recovery filename.")
-            path = store.path.parent / "teams" / name / filename
+            path = store.profile_folder(name) / filename
             _checked_layout_exists(store.root, path)
             current = _hash(regular_file_bytes(path))
             expected = approved.get(filename)
@@ -55,7 +57,7 @@ def recover_edit(store):
 
 
 def edit_team(store, directory, name, revision, *, confirm=None):
-    directory_document(store.path, directory)
+    store.preview(directory)
     doc, current = store.read()
     if current != revision:
         raise TeamConflict("Directory changed. Reopen the team before editing.")
@@ -67,26 +69,33 @@ def edit_team(store, directory, name, revision, *, confirm=None):
         raise TeamConflict("Keep the imported pane mappings and console definitions intact.")
     if directory["teams"] != (old["teams"] | {name: team}):
         raise ValueError("Edit one team at a time.")
-    availability = {}
     for agent, settings in directory["agents"].items():
         previous = old["agents"].get(agent, {})
         if agent not in team["members"] and previous != settings:
             raise ValueError("Only edit members of this team.")
-        if settings.get("status", "active") != previous.get("status", "active"):
-            if not previous or settings.get("status") == "retired":
-                raise ValueError("Only saved members can take leave or return to work.")
-            availability[agent] = settings.get("status", "active")
-    store.preview(directory)
-    return save_profile_change(store, old, directory, name, revision, confirm=confirm, availability=availability)
+        if not previous and settings.get("status", "active") != "active":
+            raise ValueError("Only saved members can take leave or return to work.")
+    if confirm is None:
+        return review_profile(store, old, directory, name)
+    result = store.save(directory, revision, reviewed=(name, confirm))
+    return result | {"path": str(store.profile_folder(name) / "start.jsonc")}
 
 
-def save_profile_change(store, old, directory, name, revision, *, confirm, availability=None, retirement=None):
-    affected = affected_teams(old, directory)
-    changes = {}
-    writes = []
+@dataclass(frozen=True)
+class FileChange:
+    path: Path
+    before: str | None
+    content: bytes | None
+
+    def hashes(self):
+        return [self.before, _hash(self.content)]
+
+
+def profile_changes(store, old, directory, name):
     folder, updated, _ = preview(store, directory, name)
     original = profile_files(old, name)
     verify_files(store.root, folder, original)
+    changes = []
     for filename in sorted(original.keys() | updated.keys()):
         prior, new = original.get(filename), updated.get(filename)
         if prior == new:
@@ -94,32 +103,60 @@ def save_profile_change(store, old, directory, name, revision, *, confirm, avail
         path = folder / filename
         if prior is None and regular_file_bytes(path) is not None:
             raise TeamConflict(f"Cannot replace an existing file at {path}.")
-        changes.setdefault(name, {})[filename] = [_hash(prior), _hash(new)]
-        writes.append((path, _hash(prior), new))
-    summary = {"affectedTeams": affected, "files": [str(path) for path, _, _ in writes],
-               "restart": store.activation()["activeTeam"] in affected, "availability": availability or {}}
-    if confirm is None:
-        return summary
-    if confirm != summary:
-        raise TeamConflict("The effects of this edit changed. Review the updated summary.")
+        changes.append(FileChange(path, _hash(prior), new))
+    return changes
 
-    @contextmanager
-    def publish(candidate):
-        if profile_files(candidate.root.value, name) != updated:
-            raise TeamConflict("Member order changed. Reopen the team before saving.")
-        if (store.activation()["activeTeam"] in affected) != summary["restart"]:
-            raise TeamConflict("The active team changed. Review the save again.")
-        verify_files(store.root, folder, original)
-        record = {"before": revision, "after": digest(candidate.source.encode()), "changes": changes}
-        write_bytes(store.journal, json.dumps(record).encode(), replace=False)
-        try:
-            for path, prior, new in writes:
-                _replace(store.root, path, prior, new)
-            yield
-        except Exception:
-            recover_edit(store)
-            raise
-        store.journal.unlink()
 
-    result = store.save(directory, revision, stage=publish, retirement=retirement)
-    return result | {"path": str(store.path.parent / "teams" / name / "start.jsonc")}
+def summary(store, old, directory, name, changes):
+    affected = affected_teams(old, directory)
+    availability = {}
+    for member in directory["teams"][name]["members"]:
+        status = directory["agents"][member].get("status", "active")
+        if status != old["agents"].get(member, {}).get("status", "active"):
+            availability[member] = status
+    # Bind the review to the exact roster and settings, including members on leave.
+    team = directory["teams"][name]
+    agents = {n: directory["agents"][n] for n in team["members"]}
+    fingerprint = digest(json.dumps([team, agents], sort_keys=True).encode())
+    return {"affectedTeams": affected, "files": [str(change.path) for change in changes],
+            "restart": store.activation()["activeTeam"] in affected, "availability": availability,
+            "fingerprint": fingerprint}
+
+
+def review_profile(store, old, directory, name):
+    return summary(store, old, directory, name, profile_changes(store, old, directory, name))
+
+
+@contextmanager
+def publish_edits(store, old, candidate, revision, affected, reviewed, retirement):
+    """Plan all existing profile edits under the directory lock, then publish one journal."""
+    directory = candidate.root.value
+    writes = []
+    changes = {}
+    for name in affected:
+        if name not in old["teams"] or not store.profile_folder(name).exists():
+            continue
+        if name not in directory["teams"]:
+            raise TeamConflict("Keep saved profiles in the directory.")
+        if not retirement and directory["teams"][name].get("imported") != old["teams"][name].get("imported"):
+            raise TeamConflict("Keep imported pane mappings and console definitions intact.")
+        edits = profile_changes(store, old, directory, name)
+        if reviewed and (name, summary(store, old, directory, name, edits)) != reviewed:
+            raise TeamConflict("The effects of this edit changed. Review the updated summary.")
+        changes[name] = {edit.path.name: edit.hashes() for edit in edits}
+        writes.extend(edits)
+    if reviewed and reviewed[0] not in changes:
+        raise TeamConflict("The reviewed profile is missing or unchanged. Reopen the team.")
+    if not writes:
+        yield
+        return
+    record = {"before": revision, "after": digest(candidate.source.encode()), "changes": changes}
+    write_bytes(store.journal, json.dumps(record).encode(), replace=False)
+    try:
+        for edit in writes:
+            _replace(store.root, edit.path, edit.before, edit.content)
+        yield
+    except Exception:
+        recover_edit(store)
+        raise
+    store.journal.unlink()

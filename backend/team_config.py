@@ -9,14 +9,20 @@ from unicodedata import normalize
 
 from backend.config_fields import Field, check_keys, require, validate_id
 from backend.jsonc import Document
-from backend.pane_catalog import pane_workspace_paths, reserved_windows_name
+from backend.pane_catalog import pane_job_title, pane_workspace_paths, reserved_windows_name
 
 PROVIDERS = {"claude": "claude", "codex": "codex", "agy": "antigravity"}
+EFFORTS = {"claude": ("low", "medium", "high", "max"), "codex": ("low", "medium", "high", "xhigh"), "agy": ()}
 EMPTY_DIRECTORY = '{"version": 1, "agents": {}, "teams": {}}\n'
 
 
 def name_key(name):
     return normalize("NFKC", name).casefold()
+
+
+def active_members(directory, team):
+    members = directory["teams"][team]["members"]
+    return [n for n in members if directory["agents"][n].get("status", "active") == "active"]
 
 
 def generation_for(agents, name):
@@ -74,8 +80,10 @@ def validate_agent(entry):
     for key in ("model", "effort"):
         if key in fields:
             value = fields[key].text()
-            if value != value.strip() or value.startswith("-"):
+            if value != value.strip() or value.startswith("-") or "${" in value:
                 raise fields[key].error("expected a provider setting without flags or padding")
+    if "effort" in fields and fields["effort"].value not in EFFORTS[ai.value]:
+        raise fields["effort"].error(f"Unsupported effort for {ai.value}. Choose provider default.")
 
 
 def validate_positions(field, members, shells=()):
@@ -177,7 +185,7 @@ def validate_team(entry, agents):
             raise member.error("a retired agent cannot belong to a team")
         values = member.members()
         check_keys(values, {"jobTitle", "reportsTo", "instructions"})
-        require(values, "jobTitle", member).text()
+        pane_job_title(require(values, "jobTitle", member))
         if "instructions" in values:
             values["instructions"].text(allow_empty=True, multiline=True)
         manager = values.get("reportsTo")

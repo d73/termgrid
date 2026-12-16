@@ -6,7 +6,7 @@ from time import monotonic
 
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.state_io import write_bytes
-from backend.team_config import PROVIDERS, generation_for, name_key
+from backend.team_config import PROVIDERS, active_members, generation_for, name_key
 from backend.team_store import TeamConflict, TeamStore
 
 
@@ -48,6 +48,15 @@ def _setting(options, flag):
     return values
 
 
+def launch_roster(directory, name):
+    if not directory["teams"][name]["members"]:
+        raise TeamConflict("Add a member to this team before launching.")
+    members = active_members(directory, name)
+    if not members:
+        raise TeamConflict("All members are on leave. Return a member before launching.")
+    return members
+
+
 def validate_profile(root, layout):
     folder = managed_team(root, layout.path)
     if folder is None:
@@ -57,12 +66,8 @@ def validate_profile(root, layout):
     if name is None:
         raise ValueError(f"Unknown managed team {folder!r}. Regenerate the launch profile.")
     members = directory["teams"][name]["members"]
-    if not members:
-        raise ValueError("Add a member to this team before launching.")
     agents = directory["agents"]
-    expected = {n for n in members if agents[n].get("status", "active") == "active"}
-    if not expected:
-        raise TeamConflict("All members are on leave. Return a member before launching.")
+    expected = set(launch_roster(directory, name))
     panes = {p["title"]: p for p in layout.panes if p["kind"] != "shell"}
     if expected != panes.keys():
         mismatch = ", ".join(sorted(expected ^ panes.keys()))
