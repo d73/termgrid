@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  candidate,
+  initialState,
+  openSavedTeam,
+  draftData,
+  resumeDraft,
+  hierarchy,
+  CUSTOM,
+} from '../static/team-model.js';
+import { append, duplicate, pasteRows, useTrio } from '../static/team-roster.js';
+import { changeManager, undoChart } from '../static/team-reporting.js';
+import { arrange, resetSeats } from '../static/team-layout.js';
+import { list } from '../static/team-launch.js';
+
+function wizard(directory = { teams: {}, agents: {} }) {
+  const efforts = { codex: ['medium'], claude: ['high'], agy: [] };
+  return initialState({ directory, revision: 'v1', efforts }, {}, null, false);
+}
+
+function trio() {
+  const state = wizard();
+  useTrio(state);
+  resetSeats(state);
+  return state;
+}
+
+test('failed spreadsheet paste leaves all existing rows intact and uses server effort choices', () => {
+  const state = wizard();
+  const before = structuredClone(state.rows);
+  assert.throws(() => pasteRows(state, 0, 'Jo\tClaude\t\thigh\tLead\nPat\tCodex\t\thigh\tBuilder'), /row 2/);
+  assert.deepEqual(state.rows, before);
+  pasteRows(state, 0, 'Jo\tClaude\t\thigh\tLead\nPat\tCodex\t\tmedium\tBuilder');
+  assert.equal(state.rows[1].effort, 'medium');
+});
+
+test('preview allocates stable IDs without changing the editor or saved directory', () => {
+  const directory = JSON.parse(JSON.stringify(candidate(trio()).directory));
+  const state = wizard(directory);
+  openSavedTeam(state, 'Trio');
+  append(state, { ...duplicate(state.rows[0]), name: 'Pat' });
+  const before = structuredClone(state);
+  const first = candidate(state);
+  assert.deepEqual(first, candidate(state));
+  assert.equal(first.directory.teams.Trio.order.at(-1), 'Pat');
+  assert.deepEqual(state, before);
+});
+
+test('reparenting rejects cycles, preserves custom instructions and supports undo', () => {
+  const state = trio();
+  state.rows[1].instructions = 'Keep this text.';
+  changeManager(state, CUSTOM, 1, 0);
+  changeManager(state, CUSTOM, 2, 1);
+  assert.deepEqual(hierarchy(state).branch(0), [0, 1, 2]);
+  assert.throws(() => changeManager(state, CUSTOM, 0, 2), /own group/);
+  undoChart(state);
+  assert.equal(hierarchy(state).manager(2), -1);
+  assert.equal(candidate(state).directory.teams.Trio.members.Agy.instructions, 'Keep this text.');
+});
+
+test('a rejected placement restores the previous layout and leaves undo history intact', async () => {
+  const state = trio();
+  state.preview = state.rows.map((row, i) => ({
+    name: row.name,
+    workspace: 'AI',
+    rect: { x: i * 4, y: 0, w: 4, h: 12 },
+  }));
+  await arrange(state, 'swap', 0, null, async () => {});
+  await assert.rejects(
+    arrange(state, 'place', 0, { x: -1 }, async () => {
+      throw new Error('outside grid');
+    }),
+    /outside grid/,
+  );
+  assert.deepEqual(state.seats, [0, 1, 2]);
+  assert.equal(state.history.length, 0);
+  assert.ok(state.rows.every((row) => !row.position));
+  assert.equal(state.swap, 0);
+});
+
+test('a stale saved-team draft cannot overwrite a new directory revision', () => {
+  const state = wizard(candidate(trio()).directory);
+  openSavedTeam(state, 'Trio');
+  const reopened = wizard(state.directory);
+  reopened.draft = draftData(state);
+  reopened.revision = 'v2';
+  assert.throws(() => resumeDraft(reopened), /changed since/);
+  assert.equal(reopened.editingName, null);
+});
+
+test('the saved team list keeps switch and local ownership controls distinct', () => {
+  const state = wizard(candidate(trio()).directory);
+  state.activeTeam = 'Second';
+  assert.match(list(state), /Switch team/);
+  state.activeTeam = 'Trio';
+  assert.match(list(state), /Stop team/);
+  state.localTeam = 'Trio';
+  assert.match(list(state), /Running here/);
+  assert.doesNotMatch(list(state), /Stop team/);
+});
