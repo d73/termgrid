@@ -1,0 +1,290 @@
+import { button, svgIcon } from '../dom.js';
+import { preferences, validatePreferences } from '../settings-preferences.js';
+import { formatError } from '../transport.js';
+import { store, workspace, terminalFonts, paneName } from '../workspace-store.js';
+import { showModal, closeModal } from './modal.js';
+
+export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSave, terminals, updateTabs }) {
+  function openSettings() {
+    dialog.querySelector('.dialog-title').textContent = 'Settings';
+    dialog.querySelector('.dialog-title').prepend(svgIcon('settings'));
+    const body = dialog.querySelector('.dialog-body');
+    body.replaceChildren();
+    body.classList.add('settings-fields');
+    dialog.classList.add('settings-dialog');
+    const target = workspace();
+    let selectedTheme = store.state.settings.theme || 'system';
+    const close = button('Close settings', 'close', () => closeModal(dialog, 'cancel'));
+    close.classList.add('settings-close');
+    dialog.querySelector('.dialog-title').after(close);
+    const form = dialog.querySelector('form');
+    form.noValidate = true;
+    const save = form.querySelector('[value="confirm"]');
+    save.textContent = 'Apply';
+    save.classList.add('settings-save');
+    body.innerHTML = `
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
+      <section class="settings-section" data-section="appearance" role="tabpanel" aria-label="Appearance">
+        <div class="settings-section-head"><strong>Appearance</strong><small>This session</small></div>
+        <div class="settings-row"><div><strong>Theme</strong><small>System, Day, or Night mode</small></div><div class="settings-themes" role="group" aria-label="Theme"></div></div>
+        <div class="settings-row"><label for="settings-palette"><strong>Terminal palette</strong></label><select id="settings-palette" aria-label="Terminal palette"><option value="dark-slate">Dark slate</option><option value="match-app">Match app</option><option value="high-contrast">High contrast</option><option value="light">Light</option></select></div>
+        <div class="settings-font-row"><label for="settings-family"><strong>Font family</strong><select id="settings-family" aria-label="Terminal font family"></select></label>
+          <div><label for="settings-font"><strong>Font size</strong></label><div class="settings-stepper"><button type="button" data-adjust="-1" aria-label="Decrease font size" data-tooltip="Decrease font size">−</button><span><input id="settings-font" aria-label="Terminal font size" type="number" min="10" max="32" step="1" required> px</span><button type="button" data-adjust="1" aria-label="Increase font size" data-tooltip="Increase font size">+</button></div></div></div>
+        <div class="settings-preview" aria-live="polite"></div>
+        <div class="settings-row"><strong>Cursor style</strong><div class="settings-cursors" role="group" aria-label="Cursor style"></div></div>
+        <div class="settings-row"><label for="settings-blink"><strong>Cursor blink</strong></label><label class="settings-switch"><input id="settings-blink" type="checkbox" role="switch" aria-label="Cursor blink"><span aria-hidden="true"></span></label></div>
+      </section>
+      <section class="settings-section" data-section="terminal" role="tabpanel" aria-label="Terminal" hidden>
+        <div class="settings-section-head"><strong>Terminal</strong><small>This session</small></div>
+        <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><button type="button" class="settings-custom" aria-controls="settings-scrollback" data-tooltip="Enter a custom scrollback value">Custom…</button><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
+        <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
+        <div class="settings-row"><div><label for="settings-paste-guard"><strong>Multi-line paste guard</strong></label><small>Confirm before pasting multiple lines</small></div><label class="settings-switch"><input id="settings-paste-guard" type="checkbox" role="switch" aria-label="Multi-line paste guard"><span aria-hidden="true"></span></label></div>
+        <div class="settings-row"><label for="settings-right-click"><strong>Right-click</strong></label><select id="settings-right-click" aria-label="Right-click"><option value="menu">Menu</option><option value="paste">Paste</option></select></div>
+      </section>
+      <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
+        <div class="settings-section-head"><strong>Behavior</strong><small>This session</small></div>
+        <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
+        <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
+      </section>
+      <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>
+        <div class="settings-section-head"><strong>Shortcuts</strong></div>
+        <dl class="settings-shortcuts"><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></dt><dd>Retile panes in Auto-retile</dd><dt><kbd>Alt</kbd> + <kbd>Arrow</kbd></dt><dd>Move focused pane in Auto-retile or swap along the layout axis in Columns or Rows</dd><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Arrow</kbd></dt><dd>Resize focused pane in Auto-retile</dd><dt><kbd>F</kbd></dt><dd>Maximize or restore focused pane</dd><dt><kbd>Esc</kbd></dt><dd>Close dialog or restore maximized pane</dd></dl>
+      </section>
+      <div class="settings-utility-status" role="status" aria-live="polite"></div>
+      <div class="settings-reset-confirm" hidden><span>Reset all settings to defaults?</span><button type="button" class="settings-reset-cancel">Cancel</button><button type="button" class="settings-reset-accept">Reset</button></div>
+      `;
+    const actions = dialog.querySelector('.dialog-actions');
+    const utilities = document.createElement('div');
+    utilities.className = 'settings-utilities';
+    const file = document.createElement('input');
+    file.type = 'file';
+    file.accept = '.json,application/json';
+    file.hidden = true;
+    body.append(file);
+    const utilityStatus = body.querySelector('.settings-utility-status');
+    const resetConfirm = body.querySelector('.settings-reset-confirm');
+    let settingsActive = true;
+    const reset = button('Reset to defaults', 'reset', () => {
+      resetConfirm.hidden = false;
+      body.querySelector('.settings-reset-cancel').focus();
+    });
+    const exportButton = button('Export settings', 'export', () => {
+      const data = { version: 1, preferences: preferences({ ...store.state.settingsDefaults, ...store.state.settings }) };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'termgrid-settings.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    const importButton = button('Import settings', 'import', () => file.click());
+    utilities.append(reset, exportButton, importButton);
+    actions.prepend(utilities);
+    function applyPreferences(values) {
+      Object.assign(store.state.settings, values);
+      for (const entry of terminals.values()) { entry.term.options.scrollback = store.state.settings.scrollback || 5000; }
+      applyTheme(store.state.settings.theme || 'system');
+      scheduleSave();
+      updateTabs();
+      scheduleFit();
+      closeModal(dialog, 'cancel');
+    }
+    body.querySelector('.settings-reset-cancel').addEventListener('click', () => {
+      resetConfirm.hidden = true;
+      reset.focus();
+    });
+    body.querySelector('.settings-reset-accept').addEventListener('click', () => {
+      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences(store.state.settingsDefaults || {}) })); }
+      catch (error) { utilityStatus.textContent = formatError(error.message); }
+    });
+    file.addEventListener('change', async () => {
+      const importedFile = file.files[0];
+      if (!importedFile) return;
+      try {
+        if (importedFile.size > 65536) throw new Error('Settings file is too large.');
+        const values = validatePreferences(JSON.parse(await importedFile.text()));
+        if (!settingsActive) return;
+        applyPreferences(values);
+      } catch (error) {
+        utilityStatus.textContent = error instanceof SyntaxError ? 'Settings file is not valid JSON.' : formatError(error.message);
+      }
+      finally { file.value = ''; }
+    });
+    const tabs = body.querySelector('.settings-tabs');
+    const sections = [...body.querySelectorAll('[data-section]')];
+    function selectSection(index, focus = false) {
+      sections.forEach((section, i) => { section.hidden = i !== index; });
+      [...tabs.children].forEach((tab, i) => {
+        tab.setAttribute('aria-selected', String(i === index));
+        tab.tabIndex = i === index ? 0 : -1;
+      });
+      if (focus) tabs.children[index].focus();
+    }
+    for (const [index, [label, icon]] of [['Appearance', 'theme'], ['Terminal', 'terminal'], ['Behavior', 'behavior'], ['Shortcuts', 'keyboard']].entries()) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-label', label);
+      tab.dataset.tooltip = label;
+      tab.append(svgIcon(icon));
+      tab.addEventListener('click', () => selectSection(index));
+      tab.addEventListener('keydown', event => { if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        selectSection((index + (event.key === 'ArrowRight' ? 1 : -1) + sections.length) % sections.length, true);
+      } });
+      tabs.append(tab);
+    }
+    selectSection(0);
+    const font = body.querySelector('#settings-font');
+    font.value = store.state.settings.fontSize || 14;
+    const family = body.querySelector('#settings-family');
+    for (const value of terminalFonts) family.add(new Option(value, value));
+    family.value = terminalFonts.includes(store.state.settings.fontFamily) ? store.state.settings.fontFamily : 'Consolas';
+    const palette = body.querySelector('#settings-palette');
+    palette.value = ['dark-slate', 'match-app', 'high-contrast', 'light'].includes(store.state.settings.terminalPalette) ? store.state.settings.terminalPalette : 'dark-slate';
+    const blink = body.querySelector('#settings-blink');
+    blink.checked = store.state.settings.cursorBlink !== false;
+    let cursorStyle = ['block', 'bar', 'underline'].includes(store.state.settings.cursorStyle) ? store.state.settings.cursorStyle : 'block';
+    const cursors = body.querySelector('.settings-cursors');
+    for (const [value, glyph] of [['block', '▮'], ['bar', '│'], ['underline', '▁']]) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.textContent = glyph;
+      control.setAttribute('aria-label', `${value} cursor`);
+      control.dataset.tooltip = `${value} cursor`;
+      control.addEventListener('click', () => {
+        cursorStyle = value;
+        updateCursors();
+      });
+      cursors.append(control);
+    }
+    function updateCursors() { [...cursors.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['block', 'bar', 'underline'][i] === cursorStyle))); }
+    updateCursors();
+    const scrollback = body.querySelector('#settings-scrollback');
+    scrollback.value = store.state.settings.scrollback || 5000;
+    const copyOnSelection = body.querySelector('#settings-copy');
+    copyOnSelection.checked = store.state.settings.copyOnSelection === true;
+    const pasteGuard = body.querySelector('#settings-paste-guard');
+    pasteGuard.checked = store.state.settings.multilinePasteGuard === true;
+    const rightClick = body.querySelector('#settings-right-click');
+    rightClick.value = store.state.settings.rightClick === 'paste' ? 'paste' : 'menu';
+    let attention = ['mute', 'visual', 'bell'].includes(store.state.settings.attentionAlert) ? store.state.settings.attentionAlert : 'mute';
+    const alerts = body.querySelector('.settings-alerts');
+    for (const value of ['mute', 'visual', 'bell']) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.append(svgIcon(value));
+      control.setAttribute('aria-label', `${value} attention alert`);
+      control.dataset.tooltip = `${value} attention alert`;
+      control.addEventListener('click', () => {
+        attention = value;
+        updateAlerts();
+      });
+      alerts.append(control);
+    }
+    function updateAlerts() { [...alerts.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['mute', 'visual', 'bell'][i] === attention))); }
+    updateAlerts();
+    const exitConfirm = body.querySelector('#settings-exit');
+    exitConfirm.checked = store.state.settings.confirmExit !== false;
+    const preview = body.querySelector('.settings-preview');
+    const examplePane = store.state.panes.find(pane => target?.layout?.[pane.id]);
+    function updatePreview() {
+      preview.textContent = `› ${examplePane ? paneName(examplePane) : 'Terminal'} — ready (${font.value || '–'}px preview)`;
+      preview.style.fontSize = `${Math.max(10, Math.min(32, Number(font.value) || 14))}px`;
+      preview.style.fontFamily = `${family.value}, monospace`;
+    }
+    font.addEventListener('input', updatePreview);
+    family.addEventListener('change', updatePreview);
+    updatePreview();
+    for (const step of body.querySelectorAll('[data-adjust]')) step.addEventListener('click', () => {
+      const next = Math.max(10, Math.min(32, (Number(font.value) || 14) + Number(step.dataset.adjust)));
+      font.value = next;
+      updatePreview();
+    });
+    const themes = body.querySelector('.settings-themes');
+    for (const [mode, icon, label] of [['system', '◐', 'System'], ['light', '☀', 'Day'], ['dark', '☾', 'Night']]) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.textContent = icon;
+      control.setAttribute('aria-label', `${label} theme`);
+      control.dataset.tooltip = `${label} theme`;
+      control.addEventListener('click', () => {
+        selectedTheme = mode;
+        updateThemes();
+      });
+      themes.append(control);
+    }
+    function updateThemes() { [...themes.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['system', 'light', 'dark'][i] === selectedTheme))); }
+    updateThemes();
+    const presets = body.querySelector('.settings-presets');
+    const scrollbackPresets = [2000, 5000, 10000, 25000];
+    const custom = body.querySelector('.settings-custom');
+    function showCustom(show) {
+      scrollback.hidden = !show;
+      custom.setAttribute('aria-expanded', String(show));
+    }
+    custom.addEventListener('click', () => {
+      showCustom(true);
+      scrollback.focus();
+      scrollback.select();
+    });
+    for (const value of scrollbackPresets) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.textContent = `${value / 1000}k`;
+      chip.setAttribute('aria-label', `${value} lines of scrollback`);
+      chip.dataset.tooltip = `${value} lines of scrollback`;
+      chip.addEventListener('click', () => {
+        scrollback.value = value;
+        showCustom(false);
+        updatePresets();
+      });
+      presets.append(chip);
+    }
+    function updatePresets() { [...presets.children].forEach((chip, i) => chip.setAttribute('aria-pressed', String(Number(scrollback.value) === scrollbackPresets[i]))); }
+    scrollback.addEventListener('input', updatePresets);
+    showCustom(!scrollbackPresets.includes(Number(scrollback.value)));
+    updatePresets();
+    const validate = event => {
+      if (event.submitter?.value === 'confirm') {
+        if (!font.checkValidity()) {
+          selectSection(0);
+          font.reportValidity();
+          event.preventDefault();
+        }
+        else if (!scrollback.checkValidity()) {
+          selectSection(1);
+          showCustom(true);
+          scrollback.reportValidity();
+          event.preventDefault();
+        }
+      }
+    };
+    form.addEventListener('submit', validate);
+    showModal(dialog, result => {
+      settingsActive = false;
+      form.removeEventListener('submit', validate);
+      close.remove();
+      utilities.remove();
+      if (result !== 'confirm') return;
+      store.state.settings.fontSize = Number(font.value);
+      store.state.settings.scrollback = Number(scrollback.value);
+      store.state.settings.fontFamily = family.value;
+      store.state.settings.terminalPalette = palette.value;
+      store.state.settings.cursorStyle = cursorStyle;
+      store.state.settings.cursorBlink = blink.checked;
+      store.state.settings.confirmExit = exitConfirm.checked;
+      store.state.settings.copyOnSelection = copyOnSelection.checked;
+      store.state.settings.multilinePasteGuard = pasteGuard.checked;
+      store.state.settings.rightClick = rightClick.value;
+      store.state.settings.attentionAlert = attention;
+      for (const entry of terminals.values()) entry.term.options.scrollback = store.state.settings.scrollback;
+      applyTheme(selectedTheme);
+      scheduleSave();
+      updateTabs();
+      scheduleFit();
+    });
+  }
+
+  return openSettings;
+}
