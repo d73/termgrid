@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 690" width="1000" height="690" role="img" aria-labelledby="title desc">
+<title id="title">How a terminal reaches the browser</title>
+<desc id="desc">The browser connects to a local Python service. Each pane runs a shell or an AI wrapper. The wrapper connects to a separate aiChat service.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#526b81"/></marker></defs>
+<rect width="1000" height="690" rx="16" fill="#f6f9fc"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<rect x="0" y="0" width="1000" height="78" fill="#122c44" stroke="none" rx="12"/>
+<text x="32" y="49" font-size="27" fill="#fff" font-weight="650" text-anchor="start">How a terminal reaches the browser</text>
+<text x="965" y="47" font-size="16" fill="#9fe6d6" font-weight="700" text-anchor="end">01   /   TODAY</text>
+<rect x="32" y="108" width="268" height="80" fill="#fff" stroke="#bacbd9" rx="10"/>
+<text x="166" y="140" font-size="21" fill="#122c44" font-weight="650" text-anchor="middle">Launcher or CLI</text>
+<text x="166" y="167" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Start · status · stop</text>
+<rect x="362" y="108" width="276" height="80" fill="#e2edfc" stroke="#8bb3e6" rx="10"/>
+<text x="500" y="140" font-size="21" fill="#155699" font-weight="650" text-anchor="middle">Browser workspace</text>
+<text x="500" y="167" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Grid · Teams · terminals</text>
+<rect x="700" y="108" width="268" height="80" fill="#fff" stroke="#bacbd9" rx="10"/>
+<text x="834" y="140" font-size="21" fill="#122c44" font-weight="650" text-anchor="middle">Local files</text>
+<text x="834" y="167" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">JSONC · profiles · logs</text>
+<path d="M166 190V256" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M500 190V256" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M834 190V256" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="182" y="229" font-size="18" fill="#435970" font-weight="400" text-anchor="start">Control API</text>
+<text x="516" y="229" font-size="18" fill="#435970" font-weight="400" text-anchor="start">HTTP + WebSockets</text>
+<text x="850" y="229" font-size="18" fill="#435970" font-weight="400" text-anchor="start">Read / write</text>
+<rect x="32" y="259" width="936" height="123" fill="#e2edfc" stroke="#8bb3e6" rx="10"/>
+<text x="500" y="298" font-size="23" fill="#155699" font-weight="650" text-anchor="middle">TermGrid service   /   Python · FastAPI · Uvicorn</text>
+<text x="500" y="332" font-size="18" fill="#435970" font-weight="400" text-anchor="middle">One loopback listener per installation · one active layout</text>
+<text x="500" y="359" font-size="18" fill="#435970" font-weight="400" text-anchor="middle">Team activation · pane processes · terminal input and output</text>
+<path d="M166 384V454" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M500 384V454" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M834 384V454" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="182" y="425" font-size="18" fill="#435970" font-weight="400" text-anchor="start">ConPTY</text>
+<text x="516" y="425" font-size="18" fill="#435970" font-weight="400" text-anchor="start">ConPTY</text>
+<text x="850" y="425" font-size="18" fill="#435970" font-weight="400" text-anchor="start">Local bridge</text>
+<rect x="32" y="457" width="268" height="80" fill="#fff" stroke="#bacbd9" rx="10"/>
+<text x="166" y="489" font-size="21" fill="#122c44" font-weight="650" text-anchor="middle">Shell pane</text>
+<text x="166" y="516" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">PowerShell · cmd · other</text>
+<rect x="362" y="457" width="606" height="80" fill="#daf4ee" stroke="#75bdae" rx="10"/>
+<text x="665" y="489" font-size="21" fill="#08695f" font-weight="650" text-anchor="middle">AI pane   /   aiChat wrapper + provider CLI</text>
+<text x="665" y="516" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Agent workspace · approved instructions · optional project</text>
+<path d="M665 539V582" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<rect x="410" y="584" width="510" height="80" fill="#daf4ee" stroke="#75bdae" rx="10"/>
+<text x="665" y="616" font-size="21" fill="#08695f" font-weight="650" text-anchor="middle">aiChat service</text>
+<text x="665" y="643" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Configured and started separately</text>
+</g>
+</svg>

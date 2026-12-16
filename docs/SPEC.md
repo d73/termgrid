@@ -1,5 +1,9 @@
 # termgrid: SPEC (draft 1, for review)
 
+> **Historical design draft.** The goals and exclusions below describe the original
+> terminal grid. See the [current architecture](architecture.md) and the
+> [long-term vision for TermGrid and aiChat](vision.md) for the direction since then.
+
 A local web app that shows the AI team's consoles (Claude, Agy, Codex 1..8, cmd) as **terminal tiles on a free-form grid**. Tiles drag and resize the way the stocks-dashboard charts do. It replaces ConsoleZ's fixed split tree. Requested by Derek in #consolez.
 
 Follows `app-template/TEMPLATE.md`; exceptions are listed at the end.

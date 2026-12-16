@@ -1,5 +1,9 @@
 # Team directory and activation
 
+This guide describes what you can do today. See [how team switching works](architecture.md#switching-teams)
+for the shutdown sequence and [the product vision](vision.md) for how a team
+could coordinate work through aiChat in the future.
+
 TermGrid uses one optional `config/teams.jsonc` per installation. The directory is self-contained. Opening an empty directory or validating a candidate creates no files. Existing layouts stay independent.
 
 ## Build a team

@@ -1,7 +1,28 @@
-# termgrid
+# TermGrid
 
-Local-only terminal grid, under development. Real agent injection and screen-based
-activity remain under test. Do not use it as a replacement for ConsoleZ yet.
+TermGrid is a local Windows workspace for running a team of AI coding agents.
+Give each agent a name, role, reporting line and working instructions. Launch
+the team and see each agent's terminal alongside your own shells.
+
+**The long-term goal is to unite TermGrid and aiChat in one product.** Imagine
+managing a remote engineering team through Slack. You give the team lead an
+outcome, agree on what counts as done, and come back to a thread with the
+implementation, review, test results and any decisions that need you.
+You can open the relevant terminal when you want to investigate.
+
+Today, TermGrid runs the terminals and manages team setup. aiChat runs separately.
+Slack illustrates the working style. No Slack account is required.
+
+![Proposed workspace connecting the team directory, aiChat conversations and TermGrid terminals to a shared record of work](docs/diagrams/unified.svg)
+
+- [Product vision](docs/vision.md) follows a request from assignment through review.
+- [Technical architecture](docs/architecture.md) diagrams the runtime, team switching and proposed integration.
+- [Team guide](docs/team-directory.md) covers creating a team, selecting a project and managing members.
+
+## Quick start
+
+TermGrid is under development. Agent input delivery and screen-based activity
+detection are still being tested. Keep your existing terminal setup available.
 
 Run `start.bat` from a fresh source checkout or extracted portable bundle to open
 the empty workspace in `config/default.jsonc` with the built-in shell templates. The first saved edit to the
@@ -9,6 +30,12 @@ shipped layout goes to `config/layouts/default.local.jsonc`, which unqualified
 starts select on later runs. Pass `--config` to choose a specific layout.
 Use the same `--config` value for `stop.bat` and `restart.bat`. Stop asks the
 selected instance to shut down and requires `--force` when panes are running.
+
+Choose **Add Pane** to open a shell without aiChat. Choose **Build a team** to
+set up agents offline. Running AI agents requires the corresponding provider
+CLIs, aiChat wrappers and a separately configured chat service.
+
+## Layouts and configuration
 
 A layout names its profile, workspaces, and panes. `name` creates one pane and
 `names` creates several from a shared recipe. A string uses the recipe key as
@@ -31,7 +58,7 @@ variables can use the launching process's environment. Recipe `env` entries
 apply to the launched process and its children. `requires` lists paths an
 instantiated recipe needs, and `readyAfter` lists pane names that should finish
 startup first. The default workspace starts empty and its shell recipes require
-no AgentChattr integration.
+no aiChat integration.
 
 ### aiChat pane workspaces
 
@@ -47,8 +74,8 @@ python -m backend.launch_entry --config .\config\layouts\dchatroom.jsonc --prepa
 
 Repeat preparation after editing the profile on disk to add or rename an AI pane. Each named AI
 pane starts in `Temp/<pane name>` and uses `Temp/Scratch/<pane name>`
-for scratch files. Preparation preserves existing files. Derek owns and maintains
-the persistent folders and instructions indefinitely. Each agent removes its
+for scratch files. Preparation preserves existing files. As the workspace owner,
+you maintain the persistent folders and instructions. Each agent removes its
 own scratch files and worktrees after use. Place guidance in the corresponding
 workspace according to the AI CLI's conventions.
 
@@ -80,14 +107,16 @@ available, plus a SHA-256 of the combined text.
 If a destination is hand-authored or edited since generation, sync leaves it
 in place, writes a byte-for-byte backup to
 `Temp/<pane name>/instructions-backup`, and reports both paths. Review the
-original before moving it aside and rerunning sync. Derek maintains the
-masters and pane-root instructions, owns the backups, and removes them when
-needed. Backups have no automatic expiry.
+original before moving it aside and rerunning sync. Keep the masters and
+pane-root instructions up to date. Remove backups when you no longer need
+them. Backups have no automatic expiry.
 
 Check mode writes nothing. Exit codes are `0` for successful sync or a current
 check, `1` for an unsafe or failed operation, `2` for invalid command usage,
 and `3` when check mode finds missing scratch directories or missing,
 outdated, or protected instructions.
+
+## Service and profile data
 
 Each TermGrid installation runs one service at a time. Reopening the same layout
 reuses its service. Close TermGrid before opening a different standalone layout.
@@ -102,6 +131,8 @@ layout to choose a fixed port. Leave it unset to select an available port automa
 from `min_port` through `max_port` in `config/default.template.jsonc`. A fixed port must
 be available for the instance to start. TermGrid checks the selected layout
 and private control token before stopping an instance.
+
+### Diagnostics
 
 Browser performance diagnostics are stored locally in
 `data/logs/<profile>/diagnostics.jsonl`. TermGrid keeps the current log and one previous copy
@@ -140,6 +171,8 @@ state. After confirmation, send the captured `instanceId` and
 The pane stays in the layout. The outcome is `stopped` or `already_exited`.
 A mismatched target returns HTTP 409. A stop that times out returns HTTP 504.
 Allow at least 15 seconds for the stop request. Keep the control token private.
+
+## Installation and runtime options
 
 A source checkout creates a private `data/.venv` on first launch. It searches PATH
 for Python 3.12 or newer, or uses the explicit `TERMGRID_SETUP_PYTHONW` path.

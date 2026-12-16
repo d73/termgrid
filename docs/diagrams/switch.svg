@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 768" width="1000" height="768" role="img" aria-labelledby="title desc">
+<title id="title">Switching from Alpha to Beta</title>
+<desc id="desc">Check Beta while Alpha is running. Disconnect Alpha and verify exit before activating Beta. The installation lock spans every step.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#526b81"/></marker></defs>
+<rect width="1000" height="768" rx="16" fill="#f6f9fc"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<rect x="0" y="0" width="1000" height="78" fill="#122c44" stroke="none" rx="12"/>
+<text x="32" y="49" font-size="27" fill="#fff" font-weight="650" text-anchor="start">Switching from Alpha to Beta</text>
+<text x="965" y="47" font-size="16" fill="#9fe6d6" font-weight="700" text-anchor="end">02   /   TODAY</text>
+<rect x="32" y="103" width="936" height="48" fill="#daf4ee" stroke="#75bdae" rx="10"/>
+<text x="500" y="134" font-size="19" fill="#08695f" font-weight="650" text-anchor="middle">Same service PID, installation lock and reserved browser port throughout</text>
+<rect x="32" y="178" width="478" height="80" fill="#e2edfc" stroke="#8bb3e6" rx="10"/>
+<text x="271" y="210" font-size="21" fill="#155699" font-weight="650" text-anchor="middle">1   Check Beta</text>
+<text x="271" y="237" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Validate profile, tools and project access.</text>
+<path d="M271 259v15" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="32" y="276" width="478" height="80" fill="#e2edfc" stroke="#8bb3e6" rx="10"/>
+<text x="271" y="308" font-size="21" fill="#155699" font-weight="650" text-anchor="middle">2   Review Alpha</text>
+<text x="271" y="335" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Confirm the current terminal sessions.</text>
+<path d="M271 357v15" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="32" y="374" width="478" height="80" fill="#fff" stroke="#bacbd9" rx="10"/>
+<text x="271" y="406" font-size="21" fill="#122c44" font-weight="650" text-anchor="middle">3   Disconnect Alpha</text>
+<text x="271" y="433" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Block new starts and shut down terminals.</text>
+<path d="M271 455v15" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="32" y="472" width="478" height="80" fill="#fff" stroke="#bacbd9" rx="10"/>
+<text x="271" y="504" font-size="21" fill="#122c44" font-weight="650" text-anchor="middle">4   Verify exit</text>
+<text x="271" y="531" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Release Alpha’s team lease and profile lock.</text>
+<path d="M271 553v15" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="32" y="570" width="478" height="80" fill="#daf4ee" stroke="#75bdae" rx="10"/>
+<text x="271" y="602" font-size="21" fill="#08695f" font-weight="650" text-anchor="middle">5   Start Beta</text>
+<text x="271" y="629" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Acquire ownership and launch its panes.</text>
+<path d="M271 651v15" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="32" y="668" width="478" height="80" fill="#daf4ee" stroke="#75bdae" rx="10"/>
+<text x="271" y="700" font-size="21" fill="#08695f" font-weight="650" text-anchor="middle">6   Reconnect</text>
+<text x="271" y="727" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Reload the browser with a fresh session.</text>
+<path d="M511 218H580" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="582" y="178" width="386" height="80" fill="#e2edfc" stroke="#8bb3e6" rx="10"/>
+<text x="775" y="210" font-size="21" fill="#155699" font-weight="650" text-anchor="middle">Preflight fails</text>
+<text x="775" y="237" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Alpha keeps running.</text>
+<path d="M511 316H580" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="582" y="276" width="386" height="80" fill="#e2edfc" stroke="#8bb3e6" rx="10"/>
+<text x="775" y="308" font-size="21" fill="#155699" font-weight="650" text-anchor="middle">Cancel or stale review</text>
+<text x="775" y="335" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Keep Alpha. Review changes again.</text>
+<path d="M511 512H580" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="582" y="472" width="386" height="80" fill="#ffede4" stroke="#edb194" rx="10"/>
+<text x="775" y="504" font-size="21" fill="#953d24" font-weight="650" text-anchor="middle">Exit cannot be verified</text>
+<text x="775" y="531" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Block Beta and investigate Alpha.</text>
+<path d="M511 610H580" fill="none" stroke="#526b81" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="582" y="570" width="386" height="80" fill="#ffede4" stroke="#edb194" rx="10"/>
+<text x="775" y="602" font-size="21" fill="#953d24" font-weight="650" text-anchor="middle">Incoming startup fails</text>
+<text x="775" y="629" font-size="17" fill="#435970" font-weight="400" text-anchor="middle">Try the empty layout and show the error.</text>
+</g>
+</svg>
