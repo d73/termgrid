@@ -82,6 +82,17 @@ class TeamProfileTests(unittest.TestCase):
             self.assertEqual(conflict.read_text(encoding="utf-8"), "external edit")
             self.assertIsNone(self.store.snapshot()["activeTeam"])
 
+    def test_standalone_session_blocks_launch_before_instruction_writes(self):
+        create_team(self.store, self.value, "Trio", "new")
+        (self.store.data / "standalone").mkdir()
+        with (patch("backend.instance.live_records") as records, patch("backend.control.start") as start,
+              self.assertRaisesRegex(TeamConflict, "running CODEX")):
+            records.return_value = [SimpleNamespace(request=lambda _: {
+                "panes": [{"name": "CODEX", "status": "running"}]})]
+            launch_team(self.store, "Trio")
+        start.assert_not_called()
+        self.assertFalse(self.workspace.exists())
+
     def test_failed_directory_commit_rolls_back_created_profile(self):
         with patch("backend.team_store.write_bytes", side_effect=OSError("disk full")), self.assertRaises(OSError):
             create_team(self.store, self.value, "Trio", "new")

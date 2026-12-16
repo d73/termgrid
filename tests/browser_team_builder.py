@@ -32,6 +32,17 @@ def exercise(page, root):
 
     page.set_default_timeout(5000)
     click("Build a team")
+    page.get_by_label("Name 1", exact=True).evaluate("""el => {
+        const data = new DataTransfer();
+        data.setData('text/plain','Jo\\tClaude\\tfixture\\thigh\\tLead\\nPat\\tCodex\\t\\t\\tBuilder');
+        el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data, bubbles:true, cancelable:true}));
+    }""")
+    assert page.get_by_label("Name 2", exact=True).input_value() == "Pat"
+    click("Duplicate member 1")
+    assert page.get_by_label("Name 3", exact=True).input_value() == ""
+    assert page.get_by_label("Model 3").input_value() == "fixture"
+    assert page.get_by_label("Job title 3").input_value() == "Lead"
+    page.once("dialog", lambda dialog: dialog.accept())
     click("Use Trio preset")
     page.get_by_label("Model 3").fill("gpt-6.3-astra")
     page.get_by_label("Effort 3").select_option("medium")
@@ -284,6 +295,18 @@ def exercise(page, root):
     page.get_by_text("Codex (Retired)", exact=False).first.click()
     capture("history")
     assert "Codex" not in store.snapshot()["directory"]["agents"]
+    click("Close")
+    click("Edit Trio")
+    assert page.get_by_label("Name 1", exact=True).is_disabled()
+    click("＋ Add agent")
+    page.get_by_label("Name 2", exact=True).fill("Codex")
+    page.get_by_label("Job title 2").fill("Builder")
+    page.locator('nav [data-index="3"]').click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("Save team")
+    page.get_by_role("heading", name="Trio is ready").wait_for()
+    assert store.snapshot()["directory"]["agents"]["Codex"] == {"ai": "codex"}
+    assert not (root.parent / "Temp/Codex").exists()
 
 
 def main():
@@ -298,7 +321,7 @@ def main():
         app = create_app()
         app.state.termgrid.port = port
         app.state.termgrid.selected_layout = LayoutRuntime(config / "default.jsonc", root)
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", loop="asyncio"))
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", loop="asyncio:SelectorEventLoop"))
         thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         with (patch("backend.api.team_routes.draft", return_value={
                   "text": "Review each change for regressions. "

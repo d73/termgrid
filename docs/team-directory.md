@@ -11,6 +11,8 @@ Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. 
 3. Choose a local agreement template and edit each member’s responsibilities. Expand the Markdown preview to review the content. **Approve & continue** requires no AI request.
 4. Drag or select two terminals to swap them. Select one to set its workspace or grid coordinates. **Save team** writes the directory and a new profile under `config/teams/<team name>/`. Saving works offline and leaves live workspaces alone.
 
+To enter several members, paste one name per line or tab-separated spreadsheet rows into a blank Name field. The column order is Name, AI, Model, Effort and Job title. Leave empty cells for defaults. Duplicate copies the AI settings and job title to a new row with a blank name.
+
 **Teams → Edit** opens the saved roster. Jump to a step, review your changes and save from Layout. Saved names are locked. Removing an agent reserves its name. To change a reporting line, use Reporting. A change to a running team takes effect on the next launch.
 
 **Draft with AI** works on the selected section only. Review the provider, roster, reporting lines, template and guidance before sending. The request runs the selected Codex or Claude CLI in a temporary folder with its default model. Review the proposed text and choose **Use suggestion** or **Discard**. Cancelling stops local generation. A submitted request may still consume quota. Navigation and saving never call an AI.
@@ -100,7 +102,11 @@ Use the same origin and session token as other TermGrid edits. The request guard
 | POST /api/teams/edit | Same as create, then repeat with the returned summary as `confirm` | Review affected files, then save |
 | POST /api/teams/draft-preview | Provider, section, roster, template and guidance | Exact provider and prompt |
 | POST /api/teams/draft | Same as draft-preview plus the review result as `approved` | Suggested text only |
-| POST /api/teams/launch | `{"name": …}` | Port of the selected managed service |
+| POST /api/teams/retire | Name and revision, then repeat with `confirm`, `typedName` and optional `deleteFolders` | Review, then archive and report cleanup |
+| GET /api/teams/projects?team=… | None | Linked teams and folder availability |
+| POST /api/teams/projects | Team, revision, path and action (link, create, locate or unlink). Create requires `confirmCreate` matching the path. Locate requires `replacement`. | Save links and return the new revision |
+| POST /api/teams/project-review | Team and linked path | Access review for the optional `project` field of launch or transition |
+| POST /api/teams/launch | `{"name": …}` and optional project review | Port of the selected managed service |
 | POST /api/teams/manager | Empty object | Port of the separate default profile |
 | POST /api/teams/transition | Outgoing team and incoming team or null for stop. Repeat with the returned review as `confirm`. | Review sessions, then stop or switch |
 

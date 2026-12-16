@@ -70,12 +70,15 @@ export async function openTeams(transport, build) {
     if (!rows.length) throw new Error('Add at least one member.');
     const next = structuredClone(directory);
     const members = Object.create(null);
+    const usedNames = new Map();
     for (const [i, row] of rows.entries()) {
       if (!row.name || !row.title.trim()) throw new Error(`Enter a name and job title for member ${i + 1}.`);
       if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(row.title.trim()) || /^(rules|worker[1-8])$/i.test(row.title.trim())) {
         throw new Error(`Check the job title for ${row.name}. Use a role like Reviewer or Team_Lead. Rules and Worker1–Worker8 are reserved.`);
       }
-      if (Object.hasOwn(members, row.name)) throw new Error(`${row.name} is already on this team.`);
+      const key = row.name.normalize('NFKC').toLowerCase();
+      if (usedNames.has(key)) throw new Error(`Names ${usedNames.get(key)} and ${row.name} conflict. Choose a different name for member ${i+1}.`);
+      usedNames.set(key, row.name);
       const existing = Object.keys(directory.agents).find(n => n.toLowerCase() === row.name.toLowerCase());
       if (existing && owner(existing)) throw new Error(assigned(existing));
       if (existing && !row.existing) throw new Error(`${existing} is reserved. Choose a new name.`);
@@ -136,14 +139,16 @@ export async function openTeams(transport, build) {
           <td><input ${field('model','Model')} value="${esc(r.model)}" placeholder="Provider default"></td>
           <td><select ${field('effort','Effort')} ${(r.ai === 'agy' ? 'disabled title="Effort unavailable for Agy"' : '')}>
           ${['','low','medium','high',r.ai === 'claude' ? 'max' : 'xhigh'].map(e=>option(e,e || 'Default',r.effort)).join('')}</select></td>
-          <td><input ${field('title','Job title')} value="${esc(r.title)}" placeholder="Job title"></td>
+          <td><input ${field('title','Job title')} value="${esc(r.title)}" placeholder="Job title" list="team-titles"></td>
           ${editingName?`<td>${r.existing?`<select class="availability" data-field="status" aria-label="Availability of ${esc(r.name)}" ${activeTeam===editingName?'disabled':''}>
             ${option('active','Active',r.status)}${option('on_leave','On leave',r.status)}</select>`:'Active'}</td>`:''}
-          <td>${imported?'':button('remove','×','quiet',`aria-label="Remove member ${i+1}"`)}</td></tr>`;
+          <td>${imported?'':button('copy','⧉','quiet',`title="Duplicate settings" aria-label="Duplicate member ${i+1}"`)+button('remove','×','quiet',`aria-label="Remove member ${i+1}"`)}</td></tr>`;
       }).join('')}</tbody></table></div>
+      <datalist id="team-titles">${[...new Set([...Object.values(directory.teams).flatMap(t=>Object.values(t.members).map(m=>m.jobTitle)), ...rows.map(r=>r.title).filter(Boolean)])].map(t=>`<option value="${esc(t)}"></option>`).join('')}</datalist>
       ${imported && rows.length?`<div class="hint">${receipt?'AI settings and titles can be edited after saving. ':''}Imported pane IDs and startup dependencies are preserved.</div>`:`
       <div class="tools">${button('add','＋ Add agent')}
-        ${editingName?'':button('trio','Use Trio preset','quiet')+button('import','Import layout')}<div class="grow"></div><small>${rows.length} members</small></div>`}
+        ${editingName?'':button('trio','Use Trio preset','quiet')+button('import','Import layout')}<div class="grow"></div><small>${rows.length} member${rows.length===1?'':'s'}</small></div>
+      <small>Paste multiple names or tab-separated rows into an empty Name field. Use the column order above.</small>`}
       <div class="hint">${Object.entries(providers).map(([key,label])=>label+' '+(detected[key]?'detected':'missing')).join(' · ')}
       ${button('refresh','Refresh','quiet')}${Object.values(directory.agents).some(a=>a.originalName)?'<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>':''}<p>Use a single role name such as Reviewer or Team_Lead. Leave model blank for provider defaults.</p></div>`;
   }
@@ -357,7 +362,7 @@ export async function openTeams(transport, build) {
   function finish() {
     const count=new Set([...preview.map(p=>p.workspace),...(imported?.workspaces||[]).map(s=>s.workspace)]).size;
     return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
-      <p>${rows.length} members · ${count} workspace${count===1?'':'s'} · No project required</p>
+      <p>${rows.length} member${rows.length===1?'':'s'} · ${count} workspace${count===1?'':'s'} · No project required</p>
       <div class="tools">${button('projects','Open project')}${localTeam?button('manage','Open team controls','primary'):button('launch',activeTeam&&activeTeam!==team.trim()?'Switch team':'Launch without project','primary')}</div><small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
   }
 
@@ -413,7 +418,7 @@ export async function openTeams(transport, build) {
     while(spaces.has('AI '+n))n++;
     row.position={workspace:'AI '+n,x:0,y:0,w:12,h:12};
   }
-  function append(row) {
+  function append(row, refresh=true) {
     if(rows.length===1&&!rows[0].name&&!rows[0].title)rows=[];
     if(imported && !rows.length){
       const workspace=imported.workspaces.find(s=>!imported.shells.some(p=>p.position.workspace===s.workspace));
@@ -421,7 +426,7 @@ export async function openTeams(transport, build) {
       else fillSeat(row);
     } else if(rows.some(r=>r.position))fillSeat(row);
     rows.push(row);clearHistory();
-    if(imported)seats=indices();else if(manual && seats.length)seats.push(rows.length-1);else seats=[]; dirty=true; render();
+    if(imported)seats=indices();else if(manual && seats.length)seats.push(rows.length-1);else seats=[]; dirty=true; if(!refresh)return; render();
     find(`[data-row="${rows.length-1}"] input:not(:disabled)`)?.focus();
   }
   function close() {
@@ -432,6 +437,30 @@ export async function openTeams(transport, build) {
   dialog.addEventListener('keydown',e=>{
     e.stopPropagation();
     if(!imported&&e.key==='Enter'&&e.target.closest('tr')&&e.target.tagName==='INPUT'){e.preventDefault();append(blank());}
+  });
+  dialog.addEventListener('paste',e=>{
+    if(imported || e.target.dataset.field!=='name' || e.target.disabled)return;
+    const text=e.clipboardData.getData('text/plain').replace(/\r/g,'').replace(/\n+$/,'');
+    if(!/[\n\t]/.test(text))return;
+    e.preventDefault();
+    const index=Number(e.target.closest('tr').dataset.row);
+    if(rows[index].name || rows[index].title || rows[index].model || rows[index].effort)
+      return problem('Add a blank row before pasting multiple members.');
+    const lines=text.split('\n');
+    if(rows.length-1+lines.length>32)return problem('A team can have up to 32 members.');
+    const incoming=[];
+    for(const line of lines){
+      const [name,provider,model='',effort='',title='',...extra]=line.split('\t');
+      const ai=provider?.toLowerCase()||'codex';
+      if(!name || name!==name.trim() || extra.length || !Object.hasOwn(providers,ai) ||
+          (effort && (ai==='agy'||!['low','medium','high',ai==='claude'?'max':'xhigh'].includes(effort))))
+        return problem(`Check pasted row ${incoming.length+1}. Use Name, AI, Model, Effort and Job title, separated by tabs.`);
+      incoming.push({...blank(name,ai,title),model,effort});
+    }
+    Object.assign(rows[index],incoming.shift());
+    for(const row of incoming)append(row,false);
+    dirty=true;render();
+    find(`[data-row="${index}"] [data-field="title"]`).focus();
   });
   dialog.addEventListener('input',e=>{
     const key=e.target.dataset.field, value=e.target.value, tr=e.target.closest('tr');
@@ -546,6 +575,10 @@ export async function openTeams(transport, build) {
         dirty=false;dialog.close();return;
       }
       if(action==='refresh')Object.assign(detected,await request('/providers'));
+      if(action==='copy'){
+        const {ai,title,model,effort}=rows[Number(control.closest('tr').dataset.row)];
+        return append({...blank('',ai,title),model,effort});
+      }
       if(action==='add')return append(blank());
       if(action==='trio'){
         if(rows.some(r=>r.name||r.title)&&!confirm('Replace the current roster with Trio?'))return;

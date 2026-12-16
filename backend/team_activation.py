@@ -2,11 +2,31 @@
 
 import json
 from contextlib import closing
+from time import monotonic
 
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.state_io import write_bytes
 from backend.team_config import PROVIDERS, generation_for, name_key
 from backend.team_store import TeamConflict, TeamStore
+
+
+def check_sessions(store, names):
+    """Check running standalone profiles as well as the managed activation lock."""
+    from backend.instance import live_records
+
+    wanted = {name_key(name) for name in names}
+    if not wanted or not store.data.exists():
+        return
+    for profile in store.data.iterdir():
+        if not profile.is_dir() or profile.resolve() != profile:
+            continue
+        for instance in live_records(profile, monotonic() + 2):
+            sessions = instance.request("team-sessions").get("panes")
+            if not isinstance(sessions, list):
+                raise TeamConflict("Could not verify running sessions. Check other TermGrid windows.")
+            for pane in sessions:
+                if name_key(pane["name"]) in wanted and pane["status"] not in {"stopped", "exited"}:
+                    raise TeamConflict(f"Stop the running {pane['name']} pane before continuing.")
 
 
 def managed_team(root, path):
@@ -86,6 +106,7 @@ class TeamLease:
                     raise TeamConflict(f"Verify the previous team's sessions stopped before clearing {store.owner}.")
                 raise TeamConflict(f"Stop team {active!r} before launching another team.")
             name = validate_profile(store.root, layout)
+            check_sessions(store, [p["title"] for p in layout.panes if p["kind"] != "shell"])
             if project is not None:
                 from backend.team_projects import verify_project
                 verify_project(store, name, project)

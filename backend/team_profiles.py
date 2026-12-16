@@ -234,12 +234,13 @@ def create_team(store, directory, name, revision, *, receipt=None):
 
 
 def preflight_team(store, name):
-    from backend.team_activation import validate_profile
+    from backend.team_activation import check_sessions, validate_profile
 
     directory = store.read()[0].root.value
     folder, files, members = preview(store, directory, name)
     if not members:
         raise TeamConflict("Add a member to this team before launching.")
+    check_sessions(store, [member["name"] for member in members if not member.get("onLeave")])
     verify_files(store.root, folder, files)
     available = providers()
     required = {directory["agents"][m["name"]]["ai"] for m in members if not m.get("onLeave")}

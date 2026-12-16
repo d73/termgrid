@@ -10,6 +10,7 @@
 .shutdown .tools{margin-top:20px}
 .shutdown .primary{background:#ffb69d;color:#261710}
 .edit-roster td,.edit-roster th{padding-inline:9px}
+td button.quiet{padding:5px 7px;font-size:18px}
 .edit-roster td:nth-child(6){width:125px}
 td select.availability{font-size:14px;padding:7px;color:var(--green)}
 td select.availability:has(option[value=on_leave]:checked){color:var(--accent)}

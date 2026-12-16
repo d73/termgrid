@@ -3,9 +3,8 @@
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
-from time import monotonic
 
-from backend.instance import live_records
+from backend.team_activation import check_sessions
 from backend.team_config import generation_for, name_key
 from backend.team_edits import save_profile_change
 from backend.team_folders import folder_review
@@ -50,19 +49,6 @@ def remove_member(team, name):
     return reports
 
 
-def check_sessions(store, name):
-    for profile in store.data.iterdir():
-        if not profile.is_dir() or profile.resolve() != profile:
-            continue
-        for instance in live_records(profile, monotonic() + 2):
-            sessions = instance.request("team-sessions").get("panes")
-            if not isinstance(sessions, list):
-                raise TeamConflict("Could not verify running sessions before retirement.")
-            if any(name_key(pane["name"]) == name_key(name) and pane["status"] not in {"stopped", "exited"}
-                   for pane in sessions):
-                raise TeamConflict(f"Stop the running {name} pane before retiring this agent.")
-
-
 def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete_folders=False):
     snapshot = store.snapshot()
     if revision != snapshot["revision"] or snapshot["recoveryRequired"]:
@@ -92,7 +78,7 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
         effects["reports"] = remove_member(team, name)
         effects["vacant"] = not team["members"]
         effects["profile"] = save_profile_change(store, old, directory, owner, revision, confirm=None)
-    check_sessions(store, name)
+    check_sessions(store, [name])
     projects = [Path(item["path"]) for item in old.get("projects", [])]
     effects["folders"] = folder_review(store.root, name, generation, projects=projects)
     if confirm is None:
