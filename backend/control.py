@@ -1,6 +1,7 @@
 """start / stop only the instance identified by its private control token. Never kills by port."""
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -186,9 +187,11 @@ def spawn_service(pythonw, env, log, on_startup_event):
         return spawn(stdin, startup)
 
 
-def start_instance(profile, *, preferred=None, on_startup_event=None):
+def start_instance(profile, *, preferred=None, on_startup_event=None, project=None):
     current = profile.find()
     if current is not None:
+        if project is not None:
+            raise RuntimeError("Stop the running team before selecting a project.")
         print(f"{APP_NAME} is already running on port {current.port}.")
         return current
     pythonw = Path(sys.executable).with_name("termgrid-service.exe" if getattr(sys, "frozen", False) else "pythonw.exe")
@@ -209,6 +212,9 @@ def start_instance(profile, *, preferred=None, on_startup_event=None):
         log.seek(0, 2)
         log_offset = log.tell()
         env = os.environ | {"TERMGRID_INSTANCE_CONFIG": str(profile.layout)}
+        env.pop("TERMGRID_PROJECT", None)
+        if project is not None:
+            env["TERMGRID_PROJECT"] = json.dumps(project, ensure_ascii=False)
         env.pop("TERMGRID_RESTART_PORT", None)
         if preferred is not None:
             env["TERMGRID_RESTART_PORT"] = str(preferred)
@@ -238,9 +244,11 @@ def start_instance(profile, *, preferred=None, on_startup_event=None):
         raise startup_failure(reason, log_path, log_offset) from None
 
 
-def start(profile, *, on_startup_event=None):
+def start(profile, *, on_startup_event=None, project=None):
     lock = operation_lock(profile)
     try:
+        if project is not None:
+            return start_instance(profile, project=project)
         if on_startup_event is None:
             return start_instance(profile)
         return start_instance(profile, on_startup_event=on_startup_event)

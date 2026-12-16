@@ -25,6 +25,7 @@ class LayoutConflict(ValueError):
 class LayoutRuntime:
     def __init__(self, path, root, *, allow_missing_workspaces=False, session_dir=None):
         self.root = Path(root).resolve()
+        self.project = None
         self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)
         # The control record identifies the launch path for the lifespan of the instance.
         self.path = self.config.path

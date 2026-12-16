@@ -17,6 +17,13 @@ td select.availability:has(option[value=on_leave]:checked){color:var(--accent)}
 .seat.absent code{color:var(--accent)}
 .writing{width:min(790px,92vw);background:var(--panel);color:var(--text);padding:26px;border-radius:12px;border:1px solid var(--line)}
 .writing::backdrop{background:var(--scrim)}
+.projects{overflow-wrap:anywhere;max-height:90vh}
+.projects label,.projects small{display:block}
+.projects h3,.projects .top,.projects label{margin-top:20px}
+.projects input{display:block;width:100%;margin:6px 0 0}
+.projects .bottom{margin-top:24px}
+.projects .scope{padding:14px;margin-top:14px;color:var(--green);background:var(--bg);border-radius:8px}
+.projects .summary .grow{flex:1 1 240px}
 .retirement{overflow-wrap:anywhere;max-height:90vh}
 .retirement h3,.retirement .tools,.retirement label{margin-top:18px}
 .retirement label:not(.tools){display:block}

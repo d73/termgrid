@@ -118,6 +118,7 @@ class Pane:
     def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None, team_root=None):
         self.definition, self.loop = definition, loop
         self.team_root = team_root
+        self.project = None
         self.team_stopping = False
         self.spawn = spawn
         self.instance_id = instance_id
@@ -213,6 +214,12 @@ class Pane:
         if prepend:
             environment["PATH"] = os.pathsep.join([*prepend, environment.get("PATH", "")])
         argv = self.definition["command"]
+        if self.project is not None and self.definition.get("kind") == "pane":
+            from backend.team_projects import project_command
+            try:
+                argv = project_command(argv, self.project)
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise PaneError(str(exc)) from exc
         startup = self.definition.get("startupCommand")
         if self.definition.get("role") == "shell" and startup:
             if self.definition.get("shellType") == "cmd":

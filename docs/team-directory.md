@@ -19,6 +19,14 @@ Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. 
 
 **Launch without project** checks for required CLIs and wrapper files, then starts the selected TermGrid profile. The normal chat service prerequisites still apply. Launch uses the existing wrappers and does not start or configure aiChat. If another managed team is active, review the proposed switch first.
 
+## Optional projects
+
+After saving, choose **Open project** or use **Teams → Projects**. Enter the full local folder path. **New project** creates one folder under an existing parent after confirmation. **Open existing folder** links a directory in place. Multiple teams can link the same folder, and each team can have multiple links. The recent list shows other teams' projects in link order.
+
+Choose **Review access** to see the project and the working folders of active members. **Launch with project** passes that one folder to Claude, Codex and Agy through `--add-dir` for this launch. Provider permissions still apply. Shells are unchanged. Plain launches and command-line starts omit the project. To change the selection, stop the team and launch again.
+
+Links are saved in the optional `projects` list in `config/teams.jsonc`. **Locate** updates a missing path for all linked teams. **Unlink** removes only the selected team's link, leaving files and running sessions untouched. Drive roots, redirected paths and network shares are unsupported. A replaced folder requires a fresh access review.
+
 ## Stop, switch and manage availability
 
 From **Teams**, choose **Stop team** on the running team or **Switch team** on an inactive team. If you are in the running team's window, **Open team controls** opens the default TermGrid profile in a separate tab so it can verify shutdown. TermGrid will only start that profile automatically if it has no panes or startup command. You can also use Teams in an existing standalone layout.

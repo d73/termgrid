@@ -1,3 +1,4 @@
+import { chooseProject } from './team-projects.js';
 import { showAgents } from './team-retirement.js';
 import { pickLayout } from './team-import.js';
 import { autoRetile, intersects } from './grid.js';
@@ -28,7 +29,7 @@ export async function openTeams(transport, build) {
     body ? {method: 'POST', body: JSON.stringify(body)} : {});
   const [snapshot, detected] = await Promise.all([request(''), request('/providers')]);
   if (document.querySelector('.team-wizard')) return;
-  const {directory, revision, localTeam} = snapshot;
+  let {directory, revision, localTeam} = snapshot;
   let {activeTeam} = snapshot;
   const saved = Object.keys(directory.teams);
   const owners = new Map(saved.flatMap(n => Object.keys(directory.teams[n].members).map(agent => [agent,n])));
@@ -302,8 +303,8 @@ export async function openTeams(transport, build) {
     }catch(error){restore(before);throw error;}
   }
 
-  async function reviewStop(incoming) {
-    const payload={outgoing:activeTeam,incoming};
+  async function reviewStop(incoming,project) {
+    const payload={outgoing:activeTeam,incoming,project};
     const panel=document.createElement('dialog');
     panel.className='writing shutdown';
     panel.setAttribute('aria-label','Review sessions');
@@ -312,6 +313,7 @@ export async function openTeams(transport, build) {
       if(!dialog.open)return;
       const sessions=confirm.sessions.panes;
       panel.innerHTML=`<h2>${incoming?'Switch from '+esc(activeTeam)+' to '+esc(incoming)+'?':'Stop '+esc(activeTeam)+'?'}</h2>
+         ${project?`<p>Project · ${esc(project.path)}</p>`:''}
         <p>This closes every terminal in ${esc(activeTeam)}. Save any unfinished work first.</p>
         <div class="scroll">${sessions.map(p=>`<div class="row"><b>${esc(p.name)}</b>
         <span>${esc(p.status==='running'?'Running · Activity unknown':p.status[0].toUpperCase()+p.status.slice(1))}</span></div>`).join('')||'<p>No terminal sessions</p>'}</div>
@@ -347,7 +349,7 @@ export async function openTeams(transport, build) {
       ${draft ? button('resume','Resume draft') : ''}
       ${localTeam?`<div class="row hint"><p>Keep a separate window open to verify shutdown and switch teams.</p>${button('manage','Open team controls')}</div>`:''}
       ${saved.map((n,i)=>`<div class="row summary"><div><b>${esc(n)}</b><p>${Object.keys(directory.teams[n].members).length} member${Object.keys(directory.teams[n].members).length===1?'':'s'}</p></div>
-        <div class="tools">${button('edit','Edit','',`data-index="${i}" aria-label="Edit ${esc(n)}"`)}
+        <div class="tools">${button('projects','Projects','',`data-index="${i}" aria-label="Projects for ${esc(n)}"`)}${button('edit','Edit','',`data-index="${i}" aria-label="Edit ${esc(n)}"`)}
         ${!localTeam&&activeTeam===n?button('stop','Stop team'):''}
         ${directory.teams[n].vacant?'<small>Add a member to launch</small>':localTeam?(activeTeam===n?'<span class="tag">Running here</span>':''):button('launch',activeTeam===n?'Open running team':activeTeam?'Switch team':'Launch','',`data-index="${i}"`)}</div></div>`).join('')}`;
   }
@@ -356,7 +358,7 @@ export async function openTeams(transport, build) {
     const count=new Set([...preview.map(p=>p.workspace),...(imported?.workspaces||[]).map(s=>s.workspace)]).size;
     return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
       <p>${rows.length} members · ${count} workspace${count===1?'':'s'} · No project required</p>
-      ${localTeam?button('manage','Open team controls','primary'):button('launch',activeTeam&&activeTeam!==team.trim()?'Switch team':'Launch without project','primary')}<small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
+      <div class="tools">${button('projects','Open project')}${localTeam?button('manage','Open team controls','primary'):button('launch',activeTeam&&activeTeam!==team.trim()?'Switch team':'Launch without project','primary')}</div><small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
   }
 
   function render() {
@@ -605,10 +607,24 @@ export async function openTeams(transport, build) {
         }
         page++;
       }
-      if(['launch','stop','manage'].includes(action)){
+      if(['launch','stop','manage','projects'].includes(action)){
         const name=action==='stop'?null:page===4?team.trim():saved[i];
+        let project;
+        if(action==='projects'){
+          const choice=await chooseProject(dialog,request,name,localTeam,esc);
+          if(choice.changed && page<0){
+            const latest=await request('');
+            if(JSON.stringify(latest.directory.teams)!==JSON.stringify(directory.teams) ||
+               JSON.stringify(latest.directory.agents)!==JSON.stringify(directory.agents)){
+              dialog.close();dialog.remove();await openTeams(transport,false);return;
+            }
+            ({revision,directory,activeTeam}=latest);
+          }
+          if(!choice.launch)return;
+          project=choice.project;
+        }
         const changing=action!=='manage' && activeTeam && name!==activeTeam;
-        const payload=changing?await reviewStop(name):{name};
+        const payload=changing?await reviewStop(name,project):{name,project};
         if(!payload)return;
         const target=action==='stop'?null:window.open('about:blank','_blank');
         try {

@@ -252,15 +252,18 @@ def preflight_team(store, name):
     return layout
 
 
-def launch_team(store, name):
+def launch_team(store, name, *, project=None):
     from backend.control import start
     from backend.instance import Profile
 
     layout = preflight_team(store, name)
+    if project is not None:
+        from backend.team_projects import verify_project
+        verify_project(store, name, project)
     current = store.activation()
     if current["recoveryRequired"] or current["activeTeam"] not in (None, name):
         raise TeamConflict("Stop the previous team and verify shutdown before launching this one.")
-    instance = start(Profile.for_launch(store.root, layout))
+    instance = start(Profile.for_launch(store.root, layout), **({"project": project} if project is not None else {}))
     return {"port": instance.port}
 
 

@@ -67,7 +67,8 @@ def main():
     control_path = None
     team = TeamLease(ROOT)
     try:
-        team.acquire(selected.config)
+        selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
+        team.acquire(selected.config, project=selected.project)
         migrate_logs(ROOT, profile.name)
         if sys.stdout is None or sys.stderr is None:
             log_path = runtime_log_path(ROOT, "termgrid.log", profile.name)

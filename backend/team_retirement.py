@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from datetime import UTC, datetime
+from pathlib import Path
 from time import monotonic
 
 from backend.instance import live_records
@@ -92,7 +93,8 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
         effects["vacant"] = not team["members"]
         effects["profile"] = save_profile_change(store, old, directory, owner, revision, confirm=None)
     check_sessions(store, name)
-    effects["folders"] = folder_review(store.root, name, generation)
+    projects = [Path(item["path"]) for item in old.get("projects", [])]
+    effects["folders"] = folder_review(store.root, name, generation, projects=projects)
     if confirm is None:
         return effects
     if typed_name != name:
@@ -105,5 +107,7 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
     else:
         result = store.save(directory, revision, retirement=(name, archive))
     # Recycling a name always uses fresh paths, even if optional cleanup is interrupted.
-    cleanup = folder_review(store.root, name, generation, delete=effects["folders"]) if delete_folders else []
+    cleanup = []
+    if delete_folders:
+        cleanup = folder_review(store.root, name, generation, delete=effects["folders"], projects=projects)
     return {"archive": archive, "revision": result["revision"], "cleanup": cleanup}

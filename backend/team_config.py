@@ -4,6 +4,7 @@ import json
 import re
 from datetime import datetime
 from hashlib import sha256
+from pathlib import Path
 from unicodedata import normalize
 
 from backend.config_fields import Field, check_keys, require, validate_id
@@ -195,10 +196,40 @@ def validate_team(entry, agents):
             name = managers[name]
 
 
+def project_path(value):
+    if not isinstance(value, str) or not value.isprintable():
+        raise ValueError("Enter an absolute local project folder.")
+    path = Path(value)
+    if (not path.is_absolute() or path.drive.startswith("\\") or path == path.parent
+            or any(part.endswith((" ", ".")) or reserved_windows_name(part)
+                   or any(c in '<>:"|?*' for c in part) for part in path.parts[1:])):
+        raise ValueError("Choose a local folder below a drive root, without parent traversal.")
+    return path
+
+
+def validate_projects(field, teams):
+    paths = set()
+    for item in field.elements():
+        fields = item.members()
+        check_keys(fields, {"name", "path", "teams"})
+        if len(require(fields, "name", item).text()) > 100:
+            raise item.error("use a project name of at most 100 characters")
+        try:
+            path = project_path(require(fields, "path", item).text())
+        except ValueError as exc:
+            raise item.error(str(exc)) from exc
+        if path in paths:
+            raise item.error("duplicate project folder")
+        paths.add(path)
+        links = [entry.text() for entry in require(fields, "teams", item).elements()]
+        if not links or len(set(links)) != len(links) or not set(links) <= teams.keys():
+            raise item.error("link each project to distinct saved teams")
+
+
 def validate_directory(document):
     root = Field(document, document.root)
     fields = root.members()
-    check_keys(fields, {"version", "agents", "teams"})
+    check_keys(fields, {"version", "agents", "teams", "projects"})
     version = require(fields, "version", root)
     if type(version.value) is not int or version.value != 1:
         raise version.error("expected team configuration version 1")
@@ -207,6 +238,8 @@ def validate_directory(document):
         validate_agent(entry)
         agents[name_key(name)] = (name, entry.value)
     owners = {}
+    if "projects" in fields:
+        validate_projects(fields["projects"], require(fields, "teams", root).members())
     for team_name, team in named_entries(require(fields, "teams", root)):
         validate_team(team, agents)
         for name, member in team.members()["members"].members().items():

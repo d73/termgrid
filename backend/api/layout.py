@@ -81,6 +81,7 @@ def sync_panes(state: AppState, runtime):
                 definition, asyncio.get_running_loop(), instance_id=state.instance_id,
                 parser_diagnostics=state.parser_diagnostics, team_root=runtime.root,
             )
+            state.panes[pane_id].project = runtime.project
         else:
             pane.definition = definition
 

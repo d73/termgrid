@@ -36,7 +36,9 @@ def check_availability(root, name, generation=None):
             raise TeamConflict(f"{registered} is unavailable. Check the Teams roster before starting this pane.")
 
 
-def check_directory_change(before, after, activation, *, retirement=None):
+def check_directory_change(before, after, activation, *, retirement=None, projects=False):
+    if not projects and before.get("projects", []) != after.get("projects", []):
+        raise TeamConflict("Use Projects to change folder links.")
     if activation["recoveryRequired"]:
         raise TeamConflict("Verify the previous team shutdown before editing the directory.")
     active = activation["activeTeam"]
@@ -125,7 +127,7 @@ class TeamStore:
         check_directory_change(current.root.value, value, self.activation())
         return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
 
-    def save(self, value, revision, *, stage=None, retirement=None):
+    def save(self, value, revision, *, stage=None, retirement=None, projects=False):
         candidate = directory_document(self.path, value)
         with self.transaction():
             current, latest = self.read()
@@ -133,7 +135,7 @@ class TeamStore:
                 raise TeamConflict("The team directory changed. Reload it before saving.")
             before = current.root.value
             changed = affected_teams(before, value)
-            check_directory_change(before, value, self.activation(), retirement=retirement)
+            check_directory_change(before, value, self.activation(), retirement=retirement, projects=projects)
             if latest != "new":
                 source = patch(current, candidate.root.value)
                 candidate = validate_directory(Document(self.path, source))

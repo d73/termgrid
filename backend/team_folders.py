@@ -44,7 +44,7 @@ def _inspect(path, entries, fingerprint):
     entries.append((path, S_ISDIR(info.st_mode), info.st_ino))
 
 
-def folder_review(root, name, generation, *, delete=None):
+def folder_review(root, name, generation, *, delete=None, projects=()):
     """Never accept a client-supplied path. Only delete inventoried entries after a matching review."""
     temp = root.parent / "Temp"
     folder = workspace_name(name, generation, None)
@@ -58,6 +58,9 @@ def folder_review(root, name, generation, *, delete=None):
                 raise ValueError("Redirected folder")
             if not path.exists():
                 item["keep"] = "No folder"
+                continue
+            if any(project.is_relative_to(path) or path.is_relative_to(project) for project in projects):
+                item["keep"] = "Overlaps a linked project"
                 continue
             for ancestor in {temp, parent, path}:
                 info = ancestor.lstat()

@@ -22,7 +22,7 @@ def running_instance(store, name):
     return profile, current
 
 
-def transition(store, outgoing, incoming, *, confirm=None, caller=None):
+def transition(store, outgoing, incoming, *, confirm=None, caller=None, project=None):
     if not isinstance(outgoing, str) or outgoing == incoming:
         raise ValueError("Select the active team to stop or a different team to launch.")
     if incoming is not None and not isinstance(incoming, str):
@@ -33,11 +33,16 @@ def transition(store, outgoing, incoming, *, confirm=None, caller=None):
             raise TeamConflict("Open team controls in a separate TermGrid instance before stopping this one.")
         if incoming is not None:
             preflight_team(store, incoming)
+            if project is not None:
+                from backend.team_projects import verify_project
+                verify_project(store, incoming, project)
         review = current.request("team-sessions")
         if not review.get("revision") or not isinstance(review.get("panes"), list):
             raise TeamConflict("Could not verify sessions. Reopen Teams and retry.")
         summary = {"outgoing": outgoing, "incoming": incoming, "instance": current.instance_id,
                    "directory": store.read()[1], "sessions": review}
+        if project is not None:
+            summary["project"] = project
         if confirm is None:
             return summary
         if confirm != summary:
@@ -51,7 +56,7 @@ def transition(store, outgoing, incoming, *, confirm=None, caller=None):
     if incoming is None:
         return {"activeTeam": None}
     try:
-        return launch_team(store, incoming)
+        return launch_team(store, incoming, **({"project": project} if project is not None else {}))
     except (OSError, RuntimeError, ValueError) as exc:
         raise TeamConflict(f"{outgoing} stopped. Could not confirm startup of {incoming}. {exc}") from exc
 

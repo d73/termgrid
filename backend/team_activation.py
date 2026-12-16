@@ -73,9 +73,11 @@ class TeamLease:
         self.store = TeamStore(root)
         self.lock = None
 
-    def acquire(self, layout):
+    def acquire(self, layout, *, project=None):
         store = self.store
         if managed_team(store.root, layout.path) is None:
+            if project is not None:
+                raise TeamConflict("Projects require a managed team.")
             return
         with store.transaction():
             if store.owner.exists():
@@ -84,6 +86,9 @@ class TeamLease:
                     raise TeamConflict(f"Verify the previous team's sessions stopped before clearing {store.owner}.")
                 raise TeamConflict(f"Stop team {active!r} before launching another team.")
             name = validate_profile(store.root, layout)
+            if project is not None:
+                from backend.team_projects import verify_project
+                verify_project(store, name, project)
             try:
                 lock = InstanceLock(store.activation_lock, {"team": name})
             except InstanceBusy as exc:

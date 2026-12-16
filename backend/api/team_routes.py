@@ -13,6 +13,7 @@ from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources
 from backend.team_profiles import create_team, launch_team, preview, providers
+from backend.team_projects import change_project, list_projects, project_review
 from backend.team_retirement import retire_agent
 from backend.team_sessions import open_manager, running_instance, transition
 from backend.team_store import TeamStore
@@ -102,13 +103,33 @@ def create_profile(state: ServiceState, body: dict):
                            receipt=body.get("receipt"))
 
 
+@router.get("/projects")
+def projects(state: ServiceState, team: str):
+    with team_store(state) as store:
+        return list_projects(store, team)
+
+
+@router.post("/projects")
+def update_project(state: ServiceState, body: dict):
+    with team_store(state) as store:
+        return change_project(store, body)
+
+
+@router.post("/project-review")
+def review_project(state: ServiceState, body: dict):
+    with team_store(state) as store:
+        return project_review(store, body.get("team"), body.get("path"))
+
+
 @router.post("/launch")
 def launch_profile(state: ServiceState, body: dict):
     with team_store(state) as store:
         name = body.get("name")
         if isinstance(name, str) and store.activation()["activeTeam"] == name:
+            if body.get("project") is not None:
+                raise ValueError("Stop this team before selecting a project.")
             return {"port": running_instance(store, name)[1].port}
-        return launch_team(store, body.get("name"))
+        return launch_team(store, name, project=body.get("project"))
 
 
 @router.post("/manager")
@@ -121,7 +142,7 @@ def separate_manager(state: ServiceState):
 def transition_team(state: ServiceState, body: dict):
     with team_store(state) as store:
         return transition(store, body.get("outgoing"), body.get("incoming"),
-                          confirm=body.get("confirm"), caller=state.instance_id)
+                          confirm=body.get("confirm"), caller=state.instance_id, project=body.get("project"))
 
 
 @router.post("/edit")
