@@ -20,11 +20,6 @@ def name_key(name):
     return normalize("NFKC", name).casefold()
 
 
-def active_members(directory, team):
-    members = directory["teams"][team]["members"]
-    return [n for n in members if directory["agents"][n].get("status", "active") == "active"]
-
-
 def generation_for(agents, name):
     """An immutable archive set determines a fresh workspace for each subsequent use of a name."""
     history = sorted(key for key, agent in agents.items()

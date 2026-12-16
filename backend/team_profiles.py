@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from backend.config_expansion import environment
 from backend.layout_config import auto_tile, load_layout
+from backend.organization import Organization
 from backend.pane_catalog import Catalog, check_workspace_directory, pane_workspace_paths
 from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
 from backend.paths import _checked_layout_exists
@@ -61,16 +62,15 @@ def launch_text(directory, team_name, member):
     """Leave is temporary. Resolve reporting for launch without rewriting approved documents."""
     team = directory["teams"][team_name]
     members = team["members"]
-    available = {n for n in members if directory["agents"][n].get("status") != "on_leave"}
+    roster = Organization(directory).team(team_name)
+    available = set(roster.active_members())
     if len(available) == len(members):
         return render_member(team, member)
     active = {}
     for name, role in members.items():
         if name not in available:
             continue
-        parent = role.get("reportsTo")
-        while parent and parent not in available:
-            parent = members[parent].get("reportsTo")
+        parent = roster.available_manager(name)
         active[name] = role | {"reportsTo": parent}
         if role.get("instructions") == worker_text(role["jobTitle"], team_name, role.get("reportsTo")):
             active[name]["instructions"] = worker_text(role["jobTitle"], team_name, parent)
@@ -266,11 +266,11 @@ def create_team(store, directory, name, revision, *, receipt=None):
 
 
 def preflight_team(store, name, *, switching=False):
-    from backend.team_activation import check_sessions, launch_roster, validate_profile
+    from backend.team_activation import check_sessions, validate_profile
 
     directory = store.read()[0].root.value
     folder, files, _ = preview(store, directory, name)
-    active = launch_roster(directory, name)
+    active = Organization(directory).team(name).launch_roster()
     # A switch disconnects the local sessions before TeamLease checks again.
     if not switching:
         check_sessions(store, active)

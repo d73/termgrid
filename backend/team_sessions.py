@@ -43,7 +43,8 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
     # No suspension between checking the reviewed sessions and freezing new starts.
     with store.transaction():
         current = store.activation()
-        if (state.lifecycle.phase is not Phase.RUNNING or current["recoveryRequired"] or current["activeTeam"] != outgoing
+        if (state.lifecycle.phase is not Phase.RUNNING or current["recoveryRequired"]
+                or current["activeTeam"] != outgoing
                 or store.read()[1] != revision):
             raise TeamConflict("The active team or directory changed. Reopen Teams.")
         review = session_review(state)

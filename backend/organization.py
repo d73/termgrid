@@ -1,0 +1,164 @@
+"""Business rules over validated team documents. No filesystem or server dependencies."""
+
+from dataclasses import dataclass
+
+from backend.team_config import generation_for, name_key
+
+
+class TeamConflict(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Agent:
+    name: str
+    settings: dict
+
+    @property
+    def active(self):
+        return self.settings.get("status", "active") == "active"
+
+    def archive(self, now):
+        if self.settings.get("status") == "retired":
+            raise TeamConflict("An archived agent cannot retire again.")
+        return self.settings | {"originalName": self.name, "retiredAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                "status": "retired"}
+
+
+class Team:
+    def __init__(self, name, data, agents):
+        self.name = name
+        self.data = data
+        self.members = data["members"]
+        self.agents = agents
+
+    def active_members(self):
+        return [name for name in self.members if Agent(name, self.agents[name]).active]
+
+    def launch_roster(self):
+        if not self.members:
+            raise TeamConflict("Add a member to this team before launching.")
+        members = self.active_members()
+        if not members:
+            raise TeamConflict("All members are on leave. Return a member before launching.")
+        return members
+
+    def available_manager(self, member):
+        # The document validator guarantees an acyclic reporting hierarchy.
+        parent = self.members[member].get("reportsTo")
+        while parent and not Agent(parent, self.agents[parent]).active:
+            parent = self.members[parent].get("reportsTo")
+        return parent
+
+    def remove_member(self, name):
+        team = self.data
+        order = list(team.get("order", team["members"]))
+        ids = team.setdefault("paneIds", {member: f"member-{i}" for i, member in enumerate(order, 1)})
+        slot = ids.pop(name)
+        team["members"].pop(name)
+        team["order"] = [n for n in order if n != name]
+        team.get("positions", {}).pop(name, None)
+        reports = []
+        for member, role in team["members"].items():
+            if role.get("reportsTo") == name:
+                role["reportsTo"] = None
+                reports.append(member)
+        if "imported" in team:
+            imported = team["imported"]
+            binding = imported["panes"].pop(slot, None)
+            if binding:
+                for pane in imported["panes"].values():
+                    pane["readyAfter"] = [n for n in pane["readyAfter"] if n != binding["id"]]
+                for space in imported["workspaces"]:
+                    if space.get("maximized") == binding["id"]:
+                        space["maximized"] = None
+        if not team["members"]:
+            team["vacant"] = True
+        return reports
+
+
+class Organization:
+    def __init__(self, directory):
+        self.directory = directory
+        self.agents = directory["agents"]
+        self.teams = directory["teams"]
+
+    def team(self, name):
+        return Team(name, self.teams[name], self.agents)
+
+    def owner(self, name):
+        return next((team for team, data in self.teams.items() if name in data["members"]), None)
+
+    def retire(self, name, now, *, approved_text=None):
+        record = Agent(name, self.agents[name]).archive(now)
+        archive = self._archive_name(name, now)
+        owner = self.owner(name)
+        reports = []
+        if owner:
+            team = self.team(owner)
+            record.update(lastTeam=owner, lastTitle=team.members[name]["jobTitle"], approvedText=approved_text)
+            reports = team.remove_member(name)
+        del self.agents[name]
+        self.agents[archive] = record
+        return archive, reports
+
+    def check_available(self, name, generation, team, active):
+        if team is not None and (not active or name_key(team) != name_key(active)):
+            raise TeamConflict("This team is no longer active.")
+        if active and team is None:
+            members = self.teams.get(active, {}).get("members", {})
+            if any(name_key(member) == name_key(name) for member in members):
+                raise TeamConflict(f"{name} belongs to running team {active}. Stop that team first.")
+        if generation != generation_for(self.agents, name):
+            raise TeamConflict(f"{name} has a retired workspace. Launch the current managed team instead.")
+        for registered, settings in self.agents.items():
+            if name_key(registered) == name_key(name) and not Agent(registered, settings).active:
+                raise TeamConflict(f"{registered} is unavailable. Check the Teams roster before starting this pane.")
+
+    def _archive_name(self, name, now):
+        stem = f"{name}.deleted.{now:%Y%m%dT%H%M%SZ}"
+        taken = {name_key(n) for n in self.agents}
+        key = stem
+        suffix = 1
+        while name_key(key) in taken:
+            key = f"{stem}-{suffix}"
+            suffix += 1
+        return key
+
+    def check_change(self, after, activation, *, retirement=None, projects=False):
+        before = self.directory
+        if not projects and before.get("projects", []) != after.get("projects", []):
+            raise TeamConflict("Use Projects to change folder links.")
+        if activation["recoveryRequired"]:
+            raise TeamConflict("Verify the previous team shutdown before editing the directory.")
+        active = activation["activeTeam"]
+        retiring, archive = retirement or (None, None)
+        if retirement:
+            original = before["agents"].get(retiring)
+            record = after["agents"].get(archive, {})
+            if (not original or original.get("status") == "retired" or retiring in after["agents"]
+                    or archive in before["agents"] or record.get("status") != "retired"
+                    or record.get("originalName") != retiring):
+                raise TeamConflict("Invalid retirement. Reopen the directory.")
+        if active in before["teams"]:
+            previous = before["teams"][active]["members"]
+            remaining = after["teams"].get(active, {}).get("members", {})
+            if any(n not in remaining or before["agents"][n].get("status", "active")
+                   != after["agents"][n].get("status", "active") for n in previous):
+                raise TeamConflict(f"Stop {active!r} before removing members or changing employment status.")
+        for team, roster in after["teams"].items():
+            previous_members = before["teams"].get(team, {}).get("members", {})
+            if roster.get("vacant") and not before["teams"].get(team, {}).get("vacant") and not retirement:
+                raise TeamConflict("Only retirement can leave a team empty.")
+            for name in roster["members"]:
+                if name in before["agents"] and name not in previous_members:
+                    raise TeamConflict(f"{name!r} is already registered. Choose a new name for {team!r}.")
+        for name, agent in before["agents"].items():
+            if name not in after["agents"] and name != retiring:
+                raise TeamConflict(f"Removing a membership must retain {name!r} in the directory.")
+            if agent.get("status") == "retired" and agent != after["agents"][name]:
+                raise TeamConflict(f"Cannot restore or edit retired agent {name!r}.")
+        for name, agent in after["agents"].items():
+            previous = before["agents"].get(name, {})
+            if name != archive and agent.get("status") == "retired" and previous.get("status") != "retired":
+                raise TeamConflict("Retirement requires a separate archive operation.")

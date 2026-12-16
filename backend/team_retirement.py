@@ -5,49 +5,13 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend.organization import Organization
 from backend.team_activation import check_sessions
-from backend.team_config import generation_for, name_key
+from backend.team_config import generation_for
 from backend.team_edits import review_profile
 from backend.team_folders import folder_review
 from backend.team_profiles import LEAD_TEXT, render_member, worker_text
 from backend.team_store import TeamConflict
-
-
-def archive_name(agents, name, now):
-    stem = f"{name}.deleted.{now:%Y%m%dT%H%M%SZ}"
-    taken = {name_key(n) for n in agents}
-    key = stem
-    suffix = 1
-    while name_key(key) in taken:
-        key = f"{stem}-{suffix}"
-        suffix += 1
-    return key
-
-
-def remove_member(team, name):
-    order = list(team.get("order", team["members"]))
-    ids = team.setdefault("paneIds", {member: f"member-{i}" for i, member in enumerate(order, 1)})
-    slot = ids.pop(name)
-    team["members"].pop(name)
-    team["order"] = [n for n in order if n != name]
-    team.get("positions", {}).pop(name, None)
-    reports = []
-    for member, role in team["members"].items():
-        if role.get("reportsTo") == name:
-            role["reportsTo"] = None
-            reports.append(member)
-    if "imported" in team:
-        imported = team["imported"]
-        binding = imported["panes"].pop(slot, None)
-        if binding:
-            for pane in imported["panes"].values():
-                pane["readyAfter"] = [n for n in pane["readyAfter"] if n != binding["id"]]
-            for space in imported["workspaces"]:
-                if space.get("maximized") == binding["id"]:
-                    space["maximized"] = None
-    if not team["members"]:
-        team["vacant"] = True
-    return reports
 
 
 def refresh_handoffs(team, team_name, retiring, reports):
@@ -77,20 +41,15 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
     directory = deepcopy(old)
     agents = directory["agents"]
     generation = generation_for(agents, name)
-    now = datetime.now(UTC)
-    archive = archive_name(agents, name, now)
-    record = agents.pop(name)
-    record.update(originalName=name, retiredAt=now.strftime("%Y-%m-%dT%H:%M:%SZ"), status="retired")
-    agents[archive] = record
-    owner = next((n for n, t in directory["teams"].items() if name in t["members"]), None)
-    effects = {"agent": name, "revision": revision, "team": owner, "reports": [], "vacant": False}
+    organization = Organization(directory)
+    owner = organization.owner(name)
+    if owner and owner == snapshot["activeTeam"]:
+        raise TeamConflict(f"Stop {owner} before retiring {name}.")
+    team = directory["teams"].get(owner)
+    approved = render_member(team, name) if team else None
+    archive, reports = organization.retire(name, datetime.now(UTC), approved_text=approved)
+    effects = {"agent": name, "revision": revision, "team": owner, "reports": reports, "vacant": False}
     if owner:
-        if owner == snapshot["activeTeam"]:
-            raise TeamConflict(f"Stop {owner} before retiring {name}.")
-        team = directory["teams"][owner]
-        record.update(lastTeam=owner, lastTitle=team["members"][name]["jobTitle"],
-                      approvedText=render_member(team, name))
-        effects["reports"] = remove_member(team, name)
         effects["reviewSections"] = refresh_handoffs(team, owner, name, effects["reports"])
         effects["vacant"] = not team["members"]
         effects["profile"] = review_profile(store, old, directory, owner)

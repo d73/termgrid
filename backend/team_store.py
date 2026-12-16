@@ -7,20 +7,15 @@ from pathlib import Path
 
 from backend.instance_lock import InstanceBusy, InstanceLock, locked
 from backend.jsonc import Document, patch
+from backend.organization import Organization, TeamConflict
 from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
 from backend.team_config import (
     EMPTY_DIRECTORY,
     affected_teams,
     directory_document,
-    generation_for,
-    name_key,
     validate_directory,
 )
-
-
-class TeamConflict(RuntimeError):
-    pass
 
 
 def check_availability(root, name, generation=None, *, team=None):
@@ -28,58 +23,8 @@ def check_availability(root, name, generation=None, *, team=None):
     store = TeamStore(root)
     if not store.path.exists():
         return
-    directory = store.read()[0].root.value
-    agents = directory["agents"]
-    active = store.activation()["activeTeam"]
-    if team is not None and (not active or name_key(team) != name_key(active)):
-        raise TeamConflict("This team is no longer active.")
-    if active and team is None:
-        members = directory["teams"].get(active, {}).get("members", {})
-        if any(name_key(member) == name_key(name) for member in members):
-            raise TeamConflict(f"{name} belongs to running team {active}. Stop that team first.")
-    if generation != generation_for(agents, name):
-        raise TeamConflict(f"{name} has a retired workspace. Launch the current managed team instead.")
-    for registered, settings in agents.items():
-        if name_key(registered) == name_key(name) and settings.get("status", "active") != "active":
-            raise TeamConflict(f"{registered} is unavailable. Check the Teams roster before starting this pane.")
-
-
-def check_directory_change(before, after, activation, *, retirement=None, projects=False):
-    if not projects and before.get("projects", []) != after.get("projects", []):
-        raise TeamConflict("Use Projects to change folder links.")
-    if activation["recoveryRequired"]:
-        raise TeamConflict("Verify the previous team shutdown before editing the directory.")
-    active = activation["activeTeam"]
-    retiring, archive = retirement or (None, None)
-    if retirement:
-        original = before["agents"].get(retiring)
-        record = after["agents"].get(archive, {})
-        if (not original or original.get("status") == "retired" or retiring in after["agents"]
-                or archive in before["agents"] or record.get("status") != "retired"
-                or record.get("originalName") != retiring):
-            raise TeamConflict("Invalid retirement. Reopen the directory.")
-    if active in before["teams"]:
-        previous = before["teams"][active]["members"]
-        remaining = after["teams"].get(active, {}).get("members", {})
-        if any(n not in remaining or before["agents"][n].get("status", "active")
-               != after["agents"][n].get("status", "active") for n in previous):
-            raise TeamConflict(f"Stop {active!r} before removing members or changing employment status.")
-    for team, roster in after["teams"].items():
-        previous_members = before["teams"].get(team, {}).get("members", {})
-        if roster.get("vacant") and not before["teams"].get(team, {}).get("vacant") and not retirement:
-            raise TeamConflict("Only retirement can leave a team empty.")
-        for name in roster["members"]:
-            if name in before["agents"] and name not in previous_members:
-                raise TeamConflict(f"{name!r} is already registered. Choose a new name for {team!r}.")
-    for name, agent in before["agents"].items():
-        if name not in after["agents"] and name != retiring:
-            raise TeamConflict(f"Removing a membership must retain {name!r} in the directory.")
-        if agent.get("status") == "retired" and agent != after["agents"][name]:
-            raise TeamConflict(f"Cannot restore or edit retired agent {name!r}.")
-    for name, agent in after["agents"].items():
-        previous = before["agents"].get(name, {})
-        if name != archive and agent.get("status") == "retired" and previous.get("status") != "retired":
-            raise TeamConflict("Retirement requires a separate archive operation.")
+    organization = Organization(store.read()[0].root.value)
+    organization.check_available(name, generation, team, store.activation()["activeTeam"])
 
 
 def refresh_rosters(before, value):
@@ -142,7 +87,7 @@ class TeamStore:
     def preview(self, value):
         candidate = directory_document(self.path, value)
         current, revision = self.read()
-        check_directory_change(current.root.value, value, self.activation())
+        Organization(current.root.value).check_change(value, self.activation())
         return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
 
     def profile_folder(self, name):
@@ -162,7 +107,7 @@ class TeamStore:
                 value = refreshed
                 candidate = directory_document(self.path, value)
             changed = affected_teams(before, value)
-            check_directory_change(before, value, self.activation(), retirement=retirement, projects=projects)
+            Organization(before).check_change(value, self.activation(), retirement=retirement, projects=projects)
             if latest != "new":
                 source = patch(current, candidate.root.value)
                 candidate = validate_directory(Document(self.path, source))
