@@ -70,6 +70,12 @@ def injection_delay(base, characters):
     return base + min(8, characters / 1000)
 
 
+def written_lengths(data):
+    """Every length a complete write of `data` may report, by unit."""
+    utf16 = len(data.encode("utf-16-le"))
+    return {len(data), len(data.encode("utf-8")), utf16 // 2, utf16}
+
+
 def launches_codex(command):
     if not command:
         return False
@@ -459,9 +465,14 @@ class Pane:
 
     @staticmethod
     def _send_whole(process, data):
-        """Write once and fail unless the whole text was accepted (a count of 0 is a failure)."""
+        """Write once and fail unless the whole text was accepted (a count of 0 is a failure).
+
+        Adapters disagree on the unit of the returned count: pywinpty documents
+        bytes, and others may return characters or UTF-16 units. Accept the
+        full length in any of those units, and nothing else.
+        """
         count = process.write(data)
-        if isinstance(count, int) and count != len(data):
+        if isinstance(count, int) and count not in written_lengths(data):
             raise RuntimeError("pane write was incomplete")
 
     def _injection_wait(self, codex):
