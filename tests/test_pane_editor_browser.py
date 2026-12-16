@@ -67,6 +67,7 @@ class PaneEditorBrowserTest(unittest.TestCase):
             "multilinePasteGuard": True,
         }
         requests = []
+        pending = []
 
         def route_api(route):
             method = route.request.method
@@ -80,14 +81,9 @@ class PaneEditorBrowserTest(unittest.TestCase):
                 route.fulfill(json={"ticket": "fixture"})
             elif path == "settings":
                 route.fulfill(json={"settings": route.request.post_data_json["settings"], "revision": "fixture"})
-            elif path == "panes" and method == "POST":
+            elif (method, path) in {("POST", "panes"), ("PUT", "panes/repair")}:
                 requests.append(route.request.post_data_json)
-                route.fulfill(status=400, json={"detail": f"Fixture save error {len(requests)}."})
-            elif path == "panes/repair" and method == "PUT":
-                payload = route.request.post_data_json
-                requests.append(payload)
-                route.fulfill(json={"pane": panes[0] | {"job_title": payload["job_title"]},
-                                    "settings": settings, "revision": "fixture"})
+                pending.append(route)
             else:
                 route.fulfill(json={"ok": True})
 
@@ -157,7 +153,24 @@ class PaneEditorBrowserTest(unittest.TestCase):
         title.select_option("Architect")
         expect(title).not_to_have_attribute("aria-invalid", "true")
         expect(confirm).to_be_enabled()
+
+        def check_pending_save():
+            expect(confirm).to_be_disabled()
+            expect(name).to_be_disabled()
+            expect(title).to_be_disabled()
+            expect(dialog.get_by_role("button", name="Cancel", exact=True)).to_be_disabled()
+            expect(dialog).to_be_visible()
+            self.assertEqual(1, len(pending))
+            return pending.pop()
+
         confirm.click()
+        save = check_pending_save()
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_visible()
+        save.fulfill(json={
+            "pane": panes[0] | {"job_title": requests[-1]["job_title"]},
+            "settings": settings, "revision": "fixture",
+        })
         expect(dialog).not_to_be_visible()
         self.assertEqual("Architect", requests[-1]["job_title"])
         page.locator('[data-pane="current"]').get_by_role("button", name="Configure pane").click()
@@ -177,6 +190,12 @@ class PaneEditorBrowserTest(unittest.TestCase):
         warning = page.locator('.notice[data-kind="warning"]')
         expect(warning).to_contain_text("Close the open dialog before pasting multiple lines.")
         name.press("Enter")
+        expect(dialog.get_by_role("button", name="Create PowerShell pane")).to_be_disabled()
+        check_pending_save().fulfill(status=400, json={"detail": "Fixture save error."})
+        expect(name).to_be_editable()
+        expect(name).to_be_focused()
+        expect(title).to_be_enabled()
+        expect(confirm).to_be_enabled()
         errors = page.locator('.notice[role="alert"]')
         expect(errors).to_have_count(1)
         latest = errors.last.get_by_role("button", name="Dismiss message")

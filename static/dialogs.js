@@ -261,6 +261,25 @@ export function createDialogs(dialog, {
     return () => form.removeEventListener('keydown', listener);
   }
 
+  async function savePaneDraft(form, save) {
+    // A late response must never close a newer draft in the shared dialog.
+    const focus = document.activeElement;
+    const controls = [...form.elements].filter(control => !control.disabled);
+    const preventClose = event => event.preventDefault();
+    dialog.addEventListener('cancel', preventClose);
+    form.setAttribute('aria-busy', 'true');
+    for (const control of controls) control.disabled = true;
+    try {
+      await save();
+      dialog.close('confirm');
+    } finally {
+      dialog.removeEventListener('cancel', preventClose);
+      form.removeAttribute('aria-busy');
+      for (const control of controls) control.disabled = false;
+      if (dialog.open && form.contains(focus)) focus.focus();
+    }
+  }
+
   function applyUpdatedPane(pane, updated) {
     Object.assign(pane, updated.pane);
     refreshPaneTitle(pane);
@@ -298,13 +317,14 @@ export function createDialogs(dialog, {
       if (event.submitter?.value !== 'confirm') return;
       event.preventDefault();
       if (submitting || title.blocked || confirm.disabled) return;
-      submitting = confirm.disabled = true;
+      submitting = true;
       try {
         const changes = { name: name.value.trim() };
         if (!title.select.disabled) changes.job_title = title.select.value;
-        await writePaneLayout(revision => transport.updateLayoutPane(pane.id, changes, revision),
-          updated => applyUpdatedPane(pane, updated));
-        if (dialog.open) dialog.close('confirm');
+        await savePaneDraft(form, () => writePaneLayout(
+          revision => transport.updateLayoutPane(pane.id, changes, revision),
+          updated => applyUpdatedPane(pane, updated),
+        ));
         showNotice('Pane settings updated for this session.');
       } catch (error) {
         submitting = false;
@@ -632,12 +652,11 @@ export function createDialogs(dialog, {
       if (event.submitter?.value !== 'confirm') return;
       event.preventDefault();
       if (!selectedRecipe || submitting || jobTitle.blocked || confirm.disabled) return;
-      submitting = confirm.disabled = true;
+      submitting = true;
       const options = { template: selectedRecipe.id, name: name.value.trim() };
       if (!jobTitle.select.disabled) options.job_title = jobTitle.select.value;
       try {
-        await addCatalogPane(target, options, selectedRecipe.autoStart !== false);
-        if (dialog.open) dialog.close('confirm');
+        await savePaneDraft(form, () => addCatalogPane(target, options, selectedRecipe.autoStart !== false));
       } catch (error) {
         submitting = false;
         if (dialog.open) validate();
