@@ -48,6 +48,7 @@ class SessionTests(unittest.TestCase):
         self.state = service.AppState()
         self.state.layout = SimpleNamespace(path=self.folder / "start.jsonc")
         self.state.shutdown = Mock()
+        self.state.lifecycle.started()
         self.state.panes["first"] = Pane({"id": "first", "title": "Ada"}, None)
 
     def switch(self, incoming=None, confirm=None):
@@ -71,7 +72,10 @@ class SessionTests(unittest.TestCase):
         review = self.switch()
         self.assertEqual({"disconnecting": True}, self.switch(confirm=review))
         self.state.shutdown.assert_called_once()
-        self.assertFalse(self.state.next_layout.config.panes)
+        with self.assertRaisesRegex(RuntimeError, "disconnected"):
+            self.state.lifecycle.next_layout()
+        self.state.lifecycle.verify_exit(self.state.panes.values())
+        self.assertFalse(self.state.lifecycle.next_layout().config.panes)
         with self.assertRaisesRegex(PaneError, "stopping"):
             self.state.panes["first"].start()
         with self.assertRaises(TeamConflict):
@@ -116,7 +120,8 @@ class SessionTests(unittest.TestCase):
               patch("uvicorn.Server") as server):
             def interrupt(**kwargs):
                 state = server.call_args.args[0].app.state.termgrid
-                state.next_layout = Mock()
+                state.lifecycle.started()
+                state.lifecycle.disconnect(state, Mock())
             server.return_value.run.side_effect = interrupt
             with self.assertRaisesRegex(RuntimeError, "disconnected"):
                 service.main()
@@ -216,7 +221,8 @@ class SessionTests(unittest.TestCase):
 
     def test_restarted_pane_cannot_be_stopped_with_old_review(self):
         pane = Pane({"id": "first", "title": "Ada"}, None)
-        state = SimpleNamespace(instance_id="aaa", panes={"first": pane}, shutdown=Mock())
+        state = service.AppState(instance_id="aaa", panes={"first": pane}, shutdown=Mock())
+        state.lifecycle.started()
         review = session_review(state)
         pane.session_generation = "changed"
         with self.assertRaises(HTTPException):

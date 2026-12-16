@@ -13,7 +13,7 @@ from pathlib import Path
 
 from backend.error_report import format_error
 from backend.instance import Profile
-from backend.instance_lock import InstanceBusy, InstanceLock, check_service_available, lock_owner, locked
+from backend.instance_lock import InstanceBusy, InstanceLock, check_service_available, lock_owner, locked, service_lock_path
 from backend.path_migration import migrate_logs, open_runtime_log
 from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, logs_dir, runtime_log_path, select_layout
 from backend.startup_hook import reject_recursive_launch
@@ -262,7 +262,7 @@ def stop_instance(current, *, force, reviewed=None):
     if not current.stop(force=force, **options):
         raise RuntimeError(f"TermGrid instance {current.instance_id} did not accept the stop request.")
     lock = current.record.parent / DATA_LOCK_NAME
-    service = lock.parent.parent / ".termgrid-service.lock"
+    service = service_lock_path(lock.parent.parent.parent)
     pid = lock_owner(service).get("pid")
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:

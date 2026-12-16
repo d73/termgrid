@@ -45,7 +45,8 @@ class StopLockTest(unittest.TestCase):
     def test_stop_waits_for_the_profile_lock_to_release(self):
         current = Mock()
         current.record = Path('fixture') / '.termgrid-control-8791.json'
-        with (patch.object(control, 'locked', side_effect=[True, False]),
+        with (patch.object(control, 'lock_owner', return_value={}),
+              patch.object(control, 'locked', side_effect=[True, False]),
               patch.object(control.time, 'sleep') as sleep):
             control.stop_instance(current, force=True)
         current.stop.assert_called_once_with(force=True)

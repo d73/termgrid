@@ -5,7 +5,7 @@ import json
 import os
 import re
 import secrets
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 
 from backend import startup_hook
 from backend.api.dependencies import ROOT, WEB, layout_runtime
@@ -19,6 +19,7 @@ from backend.bridge import PaneBridge
 from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceLock, service_lock
 from backend.layout_runtime import LayoutRuntime
+from backend.lifecycle import Phase
 from backend.pane_start import cleanup_completed_start, start_pane
 from backend.panes import Pane, PaneError, wait_for_process_exit
 from backend.path_migration import migrate_logs, open_runtime_log
@@ -51,7 +52,8 @@ def main():
                 notice = ""
             except (OSError, ValueError, RuntimeError) as exc:
                 # Recover only a failed incoming launch, never a failed disconnect.
-                if endpoint is None or state.layout or state.panes or state.next_layout or not managed_team(ROOT, selected.path):
+                if (endpoint is None or state.lifecycle.phase is not Phase.STARTING
+                        or not managed_team(ROOT, selected.path)):
                     raise
                 selected = empty_layout(ROOT)
                 notice = f"Could not start the next team. {exc}"
@@ -74,12 +76,14 @@ def serve_layout(selected, endpoint, resources, app):
         raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
     preferred = os.environ.pop("TERMGRID_RESTART_PORT", "")
     preferred = int(preferred) if re.fullmatch(r"[0-9]{1,5}", preferred) else None
-    lock = InstanceLock(profile.lock, {"layoutPath": str(selected.path), "instanceId": state.instance_id})
-    control_path = None
-    team = TeamLease(ROOT)
-    try:
+    # Release the control record, team lease and profile lock in that order.
+    with ExitStack() as ownership:
+        owner = {"layoutPath": str(selected.path), "instanceId": state.instance_id}
+        ownership.enter_context(closing(InstanceLock(profile.lock, owner)))
         selected.check_disk()
+        team = TeamLease(ROOT)
         team.acquire(selected.config, project=selected.project)
+        ownership.callback(team.release, state.panes.values())
         migrate_logs(ROOT, profile.name)
         if sys.stdout is None or sys.stderr is None:
             log_path = runtime_log_path(ROOT, "termgrid.log", profile.name)
@@ -121,9 +125,17 @@ def serve_layout(selected, endpoint, resources, app):
         def shut_down():
             server.should_exit = True
 
+        def clear_control():
+            state.selected_layout = None
+            state.shutdown = None
+            state.control_token = None
+            state.port = None
+
+        ownership.callback(clear_control)
         state.shutdown = shut_down
         state.control_token = secrets.token_urlsafe(32)
         control_path = data / f".termgrid-control-{state.port}.json"
+        ownership.callback(control_path.unlink, missing_ok=True)
         write_text(control_path, json.dumps({"token": state.control_token, "layoutPath": str(selected.path),
                                              "instanceId": state.instance_id, "port": state.port}))
         state.selected_layout = selected
@@ -132,22 +144,7 @@ def serve_layout(selected, endpoint, resources, app):
             server.run(sockets=[listener])
         if not server.started:
             raise RuntimeError(f"TermGrid server failed to start on port {state.port}")
-        if state.next_layout is not None and not state.disconnected:
-            raise RuntimeError("Could not verify that all terminals disconnected. Team switch cancelled.")
-        return state.next_layout, endpoint
-    finally:
-        try:
-            if control_path is not None:
-                control_path.unlink(missing_ok=True)
-        finally:
-            state.selected_layout = None
-            state.shutdown = None
-            state.control_token = None
-            state.port = None
-            try:
-                team.release(state.panes.values())
-            finally:
-                lock.close()
+        return state.lifecycle.next_layout(), endpoint
 
 
 if __name__ == "__main__":

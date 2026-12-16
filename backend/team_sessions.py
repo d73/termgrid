@@ -2,8 +2,8 @@
 
 import asyncio
 
-from backend.api.control_routes import session_review
 from backend.layout_runtime import LayoutRuntime
+from backend.lifecycle import Phase, session_review
 from backend.team_activation import managed_team
 from backend.team_profiles import preflight_team
 from backend.team_store import TeamConflict
@@ -43,7 +43,7 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
     # No suspension between checking the reviewed sessions and freezing new starts.
     with store.transaction():
         current = store.activation()
-        if (state.next_layout is not None or current["recoveryRequired"] or current["activeTeam"] != outgoing
+        if (state.lifecycle.phase is not Phase.RUNNING or current["recoveryRequired"] or current["activeTeam"] != outgoing
                 or store.read()[1] != revision):
             raise TeamConflict("The active team or directory changed. Reopen Teams.")
         review = session_review(state)
@@ -57,8 +57,5 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
             raise TeamConflict("Start TermGrid with the launcher to switch teams.")
         if any(p.action_gate.locked() for p in state.panes.values()):
             raise TeamConflict("A terminal operation is in progress. Wait and recheck.")
-        for pane in state.panes.values():
-            pane.team_stopping = True
-        state.next_layout = target
-        state.shutdown()
+        state.lifecycle.disconnect(state, target)
         return {"disconnecting": True}

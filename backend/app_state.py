@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from backend.core import Presence
 from backend.diagnostics import Diagnostics, ParserDiagnostics
 from backend.layout_runtime import LayoutRuntime
+from backend.lifecycle import ApplicationLifecycle
 from backend.panes import Pane
 from backend.tickets import Tickets
 
@@ -16,8 +17,7 @@ class AppState:
     panes: dict[str, Pane] = field(default_factory=dict)
     layout: LayoutRuntime | None = None
     selected_layout: LayoutRuntime | None = None
-    next_layout: LayoutRuntime | None = None
-    disconnected: bool = False
+    lifecycle: ApplicationLifecycle = field(default_factory=ApplicationLifecycle)
     notice: str = ""
     port: int | None = None
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)

@@ -16,6 +16,7 @@ from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
 from backend.instance_lock import service_lock
 from backend.layout_runtime import LayoutRuntime
+from backend.lifecycle import ApplicationLifecycle, Phase
 from backend.pane_start import close_pane_bridge
 from backend.panes import starts_automatically
 from backend.paths import (
@@ -32,7 +33,8 @@ async def presence_watch(state: AppState):
     while True:
         await asyncio.sleep(1)
         if state.presence.expired() and state.shutdown:
-            state.shutdown()
+            if state.lifecycle.phase is Phase.RUNNING:
+                state.lifecycle.disconnect(state)
             return
 
 
@@ -46,7 +48,8 @@ async def lifespan(app):
 
 @asynccontextmanager
 async def layout_session(state):
-    state.disconnected = False
+    if state.lifecycle.phase is Phase.DISCONNECTED:
+        state.lifecycle = ApplicationLifecycle()
     selected = state.selected_layout
     state.layout = selected or LayoutRuntime(configured_layout_path(), ROOT)
     if selected is None and managed_team(ROOT, state.layout.path) is not None:
@@ -71,8 +74,10 @@ async def layout_session(state):
     try:
         automatic = asyncio.create_task(start_automatic(list(state.panes.values())))
         task = asyncio.create_task(presence_watch(state))
+        state.lifecycle.started()
         yield
     finally:
+        state.lifecycle.freeze(state)
         try:
             if automatic:
                 automatic.cancel()
@@ -104,7 +109,7 @@ async def layout_session(state):
                 await parser_task
             state.parser_diagnostics = None
             state.layout = None
-        state.disconnected = not any(p.process and p.process.isalive() for p in state.panes.values())
+        state.lifecycle.verify_exit(state.panes.values())
 
 
 async def guard(request, call_next):
@@ -122,7 +127,7 @@ async def guard(request, call_next):
         and (origin is None or not token_matches(request.headers.get("x-termgrid-token"), state.token))
     ):
         response = JSONResponse({"error": "origin or session token required"}, status_code=403)
-    elif state.next_layout is not None:
+    elif state.lifecycle.phase is Phase.DISCONNECTING:
         response = JSONResponse({"detail": "Disconnecting sessions."}, status_code=503)
     else:
         response = await call_next(request)
