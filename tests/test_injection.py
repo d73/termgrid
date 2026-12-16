@@ -143,3 +143,28 @@ class InjectionTests(unittest.TestCase):
                 pane = self.make_codex_pane(command)
                 pane.started_at = 2000.0  # age is ignored for non-Codex panes
                 self.assertAlmostEqual(self.run_inject(pane, "x" * 2951, 2000.0)[0], 4.951)
+
+    def test_restart_while_waiting_never_pastes_into_the_new_session(self):
+        pane = self.make_codex_pane()
+        old, new = pane.process, Mock()
+        pane.last_input = 2000.0  # forces a wait before the paste
+
+        def restart(_):
+            pane.process = new
+            pane.started_at = 3000.0
+
+        with self.assertRaisesRegex(RuntimeError, "pane stopped during injection"):
+            self.run_inject(pane, "hello", 2000.0, on_sleep=restart)
+        old.write.assert_not_called()
+        new.write.assert_not_called()
+
+    def test_zero_or_short_writes_fail_and_never_send_enter(self):
+        for paste_count, enter_count in ((0, None), (3, None), (None, 0)):
+            with self.subTest(paste_count=paste_count, enter_count=enter_count):
+                pane = self.make_codex_pane()
+                pane.process.write.side_effect = [
+                    len("\x1b[200~hello\x1b[201~") if paste_count is None else paste_count, enter_count,
+                ]
+                with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
+                    self.run_inject(pane, "hello", 2000.0)
+                self.assertEqual(pane.process.write.call_count, 1 if enter_count is None else 2)

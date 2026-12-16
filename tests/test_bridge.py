@@ -142,6 +142,8 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         prompt = "private fixture prompt"
         cases = (
             (RuntimeError("interactive input cancelled the injection"), "interactive", "interactive_cancel", "RuntimeError"),
+            (RuntimeError("pane write was incomplete"), "write", "write_incomplete", "RuntimeError"),
+            (RuntimeError("pane stopped during injection"), "session", "session_changed", "RuntimeError"),
             (ValueError(prompt), "injection", "unknown", "ValueError"),
             (type(prompt, (RuntimeError,), {})(prompt), "injection", "unknown", "Exception"),
         )

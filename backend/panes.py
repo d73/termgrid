@@ -457,6 +457,13 @@ class Pane:
                 if self.screen is not None:
                     self.screen.resize(cols, rows)
 
+    @staticmethod
+    def _send_whole(process, data):
+        """Write once and fail unless the whole text was accepted (a count of 0 is a failure)."""
+        count = process.write(data)
+        if isinstance(count, int) and count != len(data):
+            raise RuntimeError("pane write was incomplete")
+
     def _injection_wait(self, codex):
         """Seconds to hold off before pasting; zero when it is safe to paste."""
         now = time.monotonic()
@@ -475,6 +482,7 @@ class Pane:
         codex = launches_codex(self.definition.get("command"))
         base = self.definition.get("injectDelay", CODEX_INJECTION_BASE if codex else DEFAULT_INJECTION_BASE)
         deadline = time.monotonic() + INPUT_HOLD_LIMIT
+        target = None
         while True:
             # Paste, pause and Enter share one lock hold, so typing cannot
             # land between them and merge with the chat text.
@@ -482,13 +490,18 @@ class Pane:
                 process = self.process
                 if self.status != "running" or process is None:
                     raise RuntimeError("pane is not running")
+                # A restart while this message waits must not send it to the new session.
+                if target is None:
+                    target = process
+                elif process is not target:
+                    raise RuntimeError("pane stopped during injection")
                 wait = self._injection_wait(codex)
                 if wait <= 0:
-                    process.write(paste)
+                    self._send_whole(process, paste)
                     time.sleep(injection_delay(base, len(text)))
                     if self.process is not process or self.status != "running":
                         raise RuntimeError("pane stopped during injection")
-                    process.write("\r")
+                    self._send_whole(process, "\r")
                     return
             if time.monotonic() + wait > deadline:
                 raise RuntimeError("interactive input cancelled the injection")

@@ -17,6 +17,8 @@ MAX_REQUESTS = 4096
 log = logging.getLogger(__name__)
 _PANE_FAILURES = {
     "interactive input cancelled the injection": ("interactive", "interactive_cancel"),
+    "pane write was incomplete": ("write", "write_incomplete"),
+    "pane stopped during injection": ("session", "session_changed"),
 }
 _SAFE_EXCEPTION_TYPES = (RuntimeError, ValueError, TypeError, TimeoutError, OSError, ConnectionError, BrokenPipeError)
 
