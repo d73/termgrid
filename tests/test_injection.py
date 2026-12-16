@@ -169,32 +169,38 @@ class InjectionTests(unittest.TestCase):
                     self.run_inject(pane, "hello", 2000.0)
                 self.assertEqual(pane.process.write.call_count, 1 if enter_count is None else 2)
 
-    def test_non_ascii_prompts_accept_a_full_write_in_any_unit(self):
-        prompts = ("café résumé", "日本語のメッセージ", "party 🎉🎉 ok", "mixed é日🎉 text")
-        units = (
-            lambda d: len(d),
-            lambda d: len(d.encode("utf-8")),
-            lambda d: len(d.encode("utf-16-le")) // 2,
-            lambda d: len(d.encode("utf-16-le")),
-        )
-        for prompt in prompts:
-            for unit in units:
-                with self.subTest(prompt=prompt, unit=unit(prompt)):
-                    pane = self.make_codex_pane()
-                    pane.process.write.side_effect = lambda d, unit=unit: unit(d)
+    def test_non_ascii_prompts_need_the_full_utf8_byte_count(self):
+        for prompt in ("café résumé", "日本語のメッセージ", "party 🎉🎉 ok", "mixed é日🎉 text"):
+            paste = "\x1b[200~" + prompt + "\x1b[201~"
+            with self.subTest(prompt=prompt):
+                pane = self.make_codex_pane()
+                pane.process.write.side_effect = lambda d: len(d.encode("utf-8"))
+                self.run_inject(pane, prompt, 2000.0)
+                self.assertEqual(pane.process.write.call_args_list, [call(paste), call("\r")])
+                # A count in characters is wrong for pywinpty when text is not ASCII.
+                pane = self.make_codex_pane()
+                pane.process.write.side_effect = lambda d: len(d)
+                with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
                     self.run_inject(pane, prompt, 2000.0)
-                    self.assertEqual(
-                        pane.process.write.call_args_list,
-                        [call("\x1b[200~" + prompt + "\x1b[201~"), call("\r")],
-                    )
 
-    def test_non_ascii_short_writes_still_fail(self):
-        prompt = "日本語🎉"
-        paste = "\x1b[200~" + prompt + "\x1b[201~"
-        for count in (0, 1, len(paste) - 1, len(paste.encode("utf-8")) - 1):
+    def test_cafe_write_one_byte_short_never_sends_enter(self):
+        paste = "\x1b[200~café\x1b[201~"
+        full = len(paste.encode("utf-8"))
+        self.assertEqual(full, len(paste) + 1)
+        for count in (full - 1, len(paste), 0, full + 1):
             with self.subTest(count=count):
                 pane = self.make_codex_pane()
                 pane.process.write.side_effect = [count, 1]
                 with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
-                    self.run_inject(pane, prompt, 2000.0)
+                    self.run_inject(pane, "café", 2000.0)
                 self.assertEqual(pane.process.write.call_count, 1)
+
+    def test_enter_short_write_fails_and_unreported_counts_are_not_checked(self):
+        pane = self.make_codex_pane()
+        pane.process.write.side_effect = [len("\x1b[200~é\x1b[201~".encode()), 0]
+        with self.assertRaisesRegex(RuntimeError, "pane write was incomplete"):
+            self.run_inject(pane, "é", 2000.0)
+        pane = self.make_codex_pane()
+        pane.process.write.side_effect = [None, None]
+        self.run_inject(pane, "é", 2000.0)
+        self.assertEqual(pane.process.write.call_count, 2)
