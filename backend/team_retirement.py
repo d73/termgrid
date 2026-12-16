@@ -1,5 +1,6 @@
 """Permanent retirement is the only operation that changes a saved agent name."""
 
+import re
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,6 +50,21 @@ def remove_member(team, name):
     return reports
 
 
+def refresh_handoffs(team, team_name, retiring, reports):
+    """Only change known generated handoffs. Identify custom references for human review."""
+    mention = re.compile(rf"(?<![\w-]){re.escape(retiring)}(?![\w-])", re.IGNORECASE)
+    review = ["Team agreement"] if mention.search(team.get("agreement", "")) else []
+    for member, role in team["members"].items():
+        text = role.get("instructions", "")
+        prefix = (f"Carry out the work of the {role['jobTitle']} on {team_name}. "
+                  "Confirm scope, report blockers and hand off results to ")
+        if member in reports and text == prefix + retiring + ".":
+            role["instructions"] = prefix + "the human manager."
+        elif mention.search(text):
+            review.append(member)
+    return review
+
+
 def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete_folders=False):
     snapshot = store.snapshot()
     if revision != snapshot["revision"] or snapshot["recoveryRequired"]:
@@ -76,6 +92,7 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
         record.update(lastTeam=owner, lastTitle=team["members"][name]["jobTitle"],
                       approvedText=render_member(team, name))
         effects["reports"] = remove_member(team, name)
+        effects["reviewSections"] = refresh_handoffs(team, owner, name, effects["reports"])
         effects["vacant"] = not team["members"]
         effects["profile"] = review_profile(store, old, directory, owner)
     check_sessions(store, [name])

@@ -147,6 +147,13 @@ export function candidate(state) {
   const order = (seats.length ? seats : indices()).map((i) => rows[i].name);
   const original = editingName && directory.teams[editingName];
   const profile = { members };
+  if (
+    !original ||
+    original.includeRoster ||
+    rows.some((row) => !row.existing) ||
+    Object.keys(original.members).length !== rows.length
+  )
+    profile.includeRoster = true;
   if (imported) {
     profile.imported = imported;
     profile.paneIds = Object.fromEntries(rows.map((r) => [r.name, r.id]));

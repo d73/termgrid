@@ -45,6 +45,7 @@ class RetirementTests(unittest.TestCase):
     def test_confirm_and_reuse(self):
         review = self.review()
         self.assertEqual(review["reports"], ["Lee"])
+        self.assertEqual(review["reviewSections"], ["Lee"])
         with self.assertRaises(ValueError):
             retire_agent(self.store, "Ada", self.revision, confirm=review, typed_name="ada")
         self.assertFalse(self.temp.exists())
@@ -76,6 +77,21 @@ class RetirementTests(unittest.TestCase):
             self.retire()
         self.assertEqual(len(paths), 2)
         self.assertEqual(len(self.store.snapshot()["directory"]["agents"]), 4)
+
+    def test_retirement_refreshes_generated_handoff_and_preserves_agreement(self):
+        value = self.store.snapshot()["directory"]
+        team = value["teams"]["Alpha"]
+        team["agreement"] = "Keep reviews short."
+        team["members"]["Lee"]["instructions"] = (
+            "Carry out the work of the Reviewer on Alpha. Confirm scope, report blockers and hand off results to Ada."
+        )
+        self.revision = self.store.save(value, self.revision)["revision"]
+        self.retire()
+        text = (self.folder / "member-2.md").read_text(encoding="utf-8")
+        self.assertIn("Keep reviews short.", text)
+        self.assertIn("hand off results to the human manager.", text)
+        self.assertIn("## Current team", text)
+        self.assertNotIn("Ada", text)
 
     def test_opt_in_cleanup_and_stale_review(self):
         publish_instructions(self.store, self.layout, "Alpha")

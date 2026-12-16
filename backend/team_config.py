@@ -146,7 +146,9 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported", "vacant"})
+    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported", "vacant", "includeRoster"})
+    if "includeRoster" in fields and fields["includeRoster"].value is not True:
+        raise fields["includeRoster"].error("expected true for generated team rosters")
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)

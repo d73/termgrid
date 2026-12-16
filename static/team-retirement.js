@@ -33,7 +33,9 @@ export async function showAgents(dialog, request, snapshot, owners, esc) {
       <p>This permanently archives ${esc(agent)}${team ? ' and removes them from ' + esc(team) : ''}. You can reuse the name with fresh local folders.</p>
       ${vacant ? '<p>Add a new member before launching this team again.</p>' : ''}
       ${reports.length ? `<p>${esc(reports.join(', '))} will report directly to you.</p>` : ''}
-      <p>Written instructions keep existing mentions. Retirement leaves aiChat history and permissions unchanged.</p>
+      <p>TermGrid will update the roster and reporting lines. Your agreement and custom instructions stay intact.</p>
+      ${review.reviewSections?.length ? `<p>Review mentions of ${esc(agent)} in ${esc(review.reviewSections.join(', '))} before launch.</p>` : ''}
+      <p>Retirement leaves aiChat history and permissions unchanged.</p>
       <h3>Local folders</h3>
       ${folders.map(f => `<div class="folder"><code>${esc(f.path)}</code><small>${esc(f.keep || f.files + (f.files === 1 ? ' file' : ' files'))}</small></div>`).join('')}
       ${eligible ? '<label class="tools"><input type="checkbox"> Permanently delete verified folders and their contents</label>' : ''}

@@ -146,18 +146,22 @@ def exercise(page, root):
     capture("custom")
     click("Next →")
     click("Claude")
+    page.get_by_label("Instructions", exact=True).fill("Private unsaved change.")
     click("Draft with AI")
     page.get_by_label("Draft provider").select_option("codex")
     page.get_by_label("Guidance").fill("Keep reviews short. Mention escalation.")
     click("Review prompt")
     page.get_by_text("Prompt for Codex").wait_for()
-    assert "Check the patch" not in page.locator(".writing pre").inner_text()
+    prompt = page.locator(".writing pre").inner_text()
+    assert "Check the patch before handoff." in prompt and "savedAgreement" in prompt
+    assert "Private unsaved change." not in prompt
     capture("prompt")
     click("Send to Codex")
     page.get_by_text("Suggested", exact=True).wait_for()
     capture("compare")
     click("Discard")
-    assert page.get_by_label("Instructions", exact=True).input_value() == "Check the patch before handoff."
+    assert page.get_by_label("Instructions", exact=True).input_value() == "Private unsaved change."
+    page.get_by_label("Instructions", exact=True).fill("Check the patch before handoff.")
     click("Approve & continue →")
     seats.first.drag_to(seats.nth(1))
     seats.first.get_by_text("Agy", exact=True).first.wait_for()

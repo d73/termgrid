@@ -82,6 +82,16 @@ def check_directory_change(before, after, activation, *, retirement=None, projec
             raise TeamConflict("Retirement requires a separate archive operation.")
 
 
+def refresh_rosters(before, value):
+    """Keep legacy files byte-stable until membership changes, including direct directory saves."""
+    teams = value["teams"].copy()
+    for name, team in teams.items():
+        original = before["teams"].get(name)
+        if original and (original.get("includeRoster") or original["members"].keys() != team["members"].keys()):
+            teams[name] = team | {"includeRoster": True}
+    return value | {"teams": teams}
+
+
 class TeamStore:
     def __init__(self, root):
         self.root = Path(root).resolve()
@@ -147,6 +157,10 @@ class TeamStore:
             if revision != latest:
                 raise TeamConflict("The team directory changed. Reload it before saving.")
             before = current.root.value
+            refreshed = refresh_rosters(before, value)
+            if refreshed != value:
+                value = refreshed
+                candidate = directory_document(self.path, value)
             changed = affected_teams(before, value)
             check_directory_change(before, value, self.activation(), retirement=retirement, projects=projects)
             if latest != "new":

@@ -98,6 +98,22 @@ class EditTests(unittest.TestCase):
             self.edit(summary)
         self.assertEqual(b"hand edited", path.read_bytes())
 
+    def test_adding_peer_refreshes_every_document_and_keeps_approved_prose(self):
+        self.team["agreement"] = "Pair before merging."
+        self.team["members"]["Lee"]["instructions"] = "Check the release notes."
+        self.revision = self.edit(self.edit())["revision"]
+        self.team["members"]["Sam"] = {"jobTitle": "Writer", "reportsTo": "Ada"}
+        self.value["agents"]["Sam"] = {"ai": "codex"}
+        review = self.edit()
+        for i in range(1, 4):
+            self.assertIn(str(self.folder / f"member-{i}.md"), review["files"])
+        self.edit(review)
+        for i in range(1, 4):
+            text = (self.folder / f"member-{i}.md").read_text(encoding="utf-8")
+            self.assertIn("Pair before merging.", text)
+            self.assertIn("Sam · Writer · reports to Ada", text)
+            self.assertEqual(i == 2, "Check the release notes." in text)
+
     def test_removal_keeps_identity_and_pane_number(self):
         del self.team["members"]["Ada"]
         self.team["paneIds"] = {"Lee": "member-2"}
@@ -138,6 +154,14 @@ class DraftTests(unittest.TestCase):
                 draft(self.root, self.body | change, self.cancel)
         with self.assertRaises(ValueError):
             review(self.body | {"roster": [self.body["roster"][0] | {"path": "private"}]})
+
+    def test_saved_prose_is_reviewed_and_bound_to_approval(self):
+        body = self.body | {"savedAgreement": "Pair up.", "savedInstructions": "Check releases."}
+        approved = review(body)
+        self.assertIn("Pair up.", approved["prompt"])
+        self.assertIn("Check releases.", approved["prompt"])
+        with self.assertRaisesRegex(ValueError, "Review the prompt"):
+            draft(self.root, body | {"approved": approved, "savedAgreement": "Changed"}, self.cancel)
 
     def test_single_call_and_cancellation(self):
         def fake(argv, root, env, output, **options):

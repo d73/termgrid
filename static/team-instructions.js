@@ -7,10 +7,11 @@ export function draftSection(state, { dialog, render, request, transport }) {
   const panel = document.createElement('dialog');
   panel.className = 'writing';
   const section = rows[tab]?.name ?? null;
+  const saved = state.editingName && state.directory.teams[state.editingName];
   const current = section === null ? agreement : responsibilities(state, tab);
   const controller = new AbortController();
   panel.innerHTML = `<h2>Draft · ${esc(section ?? 'Team agreement')}</h2>
-      <p>Review the prompt before sending. Your current edits stay local.</p>
+      <p>Review the prompt before sending. ${saved ? 'It includes the saved agreement and any saved instructions for this section. ' : ''}Unsaved prose stays local.</p>
       <div class="tools hint"><label>Provider <select aria-label="Draft provider">
       ${['codex', 'claude'].map((k) => option(k, providers[k], detected.codex ? 'codex' : 'claude')).join('')}</select></label>
       <small>Uses the selected CLI’s default model and quota.</small></div>
@@ -56,7 +57,11 @@ export function draftSection(state, { dialog, render, request, transport }) {
         const data = {
           provider: provider.value,
           section,
-          template: agreements[template],
+          template: saved ? '' : agreements[template],
+          ...(saved && {
+            savedAgreement: saved.agreement ?? '',
+            savedInstructions: section === null ? '' : saved.members[section]?.instructions ?? '',
+          }),
           guidance: guidance.value,
           roster: rows.map((row, i) => ({
             name: row.name,

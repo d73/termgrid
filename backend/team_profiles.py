@@ -15,7 +15,7 @@ from backend.pane_instructions import Instruction, digest, regular_file_bytes, u
 from backend.paths import _checked_layout_exists
 from backend.team_config import PROVIDERS, directory_document, generation_for
 from backend.team_folders import prepare_folders
-from backend.team_store import TeamConflict
+from backend.team_store import TeamConflict, refresh_rosters
 
 DESTINATIONS = {"claude": "CLAUDE.md", "agy": "GEMINI.md", "codex": "AGENTS.md"}
 BIN_DIRS = {"claude": "${USERPROFILE}/.local/bin", "agy": "${LOCALAPPDATA}/agy/bin"}
@@ -54,6 +54,11 @@ def render_member(team, name):
     reports = [n for n, m in team["members"].items() if m.get("reportsTo") == name]
     lines = [f"# {name} · {member['jobTitle']}", f"Reports to {member.get('reportsTo') or 'the human manager'}.",
              "Direct reports: " + (", ".join(reports) or "none") + "."]
+    if team.get("includeRoster"):
+        lines.extend(["", "## Current team", ""])
+        for colleague, role in team["members"].items():
+            manager = role.get("reportsTo") or "the human manager"
+            lines.append(f"- {colleague} · {role['jobTitle']} · reports to {manager}")
     for title, content in (("Responsibilities", member.get("instructions")), ("Team agreement", team.get("agreement"))):
         if content:
             lines.extend(["", "## " + title, "", content])
@@ -215,6 +220,7 @@ def create_team(store, directory, name, revision, *, receipt=None):
     if current != revision:
         raise TeamConflict("Directory changed. Reload before creating this team.")
     old = before.root.value
+    directory = refresh_rosters(old, directory)
     if name in old["teams"] or directory["teams"] != (old["teams"] | {name: directory["teams"][name]}):
         raise TeamConflict("Create one new team without changing other teams.")
     if any(directory["agents"].get(n) != a for n, a in old["agents"].items()):

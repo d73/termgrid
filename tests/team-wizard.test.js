@@ -58,13 +58,21 @@ test('failed spreadsheet paste leaves all existing rows intact and uses server e
 
 test('preview allocates stable IDs without changing the editor or saved directory', () => {
   const directory = JSON.parse(JSON.stringify(candidate(trio()).directory));
+  delete directory.teams.Trio.includeRoster;
+  directory.teams.Trio.agreement = 'Keep weekly reviews.';
+  directory.teams.Trio.members.Claude.instructions = 'Check the release.';
   const state = wizard(directory);
   openSavedTeam(state, 'Trio');
+  assert.equal(candidate(state).directory.teams.Trio.includeRoster, undefined);
   append(state, { ...duplicate(state.rows[0]), name: 'Pat' });
   const before = structuredClone(state);
   const first = candidate(state);
   assert.deepEqual(first, candidate(state));
-  assert.equal(first.directory.teams.Trio.order.at(-1), 'Pat');
+  const team = first.directory.teams.Trio;
+  assert.equal(team.order.at(-1), 'Pat');
+  assert.equal(team.includeRoster, true);
+  assert.equal(team.agreement, 'Keep weekly reviews.');
+  assert.equal(team.members.Claude.instructions, 'Check the release.');
   assert.deepEqual(state, before);
 });
 

@@ -15,7 +15,7 @@ To enter several members, paste one name per line or tab-separated spreadsheet r
 
 **Teams → Edit** opens the saved roster. Jump to a step, review your changes and save from Layout. Saved names are locked. Removing an agent reserves its name. To change a reporting line, use Reporting. A change to a running team takes effect on the next launch.
 
-**Draft with AI** works on the selected section only. Review the provider, roster, reporting lines, template and guidance before sending. The request runs the selected Codex or Claude CLI in a temporary folder with its default model. Review the proposed text and choose **Use suggestion** or **Discard**. Cancelling stops local generation. A submitted request may still consume quota. Navigation and saving never call an AI.
+**Draft with AI** works on the selected section only. Review the provider, roster, reporting lines and guidance before sending. New teams use the selected template. For a saved team the prompt includes its saved agreement and the selected member’s saved instructions. Unsaved agreement and responsibility edits stay local. The request runs the selected Codex or Claude CLI in a temporary folder with its default model. Review the proposed text and choose **Use suggestion** or **Discard**. Cancelling stops local generation. A submitted request may still consume quota. Navigation and saving never call an AI.
 
 **Save draft** keeps one draft in the current browser origin. Reopen **Teams** on the same host, port and browser profile to resume. A draft does not reserve names.
 
@@ -29,6 +29,12 @@ Choose **Review access** to see the project and the working folders of active me
 
 Links are saved in the optional `projects` list in `config/teams.jsonc`. **Locate** updates a missing path for all linked teams. **Unlink** removes only the selected team's link, leaving files and running sessions untouched. Drive roots, redirected paths and network shares are unsupported. A replaced folder requires a fresh access review.
 
+## Changes to membership
+
+Adding or retiring a member rebuilds the instructions for the whole team. Each file lists the current members, roles and reporting lines. The shared agreement and individual responsibilities carry forward. A new member gets a starting description based on their role and manager. Use **Draft with AI** for optional revisions, then review and approve them. No provider runs automatically.
+
+Teams created in the wizard use `includeRoster: true`. Older saved teams adopt this format at the first membership change so existing files remain valid. TermGrid checks for local file edits before publishing changes.
+
 ## Stop, switch and manage availability
 
 From **Teams**, choose **Stop team** on the running team or **Switch team** on an inactive team. TermGrid keeps the same window and port. Stopping returns to the empty default layout without restoring saved panes. Launching from a layout with terminals also requires reviewing those sessions.
@@ -41,7 +47,7 @@ To change availability, stop the team first. In **Edit → Members**, choose **O
 
 Choose **Teams → Agents** to retire a member or release a removed agent's reserved name. Stop the team and any other matching sessions first. Review the direct reports who will report to you, then type the exact name. Retirement is permanent. TermGrid automatically renames the directory entry, saves its history and releases the original name. The last member's departure leaves an empty team. Add a member in Edit before launching it again.
 
-Folder deletion is optional. Check the displayed paths before selecting it. Only working and scratch folders created and marked by TermGrid for this agent qualify. Existing unverified folders, redirected paths and Git worktrees are protected. Cleanup follows the archive save. A reused name gets separate folders even if cleanup fails or is skipped. Written mentions, aiChat permissions and chat history stay unchanged.
+Folder deletion is optional. Check the displayed paths before selecting it. Only working and scratch folders created and marked by TermGrid for this agent qualify. Existing unverified folders, redirected paths and Git worktrees are protected. Cleanup follows the archive save. A reused name gets separate folders even if cleanup fails or is skipped. Retirement updates generated handoffs and identifies custom sections that still mention the retiring agent. Review those sections before launching. aiChat permissions and chat history stay unchanged.
 
 ## Import a layout
 
@@ -126,4 +132,4 @@ The create route stages `config.jsonc`, `start.jsonc` and member Markdown togeth
 
 The launch profile uses stock wrapper types. The service checks the saved files and obtains exclusive ownership before copying approved instructions into the name-based workspaces. A generated file carries a content hash. An existing unrecognized or modified destination blocks publication before startup. Review the reported path and preserve local edits before retrying. The check-only CLI can inspect generated profiles without publishing them.
 
-The directory-only PUT operation does not rewrite generated profiles. If authoring data and the profile diverge, launch blocks until they match. Retirement archival and project linking are later phases.
+Directory saves update affected managed profiles under the same edit journal. If a save is interrupted, TermGrid checks the directory revision and file hashes before recovering the approved version.
