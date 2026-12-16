@@ -56,7 +56,7 @@ try:
           MockTransport.prototype.connect = (id, data, open, exit, ownership, replayEnd) => {
             const timer = setTimeout(() => {
               open(); ownership(false); data(new TextEncoder().encode('early failure\\r\\n'));
-              replayEnd(); exit(1);
+              replayEnd(); exit(window.exitCode ?? 1);
             }, 10);
             return {send() {}, close() { clearTimeout(timer); }};
           };
@@ -64,6 +64,25 @@ try:
         restart.click()
         dialog.get_by_label('Restart pane').click()
         page.wait_for_function("window.replayWrites.some(s => s.includes('early failure')) && window.replayWrites.some(s => s.includes('Process exited (code 1)'))")
+        page.evaluate("window.exitCode = 130")
+        restart.click()
+        dialog.get_by_label('Restart pane').click()
+        page.wait_for_function("window.replayWrites.some(s => s.includes('Stopped by Ctrl+C. Use Restart in the header.'))")
+        restart.focus()
+        assert restart.evaluate("button => button === document.activeElement && !button.disabled && button.tabIndex >= 0")
+        page.evaluate("""async () => {
+          const {MockTransport} = await import('/static/mock.js');
+          MockTransport.prototype.action = async id => ({pane: {id, status: 'running'}});
+          MockTransport.prototype.connect = (id, data, open, exit, ownership, replayEnd) => {
+            const timer = setTimeout(() => {
+              open(); ownership(false); data(new TextEncoder().encode('fresh terminal')); replayEnd();
+            }, 10);
+            return {send() {}, close() { clearTimeout(timer); }};
+          };
+        }""")
+        page.keyboard.press('Enter')
+        dialog.get_by_label('Restart pane').click()
+        page.wait_for_function("window.replayWrites.some(s => s.includes('fresh terminal'))")
         browser.close()
         print('PASS: restart dialog and exited pane output replay')
 finally:

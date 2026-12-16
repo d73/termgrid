@@ -112,7 +112,7 @@ export function createTileView(grid, {
     head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
     if (pane.shellConfig && recipe) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), recipe, pane)));
     else if (recipe) head.append(button('Configure pane', 'settings', () => paneSettingsDialog(pane)));
-    if (pane.status === 'running') {
+    if (pane.status === 'running' || pane.status === 'exited') {
       head.append(button('Restart pane', 'restart', () => confirmRestart(pane)));
     } else if (pane.status !== 'starting') {
       head.append(button('Start pane', 'start', async () => {
