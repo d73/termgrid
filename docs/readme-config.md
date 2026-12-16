@@ -292,7 +292,7 @@ For `pane_templates` and `template_types`, you can also map each stock name to a
 - **Source.** `config/default.template.jsonc` supplies the stock entries and disallows `extends`, so catalog inheritance cannot chain.
 - **Selection.** `pane_templates` and `template_types` accept an array of unique names or a `{name: overrides}` object. `variables` and `services` accept arrays of unique names. The picker shows locally defined pane templates first, followed by pane templates inherited through `extends`.
 - **Field overrides.** Override objects accept normal recipe fields except `template_type`. The merge is shallow. Each override replaces the whole field value, including arrays and objects. An empty object inherits the entry unchanged.
-- **Dependencies.** The loader follows the selected pane templates' and types' `template_type` chains. It imports stock variables referenced by selected or imported entries, including services and overrides, and follows references transitively through variable values. For example, `cmd` brings in `command_shell`. Dependencies do not add picker entries. Environment values expand in the extending catalog's environment. Environment variables and the built-ins `${APP}` and `${name}` do not trigger stock imports.
+- **Dependencies.** The loader follows the selected pane templates' and types' `template_type` chains. It imports stock variables referenced by selected or imported entries, including services and overrides, and follows references transitively through variable values. For example, `cmd` brings in `command_shell`. Dependencies do not add picker entries. Environment values expand in the extending catalog's environment. Environment variables and the built-ins `${APP}`, `${name}` and `${scratch}` do not trigger stock imports.
 - **Local definitions.** A local entry replaces an array selection or imported dependency of the same name as a whole. A name selected through an override object cannot also be defined locally. Local variables take precedence over imported stock variables.
 - **Relative paths.** Relative paths in inherited recipes resolve from the extending catalog's folder.
 - **Omitting `extends`.** A selected catalog loads as a self-contained catalog. A layout without `template_file` uses `config/default.template.jsonc` as its catalog.
@@ -367,6 +367,7 @@ Use exactly one approach: `iconFile`, or `fillPath` and/or `strokePath`.
 |---|---|
 | `${APP}` | Application root folder. |
 | `${name}` | The final pane name. Available only in the pane's recipe and overrides, including its instruction mapping. |
+| `${scratch}` | The pane's scratch folder, `<APP>/../Temp/Scratch/<name>`. Available wherever `${name}` is, and in instruction masters. |
 | `${job_title}` | The optional pane title in the same recipe fields as `${name}`. An explicit title takes precedence in its pane. Without one, normal catalog and environment lookup applies. |
 | `${MYVAR}` | A catalog `variables` entry. |
 | `${COMSPEC}`, `${USERPROFILE}`, `${LOCALAPPDATA}`, … | Any environment variable (case-insensitive on Windows). |
@@ -385,7 +386,7 @@ The profile's `startup_cmd` uses global scope for each argument and launches the
 
 A shared pane recipe can set `"instructions": { "master": "${job_title}.md", "destination": "AGENTS.md" }`. The pane title selects the master. Launcher arguments such as `--role Worker` continue to determine aiChat permissions.
 
-In instruction masters and shared `rules.md`, `${name}` inserts the destination pane's current name. `${job_title.Tech}` inserts the current name of the unique pane declaring `job_title: "Tech"`, or a legacy pane using the literal master `Tech.md`. References are case-sensitive. Use `${job_title.Worker1}` through `${job_title.Worker8}` to refer to workers by their stable pane IDs after a rename or when workers share one master.
+In instruction masters and shared `rules.md`, `${name}` inserts the destination pane's current name. `${scratch}` inserts that pane's scratch folder. `${job_title.Tech}` inserts the current name of the unique pane declaring `job_title: "Tech"`, or a legacy pane using the literal master `Tech.md`. References are case-sensitive. Use `${job_title.Worker1}` through `${job_title.Worker8}` to refer to workers by their stable pane IDs after a rename or when workers share one master.
 
 The instructions check and sync report unknown or ambiguous job titles with the Markdown source line and column before writing. Substitution runs once and leaves source files and escaped, unrelated, or malformed expressions unchanged, even when an expression contains another token.
 

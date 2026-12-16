@@ -169,6 +169,7 @@ Layout variables are immutable during browser runtime edits (TermGrid preserves 
 |---|---|---|---|
 | `${APP}` | Absolute path to the TermGrid application root folder (where `start.bat` lives). | Everywhere strings are expanded (layout, catalog, defaults, `startup_cmd`, recipes, `services`). | Yes — cannot be declared in `variables` or layout variables. |
 | `${name}` | Final display name of the pane (or each item in `names` for a group). | Pane recipes (`template_types`, `pane_templates`), `instructions`, and layout-side pane overrides. **Not** available at top level or in `variables` / `services`. | Yes — cannot be declared in `variables` or layout variables. |
+| `${scratch}` | The pane's shared scratch folder, `<APP>/../Temp/Scratch/<name>`. | Same places as `${name}`, and in instruction masters and `rules.md`, where it renders as `Temp\Scratch\<name>` for the pane (`YOURNAME` in the shared role copies). | Yes — cannot be declared in `variables` or layout variables. |
 | `${job_title}` | Optional `job_title` declared on the pane entry (e.g., `Orchestrator`, `Builder`). | Pane recipes, `instructions`, and layout-side pane overrides. If a pane sets `job_title`, it takes precedence; if omitted, falls back to catalog `variables` / OS env, or errors if unresolved. | Reserved as a layout variable name; usable as a pane property. |
 
 ### 4.2 User-defined JSONC variables

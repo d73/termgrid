@@ -3,6 +3,7 @@
 import os
 import re
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from backend.config_expansion import (
@@ -129,6 +130,11 @@ def optional[T, D](fields: dict[str, Field], key: str, expected_type: type[T], d
     return value
 
 
+def scratch_directory(root, name):
+    """The shared scratch folder for a pane: Temp/Scratch/<name> beside the application directory."""
+    return Path(root).parent / "Temp" / "Scratch" / name
+
+
 def make_id(name, category):
     if category == "pane" and ID.fullmatch(name):
         return name
@@ -152,7 +158,12 @@ class Bindings:
             return name
         if key == "job_title" and job_title is not None:
             return job_title
-        if key not in {"APP", "name"} and key in self.variables:
+        if key == "scratch" and name is not None:
+            if name is DEFER_PANE_VALUE:
+                return DEFER_PANE_VALUE
+            path = str(scratch_directory(self.root, name))
+            return EnvironmentText(path) if isinstance(name, EnvironmentText) else path
+        if key not in {"APP", "name", "scratch"} and key in self.variables:
             if key in stack:
                 raise location.error(f"circular variable reference: {' → '.join((*stack, key))}")
             if key not in self.values:

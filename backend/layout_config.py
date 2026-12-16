@@ -50,7 +50,7 @@ LAYOUT_SELECTORS = {"template_file", "config_file"}
 LAYOUT_FIELDS = LAYOUT_SELECTORS | {
     "profile", "port", "workspaces", "settings", "activeWorkspace", "keep_running_without_browser", "startup_cmd",
 }
-RESERVED_LAYOUT_VARIABLES = {"APP", "name", "job_title"}
+RESERVED_LAYOUT_VARIABLES = {"APP", "name", "scratch", "job_title"}
 
 
 def auto_tile(ids):

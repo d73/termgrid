@@ -87,11 +87,11 @@
     },
     "codex_leader": {
       "template_type": "codex_wrapper",
-      "argsAppend": ["--", "--no-daemon", "--approve-for-me"]
+      "argsAppend": ["--", "--no-daemon", "--approve-for-me", "--add-dir", "${scratch}"]
     },
     "codex_worker": {
       "template_type": "codex_wrapper",
-      "argsAppend": ["--color", "hex:F0F8FF", "--", "--no-daemon", "--approve-for-me"]
+      "argsAppend": ["--color", "hex:F0F8FF", "--", "--no-daemon", "--approve-for-me", "--add-dir", "${scratch}"]
     }
   },
   "pane_templates": {

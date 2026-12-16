@@ -14,7 +14,7 @@ from backend.state_io import write_bytes
 
 STAMP = re.compile(rb"<!-- TermGrid instructions: master=(?:[0-9a-f]{7,40}(?:-modified)?|unversioned) "
                    rb"sha256=([0-9a-f]{64}) -->")
-NAME_REFERENCE = re.compile(r"(?<!\$)\$\{(?:name|job_title\.([A-Za-z][A-Za-z0-9_-]*))\}")
+NAME_REFERENCE = re.compile(r"(?<!\$)\$\{(?:name|scratch|job_title\.([A-Za-z][A-Za-z0-9_-]*))\}")
 BRACED_TEXT = re.compile(r"\$\{|[{}]")
 WORKER_TITLES = {f"Worker{number}": f"worker{number}" for number in range(1, 9)}
 
@@ -98,14 +98,20 @@ def name_references(text):
             yield match
 
 
-def render_names(text, path, name, job_titles):
+def render_names(text, path, name, job_titles, scratch=None):
     parts = []
     cursor = 0
     for match in name_references(text):
         offset = match.start()
         parts.append(text[cursor:offset])
         alias = match[1]
-        if alias is None:
+        if alias is None and match[0] == "${scratch}":
+            if scratch is None:
+                line = text.count("\n", 0, offset) + 1
+                column = offset - text.rfind("\n", 0, offset)
+                raise ValueError(f"{path}:{line}:{column}: ${{scratch}} is not available in this instruction file")
+            parts.append(scratch)
+        elif alias is None:
             parts.append(name)
         else:
             matches = job_titles.get(alias, [])
@@ -120,9 +126,9 @@ def render_names(text, path, name, job_titles):
     return "".join(parts)
 
 
-def render(directory, master, text, rules, revision, name, job_titles):
-    role = render_names(text, directory / master, name, job_titles)
-    rules = render_names(rules, directory / "rules.md", name, job_titles)
+def render(directory, master, text, rules, revision, name, job_titles, scratch=None):
+    role = render_names(text, directory / master, name, job_titles, scratch)
+    rules = render_names(rules, directory / "rules.md", name, job_titles, scratch)
     body = (role.rstrip("\n") + "\n\n" + rules.lstrip("\n").rstrip("\n") + "\n").encode("utf-8")
     header = f"<!-- TermGrid instructions: master={revision} sha256={digest(body)} -->\n"
     return header.encode("ascii") + body
@@ -177,7 +183,7 @@ def plan(layout):
     workspaces = set()
     for pane, mapping in panes:
         paths = pane_workspace_paths(catalog.root, pane["title"], Path(pane["cwd"]), catalog.location)
-        _, workspace, _, _ = paths
+        _, workspace, _, scratch = paths
         if workspace in workspaces:
             raise catalog.location.error(f"Multiple managed panes use instruction workspace {workspace}")
         workspaces.add(workspace)
@@ -199,7 +205,7 @@ def plan(layout):
                 ) from None
             sources[master] = text, master_revision(directory, (master, "rules.md"))
         text, revision = sources[master]
-        desired = render(directory, master, text, rules, revision, pane["title"], job_titles)
+        desired = render(directory, master, text, rules, revision, pane["title"], job_titles, str(scratch))
         destination = workspace / mapping["destination"].value
         previous = regular_file_bytes(destination)
         item = Instruction(paths, destination, desired, previous)

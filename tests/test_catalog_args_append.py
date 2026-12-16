@@ -58,15 +58,26 @@ class ArgsAppendTests(unittest.TestCase):
         self.assertTrue(claude[0].replace('\\', '/').endswith(wrapper))
         self.assertEqual(['claude', '--name', 'Ada', '--role', 'Builder', '--inherit-cwd', '--', '--model', 'm'],
                          claude[1:])
+        scratch = str(ROOT.parent / 'Temp' / 'Scratch' / 'Ada')
         self.assertEqual(['codex', '--name', 'Ada', '--role', 'Builder', '--inherit-cwd', '--', '--no-daemon',
-                          '--approve-for-me', '--model', 'g'], self.args(catalog, 'leader')[1:])
-        self.assertEqual(['--inherit-cwd', '--color', 'hex:F0F8FF', '--', '--no-daemon', '--approve-for-me'],
-                         self.args(catalog, 'worker')[6:])
+                          '--approve-for-me', '--add-dir', scratch, '--model', 'g'], self.args(catalog, 'leader')[1:])
+        self.assertEqual(['--inherit-cwd', '--color', 'hex:F0F8FF', '--', '--no-daemon', '--approve-for-me',
+                          '--add-dir', scratch], self.args(catalog, 'worker')[6:])
 
     def test_extends_override_form_accepts_args_append(self):
         catalog = self.load({'extends': {'template_types': {'codex_leader': {}}, 'pane_templates': {}},
                              'pane_templates': {'x': {'template_type': 'codex_leader', 'argsAppend': ['--model', 'g']}}})
         self.assertEqual(['--model', 'g'], self.args(catalog, 'x')[-2:])
+
+    def test_scratch_is_a_reserved_per_pane_variable(self):
+        catalog = self.load({'template_types': {'base': {'executable': 'tool.exe'}},
+                             'pane_templates': {'x': {'template_type': 'base', 'args': ['${scratch}']}}})
+        self.assertEqual([str(ROOT.parent / 'Temp' / 'Scratch' / 'Ada')], self.args(catalog, 'x'))
+        self.assertTrue(next(item for item in catalog.metadata if item['id'] == 'x')['usesPaneName'])
+        with self.assertRaisesRegex(LayoutConfigError, 'reserved variable name'):
+            self.load({'variables': {'scratch': 'x'}, 'pane_templates': {'x': {'executable': 'tool.exe'}}})
+        with self.assertRaisesRegex(LayoutConfigError, 'only available in a pane recipe'):
+            self.load({'variables': {'v': '${scratch}'}, 'pane_templates': {'x': {'executable': 'tool.exe', 'args': ['${v}']}}})
 
     def test_local_profile_catalogs_load(self):
         # Profile catalogs are git-ignored personal files, so check whichever exist on this machine.

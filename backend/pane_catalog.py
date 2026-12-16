@@ -26,6 +26,7 @@ from backend.config_fields import (
     check_keys,
     make_id,
     require,
+    scratch_directory,
     section_members,
     variable_references,
 )
@@ -98,7 +99,7 @@ def pane_workspace_paths(root, name, cwd, location):
         shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else workspace
         raise location.error(f"pane workspace must use {shown}")
     scratch_root = temp_root / "Scratch"
-    return temp_root, workspace, scratch_root, scratch_root / name
+    return temp_root, workspace, scratch_root, scratch_directory(root, name)
 
 
 def check_workspace_directory(path, location, *, create=False):
@@ -207,7 +208,7 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
             if key != "startupCommand":
                 pending_variables.extend(variable_references(location))
 
-    visited_variables = {"APP", "name"}
+    visited_variables = {"APP", "name", "scratch"}
     while pending_variables:
         name = pending_variables.pop()
         if name in visited_variables:
@@ -257,7 +258,7 @@ class Catalog:
             )
         catalog.bindings = Bindings(root, environ, catalog.variables)
         for name, location in catalog.variables.items():
-            if name in {"APP", "name"} or not IDENTIFIER.fullmatch(name):
+            if name in {"APP", "name", "scratch"} or not IDENTIFIER.fullmatch(name):
                 raise location.error(f"invalid or reserved variable name {name!r}")
             catalog.bindings.lookup(name, location)
         if extends is None:
@@ -290,7 +291,7 @@ class Catalog:
                 "kind": recipe.get("kind", "shell" if recipe.get("role") == "shell" else "pane"),
                 "autoStart": recipe.get("autoStart", True),
                 "usesPaneName": any(
-                    "name" in variable_references(location)
+                    not {"name", "scratch"}.isdisjoint(variable_references(location))
                     for key, location in self._recipes[name].items()
                     if key != "startupCommand"
                 ),

@@ -57,8 +57,8 @@ def expand(text, resolve, error):
 def external_variable(key, root, environ, error):
     if key == "APP":
         return str(root)
-    if key == "name":
-        raise error("${name} is only available in a pane recipe")
+    if key in {"name", "scratch"}:
+        raise error(f"${{{key}}} is only available in a pane recipe")
     env_key = key.upper() if os.name == "nt" else key
     if env_key in environ:
         return EnvironmentText(environ[env_key])

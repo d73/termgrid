@@ -278,6 +278,14 @@ class PaneInstructionTests(unittest.TestCase):
             ),
         )
 
+    def test_scratch_reference_renders_the_pane_scratch_directory(self):
+        self.assertEqual("Use X:/s/Achilles for Achilles; $${scratch} stays literal.", pane_instructions.render_names(
+            "Use ${scratch} for ${name}; $${scratch} stays literal.", self.masters / "rules.md", "Achilles", {},
+            "X:/s/Achilles",
+        ))
+        with self.assertRaisesRegex(ValueError, r"rules\.md:1:5: \$\{scratch\} is not available"):
+            pane_instructions.render_names("Use ${scratch}", self.masters / "rules.md", "Achilles", {})
+
     def test_checks_without_writes_and_generates_all_provider_files(self):
         self.assertEqual(3, self.command("check")[0])
         self.assertFalse(self.temp.exists())
