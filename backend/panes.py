@@ -342,7 +342,7 @@ class Pane:
                         screen.feed(data)
                     else:
                         session.feed(screen, data)
-                self.loop.call_soon_threadsafe(self._publish, data)
+                self.loop.call_soon_threadsafe(self._publish, data, process)
         except (EOFError, OSError, RuntimeError):
             pass
         finally:
@@ -366,7 +366,9 @@ class Pane:
             except RuntimeError:
                 pass  # event loop is already closed during shutdown
 
-    def _publish(self, data):
+    def _publish(self, data, process=None):
+        if process is not None and process is not self.process:
+            return
         if len(data) > self.LIMIT:
             data = data[-self.LIMIT :]
         self.buffer.append(data)

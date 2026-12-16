@@ -9,6 +9,13 @@ from backend.team_profiles import preflight_team
 from backend.team_store import TeamConflict
 
 
+def empty_layout(root):
+    target = LayoutRuntime(root / "config/default.jsonc", root, restore=False)
+    if target.config.panes or target.config.startup_cmd:
+        raise TeamConflict("Stopping here requires an empty default layout. Close TermGrid to stop instead.")
+    return target
+
+
 def prepare_layout(store, incoming, project):
     with store.transaction():
         revision = store.read()[1]
@@ -16,9 +23,7 @@ def prepare_layout(store, incoming, project):
             if project is not None:
                 raise ValueError("Projects require a team.")
             # Never restore saved panes or execute a default hook when stopping.
-            target = LayoutRuntime(store.root / "config/default.jsonc", store.root, restore=False)
-            if target.config.panes or target.config.startup_cmd:
-                raise TeamConflict("Stopping here requires an empty default layout. Close TermGrid to stop instead.")
+            target = empty_layout(store.root)
         else:
             layout = preflight_team(store, incoming, switching=True)
             if project is not None:

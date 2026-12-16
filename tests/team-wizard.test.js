@@ -17,7 +17,7 @@ import {
 import { append, duplicate, pasteRows, useTrio } from '../static/team-roster.js';
 import { changeManager, undoChart } from '../static/team-reporting.js';
 import { arrange, resetSeats } from '../static/team-layout.js';
-import { list } from '../static/team-launch.js';
+import { list, finish } from '../static/team-launch.js';
 
 function wizard(directory = { teams: {}, agents: {} }) {
   const efforts = { codex: ['medium'], claude: ['high'], agy: [] };
@@ -116,6 +116,12 @@ test('a stale saved-team draft cannot overwrite a new directory revision', () =>
   reopened.revision = 'v2';
   assert.throws(() => resumeDraft(reopened), /changed since/);
   assert.equal(reopened.editingName, null);
+});
+
+test('saving an active team offers a reviewed stop instead of a duplicate launch', () => {
+  const html = finish({ team: 'Trio', activeTeam: 'Trio' });
+  assert.match(html, /Stop team/);
+  assert.doesNotMatch(html, /Launch without project/);
 });
 
 test('the saved team list offers stop and switch in the current window', () => {

@@ -96,6 +96,11 @@ export function list({ draft, saved, directory, activeTeam }) {
 }
 
 export function finish({ preview, imported, team, rows, activeTeam, path }) {
+  if (activeTeam === team.trim()) {
+    return `<div class="center"><h2>${esc(team)} saved</h2>
+      <p>Stop this team, then launch it again to apply changes.</p>
+      <div class="tools">${button('stop', 'Stop team', 'primary')}</div></div>`;
+  }
   const count = new Set([
     ...preview.map((p) => p.workspace),
     ...(imported?.workspaces || []).map((s) => s.workspace),
@@ -142,8 +147,8 @@ export async function launchAction(state, ui, action, i) {
       await new Promise((resolve) => setTimeout(resolve, 300));
       try {
         const data = await transport.request('/api/bootstrap', { signal: AbortSignal.timeout(2500) });
-        if (data.sessionToken && data.sessionToken !== previousToken && data.managedTeam === name) {
-          location.hash = name ? '' : 'teams';
+        if (data.sessionToken && data.sessionToken !== previousToken && (data.managedTeam === name || data.notice)) {
+          location.hash = data.managedTeam || data.notice ? '' : 'teams';
           location.reload();
           return;
         }

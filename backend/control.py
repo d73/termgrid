@@ -262,10 +262,13 @@ def stop_instance(current, *, force, reviewed=None):
     if not current.stop(force=force, **options):
         raise RuntimeError(f"TermGrid instance {current.instance_id} did not accept the stop request.")
     lock = current.record.parent / DATA_LOCK_NAME
+    service = lock.parent.parent / ".termgrid-service.lock"
+    pid = lock_owner(service).get("pid")
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         owner = lock_owner(lock).get("instanceId")
-        if not locked(lock) or (owner and owner != current.instance_id):
+        profile_done = not locked(lock) or (owner and owner != current.instance_id)
+        if profile_done and (not pid or not locked(service) or lock_owner(service).get("pid") != pid):
             print(f"{APP_NAME} stopped.")
             return
         time.sleep(0.1)

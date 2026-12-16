@@ -54,7 +54,7 @@ async def bootstrap(state: ServiceState):
         "panes": [editor_pane(state.panes[definition["id"]]) for definition in runtime.config.panes],
         "replayBoundary": True,
         "sessionToken": state.token,
-        "notice": "",
+        "notice": state.notice,
     }
 
 

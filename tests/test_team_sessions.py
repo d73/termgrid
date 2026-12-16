@@ -78,6 +78,38 @@ class SessionTests(unittest.TestCase):
             self.switch(confirm=review)
         self.assertEqual(self.value, self.store.snapshot()["directory"])
 
+    def test_failed_incoming_launch_recovers_to_empty_layout(self):
+        path = self.store.root / "config/default.jsonc"
+        attempts = []
+
+        def serve(selected, endpoint, resources, app):
+            attempts.append(selected.path)
+            if len(attempts) == 1:
+                return SimpleNamespace(path=self.folder / "start.jsonc"), object()
+            if len(attempts) == 2:
+                raise OSError("workspace unavailable")
+            self.assertIn("workspace unavailable", app.state.termgrid.notice)
+            self.assertFalse(selected.config.panes)
+            return None, endpoint
+
+        with (patch.object(service, "ROOT", self.store.root), patch.object(service, "select_layout", return_value=path),
+              patch.object(service, "serve_layout", side_effect=serve)):
+            service.main()
+        self.assertEqual(attempts, [path, self.folder / "start.jsonc", path])
+
+    def test_leave_resolves_reporting_without_altering_approved_text(self):
+        from backend.team_profiles import launch_text, worker_text
+        self.team["includeRoster"] = True
+        role = self.team["members"]["Lee"]
+        role.update(reportsTo="Ada", instructions=worker_text("Reviewer", "Alpha", "Ada"))
+        self.value["agents"]["Ada"]["status"] = "on_leave"
+        text = launch_text(self.value, "Alpha", "Lee")
+        self.assertNotIn("Ada", text)
+        self.assertIn("Reports to the human manager.", text)
+        self.assertEqual(role["reportsTo"], "Ada")
+        self.value["agents"]["Ada"]["status"] = "active"
+        self.assertIn("Reports to Ada.", launch_text(self.value, "Alpha", "Lee"))
+
     def test_failed_disconnect_cannot_start_next_layout(self):
         with (patch.multiple(service, ROOT=self.store.root, WEB=ROOT / "static"),
               patch.object(service, "select_layout", return_value=self.store.root / "config/default.jsonc"),

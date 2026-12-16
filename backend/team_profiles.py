@@ -49,6 +49,37 @@ def recipe(agent):
     return result
 
 
+LEAD_TEXT = "Coordinate requests, assign work, review results and report completion to the human manager."
+
+
+def worker_text(role, team, manager):
+    return (f"Carry out the work of the {role} on {team}. Confirm scope, report blockers and hand off results "
+            f"to {manager or 'the human manager'}.")
+
+
+def launch_text(directory, team_name, member):
+    """Leave is temporary. Resolve reporting for launch without rewriting approved documents."""
+    team = directory["teams"][team_name]
+    members = team["members"]
+    available = {n for n in members if directory["agents"][n].get("status") != "on_leave"}
+    if len(available) == len(members):
+        return render_member(team, member)
+    active = {}
+    for name, role in members.items():
+        if name not in available:
+            continue
+        parent = role.get("reportsTo")
+        while parent and parent not in available:
+            parent = members[parent].get("reportsTo")
+        active[name] = role | {"reportsTo": parent}
+        if role.get("instructions") == worker_text(role["jobTitle"], team_name, role.get("reportsTo")):
+            active[name]["instructions"] = worker_text(role["jobTitle"], team_name, parent)
+    for name, role in active.items():
+        if role.get("instructions") == LEAD_TEXT and not any(r["reportsTo"] == name for r in active.values()):
+            role["instructions"] = worker_text(role["jobTitle"], team_name, role["reportsTo"])
+    return render_member(team | {"members": active}, member)
+
+
 def render_member(team, name):
     member = team["members"][name]
     reports = [n for n, m in team["members"].items() if m.get("reportsTo") == name]
@@ -162,7 +193,7 @@ def preview(store, directory, name):
     spaces = {key: space for space in layout.workspaces for key in space["layout"]}
     members = [{"name": p["title"], "destination": DESTINATIONS[directory["agents"][p["title"]]["ai"]],
                 "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
-                "text": files[p["template"] + ".md"].decode()}
+                "text": launch_text(directory, name, p["title"])}
                for p in layout.panes if p["kind"] != "shell"]
     team = directory["teams"][name]
     order = list(team.get("order", team["members"]))
@@ -270,7 +301,7 @@ def instruction_plan(store, layout, name):
         for path in paths:
             check_workspace_directory(path, location)
         destination = paths[1] / DESTINATIONS[directory["agents"][member]["ai"]]
-        body = files[pane["template"] + ".md"]
+        body = launch_text(directory, name, member).encode()
         previous = regular_file_bytes(destination)
         if previous is not None:
             header, _, original = previous.partition(b"\n")

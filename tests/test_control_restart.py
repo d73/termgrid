@@ -34,6 +34,14 @@ class StopLockTest(unittest.TestCase):
                   self.assertRaisesRegex(RuntimeError, 'first.jsonc.*second.jsonc')):
                 profile.find()
 
+    def test_stop_waits_for_final_service_unlock(self):
+        current = Mock(record=Path("data/fixture/control.json"))
+        with (patch.object(control, "lock_owner", return_value={"pid": 33}),
+              patch.object(control, "locked", side_effect=[False, True, False, False]),
+              patch.object(control.time, "sleep") as sleep):
+            control.stop_instance(current, force=True)
+        sleep.assert_called_once()
+
     def test_stop_waits_for_the_profile_lock_to_release(self):
         current = Mock()
         current.record = Path('fixture') / '.termgrid-control-8791.json'

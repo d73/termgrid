@@ -26,7 +26,8 @@ from backend.paths import runtime_log_path, select_layout
 from backend.ports import claim_port
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
-from backend.team_activation import TeamLease
+from backend.team_activation import TeamLease, managed_team
+from backend.team_sessions import empty_layout
 from backend.terminal_session import guarded_terminal_write
 
 app = create_app()
@@ -39,12 +40,24 @@ def main():
         selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT, allow_missing_workspaces=None)
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None
+        notice = ""
         while selected is not None:
             # serve_layout returns only after shutdown, lease release and profile unlock.
-            selected, endpoint = serve_layout(selected, endpoint, resources)
+            app = create_app()
+            state = app.state.termgrid
+            state.notice = notice
+            try:
+                selected, endpoint = serve_layout(selected, endpoint, resources, app)
+                notice = ""
+            except (OSError, ValueError, RuntimeError) as exc:
+                # Recover only a failed incoming launch, never a failed disconnect.
+                if endpoint is None or state.layout or state.panes or state.next_layout or not managed_team(ROOT, selected.path):
+                    raise
+                selected = empty_layout(ROOT)
+                notice = f"Could not start the next team. {exc}"
 
 
-def serve_layout(selected, endpoint, resources):
+def serve_layout(selected, endpoint, resources, app):
     import sys
 
     import uvicorn
@@ -54,7 +67,6 @@ def serve_layout(selected, endpoint, resources):
     startup_events = ServiceStartupEvents()
     profile = Profile.for_launch(ROOT, selected.config)
     data = profile.data
-    app = create_app()
     state = app.state.termgrid
     defaults = selected.config._defaults
     data.mkdir(parents=True, exist_ok=True)

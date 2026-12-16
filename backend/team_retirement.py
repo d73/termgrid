@@ -9,7 +9,7 @@ from backend.team_activation import check_sessions
 from backend.team_config import generation_for, name_key
 from backend.team_edits import review_profile
 from backend.team_folders import folder_review
-from backend.team_profiles import render_member
+from backend.team_profiles import LEAD_TEXT, render_member, worker_text
 from backend.team_store import TeamConflict
 
 
@@ -56,10 +56,9 @@ def refresh_handoffs(team, team_name, retiring, reports):
     review = ["Team agreement"] if mention.search(team.get("agreement", "")) else []
     for member, role in team["members"].items():
         text = role.get("instructions", "")
-        prefix = (f"Carry out the work of the {role['jobTitle']} on {team_name}. "
-                  "Confirm scope, report blockers and hand off results to ")
-        if member in reports and text == prefix + retiring + ".":
-            role["instructions"] = prefix + "the human manager."
+        lost_team = text == LEAD_TEXT and not any(r.get("reportsTo") == member for r in team["members"].values())
+        if lost_team or (member in reports and text == worker_text(role["jobTitle"], team_name, retiring)):
+            role["instructions"] = worker_text(role["jobTitle"], team_name, role.get("reportsTo"))
         elif mention.search(text):
             review.append(member)
     return review

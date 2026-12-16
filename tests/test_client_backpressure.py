@@ -16,6 +16,17 @@ class ClientBackpressureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await slow.get(), ("close", None))
         self.assertEqual(await healthy.get(), ("owner", True))
 
+    async def test_late_output_cannot_cross_a_restart(self):
+        pane = Pane({}, asyncio.get_running_loop())
+        client = asyncio.Queue()
+        pane.clients.add(client)
+        old = pane.process = object()
+        pane.loop.call_soon(pane._publish, b"old", old)
+        pane.process = object()
+        await asyncio.sleep(0)
+        self.assertTrue(client.empty())
+        self.assertFalse(pane.buffer)
+
     async def test_exit_closes_full_client_and_notifies_healthy_client(self):
         pane = Pane({"id": "test", "title": "test", "role": "shell"}, asyncio.get_running_loop())
         process = pane.process = SimpleNamespace(exitstatus=7)

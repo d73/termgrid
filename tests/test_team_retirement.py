@@ -78,6 +78,17 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual(len(paths), 2)
         self.assertEqual(len(self.store.snapshot()["directory"]["agents"]), 4)
 
+    def test_last_report_retiring_refreshes_generated_lead(self):
+        from backend.team_profiles import LEAD_TEXT
+        value = self.store.snapshot()["directory"]
+        value["teams"]["Alpha"]["members"]["Ada"]["instructions"] = LEAD_TEXT
+        rev = self.store.save(value, self.revision)["revision"]
+        review = retire_agent(self.store, "Lee", rev)
+        retire_agent(self.store, "Lee", rev, confirm=review, typed_name="Lee")
+        text = (self.folder / "member-1.md").read_text(encoding="utf-8")
+        self.assertNotIn("assign work", text)
+        self.assertIn("work of the Lead", text)
+
     def test_retirement_refreshes_generated_handoff_and_preserves_agreement(self):
         value = self.store.snapshot()["directory"]
         team = value["teams"]["Alpha"]
