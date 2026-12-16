@@ -4,7 +4,7 @@ import json
 import re
 from unicodedata import normalize
 
-from backend.config_fields import Field, check_keys, require
+from backend.config_fields import Field, check_keys, require, validate_id
 from backend.jsonc import Document
 from backend.pane_catalog import pane_workspace_paths, reserved_windows_name
 
@@ -50,10 +50,12 @@ def validate_agent(entry):
                 raise fields[key].error("expected a provider setting without flags or padding")
 
 
-def validate_positions(field, members):
+def validate_positions(field, members, shells=()):
     entries = field.members()
     if set(entries) != set(members):
         raise field.error("positions must include every team member exactly once")
+    for shell in shells:
+        entries["shell " + shell.at("id").text()] = shell.at("position")
     occupied = {}
     for name, position in entries.items():
         values = position.members()
@@ -75,23 +77,59 @@ def validate_positions(field, members):
                 occupied[key] = name
 
 
+def validate_import(field, ids):
+    fields = field.members()
+    check_keys(fields, {"panes", "shells", "settings", "workspaces", "activeWorkspace"})
+    require(fields, "settings", field).members()
+    require(fields, "activeWorkspace", field).text()
+    for space in require(fields, "workspaces", field).elements():
+        props = space.members()
+        check_keys(props, {"workspace", "id", "maximized", "layoutStyle", "minColumnWidthPx", "minRowHeightPx"})
+        validate_id(require(props, "id", space))
+        require(props, "workspace", space).text()
+    for key, pane in require(fields, "panes", field).members().items():
+        props = pane.members()
+        check_keys(props, {"id", "type", "readyAfter"})
+        validate_id(require(props, "id", pane))
+        if key not in ids or require(props, "type", pane).text() not in {
+                "codex_leader", "codex_worker", "codex_wrapper", "claude_wrapper", "antigravity_wrapper"}:
+            raise pane.error("unsupported imported member or template type")
+        for target in require(props, "readyAfter", pane).elements():
+            validate_id(target)
+    shells = require(fields, "shells", field).elements()
+    for shell in shells:
+        props = shell.members()
+        check_keys(props, {"id", "name", "template", "position"})
+        validate_id(require(props, "id", shell))
+        require(props, "name", shell).text()
+        require(props, "position", shell).members()
+        if require(props, "template", shell).text() not in ("powershell", "cmd"):
+            raise shell.error("unsupported shell template")
+    return shells
+
+
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds"})
+    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported"})
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)
     members = dict(named_entries(roster, agents=True))
     if not 1 <= len(members) <= 32:
         raise roster.error("a team needs 1 to 32 members")
-    if "positions" in fields:
-        validate_positions(fields["positions"], members)
     if "paneIds" in fields:
         ids = fields["paneIds"].members()
         values = [v.text() for v in ids.values()]
         if (set(ids) != set(members) or len(set(values)) != len(ids)
                 or any(not re.fullmatch(r"member-[1-9][0-9]?", v) for v in values)):
             raise fields["paneIds"].error("expected a unique managed pane ID for each member")
+    shells = ()
+    if "imported" in fields:
+        slots = require(fields, "paneIds", entry).value.values()
+        shells = validate_import(fields["imported"], slots)
+        require(fields, "positions", entry)
+    if "positions" in fields:
+        validate_positions(fields["positions"], members, shells)
     if "order" in fields:
         order = [item.text() for item in fields["order"].elements()]
         if len(order) != len(members) or set(order) != members.keys():

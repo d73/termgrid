@@ -78,6 +78,7 @@ def seating(team, panes):
 
 def profile_files(directory, name):
     team = directory["teams"][name]
+    imported = team.get("imported", {})
     agents = directory["agents"]
     recipes, panes, outputs = {}, [], {}
     for index, member in enumerate(team.get("order", team["members"]), 1):
@@ -87,27 +88,49 @@ def profile_files(directory, name):
         if agent.get("status") == "on_leave":
             continue
         key = team.get("paneIds", {}).get(member, f"member-{index}")
-        recipes[key] = recipe(agent)
-        panes.append({"id": key, "template": key, "name": member, "job_title": team["members"][member]["jobTitle"]})
+        binding = imported.get("panes", {}).get(key, {})
+        item = recipes[key] = recipe(agent)
+        if agent["ai"] == "codex" and binding.get("type") in ("codex_leader", "codex_worker"):
+            item["template_type"] = binding["type"]
+            if "argsAppend" in item:
+                item["argsAppend"] = item["argsAppend"][1:]
+        if binding.get("readyAfter"):
+            item["readyAfter"] = binding["readyAfter"]
+        panes.append({"id": binding.get("id", key), "template": key, "name": member,
+                      "job_title": team["members"][member]["jobTitle"]})
         outputs[key + ".md"] = render_member(team, member)
     catalog = {"extends": {"pane_templates": ["powershell", "cmd", "other"],
                            "template_types": sorted({r["template_type"] for r in recipes.values()})},
                "pane_templates": recipes}
-    spaces = {}
-    if team.get("positions") and panes:
+    spaces = {s["workspace"]: dict(s, panes=[], layout={}) for s in imported.get("workspaces", [])}
+
+    def place(pane, position):
+        rect = position.copy()
+        space = rect.pop("workspace")
+        group = spaces.setdefault(space, {"workspace": space, "panes": [], "layout": {}})
+        group["panes"].append(pane)
+        group["layout"][pane["id"]] = rect
+
+    for shell in imported.get("shells", []):
+        place({k: shell[k] for k in ("name", "id", "template")}, shell["position"])
+    if team.get("positions") and (panes or imported):
         for pane in panes:
-            rect = team["positions"][pane["name"]].copy()
-            space = rect.pop("workspace")
-            group = spaces.setdefault(space, {"workspace": space, "panes": [], "layout": {}})
-            group["panes"].append(pane)
-            group["layout"][pane["id"]] = rect
+            place(pane, team["positions"][pane["name"]])
     else:
         spaces["AI"] = {"workspace": "AI", "panes": panes, "layout": seating(team, panes)}
     layout = {"profile": "team-" + sha256(name.encode()).hexdigest()[:20], "config_file": "config.jsonc",
               "workspaces": list(spaces.values())}
+    if imported:
+        layout.update(settings=imported["settings"], activeWorkspace=imported["activeWorkspace"])
     for filename, value in (("start.jsonc", layout), ("config.jsonc", catalog)):
         outputs[filename] = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     return {key: text.encode() for key, text in outputs.items()}
+
+
+def offline_layout(store, folder, files):
+    catalog = Catalog.load(folder / "config.jsonc", store.root, environment(), source=files["config.jsonc"].decode())
+    return load_layout(folder / "start.jsonc", root=store.root, source=files["start.jsonc"].decode(),
+                       catalog_snapshot=catalog, allow_missing_workspaces=True, offline=True)
 
 
 def preview(store, directory, name):
@@ -116,14 +139,12 @@ def preview(store, directory, name):
         raise ValueError("Choose a team from the directory.")
     folder = store.path.parent / "teams" / name
     files = profile_files(directory, name)
-    catalog = Catalog.load(folder / "config.jsonc", store.root, environment(), source=files["config.jsonc"].decode())
-    layout = load_layout(folder / "start.jsonc", root=store.root, source=files["start.jsonc"].decode(),
-                         catalog_snapshot=catalog, allow_missing_workspaces=True, offline=True)
+    layout = offline_layout(store, folder, files)
     spaces = {key: space for space in layout.workspaces for key in space["layout"]}
     members = [{"name": p["title"], "destination": DESTINATIONS[directory["agents"][p["title"]]["ai"]],
                 "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
-                "text": files[p["id"] + ".md"].decode()}
-               for p in layout.panes]
+                "text": files[p["template"] + ".md"].decode()}
+               for p in layout.panes if p["kind"] != "shell"]
     return folder, files, members
 
 
@@ -159,7 +180,9 @@ def stage_profile(store, folder, files):
             raise
 
 
-def create_team(store, directory, name, revision):
+def create_team(store, directory, name, revision, *, receipt=None):
+    from backend.team_import import verify_import
+
     folder, files, members = preview(store, directory, name)
     before, current = store.read()
     if current != revision:
@@ -169,7 +192,11 @@ def create_team(store, directory, name, revision):
         raise TeamConflict("Create one new team without changing other teams.")
     if any(directory["agents"].get(n) != a for n, a in old["agents"].items()):
         raise TeamConflict("Creating a team cannot change existing agents.")
-    result = store.save(directory, revision, stage=lambda _: stage_profile(store, folder, files))
+    def publish(candidate):
+        verify_import(store, candidate.root.value, name, receipt)
+        return stage_profile(store, folder, files)
+
+    result = store.save(directory, revision, stage=publish)
     return result | {"path": str(folder / "start.jsonc"), "members": members}
 
 
@@ -201,12 +228,14 @@ def instruction_plan(store, layout, name):
     location = layout.catalog.location
     items = []
     for pane in layout.panes:
+        if pane["kind"] == "shell":
+            continue
         member = pane["title"]
         paths = pane_workspace_paths(store.root, member, Path(pane["cwd"]), location)
         for path in paths:
             check_workspace_directory(path, location)
         destination = paths[1] / DESTINATIONS[directory["agents"][member]["ai"]]
-        body = files[pane["id"] + ".md"]
+        body = files[pane["template"] + ".md"]
         previous = regular_file_bytes(destination)
         if previous is not None:
             header, _, original = previous.partition(b"\n")

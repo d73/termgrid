@@ -63,6 +63,8 @@ def edit_team(store, directory, name, revision, *, confirm=None):
     if not isinstance(name, str) or name not in old["teams"] or name not in directory["teams"]:
         raise ValueError("Select a saved team to edit.")
     team = directory["teams"][name]
+    if team.get("imported") != old["teams"][name].get("imported"):
+        raise TeamConflict("Keep the imported pane mappings and console definitions intact.")
     if directory["teams"] != (old["teams"] | {name: team}):
         raise ValueError("Edit one team at a time.")
     for agent, settings in directory["agents"].items():

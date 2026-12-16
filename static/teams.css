@@ -5,6 +5,16 @@
 @scope (.team-wizard) {
 .writing{width:min(790px,92vw);background:var(--panel);color:var(--text);padding:26px;border-radius:12px;border:1px solid var(--line)}
 .writing::backdrop{background:var(--scrim)}
+.importing{width:min(1000px,94vw);max-height:94vh}
+.importing .scroll{max-height:39vh}
+.importing thead{position:sticky;top:0}
+.importing td{padding:7px 10px;font-size:14px}
+.importing td:first-child{width:24%}
+.importing td:last-child{padding:7px 10px;width:auto}
+.importing td small{display:block;color:var(--danger)}
+.importing [aria-invalid=true]{border-color:var(--danger)}
+.importing .conflicts{color:var(--accent)}
+.importing .notice{border-left:3px solid var(--accent);padding-left:10px;color:var(--text)}
 .writing textarea{height:90px}
 .writing textarea[hidden]{display:none}
 .writing .review{margin-block:18px}

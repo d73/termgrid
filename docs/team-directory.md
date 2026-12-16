@@ -19,6 +19,16 @@ Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. 
 
 **Launch without project** checks for required CLIs and wrapper files, then starts the selected TermGrid profile. The normal chat service prerequisites still apply. Launch uses the existing wrappers and does not start or configure aiChat. If another managed team is active, stop it before launching this one.
 
+## Import a layout
+
+Choose **Teams → Import layout** or **Import layout** on the first Members screen. The picker lists local `start.jsonc` files one folder below `config/` or `config/layouts/`. The adjacent `config.jsonc` must use supported stock wrappers and shell templates. The source files remain unchanged. Preview and save run offline.
+
+1. Review the model, effort, titles, consoles, settings and dependencies. Codex leader and worker templates retain their stock launch flags, including `--approve-for-me`. The new team skips the old startup script. Scripts, instruction files and other custom files remain with the original layout.
+2. Give each taken name a unique replacement. **Preview names** applies a prefix to the conflicting rows so you can review all proposed names before continuing. A new name gets a different agent workspace. Pane IDs and startup dependencies stay intact.
+3. Continue through Members, Reporting, Instructions and Layout. Reporting begins flat. Choose managers explicitly and review fresh instructions. Save creates an independent managed copy. If the source, catalog or shared defaults changed during review, reopen Import layout.
+
+Imported rosters keep their pane mappings and console positions. Add and Remove are unavailable on these teams. After saving, Edit lets you change AI settings, titles, reporting, instructions and agent positions. Ordinary layouts and teams created from scratch remain independent.
+
 ## Example
 
 ```jsonc
@@ -61,6 +71,8 @@ Use the same origin and session token as other TermGrid edits. The request guard
 | POST /api/teams/validate | `{"directory": …}` | Current revision and affectedTeams without writing |
 | PUT /api/teams | `{"directory": …, "revision": …}` | Saved revision and affectedTeams |
 | GET /api/teams/providers | None | Local CLI availability |
+| GET /api/teams/layouts | None | Available import sources relative to config |
+| POST /api/teams/import-preview | `{"source":"Trio/start.jsonc"}` | Verified team data, startup warning and source revision. Pass source and revision as `receipt` when creating the team. |
 | POST /api/teams/preview | `{"directory": …, "name": …}` | Rendered Markdown, provider filenames and grid rectangles |
 | POST /api/teams/create | `{"directory": …, "name": …, "revision": …}` | New profile path, members, affectedTeams and revision |
 | POST /api/teams/edit | Same as create, then repeat with the returned summary as `confirm` | Review affected files, then save |

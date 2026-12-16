@@ -150,13 +150,46 @@ def exercise(page, root):
     page.get_by_label("Job title 2").fill("Artist")
     click("Next →")
     page.get_by_text("Agy is reserved.", exact=False).wait_for()
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("Cancel")
+    for source in ("4-Grandmasters", "5-Gods"):
+        click("Teams")
+        click("Import layout")
+        page.get_by_label("Source layout").select_option(source + "/start.jsonc")
+        page.get_by_label("New name for a1", exact=True).wait_for()
+        page.get_by_text("Imported Codex leaders", exact=False).wait_for()
+        if source == "4-Grandmasters":
+            capture("import")
+        else:
+            assert page.get_by_role("button", name="Continue to members →").is_disabled()
+            page.get_by_label("Prefix for taken names").fill("Gods-")
+            capture("collisions")
+            click("Preview names")
+            assert page.get_by_label("New name for a1", exact=True).input_value() == "Gods-a1"
+        click("Continue to members →")
+        click("Next →")
+        click("Next →")
+        click("Approve & continue →")
+        click("Save team")
+        page.get_by_role("heading", name=source + " is ready").wait_for()
+        click("Done")
+    saved = TeamStore(root).snapshot()["directory"]["teams"]
+    assert "a1" in saved["4-Grandmasters"]["members"]
+    assert "Gods-a1" in saved["5-Gods"]["members"]
+    click("Teams")
+    click("Edit 5-Gods")
+    page.locator('nav [data-index="3"]').click()
+    click("Save team")
+    page.get_by_role("heading", name="5-Gods is ready").wait_for()
+    assert TeamStore(root).snapshot()["directory"]["teams"] == saved
+    assert not (root.parent / "Temp").exists()
 
 
 def main():
     with TemporaryDirectory(dir=TEMP) as tmp, socket.socket() as sock:
         root = Path(tmp).resolve() / "TermGrid"
         config = root / "config"
-        config.mkdir(parents=True)
+        shutil.copytree(ROOT / "tests/fixtures/onboarding", config)
         for filename in ("default.jsonc", "default.template.jsonc"):
             shutil.copyfile(ROOT / "config" / filename, config / filename)
         sock.bind(("127.0.0.1", 0))

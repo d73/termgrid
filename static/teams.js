@@ -1,3 +1,4 @@
+import { pickLayout } from './team-import.js';
 import { autoRetile, intersects } from './grid.js';
 
 // Team creation is isolated from the live terminal workspace until explicit launch.
@@ -29,7 +30,7 @@ export async function openTeams(transport, build) {
   const {directory, revision, activeTeam} = snapshot;
   const saved = Object.keys(directory.teams);
   const owners = new Map(saved.flatMap(n => Object.keys(directory.teams[n].members).map(agent => [agent,n])));
-  let editingName = null, manual = false;
+  let editingName = null, manual = false, imported = null, receipt = null;
   const history = [], chartHistory = [];
   const manager = i => leader === -2 ? rows[i].manager ?? -1 : leader === i ? -1 : leader;
   const indices = () => [...rows.keys()];
@@ -89,6 +90,10 @@ export async function openTeams(transport, build) {
     const order = (seats.length ? seats : indices()).map(i => rows[i].name);
     const original = editingName && directory.teams[editingName];
     const profile = {members};
+    if(imported){
+      profile.imported=imported;
+      profile.paneIds=Object.fromEntries(rows.map(r=>[r.name,r.id]));
+    }
     if (!original || original.order || order.some((n,i)=>n!==rows[i].name)) profile.order=order;
     if (!original || agreement || 'agreement' in original) profile.agreement=agreement;
     if (rows.some(row=>row.position)) profile.positions=Object.fromEntries(rows.map(r=>[r.name,r.position]));
@@ -103,7 +108,7 @@ export async function openTeams(transport, build) {
         profile.paneIds=Object.fromEntries(rows.map(r=>[r.name,r.id]));
     }
     next.teams = {...next.teams, [name]: profile};
-    return {name, directory: next, revision};
+    return {name, directory: next, revision, receipt};
   }
 
   function responsibilities(i) {
@@ -118,7 +123,7 @@ export async function openTeams(transport, build) {
       <label>Team name<input data-field="team" ${editingName?"disabled":""} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
       <div class="scroll"><table><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th><th></th></tr></thead><tbody>
       ${rows.map((r, i) => {
-        const field = (key, text) => `data-field="${key}" aria-label="${text} ${i + 1}"`;
+        const field = (key, text) => `${receipt&&key!=='name'?'disabled':''} data-field="${key}" aria-label="${text} ${i + 1}"`;
         return `<tr data-row="${i}"><td><input ${field('name','Name')} ${r.existing?'disabled':''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
           ${r.existing ? `<small>${directory.agents[r.name].status === 'on_leave' ? 'On Leave' : 'Directory'}</small>` : ''}</td>
           <td><div class="person">${icon(r.ai)}<select ${field('ai','AI')}>${Object.entries(providers).map(([k,v])=>option(k,v,r.ai)).join('')}</select></div></td>
@@ -126,10 +131,11 @@ export async function openTeams(transport, build) {
           <td><select ${field('effort','Effort')} ${(r.ai === 'agy' ? 'disabled title="Effort unavailable for Agy"' : '')}>
           ${['','low','medium','high',r.ai === 'claude' ? 'max' : 'xhigh'].map(e=>option(e,e || 'Default',r.effort)).join('')}</select></td>
           <td><input ${field('title','Job title')} value="${esc(r.title)}" placeholder="Job title"></td>
-          <td>${button('remove','×','quiet',`aria-label="Remove member ${i+1}"`)}</td></tr>`;
+          <td>${imported?'':button('remove','×','quiet',`aria-label="Remove member ${i+1}"`)}</td></tr>`;
       }).join('')}</tbody></table></div>
+      ${imported?`<div class="hint">${receipt?'AI settings and titles can be edited after saving. ':''}Imported pane IDs and startup dependencies are preserved.</div>`:`
       <div class="tools">${button('add','＋ Add agent')}
-        ${editingName?'':button('trio','Use Trio preset','quiet')}<div class="grow"></div><small>${rows.length} members</small></div>
+        ${editingName?'':button('trio','Use Trio preset','quiet')+button('import','Import layout')}<div class="grow"></div><small>${rows.length} members</small></div>`}
       <div class="hint">${Object.entries(providers).map(([key,label])=>label+' '+(detected[key]?'detected':'missing')).join(' · ')}
       ${button('refresh','Refresh','quiet')}<p>Use a single role name such as Reviewer or Team_Lead. Leave model blank for provider defaults.</p></div>`;
   }
@@ -229,8 +235,9 @@ export async function openTeams(transport, build) {
     const spaces=[...new Set(preview.map(p=>p.workspace))];
     const selected=preview[swap];
     return `<div class="row"><div><h2>Arrange terminals</h2><p>Drag or select two panes to swap. Select one to move or resize it.</p></div>
-      <div class="tools">${button('undo','Undo','',history.length?'':'disabled')}${button('reset','Reset layout')}</div></div>
-      <div class="tools hint">${button('balanced','Balanced')}${button('hierarchy','Hierarchy')}${button('groups','Group workspaces')}</div>
+      <div class="tools">${button('undo','Undo','',history.length?'':'disabled')}${imported?'':button('reset','Reset layout')}</div></div>
+      ${imported?`<div class="hint">${imported.shells.map(s=>esc(s.position.workspace+' · '+s.name+' ('+s.template+')')).join(' &nbsp; / &nbsp; ')}</div>`:
+        `<div class="tools hint">${button('balanced','Balanced')}${button('hierarchy','Hierarchy')}${button('groups','Group workspaces')}</div>`}
       ${selected?`<div class="tools placement"><b>${esc(selected.name)}</b>
         <label>Workspace<input data-place="workspace" value="${esc(selected.workspace)}" maxlength="80"></label>
         ${['x','y','w','h'].map((k,i)=>`<label>${['X','Y','Width','Height'][i]}<input type="number" data-place="${k}" value="${selected.rect[k]}"></label>`).join('')}
@@ -289,7 +296,7 @@ export async function openTeams(transport, build) {
   }
 
   function list() {
-    return `<div class="row"><h2>Saved teams</h2>${button('new','New team','primary')}</div>
+    return `<div class="row"><h2>Saved teams</h2><div class="tools">${button('import','Import layout')}${button('new','New team','primary')}</div></div>
       ${draft ? button('resume','Resume draft') : ''}
       ${saved.map((n,i)=>`<div class="row summary"><div><b>${esc(n)}</b><p>${Object.keys(directory.teams[n].members).length} members</p></div>
         <div class="tools">${button('edit','Edit','',`data-index="${i}" aria-label="Edit ${esc(n)}"`)}
@@ -297,8 +304,9 @@ export async function openTeams(transport, build) {
   }
 
   function finish() {
+    const count=new Set([...preview.map(p=>p.workspace),...(imported?.workspaces||[]).map(s=>s.workspace)]).size;
     return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
-      <p>${rows.length} members · ${new Set(preview.map(p=>p.workspace)).size} workspace${new Set(preview.map(p=>p.workspace)).size===1?'':'s'} · No project required</p>
+      <p>${rows.length} members · ${count} workspace${count===1?'':'s'} · No project required</p>
       ${button('launch','Launch without project','primary')}<small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
   }
 
@@ -368,7 +376,7 @@ export async function openTeams(transport, build) {
   dialog.addEventListener('close',()=>dialog.remove());
   dialog.addEventListener('keydown',e=>{
     e.stopPropagation();
-    if(e.key==='Enter'&&e.target.closest('tr')&&e.target.tagName==='INPUT'){e.preventDefault();append(blank());}
+    if(!imported&&e.key==='Enter'&&e.target.closest('tr')&&e.target.tagName==='INPUT'){e.preventDefault();append(blank());}
   });
   dialog.addEventListener('input',e=>{
     const key=e.target.dataset.field, value=e.target.value, tr=e.target.closest('tr');
@@ -429,9 +437,18 @@ export async function openTeams(transport, build) {
     try {
       if(action==='cancel')return close();
       if(action==='new')page=0;
+      if(action==='import'){
+        if(dirty&&!confirm('Replace your unsaved roster with an imported copy?'))return;
+        const picked=await pickLayout(dialog,request,directory,esc);
+        if(!picked)return;
+        ({team,rows,imported,receipt}=picked);
+        seats=indices();page=0;leader=-1;tab=-1;manual=true;dirty=true;clearHistory();
+        template=Object.keys(agreements)[0];agreement=agreements[template];
+      }
       if(action==='edit'){
         team=editingName=saved[i];
         const original=directory.teams[team], names=Object.keys(original.members);
+        imported=original.imported??null;
         const order=original.order||names;
         seats=order.map(n=>names.indexOf(n));
         agreement=original.agreement??'';
@@ -455,7 +472,7 @@ export async function openTeams(transport, build) {
       }
       if(action==='resume'){
         if(draft.editingName && revision!==draft.revision)throw new Error('This team changed since the draft. Open the saved team to review it.');
-        ({rows,team,leader,seats,agreement,template,editingName=null,manual=false}=draft);page=0;resumed=true;
+        ({rows,team,leader,seats,agreement,template,editingName=null,manual=false,imported=null,receipt=null}=draft);page=0;resumed=true;
         for(const row of rows.filter(r=>r.existing)){
           const agent=directory.agents[row.name];
           if(!editingName||!agent||agent.status==='retired')row.existing=false;
@@ -463,7 +480,7 @@ export async function openTeams(transport, build) {
       }
       if(action==='draft'){
         if(draft&&!resumed&&!confirm('Replace the previously saved draft?'))return;
-        localStorage.setItem(draftKey,JSON.stringify({revision,rows,team,leader,seats,agreement,template,editingName,manual}));
+        localStorage.setItem(draftKey,JSON.stringify({revision,rows,team,leader,seats,agreement,template,editingName,manual,imported,receipt}));
         dirty=false;dialog.close();return;
       }
       if(action==='refresh')Object.assign(detected,await request('/providers'));

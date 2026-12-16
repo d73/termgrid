@@ -1,0 +1,110 @@
+"""Import real layout shapes into disposable managed teams without executing commands."""
+
+import shutil
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from backend.team_activation import validate_profile
+from backend.team_edits import edit_team
+from backend.team_import import inspect_source, read_source, sources
+from backend.team_profiles import create_team, instruction_plan, offline_layout, profile_files
+from backend.team_store import TeamConflict, TeamStore
+from tests._test_paths import ROOT, TEMP
+
+
+class ImportTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP))).resolve() / "TermGrid"
+        self.config = self.root / "config"
+        shutil.copytree(ROOT / "tests/fixtures/onboarding", self.config)
+        shutil.copyfile(ROOT / "config/default.template.jsonc", self.config / "default.template.jsonc")
+        self.store = TeamStore(self.root)
+        self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected launch")))
+
+    def save(self, data, prefix=""):
+        state = self.store.snapshot()
+        directory = state["directory"]
+        name = data["name"]
+        team = directory["teams"][name] = data["team"]
+        rename = {n: prefix + n if n.startswith("a") else n for n in data["agents"]}
+        for key in ("members", "positions", "paneIds"):
+            team[key] = {rename[n]: value for n, value in team[key].items()}
+        directory["agents"].update({rename[n]: value for n, value in data["agents"].items()})
+        receipt = {k: data[k] for k in ("source", "revision")}
+        create_team(self.store, directory, name, state["revision"], receipt=receipt)
+        saved = self.store.snapshot()["directory"]
+        files = profile_files(saved, name)
+        layout = offline_layout(self.store, self.config / "teams" / name, files)
+        self.assertEqual(name, validate_profile(self.root, layout))
+        return layout
+
+    def test_both_large_layouts_keep_consoles_dependencies_and_sources(self):
+        originals = {f: f.read_bytes() for f in self.config.rglob("*.jsonc")}
+        for count, name, prefix in [(4, "4-Grandmasters", ""), (5, "5-Gods", "Gods-")]:
+            source = name + "/start.jsonc"
+            original = read_source(self.store, source)
+            data = inspect_source(self.store, source)
+            self.assertTrue(data["startup"])
+            self.assertTrue(all(m["reportsTo"] is None for m in data["team"]["members"].values()))
+            if prefix:
+                with self.assertRaisesRegex(ValueError, "already belongs"):
+                    self.save(inspect_source(self.store, source))
+            layout = self.save(data, prefix)
+            self.assertEqual(original.settings, layout.settings)
+            self.assertFalse(layout.startup_cmd)
+            self.assertEqual(original.panes[:2], layout.panes[:2])
+            self.assertEqual(count + 8, len(instruction_plan(self.store, layout, name)))
+            for index, pane in enumerate(layout.panes[count + 2:], 1):
+                member = f"{prefix}a{index}"
+                self.assertEqual((member, f"Worker{index}"), (pane["title"], pane["id"]))
+                self.assertEqual([f"Lead{count}_{count}"], pane["readyAfter"])
+                self.assertEqual(self.root.parent / "Temp" / member, Path(pane["cwd"]))
+                self.assertIn(member, pane["command"])
+                self.assertIn("--approve-for-me", pane["command"])
+                self.assertEqual(1, pane["command"].count("--"))
+        self.assertFalse((self.root.parent / "Temp").exists())
+        for path, content in originals.items():
+            self.assertEqual(content, path.read_bytes())
+
+    def test_trio_shipped_folder_is_independent_after_save(self):
+        folder = self.config / "layouts/Trio"
+        folder.parent.mkdir()
+        shutil.copytree(self.config / "Trio", folder)
+        file = folder / "start.jsonc"
+        file.write_text(file.read_text(encoding="utf-8").replace("/config/Trio", "/config/layouts/Trio"),
+                        encoding="utf-8")
+        source = "layouts/Trio/start.jsonc"
+        self.assertIn(source, sources(self.store))
+        layout = self.save(inspect_source(self.store, source))
+        self.assertEqual(["Claude", "Agy", "Codex"], [p["title"] for p in layout.panes])
+        file.write_bytes(b"invalid")
+        state = self.store.snapshot()
+        value = state["directory"]
+        value["teams"]["Trio"]["members"]["Claude"]["instructions"] = "Review the patch."
+        args = self.store, value, "Trio", state["revision"]
+        summary = edit_team(*args)
+        self.assertEqual([str(layout.path.with_name("member-1.md"))], summary["files"])
+        edit_team(*args, confirm=summary)
+
+    def test_rejects_stale_inputs_and_unlisted_paths(self):
+        for source in ["../Trio/start.jsonc", "teams/Trio/start.jsonc", str(self.config / "Trio/start.jsonc")]:
+            with self.assertRaisesRegex(ValueError, "local start"):
+                inspect_source(self.store, source)
+        for file in ["start.jsonc", "config.jsonc", "default.template.jsonc"]:
+            data = inspect_source(self.store, "Trio/start.jsonc")
+            folder = self.config if file.startswith("default") else self.config / "Trio"
+            with (folder / file).open("ab") as stream:
+                stream.write(b"\n// External edit")
+            with self.assertRaisesRegex(TeamConflict, "changed"):
+                self.save(data)
+        self.assertFalse(self.store.path.exists())
+        self.assertFalse((self.config / "teams").exists())
+
+    def test_unsupported_options_are_identified(self):
+        catalog = self.config / "Trio/config.jsonc"
+        catalog.write_text(catalog.read_text(encoding="utf-8").replace('"--model"', '"--custom"'), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Claude.*--custom"):
+            inspect_source(self.store, "Trio/start.jsonc")
+        self.assertFalse(self.store.path.exists())

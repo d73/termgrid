@@ -10,6 +10,7 @@ from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
 from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
+from backend.team_import import inspect_source, sources
 from backend.team_profiles import create_team, launch_team, preview, providers
 from backend.team_store import TeamStore
 
@@ -70,6 +71,18 @@ def provider_status():
     return providers()
 
 
+@router.get("/layouts")
+def list_sources(state: ServiceState):
+    with team_store(state) as store:
+        return sorted(sources(store), key=str.casefold)
+
+
+@router.post("/import-preview")
+def preview_import(state: ServiceState, body: dict):
+    with team_store(state) as store:
+        return inspect_source(store, body.get("source"))
+
+
 @router.post("/preview")
 def preview_team(state: ServiceState, body: dict):
     with team_store(state) as store:
@@ -81,7 +94,8 @@ def preview_team(state: ServiceState, body: dict):
 @router.post("/create")
 def create_profile(state: ServiceState, body: dict):
     with team_store(state) as store:
-        return create_team(store, body.get("directory"), body.get("name"), body.get("revision"))
+        return create_team(store, body.get("directory"), body.get("name"), body.get("revision"),
+                           receipt=body.get("receipt"))
 
 
 @router.post("/launch")
