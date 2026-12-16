@@ -8,10 +8,12 @@ from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
+from backend.team_activation import managed_team
 from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources
 from backend.team_profiles import create_team, launch_team, preview, providers
+from backend.team_sessions import open_manager, running_instance, transition
 from backend.team_store import TeamStore
 
 router = APIRouter(prefix="/api/teams")
@@ -51,7 +53,8 @@ async def generate_draft(state: ServiceState, body: dict, request: Request):
 @router.get("")
 def get_teams(state: ServiceState):
     with team_store(state) as store:
-        return store.snapshot()
+        current = getattr(layout_runtime(state), "path", None)
+        return store.snapshot() | {"localTeam": managed_team(store.root, current) if current else None}
 
 
 @router.post("/validate")
@@ -101,7 +104,23 @@ def create_profile(state: ServiceState, body: dict):
 @router.post("/launch")
 def launch_profile(state: ServiceState, body: dict):
     with team_store(state) as store:
+        name = body.get("name")
+        if isinstance(name, str) and store.activation()["activeTeam"] == name:
+            return {"port": running_instance(store, name)[1].port}
         return launch_team(store, body.get("name"))
+
+
+@router.post("/manager")
+def separate_manager(state: ServiceState):
+    with team_store(state) as store:
+        return open_manager(store)
+
+
+@router.post("/transition")
+def transition_team(state: ServiceState, body: dict):
+    with team_store(state) as store:
+        return transition(store, body.get("outgoing"), body.get("incoming"),
+                          confirm=body.get("confirm"), caller=state.instance_id)
 
 
 @router.post("/edit")

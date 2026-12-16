@@ -51,7 +51,8 @@ async def lifespan(app):
         parser = ParserDiagnostics(parser_path.parent, ROOT, loop)
     state.parser_diagnostics = parser
     for definition in state.layout.config.panes:
-        pane = Pane(definition, loop, instance_id=state.instance_id, parser_diagnostics=parser)
+        pane = Pane(definition, loop, instance_id=state.instance_id, parser_diagnostics=parser,
+                    team_root=state.layout.root)
         if starts_automatically(definition):
             pane.status = "starting"
         state.panes[definition["id"]] = pane

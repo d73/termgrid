@@ -689,7 +689,9 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
-start().catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
+start().then(()=>{
+  if(location.hash==='#teams')showTeams(false);
+}).catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
 
 const tooltip = el('div', { className: 'floating-tooltip', attrs: { hidden: '', role: 'tooltip' } });
 document.body.append(tooltip);

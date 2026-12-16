@@ -76,19 +76,25 @@ def seating(team, panes):
     return auto_tile(ids)
 
 
+def profile_name(name):
+    return "team-" + sha256(name.encode()).hexdigest()[:20]
+
+
 def profile_files(directory, name):
     team = directory["teams"][name]
     imported = team.get("imported", {})
     agents = directory["agents"]
     recipes, panes, outputs = {}, [], {}
+    slots = []
     for index, member in enumerate(team.get("order", team["members"]), 1):
         if "${" in member:
             raise ValueError("Agent names cannot contain configuration variables.")
         agent = agents[member]
-        if agent.get("status") == "on_leave":
-            continue
         key = team.get("paneIds", {}).get(member, f"member-{index}")
         binding = imported.get("panes", {}).get(key, {})
+        slots.append({"id": binding.get("id", key)})
+        if agent.get("status") == "on_leave":
+            continue
         item = recipes[key] = recipe(agent)
         if agent["ai"] == "codex" and binding.get("type") in ("codex_leader", "codex_worker"):
             item["template_type"] = binding["type"]
@@ -99,6 +105,12 @@ def profile_files(directory, name):
         panes.append({"id": binding.get("id", key), "template": key, "name": member,
                       "job_title": team["members"][member]["jobTitle"]})
         outputs[key + ".md"] = render_member(team, member)
+    available = {p["id"] for p in [*panes, *imported.get("shells", [])]}
+    for item in recipes.values():
+        if "readyAfter" in item:
+            dependencies = [key for key in item.pop("readyAfter") if key in available]
+            if dependencies:
+                item["readyAfter"] = dependencies
     catalog = {"extends": {"pane_templates": ["powershell", "cmd", "other"],
                            "template_types": sorted({r["template_type"] for r in recipes.values()})},
                "pane_templates": recipes}
@@ -117,8 +129,12 @@ def profile_files(directory, name):
         for pane in panes:
             place(pane, team["positions"][pane["name"]])
     else:
-        spaces["AI"] = {"workspace": "AI", "panes": panes, "layout": seating(team, panes)}
-    layout = {"profile": "team-" + sha256(name.encode()).hexdigest()[:20], "config_file": "config.jsonc",
+        rects = {key: rect for key, rect in seating(team, slots).items() if key in available}
+        spaces["AI"] = {"workspace": "AI", "panes": panes, "layout": rects}
+    for group in spaces.values():
+        if group.get("maximized") and group["maximized"] not in group["layout"]:
+            group["maximized"] = None
+    layout = {"profile": profile_name(name), "config_file": "config.jsonc",
               "workspaces": list(spaces.values())}
     if imported:
         layout.update(settings=imported["settings"], activeWorkspace=imported["activeWorkspace"])
@@ -145,6 +161,19 @@ def preview(store, directory, name):
                 "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
                 "text": files[p["template"] + ".md"].decode()}
                for p in layout.panes if p["kind"] != "shell"]
+    team = directory["teams"][name]
+    order = list(team.get("order", team["members"]))
+    if len(members) < len(order):
+        suggested = seating(team, [{"id": n} for n in order])
+        for member in order:
+            agent = directory["agents"][member]
+            if agent.get("status") != "on_leave":
+                continue
+            rect = team.get("positions", {}).get(member, suggested[member]).copy()
+            members.append({"name": member, "workspace": rect.pop("workspace", "AI"), "rect": rect,
+                            "onLeave": True, "destination": DESTINATIONS[agent["ai"]],
+                            "text": render_member(team, member)})
+        members.sort(key=lambda entry: order.index(entry["name"]))
     return folder, files, members
 
 
@@ -192,6 +221,7 @@ def create_team(store, directory, name, revision, *, receipt=None):
         raise TeamConflict("Create one new team without changing other teams.")
     if any(directory["agents"].get(n) != a for n, a in old["agents"].items()):
         raise TeamConflict("Creating a team cannot change existing agents.")
+
     def publish(candidate):
         verify_import(store, candidate.root.value, name, receipt)
         return stage_profile(store, folder, files)
@@ -200,20 +230,28 @@ def create_team(store, directory, name, revision, *, receipt=None):
     return result | {"path": str(folder / "start.jsonc"), "members": members}
 
 
-def launch_team(store, name):
-    from backend.control import start
-    from backend.instance import Profile
+def preflight_team(store, name):
     from backend.team_activation import validate_profile
 
     directory = store.read()[0].root.value
     folder, files, members = preview(store, directory, name)
     verify_files(store.root, folder, files)
     available = providers()
-    missing = sorted({directory["agents"][m["name"]]["ai"] for m in members} - {k for k, v in available.items() if v})
+    required = {directory["agents"][m["name"]]["ai"] for m in members if not m.get("onLeave")}
+    missing = sorted(required - {k for k, v in available.items() if v})
     if missing:
         raise ValueError("Install or add these CLIs to PATH before launching: " + ", ".join(missing))
     layout = load_layout(folder / "start.jsonc", root=store.root)
     validate_profile(store.root, layout)
+    instruction_plan(store, layout, name)
+    return layout
+
+
+def launch_team(store, name):
+    from backend.control import start
+    from backend.instance import Profile
+
+    layout = preflight_team(store, name)
     current = store.activation()
     if current["recoveryRequired"] or current["activeTeam"] not in (None, name):
         raise TeamConflict("Stop the previous team and verify shutdown before launching this one.")

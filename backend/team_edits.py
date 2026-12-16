@@ -67,12 +67,15 @@ def edit_team(store, directory, name, revision, *, confirm=None):
         raise TeamConflict("Keep the imported pane mappings and console definitions intact.")
     if directory["teams"] != (old["teams"] | {name: team}):
         raise ValueError("Edit one team at a time.")
+    availability = {}
     for agent, settings in directory["agents"].items():
         previous = old["agents"].get(agent, {})
         if agent not in team["members"] and previous != settings:
             raise ValueError("Only edit members of this team.")
         if settings.get("status", "active") != previous.get("status", "active"):
-            raise ValueError("Employment status is separate from team editing.")
+            if not previous or settings.get("status") == "retired":
+                raise ValueError("Only saved members can take leave or return to work.")
+            availability[agent] = settings.get("status", "active")
     store.preview(directory)
     affected = affected_teams(old, directory)
     changes = {}
@@ -90,7 +93,7 @@ def edit_team(store, directory, name, revision, *, confirm=None):
         changes.setdefault(name, {})[filename] = [_hash(prior), _hash(new)]
         writes.append((path, _hash(prior), new))
     summary = {"affectedTeams": affected, "files": [str(path) for path, _, _ in writes],
-               "restart": store.activation()["activeTeam"] in affected}
+               "restart": store.activation()["activeTeam"] in affected, "availability": availability}
     if confirm is None:
         return summary
     if confirm != summary:

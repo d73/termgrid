@@ -88,6 +88,26 @@ class ImportTests(unittest.TestCase):
         self.assertEqual([str(layout.path.with_name("member-1.md"))], summary["files"])
         edit_team(*args, confirm=summary)
 
+    def test_leave_temporarily_omits_dependency_and_preserves_seats(self):
+        name = "4-Grandmasters"
+        before = self.save(inspect_source(self.store, name + "/start.jsonc"))
+        state = self.store.snapshot()
+        value = state["directory"]
+        revision = state["revision"]
+        for status in ("on_leave", "active"):
+            value["agents"]["Lead4_4"]["status"] = status
+            args = self.store, value, name, revision
+            revision = edit_team(*args, confirm=edit_team(*args))["revision"]
+            after = offline_layout(self.store, before.path.parent, profile_files(value, name))
+            worker = next(p for p in after.panes if p["id"] == "Worker1")
+            if status == "on_leave":
+                self.assertNotIn("readyAfter", worker)
+                self.assertEqual(before.workspaces[2], after.workspaces[2])
+                self.assertNotIn("Lead4_4", after.workspaces[1]["layout"])
+            else:
+                self.assertEqual(before.panes, after.panes)
+                self.assertEqual(before.workspaces, after.workspaces)
+
     def test_rejects_stale_inputs_and_unlisted_paths(self):
         for source in ["../Trio/start.jsonc", "teams/Trio/start.jsonc", str(self.config / "Trio/start.jsonc")]:
             with self.assertRaisesRegex(ValueError, "local start"):

@@ -248,8 +248,9 @@ def start(profile, *, on_startup_event=None):
         lock.close()
 
 
-def stop_instance(current, *, force):
-    if not current.stop(force=force):
+def stop_instance(current, *, force, reviewed=None):
+    options = {"reviewed": reviewed} if reviewed is not None else {}
+    if not current.stop(force=force, **options):
         raise RuntimeError(f"TermGrid instance {current.instance_id} did not accept the stop request.")
     lock = current.record.parent / DATA_LOCK_NAME
     deadline = time.monotonic() + 30

@@ -1,3 +1,6 @@
+import json
+from hashlib import sha256
+
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.dependencies import ROOT, ServiceState, layout_runtime
@@ -27,12 +30,32 @@ async def report_diagnostic(state: ServiceState, request: Request):
     return await state.diagnostics.report(request, log_path.parent, ROOT)
 
 
+def session_review(state):
+    sessions = []
+    for pane in state.panes.values():
+        sessions.append((pane.definition["id"], pane.definition["title"], pane.session_generation,
+                         pane.status, pane.action_gate.locked()))
+    revision = sha256(json.dumps([state.instance_id, sessions]).encode()).hexdigest()
+    return {"revision": revision, "panes": [{"name": name, "status": "busy" if busy else status}
+                                            for _, name, _, status, busy in sessions]}
+
+
+@router.get("/api/control/team-sessions")
+async def team_sessions(state: ServiceState):
+    return session_review(state)
+
+
 @router.post("/api/control/stop")
-async def control_stop(state: ServiceState, force: bool = False):
+async def control_stop(state: ServiceState, force: bool = False, reviewed: str | None = None):
     if state.shutdown is None:
         raise HTTPException(409, "Not a managed instance")
+    if reviewed is not None and reviewed != session_review(state)["revision"]:
+        raise HTTPException(409, "Sessions changed. Review the running team again.")
     if not force and any(p.status == "running" for p in state.panes.values()):
         raise HTTPException(409, "Running panes require --force")
+    if reviewed is not None:
+        for pane in state.panes.values():
+            pane.team_stopping = True
     state.shutdown()
     return {"ok": True}
 

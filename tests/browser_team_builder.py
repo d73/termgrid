@@ -182,6 +182,46 @@ def exercise(page, root):
     click("Save team")
     page.get_by_role("heading", name="5-Gods is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"] == saved
+    click("Done")
+    click("Teams")
+    click("Edit Trio")
+    page.get_by_label("Availability of Claude").select_option("on_leave")
+    assert page.locator(".edit-roster td").evaluate_all(
+        "cells => cells.every(td => td.scrollWidth <= td.clientWidth + 1)")
+    capture("availability")
+    page.locator('nav [data-index="3"]').click()
+    page.locator(".absent").get_by_text("On leave · Seat reserved").wait_for()
+    capture("reserved")
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("Save team")
+    page.get_by_role("heading", name="Trio is ready").wait_for()
+    assert TeamStore(root).snapshot()["directory"]["agents"]["Claude"]["status"] == "on_leave"
+    click("Done")
+    click("Teams")
+    click("Edit Trio")
+    page.get_by_label("Availability of Claude").select_option("active")
+    page.locator('nav [data-index="3"]').click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("Save team")
+    page.get_by_role("heading", name="Trio is ready").wait_for()
+    click("Done")
+    active = {"activeTeam": "Trio", "recoveryRequired": False}
+    reviewed = {"outgoing": "Trio", "incoming": "Second", "sessions": {"panes": [
+        {"name": "Claude", "status": "running"}, {"name": "Codex", "status": "busy"}]}}
+    with (patch.object(TeamStore, "activation", return_value=active),
+          patch("backend.api.team_routes.transition", return_value=reviewed) as change):
+        click("Teams")
+        page.get_by_role("button", name="Switch team").first.click()
+        page.get_by_role("button", name="Stop and switch").wait_for()
+        capture("switch")
+        click("Wait and recheck")
+        page.get_by_role("button", name="Stop and switch", disabled=False).wait_for()
+        click("Cancel")
+        click("Stop team")
+        page.locator(".shutdown .primary").wait_for()
+        capture("stop")
+        click("Cancel")
+        assert all(call.kwargs["confirm"] is None for call in change.call_args_list)
     assert not (root.parent / "Temp").exists()
 
 

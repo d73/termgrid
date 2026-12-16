@@ -9,11 +9,22 @@ from backend.instance_lock import InstanceBusy, InstanceLock, locked
 from backend.jsonc import Document, patch
 from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
-from backend.team_config import EMPTY_DIRECTORY, affected_teams, directory_document, validate_directory
+from backend.team_config import EMPTY_DIRECTORY, affected_teams, directory_document, name_key, validate_directory
 
 
 class TeamConflict(RuntimeError):
     pass
+
+
+def check_availability(root, name):
+    """Apply leave to manual starts, restarts and autostart, including older layouts."""
+    store = TeamStore(root)
+    if not store.path.exists():
+        return
+    agents = store.read()[0].root.value["agents"]
+    for registered, settings in agents.items():
+        if name_key(registered) == name_key(name) and settings.get("status", "active") != "active":
+            raise TeamConflict(f"{registered} is unavailable. Check the Teams roster before starting this pane.")
 
 
 def check_directory_change(before, after, activation):

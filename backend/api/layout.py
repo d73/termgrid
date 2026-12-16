@@ -79,7 +79,7 @@ def sync_panes(state: AppState, runtime):
         if pane is None:
             state.panes[pane_id] = Pane(
                 definition, asyncio.get_running_loop(), instance_id=state.instance_id,
-                parser_diagnostics=state.parser_diagnostics,
+                parser_diagnostics=state.parser_diagnostics, team_root=runtime.root,
             )
         else:
             pane.definition = definition

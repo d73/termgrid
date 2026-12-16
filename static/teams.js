@@ -27,7 +27,8 @@ export async function openTeams(transport, build) {
     body ? {method: 'POST', body: JSON.stringify(body)} : {});
   const [snapshot, detected] = await Promise.all([request(''), request('/providers')]);
   if (document.querySelector('.team-wizard')) return;
-  const {directory, revision, activeTeam} = snapshot;
+  const {directory, revision, localTeam} = snapshot;
+  let {activeTeam} = snapshot;
   const saved = Object.keys(directory.teams);
   const owners = new Map(saved.flatMap(n => Object.keys(directory.teams[n].members).map(agent => [agent,n])));
   let editingName = null, manual = false, imported = null, receipt = null;
@@ -78,7 +79,8 @@ export async function openTeams(transport, build) {
       const previous = editingName && directory.teams[editingName].members[row.name];
       if (row.existing && !previous) throw new Error('Use a new agent name.');
       const settings = {ai: row.ai};
-      if (row.existing && directory.agents[row.name].status) settings.status = directory.agents[row.name].status;
+      if (row.existing && (row.status==='on_leave' || directory.agents[row.name].status==='active'))
+        settings.status = row.status||'active';
       if (row.model.trim()) settings.model = row.model.trim();
       if (row.effort) settings.effort = row.effort;
       next.agents = {...next.agents, [row.name]: settings};
@@ -121,16 +123,19 @@ export async function openTeams(transport, build) {
   function roster() {
     return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
       <label>Team name<input data-field="team" ${editingName?"disabled":""} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
-      <div class="scroll"><table><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th><th></th></tr></thead><tbody>
+      ${editingName?`<p class="hint">${editingName===activeTeam?'Stop this team before changing availability.':'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>`:''}
+      <div class="scroll"><table class="${editingName?'edit-roster':''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName?'<th>Availability</th>':''}<th></th></tr></thead><tbody>
       ${rows.map((r, i) => {
         const field = (key, text) => `${receipt&&key!=='name'?'disabled':''} data-field="${key}" aria-label="${text} ${i + 1}"`;
         return `<tr data-row="${i}"><td><input ${field('name','Name')} ${r.existing?'disabled':''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
-          ${r.existing ? `<small>${directory.agents[r.name].status === 'on_leave' ? 'On Leave' : 'Directory'}</small>` : ''}</td>
+          </td>
           <td><div class="person">${icon(r.ai)}<select ${field('ai','AI')}>${Object.entries(providers).map(([k,v])=>option(k,v,r.ai)).join('')}</select></div></td>
           <td><input ${field('model','Model')} value="${esc(r.model)}" placeholder="Provider default"></td>
           <td><select ${field('effort','Effort')} ${(r.ai === 'agy' ? 'disabled title="Effort unavailable for Agy"' : '')}>
           ${['','low','medium','high',r.ai === 'claude' ? 'max' : 'xhigh'].map(e=>option(e,e || 'Default',r.effort)).join('')}</select></td>
           <td><input ${field('title','Job title')} value="${esc(r.title)}" placeholder="Job title"></td>
+          ${editingName?`<td>${r.existing?`<select class="availability" data-field="status" aria-label="Availability of ${esc(r.name)}" ${activeTeam===editingName?'disabled':''}>
+            ${option('active','Active',r.status)}${option('on_leave','On leave',r.status)}</select>`:'Active'}</td>`:''}
           <td>${imported?'':button('remove','×','quiet',`aria-label="Remove member ${i+1}"`)}</td></tr>`;
       }).join('')}</tbody></table></div>
       ${imported?`<div class="hint">${receipt?'AI settings and titles can be edited after saving. ':''}Imported pane IDs and startup dependencies are preserved.</div>`:`
@@ -246,9 +251,9 @@ export async function openTeams(transport, build) {
       <div class="seats">${preview.map((p,i)=>{
         if(p.workspace!==space)return '';
         const r=rows.find(row=>row.name===p.name);
-        return `<button draggable="true" data-drop="${i}" class="seat" data-do="swap" data-index="${i}" aria-pressed="${swap===i}">
+        return `<button draggable="true" data-drop="${i}" class="seat ${p.onLeave?'absent':''}" data-do="swap" data-index="${i}" aria-pressed="${swap===i}">
         <span class="row"><span class="person">${icon(r.ai)}<b>${esc(p.name)}</b><small>${esc(r.title)}</small></span>⠿</span>
-        <code><strong>❯</strong> ${providers[r.ai]} &nbsp;▏</code></button>`;
+        ${p.onLeave?'<code>On leave · Seat reserved</code>':`<code><strong>❯</strong> ${providers[r.ai]} &nbsp;▏</code>`}</button>`;
       }).join('')}</div>`).join('')}`;
   }
 
@@ -295,19 +300,61 @@ export async function openTeams(transport, build) {
     }catch(error){restore(before);throw error;}
   }
 
+  async function reviewStop(incoming) {
+    const payload={outgoing:activeTeam,incoming};
+    const panel=document.createElement('dialog');
+    panel.className='writing shutdown';
+    panel.setAttribute('aria-label','Review sessions');
+    const refresh=async()=>{
+      const confirm=await request('/transition',payload);
+      if(!dialog.open)return;
+      const sessions=confirm.sessions.panes;
+      panel.innerHTML=`<h2>${incoming?'Switch from '+esc(activeTeam)+' to '+esc(incoming)+'?':'Stop '+esc(activeTeam)+'?'}</h2>
+        <p>This closes every terminal in ${esc(activeTeam)}. Save any unfinished work first.</p>
+        <div class="scroll">${sessions.map(p=>`<div class="row"><b>${esc(p.name)}</b>
+        <span>${esc(p.status==='running'?'Running · Activity unknown':p.status[0].toUpperCase()+p.status.slice(1))}</span></div>`).join('')||'<p>No terminal sessions</p>'}</div>
+        <p>${incoming?esc(incoming)+' passed preflight. It will start only after shutdown is verified.':'Your roster and settings will be kept.'}</p>
+        <div role="alert"></div><div class="tools">${button('cancel','Cancel','quiet')}${button('wait','Wait and recheck')}
+        <div class="grow"></div>${button('stop',incoming?'Stop and switch':'Stop team','primary')}</div>`;
+      panel.onclick=async e=>{
+        e.stopPropagation();
+        const action=e.target.dataset.do;
+        if(action==='cancel')return panel.close();
+        if(!['wait','stop'].includes(action))return;
+        panel.querySelectorAll('button').forEach(b=>b.disabled=true);
+        if(action==='stop'){result=confirm;panel.close();return;}
+        try{await refresh();}
+        catch(err){
+          panel.querySelector('[role=alert]').textContent=err.message;
+          panel.querySelectorAll('button:not(.primary)').forEach(b=>b.disabled=false);
+        }
+      };
+    };
+    let result=null;
+    dialog.inert=true;
+    try{await refresh();}finally{dialog.inert=false;}
+    dialog.append(panel);
+    panel.showModal();
+    await new Promise(resolve=>panel.onclose=resolve);
+    panel.remove();
+    return result?{...payload,confirm:result}:null;
+  }
+
   function list() {
     return `<div class="row"><h2>Saved teams</h2><div class="tools">${button('import','Import layout')}${button('new','New team','primary')}</div></div>
       ${draft ? button('resume','Resume draft') : ''}
-      ${saved.map((n,i)=>`<div class="row summary"><div><b>${esc(n)}</b><p>${Object.keys(directory.teams[n].members).length} members</p></div>
+      ${localTeam?`<div class="row hint"><p>Keep a separate window open to verify shutdown and switch teams.</p>${button('manage','Open team controls')}</div>`:''}
+      ${saved.map((n,i)=>`<div class="row summary"><div><b>${esc(n)}</b><p>${Object.keys(directory.teams[n].members).length} member${Object.keys(directory.teams[n].members).length===1?'':'s'}</p></div>
         <div class="tools">${button('edit','Edit','',`data-index="${i}" aria-label="Edit ${esc(n)}"`)}
-        ${button('launch',activeTeam===n?'Open running team':'Launch','',`data-index="${i}"`)}</div></div>`).join('')}`;
+        ${!localTeam&&activeTeam===n?button('stop','Stop team'):''}
+        ${localTeam?(activeTeam===n?'<span class="tag">Running here</span>':''):button('launch',activeTeam===n?'Open running team':activeTeam?'Switch team':'Launch','',`data-index="${i}"`)}</div></div>`).join('')}`;
   }
 
   function finish() {
     const count=new Set([...preview.map(p=>p.workspace),...(imported?.workspaces||[]).map(s=>s.workspace)]).size;
     return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
       <p>${rows.length} members · ${count} workspace${count===1?'':'s'} · No project required</p>
-      ${button('launch','Launch without project','primary')}<small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
+      ${localTeam?button('manage','Open team controls','primary'):button('launch',activeTeam&&activeTeam!==team.trim()?'Switch team':'Launch without project','primary')}<small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
   }
 
   function render() {
@@ -384,6 +431,7 @@ export async function openTeams(transport, build) {
     dirty=true;
     if(tr){
       const row=rows[tr.dataset.row];
+      if(key==='status'){row.status=value;return;}
       if(key==='ai'&&row.ai!==value){
         if((row.model||row.effort)&&!confirm('Clear model and effort overrides for the new provider?')){render();return;}
         row.model='';row.effort='';row.ai=value;render();
@@ -455,7 +503,7 @@ export async function openTeams(transport, build) {
         template=Object.keys(agreements).find(t=>agreements[t]===agreement)||'Blank';
         rows=names.map(name=>{
           const m=original.members[name], agent=directory.agents[name];
-          return {...blank(name,agent.ai,m.jobTitle),existing:true,model:agent.model||'',effort:agent.effort||'',
+          return {...blank(name,agent.ai,m.jobTitle),existing:true,status:agent.status||'active',model:agent.model||'',effort:agent.effort||'',
             manager:names.indexOf(m.reportsTo),instructions:m.instructions??'',position:original.positions?.[name],
             id:original.paneIds?.[name]??'member-'+(order.indexOf(name)+1)};
         });
@@ -533,7 +581,9 @@ export async function openTeams(transport, build) {
           const payload=candidate();
           if(editingName){
             const summary=await post('/edit',payload);
-            if(summary.affectedTeams.length && !confirm(['Save changes to '+team+'?', ...summary.files,
+            if(summary.affectedTeams.length && !confirm(['Save changes to '+team+'?',
+              ...Object.entries(summary.availability||{}).map(([member,status])=>member+(status==='active'?' will return to work.':' will go on leave.')),
+              ...summary.files,
               summary.restart?'Restart the active team to apply changes.':''].join('\n')))return;
             payload.confirm=summary;
           }
@@ -543,15 +593,24 @@ export async function openTeams(transport, build) {
         }
         page++;
       }
-      if(action==='launch'){
-        const name=page===4?team.trim():saved[i];
-        const target=window.open('about:blank','_blank');
+      if(['launch','stop','manage'].includes(action)){
+        const name=action==='stop'?null:page===4?team.trim():saved[i];
+        const changing=action!=='manage' && activeTeam && name!==activeTeam;
+        const payload=changing?await reviewStop(name):{name};
+        if(!payload)return;
+        const target=action==='stop'?null:window.open('about:blank','_blank');
         try {
-          const {port}=await post('/launch',{name});
-          const url=`http://127.0.0.1:${port}/`;
+          const route=changing?'/transition':action==='manage'?'/manager':'/launch';
+          const {port}=await post(route,payload);
+          if(action==='stop'){activeTeam=null;render();return;}
+          const url=`http://127.0.0.1:${port}/${action==='manage'?'#teams':''}`;
           if(target){target.opener=null;target.location.replace(url);dialog.close();}
           else location.assign(url);
-        }catch(error){target?.close();throw error;}
+        }catch(error){
+          target?.close();
+          if(changing){activeTeam=(await request('')).activeTeam;render();}
+          throw error;
+        }
         return;
       }
       render();

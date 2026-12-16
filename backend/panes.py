@@ -115,8 +115,10 @@ def enqueue_client(clients, queue, item):
 class Pane:
     LIMIT = 2 * 1024 * 1024
 
-    def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None):
+    def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None, team_root=None):
         self.definition, self.loop = definition, loop
+        self.team_root = team_root
+        self.team_stopping = False
         self.spawn = spawn
         self.instance_id = instance_id
         self.parser_diagnostics = parser_diagnostics
@@ -220,6 +222,15 @@ class Pane:
         return argv, environment
 
     def start(self, *, input_gate_held=False):
+        if self.team_stopping:
+            raise PaneError("The team is stopping.")
+        if self.team_root and self.definition.get("kind") == "pane":
+            from backend.team_store import check_availability
+
+            try:
+                check_availability(self.team_root, self.definition["title"])
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise PaneError(str(exc)) from exc
         if self.input_gate.locked() and not input_gate_held:
             raise PaneError("pane input is still in progress")
         if process_running(self.process):

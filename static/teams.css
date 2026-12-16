@@ -3,6 +3,18 @@
 .team-wizard{--panel:var(--surface);--line:var(--border);--green:var(--ok);--light:var(--accent);padding:22px;width:min(1088px,96vw);max-width:none;max-height:96vh;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:16px;font:15px/1.45 "Segoe UI",sans-serif}
 .team-wizard::backdrop{background:var(--scrim)}
 @scope (.team-wizard) {
+.shutdown{max-width:630px}
+.shutdown .scroll{max-height:36vh;background:var(--bg)}
+.shutdown .scroll .row{padding:10px 16px;border-bottom:1px solid var(--line);font-size:14px}
+.shutdown .scroll span{color:var(--muted)}
+.shutdown .tools{margin-top:20px}
+.shutdown .primary{background:#ffb69d;color:#261710}
+.edit-roster td,.edit-roster th{padding-inline:9px}
+.edit-roster td:nth-child(6){width:125px}
+td select.availability{font-size:14px;padding:7px;color:var(--green)}
+td select.availability:has(option[value=on_leave]:checked){color:var(--accent)}
+.seat.absent{border-style:dashed;background:var(--panel)}
+.seat.absent code{color:var(--accent)}
 .writing{width:min(790px,92vw);background:var(--panel);color:var(--text);padding:26px;border-radius:12px;border:1px solid var(--line)}
 .writing::backdrop{background:var(--scrim)}
 .importing{width:min(1000px,94vw);max-height:94vh}

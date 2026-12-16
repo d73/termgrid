@@ -17,7 +17,15 @@ Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. 
 
 **Save draft** keeps one draft in the current browser origin. Reopen **Teams** on the same host, port and browser profile to resume. A draft does not reserve names.
 
-**Launch without project** checks for required CLIs and wrapper files, then starts the selected TermGrid profile. The normal chat service prerequisites still apply. Launch uses the existing wrappers and does not start or configure aiChat. If another managed team is active, stop it before launching this one.
+**Launch without project** checks for required CLIs and wrapper files, then starts the selected TermGrid profile. The normal chat service prerequisites still apply. Launch uses the existing wrappers and does not start or configure aiChat. If another managed team is active, review the proposed switch first.
+
+## Stop, switch and manage availability
+
+From **Teams**, choose **Stop team** on the running team or **Switch team** on an inactive team. If you are in the running team's window, **Open team controls** opens the default TermGrid profile in a separate tab so it can verify shutdown. TermGrid will only start that profile automatically if it has no panes or startup command. You can also use Teams in an existing standalone layout.
+
+Review the outgoing terminals and save unfinished work. Running sessions may be doing work even when no activity is visible. **Wait and recheck** refreshes the list. **Cancel** leaves sessions untouched. **Stop and switch** checks the target, closes every outgoing session and verifies that the service released ownership before starting the next team. A changed session or failed preflight invalidates the review. A failed shutdown blocks the incoming team. If the new launch fails after shutdown, reopen Teams to check the current state.
+
+To change availability, stop the team first. In **Edit → Members**, choose **On leave** or **Active**, then go to **Layout → Save team**. Leave preserves the member's role, instructions, reporting lines and reserved seat. TermGrid omits that terminal and skips startup dependencies on it while the member is away. Returning restores eligibility at the next launch. Saving never launches a member. TermGrid also checks availability before starting matching named agent panes in standalone layouts. It leaves already-running standalone sessions and aiChat state alone.
 
 ## Import a layout
 
@@ -79,6 +87,8 @@ Use the same origin and session token as other TermGrid edits. The request guard
 | POST /api/teams/draft-preview | Provider, section, roster, template and guidance | Exact provider and prompt |
 | POST /api/teams/draft | Same as draft-preview plus the review result as `approved` | Suggested text only |
 | POST /api/teams/launch | `{"name": …}` | Port of the selected managed service |
+| POST /api/teams/manager | Empty object | Port of the separate default profile |
+| POST /api/teams/transition | Outgoing team and incoming team or null for stop. Repeat with the returned review as `confirm`. | Review sessions, then stop or switch |
 
 Pass the revision originally loaded for editing. Keep edits on a 409 conflict and reconcile them against a fresh GET. A 400 response identifies invalid input. An agent can appear in only one team. Transfers are rejected even after removal. Saves preserve comments on retained JSONC entries and leave unchanged bytes alone.
 
@@ -88,7 +98,7 @@ Managed launches use `config/teams/<team name>/start.jsonc` with an ordinary Ter
 
 The launcher, control CLI and service check the resolved active roster, job titles and stock wrapper arguments. Inactive members on leave have no launchable agent panes. While the team runs, stop it before removing one of its members or changing their employment status. Editing saved settings never restarts a process.
 
-The service holds the organization lock before running a startup hook until shutdown verifies that the tracked panes have exited. A competing launch is rejected, even for an unrelated roster. Stop the current team before starting another. Standalone instruction sync cannot publish into managed workspaces through a managed profile. Existing unmanaged layouts retain their launch behavior.
+The service holds the organization lock before running a startup hook until shutdown verifies that the tracked panes have exited. A competing launch is rejected, even for an unrelated roster. Stop the current team before starting another. Standalone instruction sync cannot publish into managed workspaces through a managed profile. Standalone shell panes are independent of team availability.
 
 If a service is interrupted or cannot verify shutdown, the runtime marker `data/.termgrid-active-team.json` remains. The API returns `recoveryRequired` when the marker exists without the corresponding live lock. Check the recorded team, its service and its terminal processes before clearing a stale marker. If any sessions are running or uncertain, leave the marker in place. The lock and marker contain runtime ownership only.
 
@@ -98,4 +108,4 @@ The create route stages `config.jsonc`, `start.jsonc` and member Markdown togeth
 
 The launch profile uses stock wrapper types. The service checks the saved files and obtains exclusive ownership before copying approved instructions into the name-based workspaces. A generated file carries a content hash. An existing unrecognized or modified destination blocks publication before startup. Review the reported path and preserve local edits before retrying. The check-only CLI can inspect generated profiles without publishing them.
 
-The directory-only PUT operation does not rewrite generated profiles. If authoring data and the profile diverge, launch blocks until they match. Automatic team switching, retirement archival and project linking are later phases.
+The directory-only PUT operation does not rewrite generated profiles. If authoring data and the profile diverge, launch blocks until they match. Retirement archival and project linking are later phases.

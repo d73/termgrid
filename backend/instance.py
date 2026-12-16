@@ -78,15 +78,19 @@ class Instance:
     instance_id: str
     token: str = field(repr=False)
 
-    def request(self, action, *, force=False, timeout=2):
+    def request(self, action, *, force=False, timeout=2, reviewed=None):
         suffix = "?force=true" if force else ""
+        if reviewed is not None:
+            if not force or not re.fullmatch("[0-9a-f]{64}", reviewed):
+                raise ValueError("Invalid team review.")
+            suffix += "&reviewed=" + reviewed
         request = Request(
             f"http://127.0.0.1:{self.port}/api/control/{action}{suffix}",
             headers={"X-Control-Token": self.token},
             method="POST" if action == "stop" else "GET",
         )
         with OPENER.open(request, timeout=timeout) as response:
-            result = json.loads(response.read(8192))
+            result = json.loads(response.read(65536 if action == "team-sessions" else 8192))
         return result if isinstance(result, dict) else {}
 
     def is_live(self, timeout):
@@ -102,10 +106,12 @@ class Instance:
         except (OSError, ValueError):
             return False
 
-    def stop(self, *, force):
+    def stop(self, *, force, reviewed=None):
         try:
-            return self.request("stop", force=force).get("ok") is True
+            return self.request("stop", force=force, reviewed=reviewed).get("ok") is True
         except HTTPError as error:
+            if error.code == 409 and reviewed is not None:
+                raise RuntimeError("Sessions changed. Review the running team again.") from None
             if error.code == 409:
                 raise RuntimeError("Stop was refused. Running panes require --force; nothing was stopped.") from None
             raise
