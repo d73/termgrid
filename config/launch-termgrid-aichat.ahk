@@ -8,7 +8,7 @@ Main() {
     SplitPath configDir, , &termGridDir
     SplitPath termGridDir, , &workspaceDir
     restartController := AiChatRestartController(workspaceDir)
-    url := "http://192.168.1.181:8338/"
+    url := "http://127.0.0.1:8338/"
 
     ShowConfigPicker(configDir, url, LaunchSelected, (*) => ExitApp(), true)
 
