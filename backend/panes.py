@@ -110,6 +110,27 @@ class CodexComposer:
         else:
             self.input_revision += 1
 
+    @staticmethod
+    def _shaded_bounds(display, rows, cursor_y, columns):
+        # Codex can replace both rules with full-width tinted padding after
+        # startup. Follow the gutter so highlighted paste text can vary in color.
+        buffer = getattr(display, "buffer", None)
+        if buffer is None or not 0 < cursor_y < len(rows) - 1:
+            return None
+        shade = buffer[cursor_y][0].bg
+        if shade == "default":
+            return None
+        start = end = cursor_y
+        while start > 0 and buffer[start - 1][0].bg == shade:
+            start -= 1
+        while end + 1 < len(rows) and buffer[end + 1][0].bg == shade:
+            end += 1
+        if not start < cursor_y < end or rows[start] or rows[end]:
+            return None
+        if any(buffer[y][x].bg != shade for y in (start, end) for x in range(columns)):
+            return None
+        return start, end
+
     def frame(self):
         # Read cursor and display together so a redraw cannot mix two frames.
         with self.screen.lock:
@@ -119,11 +140,15 @@ class CodexComposer:
             raw_rows = display.display
             cursor_x, cursor_y = display.cursor.x, display.cursor.y
             columns = self.screen.cols
-        rows = [row.rstrip(" ") for row in raw_rows]
-        dividers = [index for index, row in enumerate(rows) if len(row) >= 2 and set(row) == {"─"}]
-        if len(dividers) < 2:
-            return None
-        start, end = dividers[-2:]
+            rows = [row.rstrip(" ") for row in raw_rows]
+            dividers = [index for index, row in enumerate(rows) if len(row) >= 2 and set(row) == {"─"}]
+            if len(dividers) >= 2 and dividers[-2] < cursor_y < dividers[-1]:
+                start, end = dividers[-2:]
+            else:
+                bounds = self._shaded_bounds(display, rows, cursor_y, columns)
+                if bounds is None:
+                    return None
+                start, end = bounds
         if (not start < cursor_y < end or cursor_x < self.INPUT_COLUMN
                 or SETUP_DIALOG.search("\n".join(rows[end + 1:]))):
             return None

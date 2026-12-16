@@ -11,9 +11,38 @@ from backend.panes import (
     injection_delay,
     launches_codex,
 )
+from backend.screen_model import ScreenModel
 
 
 class InjectionTests(unittest.TestCase):
+    def test_shaded_codex_composer_after_startup_redraw(self):
+        screen = ScreenModel(88, 55)
+        composer = CodexComposer(screen)
+        screen.feed(("\x1b[52;1H" + "─" * 88 + "\x1b[54;1H" + "─" * 88).encode())
+
+        def redraw(text, column=3):
+            screen.feed((
+                "\x1b[51;1H\x1b[39;48;5;236m" + " " * 88
+                + "\x1b[52;1H" + ("› " + text).ljust(88)
+                + "\x1b[53;1H" + " " * 88
+                + "\x1b[54;1H\x1b[0m\x1b[K  GPT-6.2-Astra medium"
+                + f"\x1b[52;{column}H"
+            ).encode())
+
+        redraw("Ask Codex to do anything")
+        self.assertEqual(composer.frame(), (("Ask Codex to do anything",), True))
+        redraw("draft")
+        self.assertEqual(composer.frame(), (("draft",), False))
+        redraw("[Pasted Content 2,951 chars]", 31)
+        rows, empty = composer.frame()
+        self.assertFalse(empty)
+        self.assertTrue(composer_contains_prompt(rows, "x" * 2951))
+        redraw("")
+        screen.feed(b"\x1b[55;1HEsc back\x1b[52;3H")
+        self.assertIsNone(composer.frame())
+        screen.feed(b"\x1b[55;1H\x1b[K\x1b[53;80H \x1b[52;3H")
+        self.assertIsNone(composer.frame())
+
     def test_delay_scales_and_caps_with_valid_base_extremes(self):
         for base, length, expected in (
             (2, 0, 2),
