@@ -7,6 +7,7 @@ from pathlib import Path
 import secrets
 
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, rebuild_layout
+from backend.pane_catalog import check_workspace_directory, pane_workspace_paths
 from backend.paths import (
     PERSONAL_DEFAULT_LAYOUT,
     layout_catalog_path,
@@ -118,9 +119,26 @@ class LayoutRuntime:
     def commit(self, raw, *, validate=None):
         if raw == self.config.raw:
             return
-        candidate = rebuild_layout(self.config, raw)
+        candidate = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         if validate is not None:
             validate(candidate)
+        # Prepare only new or renamed managed panes, after process conflict checks.
+        previous = {pane['id']: pane['title'] for pane in self.config.panes}
+        catalog = candidate.catalog
+        pending = []
+        for pane in candidate.panes:
+            if not catalog.templates[pane['template']].get('paneWorkspace'):
+                continue
+            paths = pane_workspace_paths(catalog.root, pane['title'], Path(pane['cwd']), catalog.location)
+            if previous.get(pane['id']) != pane['title']:
+                pending.append(paths)
+            else:
+                for path in paths:
+                    if not check_workspace_directory(path, catalog.location):
+                        raise catalog.location.error(f'working directory does not exist: {path}')
+        for paths in pending:
+            for path in paths:
+                check_workspace_directory(path, catalog.location, create=True)
         selection = self.selection(candidate)
         if selection != self.last_selection:
             self.save_session(self.disk_config, selection)

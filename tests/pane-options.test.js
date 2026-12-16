@@ -41,7 +41,7 @@ test('pane choices preserve the active catalog metadata and order', () => {
 });
 
 test('suggested pane names use only the catalog label and existing titles', () => {
-  assert.equal(suggestPaneName([{ title: 'big bird' }, { title: 'Big Bird 2' }], 'Big Bird'), 'Big Bird 3');
+  assert.equal(suggestPaneName([{ title: 'bigbird' }, { title: 'BigBird2' }], 'Big Bird'), 'BigBird3');
   const longLabel = 'A'.repeat(80);
-  assert.equal(suggestPaneName([{ title: longLabel }], longLabel), `${'A'.repeat(78)} 2`);
+  assert.equal(suggestPaneName([{ title: longLabel }], longLabel), `${'A'.repeat(79)}2`);
 });

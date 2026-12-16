@@ -22,9 +22,10 @@ export function paneBadge(recipe) {
 
 export function suggestPaneName(panes, label) {
   const existing = new Set(panes.map(pane => pane.title.trim().toLowerCase()));
+  label = label.replace(/\s+/g, '') || 'Pane';
   let candidate = label.slice(0, 80);
   for (let number = 2; existing.has(candidate.toLowerCase()); number += 1) {
-    const suffix = ` ${number}`;
+    const suffix = `${number}`;
     candidate = label.slice(0, 80 - suffix.length) + suffix;
   }
   return candidate;

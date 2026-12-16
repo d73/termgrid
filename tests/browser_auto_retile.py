@@ -25,9 +25,9 @@ try:
         page.locator('[data-action="add-workspace"]').click()
         page.get_by_label('Workspace name').fill('Test workspace')
         page.get_by_role('button', name='Add Builder').click()
-        page.get_by_label('Pane name').fill('Temporary pane')
+        page.get_by_label('Pane name').fill('Temporarypane')
         page.get_by_role('button', name='Create & start').click()
-        temporary = page.locator('.tile').filter(has=page.get_by_text('Temporary pane', exact=True))
+        temporary = page.locator('.tile').filter(has=page.get_by_text('Temporarypane', exact=True))
         temporary.get_by_role('button', name='Close pane').click()
         page.locator('.dialog-actions button[value="confirm"]').click()
         page.get_by_role('heading', name='Add a pane to "Test workspace"').wait_for()
@@ -49,7 +49,7 @@ try:
         page.get_by_role('button', name='Test workspace').click()
         assert slots()['planner'] == ['1 / span 12', '1 / span 12']
 
-        # New pane fills half the workspace instead of displacing the old pane below it.
+        # Newpane fills half the workspace instead of displacing the old pane below it.
         page.get_by_role('button', name='Add pane', exact=True).first.click()
         page.get_by_role('radio', name='Planner').click()
         page.get_by_label('Pane name').fill('test-agent')

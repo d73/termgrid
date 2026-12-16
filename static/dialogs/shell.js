@@ -14,6 +14,10 @@ export function createShellDialog(dialog, { transport, addCatalogPane, showNotic
     const name = field(other ? 'Name' : 'Pane name', document.createElement('input'));
     name.required = true;
     name.maxLength = 80;
+    name.addEventListener('input', () => {
+      name.setCustomValidity(name.value !== editedPane?.title && /\s/.test(name.value)
+        ? 'Pane names cannot contain spaces.' : '');
+    });
     name.value = editedPane?.title || '';
     const shell = field('Shell', document.createElement('select'));
     shell.required = true;
@@ -82,7 +86,7 @@ export function createShellDialog(dialog, { transport, addCatalogPane, showNotic
       try {
         if (result !== 'confirm') return;
         const options = {
-          name: name.value.trim(), template: shell.value, cwd: cwd.value, command: command.value,
+          name: name.value, template: shell.value, cwd: cwd.value, command: command.value,
           autoStart: autoStart.checked, elevated: !other && elevated.checked,
         };
         if (editedPane) {

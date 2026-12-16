@@ -211,7 +211,7 @@ class WorkspaceLayoutBrowserTest(unittest.TestCase):
         geometry("rows", 1, False, 180)
         page.get_by_role("button", name="Add pane", exact=True).click()
         page.get_by_role("radio", name="terminal").click()
-        page.get_by_role("textbox", name="Pane name").fill("New note")
+        page.get_by_role("textbox", name="Pane name").fill("Newnote")
         page.get_by_role("button", name="Create", exact=True).click()
         geometry("rows", 2, False, 180)
 

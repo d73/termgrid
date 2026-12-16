@@ -22,6 +22,8 @@ def pane_fields(runtime, body, *, current=None):
     name = body.get("name", current["title"] if current else None)
     if not valid_pane_name(name):
         raise ValueError("Enter a pane name of at most 80 characters")
+    if (not current or name != current["title"]) and any(char.isspace() for char in name):
+        raise ValueError("Pane names cannot contain spaces.")
     template = body.get("template", current["template"] if current else None)
     catalog = {recipe["id"]: recipe for recipe in runtime.config.catalog.metadata}
     if not isinstance(template, str) or template not in catalog:
