@@ -17,6 +17,17 @@ td select.availability:has(option[value=on_leave]:checked){color:var(--accent)}
 .seat.absent code{color:var(--accent)}
 .writing{width:min(790px,92vw);background:var(--panel);color:var(--text);padding:26px;border-radius:12px;border:1px solid var(--line)}
 .writing::backdrop{background:var(--scrim)}
+.retirement{overflow-wrap:anywhere;max-height:90vh}
+.retirement h3,.retirement .tools,.retirement label{margin-top:18px}
+.retirement label:not(.tools){display:block}
+.retirement input[type=checkbox]{margin:0;width:17px;height:17px;accent-color:var(--accent)}
+.retirement .folder{background:var(--bg);padding:10px 14px;margin-top:6px;border-radius:6px}
+.retirement .folder small{display:block}
+.retirement .primary{background:#ffb69d;color:#261710}
+.retirement .summary{padding:8px 0}
+.retirement .current-agents{max-height:44vh;overflow:auto;padding-right:12px}
+.retirement .summary p{font-size:13px;margin-top:0}
+.retirement .summary button{padding:5px 12px}
 .importing{width:min(1000px,94vw);max-height:94vh}
 .importing .scroll{max-height:39vh}
 .importing thead{position:sticky;top:0}

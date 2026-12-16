@@ -13,6 +13,7 @@ from playwright.sync_api import sync_playwright
 
 from backend.app_factory import create_app
 from backend.layout_runtime import LayoutRuntime
+from backend.team_profiles import offline_layout, profile_files, publish_instructions
 from backend.team_store import TeamStore
 from tests._test_paths import ROOT, TEMP
 
@@ -87,6 +88,7 @@ def exercise(page, root):
     assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
     click("Done")
     click("Teams")
+    page.get_by_role("heading", name="Saved teams").wait_for()
     capture("saved")
     click("Edit Trio")
     page.locator('nav [data-index="3"]').click()
@@ -222,7 +224,38 @@ def exercise(page, root):
         capture("stop")
         click("Cancel")
         assert all(call.kwargs["confirm"] is None for call in change.call_args_list)
+        click("Agents")
+        assert page.get_by_role("button", name="Retire Codex").is_disabled()
+        click("Close")
     assert not (root.parent / "Temp").exists()
+    click("Done")
+    store = TeamStore(root)
+    files = profile_files(store.snapshot()["directory"], "Trio")
+    layout = offline_layout(store, root / "config/teams/Trio", files)
+    publish_instructions(store, layout, "Trio")
+    click("Teams")
+    click("Agents")
+    capture("agents")
+    click("Retire Codex")
+    confirm = page.get_by_role("button", name="Retire permanently")
+    confirm.wait_for()
+    capture("retire")
+    field = page.locator('.retirement [type=text]')
+    field.fill("codex")
+    assert confirm.is_disabled()
+    field.fill("Codex")
+    cleanup = page.locator('.retirement [type=checkbox]')
+    assert not cleanup.is_checked()
+    cleanup.check()
+    confirm.click()
+    page.get_by_text("Codex retired", exact=True).wait_for()
+    assert not (root.parent / "Temp/Codex").exists()
+    click("Back to teams")
+    page.get_by_text("1 member", exact=True).nth(1).wait_for()
+    click("Agents")
+    page.get_by_text("Codex (Retired)", exact=False).first.click()
+    capture("history")
+    assert "Codex" not in store.snapshot()["directory"]["agents"]
 
 
 def main():

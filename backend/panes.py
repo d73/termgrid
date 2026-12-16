@@ -228,7 +228,7 @@ class Pane:
             from backend.team_store import check_availability
 
             try:
-                check_availability(self.team_root, self.definition["title"])
+                check_availability(self.team_root, self.definition["title"], self.definition.get("workspaceGeneration"))
             except (OSError, ValueError, RuntimeError) as exc:
                 raise PaneError(str(exc)) from exc
         if self.input_gate.locked() and not input_gate_held:

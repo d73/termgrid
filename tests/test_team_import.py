@@ -10,6 +10,7 @@ from backend.team_activation import validate_profile
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, read_source, sources
 from backend.team_profiles import create_team, instruction_plan, offline_layout, profile_files
+from backend.team_retirement import retire_agent
 from backend.team_store import TeamConflict, TeamStore
 from tests._test_paths import ROOT, TEMP
 
@@ -107,6 +108,17 @@ class ImportTests(unittest.TestCase):
             else:
                 self.assertEqual(before.panes, after.panes)
                 self.assertEqual(before.workspaces, after.workspaces)
+
+    def test_retire_imported_leader(self):
+        name = "4-Grandmasters"
+        before = self.save(inspect_source(self.store, name + "/start.jsonc"))
+        args = self.store, "Lead4_4", self.store.snapshot()["revision"]
+        retire_agent(*args, confirm=retire_agent(*args), typed_name="Lead4_4")
+        files = profile_files(self.store.snapshot()["directory"], name)
+        after = offline_layout(self.store, before.path.parent, files)
+        self.assertNotIn("readyAfter", next(p for p in after.panes if p["id"] == "Worker1"))
+        self.assertEqual(before.workspaces[2], after.workspaces[2])
+        self.assertEqual(name, validate_profile(self.root, after))
 
     def test_rejects_stale_inputs_and_unlisted_paths(self):
         for source in ["../Trio/start.jsonc", "teams/Trio/start.jsonc", str(self.config / "Trio/start.jsonc")]:

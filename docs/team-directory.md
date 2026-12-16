@@ -27,6 +27,12 @@ Review the outgoing terminals and save unfinished work. Running sessions may be 
 
 To change availability, stop the team first. In **Edit → Members**, choose **On leave** or **Active**, then go to **Layout → Save team**. Leave preserves the member's role, instructions, reporting lines and reserved seat. TermGrid omits that terminal and skips startup dependencies on it while the member is away. Returning restores eligibility at the next launch. Saving never launches a member. TermGrid also checks availability before starting matching named agent panes in standalone layouts. It leaves already-running standalone sessions and aiChat state alone.
 
+## Retire an agent
+
+Choose **Teams → Agents** to retire a member or release a removed agent's reserved name. Stop the team and any other matching sessions first. Review the direct reports who will report to you, then type the exact name. Retirement is permanent. TermGrid automatically renames the directory entry, saves its history and releases the original name. The last member's departure leaves an empty team. Add a member in Edit before launching it again.
+
+Folder deletion is optional. Check the displayed paths before selecting it. Only working and scratch folders created and marked by TermGrid for this agent qualify. Existing unverified folders, redirected paths and Git worktrees are protected. Cleanup follows the archive save. A reused name gets separate folders even if cleanup fails or is skipped. Written mentions, aiChat permissions and chat history stay unchanged.
+
 ## Import a layout
 
 Choose **Teams → Import layout** or **Import layout** on the first Members screen. The picker lists local `start.jsonc` files one folder below `config/` or `config/layouts/`. The adjacent `config.jsonc` must use supported stock wrappers and shell templates. The source files remain unchanged. Preview and save run offline.

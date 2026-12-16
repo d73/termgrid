@@ -2,6 +2,8 @@
 
 import json
 import re
+from datetime import datetime
+from hashlib import sha256
 from unicodedata import normalize
 
 from backend.config_fields import Field, check_keys, require, validate_id
@@ -16,19 +18,38 @@ def name_key(name):
     return normalize("NFKC", name).casefold()
 
 
-def named_entries(field, *, agents=False):
+def generation_for(agents, name):
+    """An immutable archive set determines a fresh workspace for each subsequent use of a name."""
+    history = sorted(key for key, agent in agents.items()
+                     if agent.get("originalName") and name_key(agent["originalName"]) == name_key(name))
+    return sha256("\0".join(history).encode()).hexdigest()[:24] if history else None
+
+
+def named_entries(field, *, agents=False, archives=False):
     seen = {}
     for name, entry in field.members().items():
         key = name_key(name)
-        if (not name or name != name.strip() or len(name) > 80 or name.endswith(".")
-                or not name.isprintable() or any(c in '<>:"/\\|?*' for c in name)
-                or reserved_windows_name(name) or re.search(r"\.deleted(?:\.|$)", key)):
+        base = name
+        if archives and isinstance(entry.value, dict) and "originalName" in entry.value:
+            base = entry.at("originalName").text()
+            stamp = require(entry.members(), "retiredAt", entry).text()
+            try:
+                date = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
+            except ValueError as exc:
+                raise entry.error("invalid retirement timestamp") from exc
+            prefix = base + ".deleted." + date.strftime("%Y%m%dT%H%M%SZ")
+            if entry.value.get("status") != "retired" or not re.fullmatch(re.escape(prefix) + r"(?:-\d+)?", name):
+                raise entry.error("invalid retirement archive name")
+        if (not base or base != base.strip() or len(base) > 80 or base.endswith(".")
+                or not base.isprintable() or any(c in '<>:"/\\|?*' for c in base)
+                or reserved_windows_name(base) or re.search(r"\.deleted(?:\.|$)", name_key(base))
+                or agents and ".generation-" in name_key(base)):
             raise entry.error(f"invalid or reserved name {name!r}")
         if agents:
             if any(c.isspace() for c in name):
                 raise entry.error("Pane names cannot contain spaces.")
             root = field.document.path.parent.parent
-            pane_workspace_paths(root, name, root.parent / "Temp" / name, entry)
+            pane_workspace_paths(root, base, root.parent / "Temp" / base, entry)
         if key in seen:
             raise entry.error(f"duplicate names {seen[key]!r} and {name!r}")
         seen[key] = name
@@ -37,7 +58,13 @@ def named_entries(field, *, agents=False):
 
 def validate_agent(entry):
     fields = entry.members()
-    check_keys(fields, {"ai", "model", "effort", "status"})
+    allowed = {"ai", "model", "effort", "status"}
+    if "originalName" in fields:
+        allowed.update({"originalName", "retiredAt", "lastTeam", "lastTitle", "approvedText"})
+        for key in ("lastTeam", "lastTitle", "approvedText"):
+            if key in fields:
+                fields[key].text(multiline=key == "approvedText")
+    check_keys(fields, allowed)
     ai = require(fields, "ai", entry)
     if ai.text() not in PROVIDERS:
         raise ai.error("expected claude, codex or agy")
@@ -110,12 +137,15 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported"})
+    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported", "vacant"})
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)
     members = dict(named_entries(roster, agents=True))
-    if not 1 <= len(members) <= 32:
+    if "vacant" in fields:
+        if fields["vacant"].value is not True or members:
+            raise roster.error("only an empty team can be vacant")
+    elif not 1 <= len(members) <= 32:
         raise roster.error("a team needs 1 to 32 members")
     if "paneIds" in fields:
         ids = fields["paneIds"].members()
@@ -173,7 +203,7 @@ def validate_directory(document):
     if type(version.value) is not int or version.value != 1:
         raise version.error("expected team configuration version 1")
     agents = {}
-    for name, entry in named_entries(require(fields, "agents", root), agents=True):
+    for name, entry in named_entries(require(fields, "agents", root), agents=True, archives=True):
         validate_agent(entry)
         agents[name_key(name)] = (name, entry.value)
     owners = {}

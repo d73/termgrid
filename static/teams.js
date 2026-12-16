@@ -1,3 +1,4 @@
+import { showAgents } from './team-retirement.js';
 import { pickLayout } from './team-import.js';
 import { autoRetile, intersects } from './grid.js';
 
@@ -50,7 +51,7 @@ export async function openTeams(transport, build) {
   };
   let draft;
   try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch { /* storage may be disabled */ }
-  let page = build || (!saved.length && !draft) ? 0 : -1;
+  let page = build || (!saved.length && !Object.keys(directory.agents).length && !draft) ? 0 : -1;
   let rows = [blank()], team = '', leader = -1, seats = [], tab = -1, swap = null;
   let template = Object.keys(agreements)[0], agreement = agreements[template], preview = [], path = '';
   let dirty = false, resumed = false;
@@ -65,6 +66,7 @@ export async function openTeams(transport, build) {
     const name = team.trim();
     if (!name) throw new Error('Enter a team name.');
     if (!editingName && saved.some(n => n.toLowerCase() === name.toLowerCase())) throw new Error('Choose a unique team name.');
+    if (!rows.length) throw new Error('Add at least one member.');
     const next = structuredClone(directory);
     const members = Object.create(null);
     for (const [i, row] of rows.entries()) {
@@ -138,11 +140,11 @@ export async function openTeams(transport, build) {
             ${option('active','Active',r.status)}${option('on_leave','On leave',r.status)}</select>`:'Active'}</td>`:''}
           <td>${imported?'':button('remove','×','quiet',`aria-label="Remove member ${i+1}"`)}</td></tr>`;
       }).join('')}</tbody></table></div>
-      ${imported?`<div class="hint">${receipt?'AI settings and titles can be edited after saving. ':''}Imported pane IDs and startup dependencies are preserved.</div>`:`
+      ${imported && rows.length?`<div class="hint">${receipt?'AI settings and titles can be edited after saving. ':''}Imported pane IDs and startup dependencies are preserved.</div>`:`
       <div class="tools">${button('add','＋ Add agent')}
         ${editingName?'':button('trio','Use Trio preset','quiet')+button('import','Import layout')}<div class="grow"></div><small>${rows.length} members</small></div>`}
       <div class="hint">${Object.entries(providers).map(([key,label])=>label+' '+(detected[key]?'detected':'missing')).join(' · ')}
-      ${button('refresh','Refresh','quiet')}<p>Use a single role name such as Reviewer or Team_Lead. Leave model blank for provider defaults.</p></div>`;
+      ${button('refresh','Refresh','quiet')}${Object.values(directory.agents).some(a=>a.originalName)?'<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>':''}<p>Use a single role name such as Reviewer or Team_Lead. Leave model blank for provider defaults.</p></div>`;
   }
 
   function reporting() {
@@ -341,13 +343,13 @@ export async function openTeams(transport, build) {
   }
 
   function list() {
-    return `<div class="row"><h2>Saved teams</h2><div class="tools">${button('import','Import layout')}${button('new','New team','primary')}</div></div>
+    return `<div class="row"><h2>Saved teams</h2><div class="tools">${button('agents','Agents')}${button('import','Import layout')}${button('new','New team','primary')}</div></div>
       ${draft ? button('resume','Resume draft') : ''}
       ${localTeam?`<div class="row hint"><p>Keep a separate window open to verify shutdown and switch teams.</p>${button('manage','Open team controls')}</div>`:''}
       ${saved.map((n,i)=>`<div class="row summary"><div><b>${esc(n)}</b><p>${Object.keys(directory.teams[n].members).length} member${Object.keys(directory.teams[n].members).length===1?'':'s'}</p></div>
         <div class="tools">${button('edit','Edit','',`data-index="${i}" aria-label="Edit ${esc(n)}"`)}
         ${!localTeam&&activeTeam===n?button('stop','Stop team'):''}
-        ${localTeam?(activeTeam===n?'<span class="tag">Running here</span>':''):button('launch',activeTeam===n?'Open running team':activeTeam?'Switch team':'Launch','',`data-index="${i}"`)}</div></div>`).join('')}`;
+        ${directory.teams[n].vacant?'<small>Add a member to launch</small>':localTeam?(activeTeam===n?'<span class="tag">Running here</span>':''):button('launch',activeTeam===n?'Open running team':activeTeam?'Switch team':'Launch','',`data-index="${i}"`)}</div></div>`).join('')}`;
   }
 
   function finish() {
@@ -411,9 +413,13 @@ export async function openTeams(transport, build) {
   }
   function append(row) {
     if(rows.length===1&&!rows[0].name&&!rows[0].title)rows=[];
-    if(rows.some(r=>r.position))fillSeat(row);
+    if(imported && !rows.length){
+      const workspace=imported.workspaces.find(s=>!imported.shells.some(p=>p.position.workspace===s.workspace));
+      if(workspace)row.position={workspace:workspace.workspace,x:0,y:0,w:12,h:12};
+      else fillSeat(row);
+    } else if(rows.some(r=>r.position))fillSeat(row);
     rows.push(row);clearHistory();
-    if(manual && seats.length)seats.push(rows.length-1);else seats=[]; dirty=true; render();
+    if(imported)seats=indices();else if(manual && seats.length)seats.push(rows.length-1);else seats=[]; dirty=true; render();
     find(`[data-row="${rows.length-1}"] input:not(:disabled)`)?.focus();
   }
   function close() {
@@ -484,6 +490,12 @@ export async function openTeams(transport, build) {
     const action=control.dataset.do, i=Number(control.dataset.index);
     try {
       if(action==='cancel')return close();
+      if(action==='agents'){
+        if(await showAgents(dialog,request,{directory,revision,activeTeam},owners,esc)){
+          dialog.close();dialog.remove();await openTeams(transport,false);
+        }
+        return;
+      }
       if(action==='new')page=0;
       if(action==='import'){
         if(dirty&&!confirm('Replace your unsaved roster with an imported copy?'))return;

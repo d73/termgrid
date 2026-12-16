@@ -9,28 +9,45 @@ from backend.instance_lock import InstanceBusy, InstanceLock, locked
 from backend.jsonc import Document, patch
 from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
-from backend.team_config import EMPTY_DIRECTORY, affected_teams, directory_document, name_key, validate_directory
+from backend.team_config import (
+    EMPTY_DIRECTORY,
+    affected_teams,
+    directory_document,
+    generation_for,
+    name_key,
+    validate_directory,
+)
 
 
 class TeamConflict(RuntimeError):
     pass
 
 
-def check_availability(root, name):
+def check_availability(root, name, generation=None):
     """Apply leave to manual starts, restarts and autostart, including older layouts."""
     store = TeamStore(root)
     if not store.path.exists():
         return
     agents = store.read()[0].root.value["agents"]
+    if generation != generation_for(agents, name):
+        raise TeamConflict(f"{name} has a retired workspace. Launch the current managed team instead.")
     for registered, settings in agents.items():
         if name_key(registered) == name_key(name) and settings.get("status", "active") != "active":
             raise TeamConflict(f"{registered} is unavailable. Check the Teams roster before starting this pane.")
 
 
-def check_directory_change(before, after, activation):
+def check_directory_change(before, after, activation, *, retirement=None):
     if activation["recoveryRequired"]:
         raise TeamConflict("Verify the previous team shutdown before editing the directory.")
     active = activation["activeTeam"]
+    retiring, archive = retirement or (None, None)
+    if retirement:
+        original = before["agents"].get(retiring)
+        record = after["agents"].get(archive, {})
+        if (not original or original.get("status") == "retired" or retiring in after["agents"]
+                or archive in before["agents"] or record.get("status") != "retired"
+                or record.get("originalName") != retiring):
+            raise TeamConflict("Invalid retirement. Reopen the directory.")
     if active in before["teams"]:
         previous = before["teams"][active]["members"]
         remaining = after["teams"].get(active, {}).get("members", {})
@@ -39,17 +56,19 @@ def check_directory_change(before, after, activation):
             raise TeamConflict(f"Stop {active!r} before removing members or changing employment status.")
     for team, roster in after["teams"].items():
         previous_members = before["teams"].get(team, {}).get("members", {})
+        if roster.get("vacant") and not before["teams"].get(team, {}).get("vacant") and not retirement:
+            raise TeamConflict("Only retirement can leave a team empty.")
         for name in roster["members"]:
             if name in before["agents"] and name not in previous_members:
                 raise TeamConflict(f"{name!r} is already registered. Choose a new name for {team!r}.")
     for name, agent in before["agents"].items():
-        if name not in after["agents"]:
+        if name not in after["agents"] and name != retiring:
             raise TeamConflict(f"Removing a membership must retain {name!r} in the directory.")
         if agent.get("status") == "retired" and agent != after["agents"][name]:
             raise TeamConflict(f"Cannot restore or edit retired agent {name!r}.")
     for name, agent in after["agents"].items():
         previous = before["agents"].get(name, {})
-        if agent.get("status") == "retired" and previous.get("status") != "retired":
+        if name != archive and agent.get("status") == "retired" and previous.get("status") != "retired":
             raise TeamConflict("Retirement requires a separate archive operation.")
 
 
@@ -106,7 +125,7 @@ class TeamStore:
         check_directory_change(current.root.value, value, self.activation())
         return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
 
-    def save(self, value, revision, *, stage=None):
+    def save(self, value, revision, *, stage=None, retirement=None):
         candidate = directory_document(self.path, value)
         with self.transaction():
             current, latest = self.read()
@@ -114,7 +133,7 @@ class TeamStore:
                 raise TeamConflict("The team directory changed. Reload it before saving.")
             before = current.root.value
             changed = affected_teams(before, value)
-            check_directory_change(before, value, self.activation())
+            check_directory_change(before, value, self.activation(), retirement=retirement)
             if latest != "new":
                 source = patch(current, candidate.root.value)
                 candidate = validate_directory(Document(self.path, source))

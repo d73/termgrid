@@ -42,7 +42,7 @@ BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "c
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
 RECIPE_FIELDS = BOOLEANS | TEXT | {
     "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
-    "instructions",
+    "instructions", "workspaceGeneration",
 }
 CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 
@@ -87,13 +87,22 @@ def pane_job_title(location):
     return location
 
 
-def pane_workspace_paths(root, name, cwd, location):
+def workspace_name(name, generation, location):
+    if generation is None:
+        return name
+    if not isinstance(generation, str) or not re.fullmatch("[a-f0-9]{24}", generation):
+        raise location.error("invalid workspace generation")
+    return f"{name}.generation-{generation}"
+
+
+def pane_workspace_paths(root, name, cwd, location, generation=None):
     if (reserved_windows_name(name) or name in {".", ".."} or name.endswith((" ", "."))
             or any(char in name for char in '<>:"/\\|?*')
-            or name.casefold() == "scratch" or "\x7f" in name):
+            or name.casefold() == "scratch" or ".generation-" in name.casefold() or "\x7f" in name):
         shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else repr(name)
         raise location.error(f"invalid pane workspace folder name: {shown}")
     temp_root = root.parent / "Temp"
+    name = workspace_name(name, generation, location)
     workspace = temp_root / name
     if cwd != workspace:
         shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else workspace
@@ -326,11 +335,18 @@ class Catalog:
                         overrides=None, override_bindings=None):
         overrides = overrides or {}
         fields = {}
+        folder = name
+        if "workspaceGeneration" in recipe:
+            generation = recipe["workspaceGeneration"]
+            workspace_name("", generation.text(), generation)
+            if name is not DEFER_PANE_VALUE:
+                folder = workspace_name(name, generation.value, generation)
         for key, location in (recipe | overrides).items():
             bindings = override_bindings if override_bindings is not None and key in overrides else self.bindings
             # Shell source is interpreted only by the selected shell.
             fields[key] = location if key == "startupCommand" else bindings.resolve(
-                location, name, job_title=job_title, pane_location=pane_location,
+                location, folder if key == "cwd" else name, job_title=job_title, pane_location=pane_location,
+                scratch_name=folder,
             )
         self.check_recipe(fields)
         return fields
@@ -501,7 +517,7 @@ class Catalog:
         pane_id = make_id(name, "pane") if pane_id is None else pane_id
         if not isinstance(pane_id, str) or not ID.fullmatch(pane_id):
             raise location.error("invalid pane ID")
-        for key in ("paneWorkspace", "instructions"):
+        for key in ("paneWorkspace", "instructions", "workspaceGeneration"):
             if key in overrides:
                 raise overrides[key].error(f"{key} can only be set in a catalog recipe")
         recipe = self.resolved_recipe(self._recipes[template], name,
@@ -525,7 +541,8 @@ class Catalog:
         cwd_location = recipe.get("cwd", location)
         raw_cwd = value("cwd", str(self.root.parent))
         if value("paneWorkspace", False):
-            paths = pane_workspace_paths(self.root, name, Path(os.path.abspath(base / raw_cwd)), cwd_location)
+            paths = pane_workspace_paths(self.root, name, Path(os.path.abspath(base / raw_cwd)), cwd_location,
+                                         value("workspaceGeneration", None))
             temp_root, cwd, _, _ = paths
             for path in paths:
                 if not check_workspace_directory(path, cwd_location) and workspace_setup is None:
@@ -573,7 +590,7 @@ class Catalog:
             pane["job_title"] = job_title.value
         for key in (
             "shellType", "startupCommand", "configuredShell", "configurable", "elevated", "other",
-            "readyTimeout", "label",
+            "readyTimeout", "label", "workspaceGeneration",
         ):
             if key in recipe:
                 pane[key] = value(key, None)
@@ -614,6 +631,7 @@ class Recipe(TypedDict, total=False):
 
 
 class PaneDefinition(TypedDict):
+    workspaceGeneration: NotRequired[str]
     id: str
     title: str
     template: str

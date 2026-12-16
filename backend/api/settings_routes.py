@@ -23,6 +23,7 @@ from backend.layout_config import (
     WORKSPACE_LAYOUT_OPTIONS,
     workspace_layout_option_error,
 )
+from backend.team_activation import managed_team
 
 router = APIRouter()
 
@@ -43,6 +44,7 @@ async def bootstrap(state: ServiceState):
         "settings": runtime.settings(),
         "settingsDefaults": runtime.config.settings_defaults,
         "profile": runtime.config.profile,
+        "managedTeam": managed_team(runtime.root, runtime.path),
         "catalog": catalog,
         "catalogName": runtime.catalog_path.name,
         "revision": runtime.revision,

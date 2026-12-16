@@ -77,6 +77,10 @@ def edit_team(store, directory, name, revision, *, confirm=None):
                 raise ValueError("Only saved members can take leave or return to work.")
             availability[agent] = settings.get("status", "active")
     store.preview(directory)
+    return save_profile_change(store, old, directory, name, revision, confirm=confirm, availability=availability)
+
+
+def save_profile_change(store, old, directory, name, revision, *, confirm, availability=None, retirement=None):
     affected = affected_teams(old, directory)
     changes = {}
     writes = []
@@ -93,7 +97,7 @@ def edit_team(store, directory, name, revision, *, confirm=None):
         changes.setdefault(name, {})[filename] = [_hash(prior), _hash(new)]
         writes.append((path, _hash(prior), new))
     summary = {"affectedTeams": affected, "files": [str(path) for path, _, _ in writes],
-               "restart": store.activation()["activeTeam"] in affected, "availability": availability}
+               "restart": store.activation()["activeTeam"] in affected, "availability": availability or {}}
     if confirm is None:
         return summary
     if confirm != summary:
@@ -117,5 +121,5 @@ def edit_team(store, directory, name, revision, *, confirm=None):
             raise
         store.journal.unlink()
 
-    result = store.save(directory, revision, stage=publish)
+    result = store.save(directory, revision, stage=publish, retirement=retirement)
     return result | {"path": str(store.path.parent / "teams" / name / "start.jsonc")}

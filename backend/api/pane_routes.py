@@ -14,6 +14,7 @@ from backend.panes import (
     wait_for_process_exit,
 )
 from backend.service_readiness import ServiceUnavailable
+from backend.team_activation import managed_team
 
 router = APIRouter()
 
@@ -29,6 +30,9 @@ def pane_fields(runtime, body, *, current=None):
     if not isinstance(template, str) or template not in catalog:
         raise ValueError("Choose a pane recipe from the template catalog")
     recipe = catalog[template]
+    if (current and name != current["title"] and recipe["kind"] != "shell"
+            and managed_team(runtime.root, runtime.path)):
+        raise ValueError("A saved team agent cannot be renamed.")
     if current and template != current["template"] and (
         recipe["kind"] != "shell" or catalog[current["template"]]["kind"] != "shell"
     ):

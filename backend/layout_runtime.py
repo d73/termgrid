@@ -131,7 +131,8 @@ class LayoutRuntime:
         for pane in candidate.panes:
             if not catalog.templates[pane['template']].get('paneWorkspace'):
                 continue
-            paths = pane_workspace_paths(catalog.root, pane['title'], Path(pane['cwd']), catalog.location)
+            paths = pane_workspace_paths(catalog.root, pane['title'], Path(pane['cwd']), catalog.location,
+                                         pane.get("workspaceGeneration"))
             if previous.get(pane['id']) != pane['title']:
                 pending.append(paths)
             else:

@@ -13,7 +13,8 @@ from backend.layout_config import auto_tile, load_layout
 from backend.pane_catalog import Catalog, check_workspace_directory, pane_workspace_paths
 from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
 from backend.paths import _checked_layout_exists
-from backend.team_config import PROVIDERS, directory_document
+from backend.team_config import PROVIDERS, directory_document, generation_for
+from backend.team_folders import prepare_folders
 from backend.team_store import TeamConflict
 
 DESTINATIONS = {"claude": "CLAUDE.md", "agy": "GEMINI.md", "codex": "AGENTS.md"}
@@ -96,6 +97,8 @@ def profile_files(directory, name):
         if agent.get("status") == "on_leave":
             continue
         item = recipes[key] = recipe(agent)
+        if generation := generation_for(agents, member):
+            item["workspaceGeneration"] = generation
         if agent["ai"] == "codex" and binding.get("type") in ("codex_leader", "codex_worker"):
             item["template_type"] = binding["type"]
             if "argsAppend" in item:
@@ -125,7 +128,7 @@ def profile_files(directory, name):
 
     for shell in imported.get("shells", []):
         place({k: shell[k] for k in ("name", "id", "template")}, shell["position"])
-    if team.get("positions") and (panes or imported):
+    if imported or (team.get("positions") and panes):
         for pane in panes:
             place(pane, team["positions"][pane["name"]])
     else:
@@ -235,6 +238,8 @@ def preflight_team(store, name):
 
     directory = store.read()[0].root.value
     folder, files, members = preview(store, directory, name)
+    if not members:
+        raise TeamConflict("Add a member to this team before launching.")
     verify_files(store.root, folder, files)
     available = providers()
     required = {directory["agents"][m["name"]]["ai"] for m in members if not m.get("onLeave")}
@@ -269,7 +274,8 @@ def instruction_plan(store, layout, name):
         if pane["kind"] == "shell":
             continue
         member = pane["title"]
-        paths = pane_workspace_paths(store.root, member, Path(pane["cwd"]), location)
+        paths = pane_workspace_paths(store.root, member, Path(pane["cwd"]), location,
+                                     pane.get("workspaceGeneration"))
         for path in paths:
             check_workspace_directory(path, location)
         destination = paths[1] / DESTINATIONS[directory["agents"][member]["ai"]]
@@ -286,4 +292,5 @@ def instruction_plan(store, layout, name):
 
 def publish_instructions(store, layout, name):
     for item in instruction_plan(store, layout, name):
+        prepare_folders(store.root, item.paths, layout.catalog.location)
         update(item, layout.catalog.location)

@@ -182,7 +182,8 @@ def plan(layout):
     instructions = []
     workspaces = set()
     for pane, mapping in panes:
-        paths = pane_workspace_paths(catalog.root, pane["title"], Path(pane["cwd"]), catalog.location)
+        paths = pane_workspace_paths(catalog.root, pane["title"], Path(pane["cwd"]), catalog.location,
+                                     pane.get("workspaceGeneration"))
         _, workspace, _, scratch = paths
         if workspace in workspaces:
             raise catalog.location.error(f"Multiple managed panes use instruction workspace {workspace}")

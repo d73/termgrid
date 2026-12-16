@@ -187,7 +187,8 @@ class Bindings:
                     )
         return external_variable(key, self.root, self.environ, location.error)
 
-    def resolve(self, location, name=None, *, job_title=None, pane_location=None):
+    def resolve(self, location, name=None, *, job_title=None, pane_location=None, scratch_name=None):
         return resolve_field(location, lambda key, field: self.lookup(
-            key, field, name, job_title=job_title, pane_location=pane_location,
+            key, field, scratch_name if key == "scratch" and scratch_name else name,
+            job_title=job_title, pane_location=pane_location,
         ))

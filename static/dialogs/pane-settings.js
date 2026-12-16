@@ -19,6 +19,7 @@ export function createPaneSettingsDialog(dialog, { transport, showNotice, writeP
         ? 'Pane names cannot contain spaces.' : '');
     });
     name.value = paneName(pane);
+    name.readOnly = !!store.state.managedTeam && pane.role !== 'shell';
     const selectedRecipe = paneChoices(store.state).find(choice => choice.id === pane.template);
     const recipe = paneDialogField(paneIdentity, 'Recipe', document.createElement('input'));
     recipe.value = selectedRecipe?.label || pane.template;

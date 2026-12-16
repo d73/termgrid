@@ -5,7 +5,7 @@ from contextlib import closing
 
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.state_io import write_bytes
-from backend.team_config import PROVIDERS, name_key
+from backend.team_config import PROVIDERS, generation_for, name_key
 from backend.team_store import TeamConflict, TeamStore
 
 
@@ -37,6 +37,8 @@ def validate_profile(root, layout):
     if name is None:
         raise ValueError(f"Unknown managed team {folder!r}. Regenerate the launch profile.")
     members = directory["teams"][name]["members"]
+    if not members:
+        raise ValueError("Add a member to this team before launching.")
     agents = directory["agents"]
     expected = {n for n in members if agents[n].get("status", "active") == "active"}
     panes = {p["title"]: p for p in layout.panes if p["kind"] != "shell"}
@@ -44,6 +46,8 @@ def validate_profile(root, layout):
         mismatch = ", ".join(sorted(expected ^ panes.keys()))
         raise ValueError(f"Stale roster for {name!r}. Check membership and leave status for {mismatch}.")
     for member, pane in panes.items():
+        if pane.get("workspaceGeneration") != generation_for(agents, member):
+            raise ValueError(f"Stale workspace for {member!r}. Reopen the team before launch.")
         agent = agents[member]
         role = members[member]["jobTitle"]
         args = pane["command"][2:]

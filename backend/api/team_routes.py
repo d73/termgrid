@@ -13,6 +13,7 @@ from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources
 from backend.team_profiles import create_team, launch_team, preview, providers
+from backend.team_retirement import retire_agent
 from backend.team_sessions import open_manager, running_instance, transition
 from backend.team_store import TeamStore
 
@@ -128,3 +129,10 @@ def edit_profile(state: ServiceState, body: dict):
     with team_store(state) as store:
         return edit_team(store, body.get("directory"), body.get("name"), body.get("revision"),
                          confirm=body.get("confirm"))
+
+
+@router.post("/retire")
+def retire_member(state: ServiceState, body: dict):
+    with team_store(state) as store:
+        return retire_agent(store, body.get("name"), body.get("revision"), confirm=body.get("confirm"),
+                            typed_name=body.get("typedName"), delete_folders=body.get("deleteFolders", False))
