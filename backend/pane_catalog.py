@@ -230,10 +230,10 @@ class Catalog:
         self.__dict__.update(loaded.__dict__)
 
     @classmethod
-    def load(cls, path, root, environ, *, defaults_document=None, stock_document=None):
+    def load(cls, path, root, environ, *, defaults_document=None, stock_document=None, source=None):
         """Load and validate a catalog and prepare its pane previews."""
         catalog = cls.__new__(cls)
-        document = defaults_document if defaults_document is not None else Document(path)
+        document = defaults_document if defaults_document is not None else Document(path, source)
         catalog.path, catalog.source, catalog.root, catalog.environ = document.path, document.source, root, environ
         catalog.location = Field(document, document.root)
         fields = catalog.location.members()
@@ -492,7 +492,7 @@ class Catalog:
         return self._resolve(template, name, fields, pane_id, location, job_title=title)
 
     def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None, *,
-                 job_title=None, override_bindings=None):
+                 job_title=None, override_bindings=None, offline=False):
         if not isinstance(template, str) or template not in self._recipes:
             raise location.error(f"unknown pane template {location.describe(repr(template))} in catalog. "
                                  "Check the template name or select a catalog with 'template_file'.")
@@ -540,7 +540,7 @@ class Catalog:
         if "requires" in recipe:
             for item in recipe["requires"].elements():
                 required_path = resolve_path(item.value, base)
-                if not required_path.exists():
+                if not offline and not required_path.exists():
                     raise item.error(f"required path does not exist: {item.describe(required_path)}")
         path_prepend = [str(resolve_path(entry, base)) for entry in items("pathPrepend")]
         env_fields = recipe["env"].members() if "env" in recipe else {}
@@ -553,7 +553,7 @@ class Catalog:
         for candidate in candidates:
             if Path(candidate).is_absolute() or "/" in candidate or "\\" in candidate:
                 path = resolve_path(candidate, base)
-                if path.is_file():
+                if offline or path.is_file():
                     executable = str(path)
                     break
             elif match := shutil.which(candidate, path=search):

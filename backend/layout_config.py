@@ -198,7 +198,7 @@ def workspace_layout_option_error(key, value):
     return None
 
 
-def resolve_workspaces(location, catalog, bindings, workspace_setup=None):
+def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, offline=False):
     panes: list[PaneDefinition] = []
     workspaces: list[Workspace] = []
     pane_names, pane_ids, space_names, space_ids = set(), set(), set(), set()
@@ -234,7 +234,7 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None):
                 if len(panes) >= 32:
                     raise member.error("a layout can contain at most 32 panes")
                 pane = catalog._resolve(template, title, overrides, pane_id, reference, workspace_setup,
-                                        job_title=job_title, override_bindings=bindings)
+                                        job_title=job_title, override_bindings=bindings, offline=offline)
                 instruction_sources[pane_id] = job_title or reference
                 pane_names.add(title.casefold())
                 pane_ids.add(pane_id.casefold())
@@ -405,7 +405,8 @@ def layout_bindings(location, root, environ, defaults, catalog_path, catalog_sna
 
 
 def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defaults=None, source=None,
-                prepare_workspaces=False, allow_missing_workspaces=None, catalog_snapshot=None, retained_variables=()):
+                prepare_workspaces=False, allow_missing_workspaces=None, catalog_snapshot=None, retained_variables=(),
+                offline=False):
     """Read and validate a layout and any catalog selected relative to it."""
     root = Path(root).resolve() if root is not None else app_root()
     path = Path(layout_path).resolve()
@@ -438,10 +439,11 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
             raise command.error("startup_cmd must contain an executable")
         startup_cmd = tuple(arg.text(allow_empty=index > 0) for index, arg in enumerate(argv))
     if allow_missing_workspaces is None:
-        allow_missing_workspaces = bool(startup_cmd)
+        from backend.team_activation import managed_team
+        allow_missing_workspaces = bool(startup_cmd) or managed_team(root, path) is not None
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
     panes, workspaces, pane_sources, instruction_sources = resolve_workspaces(
-        require(fields, "workspaces", location), catalog, bindings, workspace_setup,
+        require(fields, "workspaces", location), catalog, bindings, workspace_setup, offline=offline,
     )
     active_error = "activeWorkspace must reference a workspace ID"
     active = optional(fields, "activeWorkspace", str, workspaces[0]["id"], error=active_error)

@@ -14,6 +14,7 @@ import { createTabBar } from './tabs.js';
 import { createPointerInteractions } from './pointer.js';
 import { createTileView } from './tiles.js';
 import { paneChoices } from './pane-options.js';
+import { openTeams } from './teams.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
@@ -672,6 +673,10 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => dialogs.openAddPane());
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
 document.querySelector('[data-action="settings"]').addEventListener('click', dialogs.openSettings);
+const showTeams = build => mockMode ? showNotice('Team setup requires the local TermGrid service.')
+  : openTeams(transport, build).catch(error => showNotice(error.message));
+document.querySelector('[data-action="teams"]').addEventListener('click', () => showTeams(false));
+document.addEventListener('termgrid:build-team', () => showTeams(true));
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !dialog.open && !store.paneLayoutPending && store.state) {
     if (workspace().maximized) toggleMaximize(workspace().maximized);

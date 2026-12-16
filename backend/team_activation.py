@@ -85,6 +85,9 @@ class TeamLease:
             except InstanceBusy as exc:
                 raise TeamConflict("Another managed team is starting or stopping.") from exc
             try:
+                if getattr(layout, "profile", "").startswith("team-"):
+                    from backend.team_profiles import publish_instructions
+                    publish_instructions(store, layout, name)
                 write_bytes(store.owner, json.dumps({"team": name}).encode(), replace=False)
             except BaseException:
                 lock.close()

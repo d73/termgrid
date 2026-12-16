@@ -253,9 +253,15 @@ def sync_instructions(path, root, *, check=False):
     from backend.team_activation import managed_team
 
     layout = load_layout(path, root=root, allow_missing_workspaces=True)
-    if not check and managed_team(Path(root).resolve(), layout.path) is not None:
-        raise ValueError("Managed team instructions can only be published during activation.")
-    items = plan(layout)
+    if managed_team(Path(root).resolve(), layout.path) is not None:
+        if not check:
+            raise ValueError("Managed team instructions can only be published during activation.")
+        from backend.team_activation import validate_profile
+        from backend.team_profiles import instruction_plan
+        from backend.team_store import TeamStore
+        items = instruction_plan(TeamStore(root), layout, validate_profile(Path(root).resolve(), layout))
+    else:
+        items = plan(layout)
     if check:
         drift = False
         for item in items:

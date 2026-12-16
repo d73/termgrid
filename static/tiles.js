@@ -220,6 +220,9 @@ export function createTileView(grid, {
         choices.append(card);
       }
       empty.append(heading, hint, choices);
+      const build = el('button', { className: 'team-build', text: 'Build a team' });
+      build.addEventListener('click', () => document.dispatchEvent(new Event('termgrid:build-team')));
+      empty.append(build);
       if (store.state.settings.workspaces.length > 1) {
         const cancel = document.createElement('button');
         cancel.type = 'button';

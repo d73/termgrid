@@ -1,6 +1,19 @@
 # Team directory and activation
 
-TermGrid uses one optional `config/teams.jsonc` per installation. The directory is self-contained. Opening an empty directory or validating a candidate creates no files. Saving writes the directory only. Existing layouts stay independent.
+TermGrid uses one optional `config/teams.jsonc` per installation. The directory is self-contained. Opening an empty directory or validating a candidate creates no files. Existing layouts stay independent.
+
+## Build a team
+
+Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. When there are saved teams, choose **New team**.
+
+1. Choose **Use Trio preset** or enter the roster yourself. Reuse an agent through **Add existing** to share provider settings while assigning a different job title. Use a single role stem such as `Reviewer` or `Team_Lead`. Model is a manual override. Detection checks executable availability only.
+2. Keep the team flat or choose a single leader. The reporting chart updates immediately.
+3. Choose a local agreement template and edit each member’s responsibilities. Expand the Markdown preview to review the content. **Approve & continue** requires no AI request.
+4. Select two terminals to swap them. **Save team** writes the directory and a new profile under `config/teams/<team name>/`. Saving works offline and leaves live workspaces alone.
+
+**Save draft** keeps one draft in the current browser origin. Reopen **Teams** on the same host, port and browser profile to resume. A draft does not reserve names.
+
+**Launch without project** checks for required CLIs and wrapper files, then starts the selected TermGrid profile. The normal chat service prerequisites still apply. Launch uses the existing wrappers and does not start or configure aiChat. If another managed team is active, stop it before launching this one.
 
 ## Example
 
@@ -37,13 +50,17 @@ Each team has 1–32 members. Additional shells count toward the layout’s 32-p
 
 ## Local API
 
-Use the same origin and session token as other TermGrid edits. The request guard applies to all three routes.
+Use the same origin and session token as other TermGrid edits. The request guard applies to all routes.
 
 | Request | Body | Result |
 |---|---|---|
 | GET /api/teams | None | Directory, revision, activeTeam and recoveryRequired |
 | POST /api/teams/validate | `{"directory": …}` | Current revision and affectedTeams without writing |
 | PUT /api/teams | `{"directory": …, "revision": …}` | Saved revision and affectedTeams |
+| GET /api/teams/providers | None | Local CLI availability |
+| POST /api/teams/preview | `{"directory": …, "name": …}` | Rendered Markdown, provider filenames and grid rectangles |
+| POST /api/teams/create | `{"directory": …, "name": …, "revision": …}` | New profile path, members, affectedTeams and revision |
+| POST /api/teams/launch | `{"name": …}` | Port of the selected managed service |
 
 Pass the revision originally loaded for editing. Keep edits on a 409 conflict and reconcile them against a fresh GET. A 400 response identifies invalid input. Global model changes affect every team containing that member. A title change affects only that team. Saves preserve comments on retained JSONC entries and leave unchanged bytes alone.
 
@@ -57,4 +74,10 @@ The service holds the organization lock before running a startup hook until shut
 
 If a service is interrupted or cannot verify shutdown, the runtime marker `data/.termgrid-active-team.json` remains. The API returns `recoveryRequired` when the marker exists without the corresponding live lock. Check the recorded team, its service and its terminal processes before clearing a stale marker. If any sessions are running or uncertain, leave the marker in place. The lock and marker contain runtime ownership only.
 
-The [interactive preview](../mockups/teams.html) uses in-memory sample data. Profile generation, provider discovery, approved instruction publication, automatic switching and retirement archival are separate from these backend operations.
+## Generated files and conflicts
+
+The create route stages `config.jsonc`, `start.jsonc` and member Markdown together. The folder is published before the roster commit. A failed write rolls back the new folder. Retrying an interrupted save can reuse an identical folder. Conflicting files block the operation.
+
+The launch profile uses stock wrapper types. The service checks the saved files and obtains exclusive ownership before copying approved instructions into the name-based workspaces. A generated file carries a content hash. An existing unrecognized or modified destination blocks publication before startup. Review the reported path and preserve local edits before retrying. The check-only CLI can inspect generated profiles without publishing them.
+
+The directory-only PUT operation does not rewrite generated profiles. If authoring data and the profile diverge, launch blocks until they match. Editing saved teams, automatic team switching, retirement archival and project linking are later phases.

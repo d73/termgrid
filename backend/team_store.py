@@ -1,7 +1,7 @@
 """Revision-checked team saves. No launch files or live workspaces are written here."""
 
 import json
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from hashlib import sha256
 from pathlib import Path
 
@@ -83,7 +83,7 @@ class TeamStore:
         check_directory_change(current.root.value, value, self.activation())
         return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
 
-    def save(self, value, revision):
+    def save(self, value, revision, *, stage=None):
         candidate = directory_document(self.path, value)
         with self.transaction():
             current, latest = self.read()
@@ -105,5 +105,6 @@ class TeamStore:
                     raise TeamConflict("The team directory changed during save.")
 
             content = candidate.source.encode("utf-8")
-            write_bytes(self.path, content, before_replace=check_revision, replace=latest != "new")
+            with stage() if stage else nullcontext():
+                write_bytes(self.path, content, before_replace=check_revision, replace=latest != "new")
             return {"revision": sha256(content).hexdigest(), "affectedTeams": changed}
