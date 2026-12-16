@@ -17,7 +17,7 @@ from backend.paths import _checked_layout_exists
 from backend.team_config import PROVIDERS, directory_document, generation_for
 from backend.team_folders import prepare_folders
 from backend.team_instructions import InstructionGenerator
-from backend.team_store import TeamConflict, refresh_rosters
+from backend.team_store import TeamConflict, TeamService, refresh_rosters
 
 DESTINATIONS = {"claude": "CLAUDE.md", "agy": "GEMINI.md", "codex": "AGENTS.md"}
 BIN_DIRS = {"claude": "${USERPROFILE}/.local/bin", "agy": "${LOCALAPPDATA}/agy/bin"}
@@ -220,7 +220,7 @@ def create_team(store, directory, name, revision, *, receipt=None):
         verify_import(store, candidate.root.value, name, receipt)
         return stage_profile(store, folder, files)
 
-    result = store.save(directory, revision, stage=publish)
+    result = TeamService(store).create(directory, revision, publish)
     return result | {"path": str(folder / "start.jsonc"), "members": members}
 
 

@@ -11,7 +11,7 @@ from backend.team_activation import TeamLease
 from backend.team_profiles import create_team, offline_layout, profile_files, publish_instructions
 from backend.team_projects import change_project, list_projects, project_review, verify_project
 from backend.team_retirement import retire_agent
-from backend.team_store import TeamConflict, TeamStore
+from backend.team_store import TeamConflict, TeamService, TeamStore
 from tests._test_paths import ROOT, TEMP
 
 
@@ -41,6 +41,13 @@ class ProjectTests(unittest.TestCase):
         body = {"action": action, "path": str(path or self.atlas), "team": team,
                 "revision": self.store.snapshot()["revision"]} | kwargs
         return change_project(self.store, body)
+
+    def test_project_publication_cannot_bypass_team_review(self):
+        snapshot = self.store.snapshot()
+        snapshot["directory"]["teams"]["Alpha"]["agreement"] = "Unexpected change"
+        with self.assertRaisesRegex(TeamConflict, "cannot modify"):
+            TeamService(self.store).projects(snapshot["directory"], snapshot["revision"], self.fail)
+        self.assertEqual(snapshot["revision"], self.store.read()[1])
 
     def test_many_to_many_and_missing(self):
         with self.assertRaises(ValueError):

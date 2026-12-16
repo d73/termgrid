@@ -5,7 +5,7 @@ from pathlib import Path
 
 from backend.team_config import project_path
 from backend.team_profiles import offline_layout, profile_files
-from backend.team_store import TeamConflict
+from backend.team_store import TeamConflict, TeamService
 
 
 def folder_id(path):
@@ -91,7 +91,7 @@ def change_project(store, body):
             folder_id(path)
         yield
 
-    return store.save(directory, revision, stage=stage, projects=True)
+    return TeamService(store).projects(directory, revision, stage)
 
 
 def project_review(store, team, path):

@@ -11,7 +11,7 @@ from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
 from backend.team_config import affected_teams
 from backend.team_profiles import preview, profile_files, verify_files
-from backend.team_store import TeamConflict, refresh_rosters
+from backend.team_store import TeamConflict, TeamService, refresh_rosters
 
 
 def _hash(content):
@@ -77,7 +77,7 @@ def edit_team(store, directory, name, revision, *, confirm=None):
             raise ValueError("Only saved members can take leave or return to work.")
     if confirm is None:
         return review_profile(store, old, directory, name)
-    result = store.save(directory, revision, reviewed=(name, confirm))
+    result = TeamService(store).edit(directory, revision, reviewed=(name, confirm))
     return result | {"path": str(store.profile_folder(name) / "start.jsonc")}
 
 

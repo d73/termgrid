@@ -1,4 +1,4 @@
-"""Revision-checked team saves. No launch files or live workspaces are written here."""
+"""Revision-checked directory persistence and coordinated profile publication."""
 
 import json
 from contextlib import closing, contextmanager
@@ -37,10 +37,84 @@ def refresh_rosters(before, value):
     return value | {"teams": teams}
 
 
+class TeamRepository:
+    """Read and replace a validated JSONC directory while preserving authored comments."""
+
+    def __init__(self, root):
+        self.root = root
+        self.path = root / "config" / "teams.jsonc"
+
+    def read(self):
+        if not _checked_layout_exists(self.root, self.path):
+            return validate_directory(Document(self.path, EMPTY_DIRECTORY)), "new"
+        doc = validate_directory(Document(self.path))
+        return doc, sha256(doc.source.encode("utf-8")).hexdigest()
+
+    def prepare(self, current, value, revision):
+        if revision == "new":
+            return directory_document(self.path, value)
+        source = patch(current, value)
+        candidate = validate_directory(Document(self.path, source))
+        if candidate.root.value != value:
+            raise TeamConflict("Could not preserve the team document. Reload before saving.")
+        return candidate
+
+    def replace(self, document, revision):
+        def check_revision():
+            if self.read()[1] != revision:
+                raise TeamConflict("The team directory changed during save.")
+
+        content = document.source.encode("utf-8")
+        write_bytes(self.path, content, before_replace=check_revision, replace=revision != "new")
+        return sha256(content).hexdigest()
+
+
+class TeamTransaction:
+    """Hold directory ownership through recovery, staging and the final revision check."""
+
+    def __init__(self, store):
+        self.store = store
+
+    @contextmanager
+    def locked(self):
+        store = self.store
+        store.data.mkdir(exist_ok=True)
+        try:
+            lock = InstanceLock(store.data / ".termgrid-directory.lock")
+        except InstanceBusy as exc:
+            raise TeamConflict("Another team change is in progress. Retry the operation.") from exc
+        with closing(lock):
+            if store.journal.exists():
+                from backend.team_edits import recover_edit
+                recover_edit(store)
+            yield self
+
+    def commit(self, value, revision, check, publish):
+        directory_document(self.store.path, value)
+        with self.locked():
+            return self._commit_locked(value, revision, check, publish)
+
+    def _commit_locked(self, value, revision, check, publish):
+        current, latest = self.store.read()
+        if revision != latest:
+            raise TeamConflict("The team directory changed. Reload it before saving.")
+        before = current.root.value
+        value = refresh_rosters(before, value)
+        check(Organization(before), value, self.store.activation())
+        candidate = self.store.repository.prepare(current, value, latest)
+        if latest != "new" and candidate.source == current.source:
+            return {"revision": latest, "affectedTeams": []}
+        changed = affected_teams(before, value)
+        with publish(before, candidate, changed):
+            saved = self.store.repository.replace(candidate, latest)
+        return {"revision": saved, "affectedTeams": changed}
+
+
 class TeamStore:
     def __init__(self, root):
         self.root = Path(root).resolve()
-        self.path = self.root / "config" / "teams.jsonc"
+        self.repository = TeamRepository(self.root)
+        self.path = self.repository.path
         self.data = self.root / "data"
         self.activation_lock = self.data / ".termgrid-team.lock"
         self.owner = self.data / ".termgrid-active-team.json"
@@ -58,24 +132,11 @@ class TeamStore:
         running = locked(self.activation_lock)
         return {"activeTeam": name if running else None, "recoveryRequired": not running}
 
-    @contextmanager
     def transaction(self):
-        self.data.mkdir(exist_ok=True)
-        try:
-            lock = InstanceLock(self.data / ".termgrid-directory.lock")
-        except InstanceBusy as exc:
-            raise TeamConflict("Another team change is in progress. Retry the operation.") from exc
-        with closing(lock):
-            if self.journal.exists():
-                from backend.team_edits import recover_edit
-                recover_edit(self)
-            yield
+        return TeamTransaction(self).locked()
 
     def read(self):
-        if not _checked_layout_exists(self.root, self.path):
-            return validate_directory(Document(self.path, EMPTY_DIRECTORY)), "new"
-        doc = validate_directory(Document(self.path))
-        return doc, sha256(doc.source.encode("utf-8")).hexdigest()
+        return self.repository.read()
 
     def snapshot(self):
         if self.journal.exists():
@@ -93,36 +154,47 @@ class TeamStore:
     def profile_folder(self, name):
         return self.path.parent / "teams" / name
 
-    def save(self, value, revision, *, stage=None, retirement=None, projects=False, reviewed=None):
+    def save(self, value, revision):
+        return TeamService(self).edit(value, revision)
+
+
+class TeamService:
+    """Select the publication and approval rules for each kind of change."""
+
+    def __init__(self, store):
+        self.store = store
+        self.transaction = TeamTransaction(store)
+
+    def edit(self, value, revision, *, reviewed=None):
+        return self._publish_profiles(value, revision, reviewed, None)
+
+    def retire(self, value, revision, name, archive, reviewed):
+        return self._publish_profiles(value, revision, reviewed, (name, archive))
+
+    def _publish_profiles(self, value, revision, reviewed, retirement):
         from backend.team_edits import publish_edits
 
-        candidate = directory_document(self.path, value)
-        with self.transaction():
-            current, latest = self.read()
-            if revision != latest:
-                raise TeamConflict("The team directory changed. Reload it before saving.")
-            before = current.root.value
-            refreshed = refresh_rosters(before, value)
-            if refreshed != value:
-                value = refreshed
-                candidate = directory_document(self.path, value)
-            changed = affected_teams(before, value)
-            Organization(before).check_change(value, self.activation(), retirement=retirement, projects=projects)
-            if latest != "new":
-                source = patch(current, candidate.root.value)
-                candidate = validate_directory(Document(self.path, source))
-                if candidate.root.value != value:
-                    raise TeamConflict("Could not preserve the team document. Reload before saving.")
-                if source == current.source:
-                    return {"revision": latest, "affectedTeams": []}
+        def publish(before, candidate, changed):
+            return publish_edits(self.store, before, candidate, revision, changed, reviewed, retirement)
 
-            def check_revision():
-                if self.read()[1] != latest:
-                    raise TeamConflict("The team directory changed during save.")
+        def check(organization, proposed, activation):
+            organization.check_change(proposed, activation, retirement=retirement)
 
-            content = candidate.source.encode("utf-8")
-            publication = (stage(candidate) if stage else
-                           publish_edits(self, before, candidate, revision, changed, reviewed, retirement))
-            with publication:
-                write_bytes(self.path, content, before_replace=check_revision, replace=latest != "new")
-            return {"revision": sha256(content).hexdigest(), "affectedTeams": changed}
+        return self.transaction.commit(value, revision, check, publish)
+
+    def create(self, value, revision, stage):
+        def publish(_before, candidate, _changed):
+            return stage(candidate)
+
+        return self.transaction.commit(value, revision, Organization.check_change, publish)
+
+    def projects(self, value, revision, stage):
+        def publish(before, candidate, changed):
+            if changed or before["agents"] != candidate.root.value["agents"]:
+                raise TeamConflict("Project changes cannot modify teams or agents.")
+            return stage(candidate)
+
+        def check(organization, proposed, activation):
+            organization.check_change(proposed, activation, projects=True)
+
+        return self.transaction.commit(value, revision, check, publish)

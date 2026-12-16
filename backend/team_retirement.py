@@ -10,7 +10,7 @@ from backend.team_config import generation_for
 from backend.team_edits import review_profile
 from backend.team_folders import folder_review
 from backend.team_instructions import InstructionGenerator
-from backend.team_store import TeamConflict
+from backend.team_store import TeamConflict, TeamService
 
 
 def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete_folders=False):
@@ -49,7 +49,7 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
     if confirm != effects:
         raise TeamConflict("The retirement details changed. Review them again.")
     reviewed = (owner, effects["profile"]) if owner else None
-    result = store.save(directory, revision, retirement=(name, archive), reviewed=reviewed)
+    result = TeamService(store).retire(directory, revision, name, archive, reviewed)
     # Recycling a name always uses fresh paths, even if optional cleanup is interrupted.
     cleanup = []
     if delete_folders:
