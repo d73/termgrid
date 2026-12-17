@@ -39,6 +39,10 @@ export function managedPane(element, send, notify, paneTitle) {
   input.placeholder = 'Message agent';
   input.setAttribute('aria-label', input.placeholder);
   const submit = node(form, 'button', 'Send');
+  submit.type = 'submit';
+  const secondary = node(form, 'button');
+  secondary.type = 'button';
+  let turnAction = 'queue';
   let state, owner = false, pending = null, lastRequest, lastQueue;
   let lastConversation, lastSender;
   function paintConversation(view) {
@@ -55,8 +59,11 @@ export function managedPane(element, send, notify, paneTitle) {
     for (const line of view.messages) {
       const meta = node(log, 'div');
       meta.className = 'managed-message-meta';
-      const label = node(meta, 'b', line.source === 'aichat' ? 'aiChat' : line.role === 'user' ? 'You' : sender);
+      const author = line.source === 'aichat' ? 'aiChat' : line.role === 'user' ? 'You' : sender;
+      const delivery = line.steer ? (line.rejected ? ' · Steer not delivered' : ' · Steer') : '';
+      const label = node(meta, 'b', author + delivery);
       label.className = 'managed-sender';
+      if (line.steer && line.rejected) label.classList.add('steer-rejected');
       const stamp = new Date(typeof line.createdAt === 'string' ? line.createdAt : NaN);
       if (Number.isFinite(stamp.getTime())) {
         const group = node(meta, 'span');
@@ -141,10 +148,14 @@ export function managedPane(element, send, notify, paneTitle) {
   stop.onclick = () => command('interrupt');
   form.onsubmit = event => {
     event.preventDefault();
-    if (!submit.disabled && input.value.trim()) {
-      command(state.state === 'working' ? 'queue' : 'send', { text: input.value });
-    }
+    sendDraft(submit);
   };
+  secondary.onclick = () => sendDraft(secondary);
+  function sendDraft(control) {
+    if (!control.disabled && !control.hidden && input.value.trim()) {
+      command(control.dataset.action, { text: input.value });
+    }
+  }
   input.onkeydown = event => {
     if (event.ctrlKey && event.key === 'Enter' && !event.isComposing) {
       event.preventDefault();
@@ -161,10 +172,18 @@ export function managedPane(element, send, notify, paneTitle) {
     stop.hidden = state?.state !== 'working';
     stop.disabled = blocked || state?.interrupting;
     input.disabled = blocked;
-    submit.disabled = blocked || (working && count >= 10);
-    submit.textContent = working ? 'Queue' : state?.incident ? 'Retry' : 'Send';
-    input.placeholder = !working ? 'Message agent' : !owner ? 'Take control to queue follow-up'
-      : count >= 10 ? 'Queue full (10 messages)' : count ? 'Queue another follow-up…' : 'Queue follow-up (sends when idle)';
+    const canSteer = working && state.capabilities?.includes('steer');
+    const steerPrimary = canSteer && turnAction === 'steer';
+    const queueFull = count >= 10;
+    const steerBlocked = Boolean(item || state?.interrupting || state?.incident);
+    const primaryAction = !working ? 'send' : steerPrimary ? 'steer' : 'queue';
+    paintAction(submit, primaryAction, blocked || (steerPrimary ? steerBlocked : working && queueFull));
+    secondary.hidden = !canSteer;
+    paintAction(secondary, steerPrimary ? 'queue' : 'steer', blocked || (steerPrimary ? queueFull : steerBlocked));
+    input.placeholder = !working ? 'Message agent' : !owner ? (canSteer ? 'Take control to send a follow-up' : 'Take control to queue follow-up')
+      : steerPrimary ? (item ? 'Answer the request before steering' : 'Steer the current turn…')
+      : queueFull ? 'Queue full (10 messages)' : count ? 'Queue another follow-up…'
+      : canSteer ? 'Queue follow-up (or Steer current turn)…' : 'Queue follow-up (sends when idle)';
     submit.classList.toggle('queue-submit', working);
     submit.setAttribute('aria-keyshortcuts', 'Control+Enter');
     paintQueue(blocked);
@@ -190,8 +209,23 @@ export function managedPane(element, send, notify, paneTitle) {
     }
     for (const control of request.querySelectorAll('button,textarea')) control.disabled = blocked;
   }
+  function paintAction(button, action, disabled) {
+    const label = { queue: 'Queue', steer: 'Steer', send: state?.incident ? 'Retry' : 'Send' }[action];
+    const tooltip = { queue: 'Send after the current turn finishes', steer: 'Inject into the current turn now' }[action];
+    button.dataset.action = action;
+    if (button.textContent !== label) button.textContent = label;
+    if (tooltip) button.dataset.tooltip = tooltip;
+    else delete button.dataset.tooltip;
+    button.disabled = disabled;
+  }
   paint();
   return {
+    setTurnAction(value) {
+      const action = value === 'steer' ? 'steer' : 'queue';
+      if (turnAction === action) return;
+      turnAction = action;
+      paint();
+    },
     ownership(value) { owner = value; paint(); },
     disconnect() {
       if (pending) notify('Delivery unknown. Check the conversation before sending again.');
@@ -201,17 +235,24 @@ export function managedPane(element, send, notify, paneTitle) {
       paint();
     },
     receive(view, result) {
-      const focus = result === 'queued' && pending && (pending.edit !== null || pending.action === 'queue');
+      const focus = result && pending && (pending.action === 'steer'
+        || (result === 'queued' && (pending.edit !== null || pending.action === 'queue')));
       if (result) {
         if (result === 'queued' && pending) {
           if (pending.edit !== null) input.value = pending.edit;
-          else if (pending.action === 'send' || pending.action === 'queue') input.value = '';
+          else if (['send', 'queue', 'steer'].includes(pending.action)) input.value = '';
         }
         if (result !== 'queued') notify('Agent request ' + result + '. Check the current state before retrying.');
         pending = null;
       }
       if (view) {
         if (state?.generation === view.generation && state.revision > view.revision) return;
+        if (state?.generation === view.generation) {
+          const rejected = new Set(state.messages?.filter(line => line.rejected).map(line => line.steer));
+          if (view.messages.some(line => line.steer && line.rejected && !rejected.has(line.steer))) {
+            notify('Steer not delivered. Resend or queue if needed.');
+          }
+        }
         state = view;
         paintConversation(view);
       }

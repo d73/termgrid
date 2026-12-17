@@ -65,6 +65,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
         <div class="settings-section-head"><strong>Behavior</strong><small>This session</small></div>
         <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
+        <div class="settings-row"><div><strong>While agent is working</strong><small>Primary Ctrl+Enter action on steer-capable panes</small></div><div class="settings-turn-action" role="group" aria-label="While agent is working"></div></div>
       </section>
       <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>
         <div class="settings-section-head"><strong>Shortcuts</strong></div>
@@ -114,7 +115,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       reset.focus();
     });
     body.querySelector('.settings-reset-accept').addEventListener('click', () => {
-      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences(store.state.settingsDefaults || {}) })); }
+      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences({ managedTurnAction: 'queue', ...store.state.settingsDefaults }) })); }
       catch (error) { utilityStatus.textContent = formatError(error.message); }
     });
     file.addEventListener('change', async () => {
@@ -178,6 +179,9 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     const attention = choiceGroup(body.querySelector('.settings-alerts'),
       ['mute', 'visual', 'bell'].map(value => [value, svgIcon(value), `${value} attention alert`]),
       store.state.settings.attentionAlert);
+    const managedTurnAction = choiceGroup(body.querySelector('.settings-turn-action'), [
+      ['queue', 'Queue', 'Queue'], ['steer', 'Steer', 'Steer'],
+    ], store.state.settings.managedTurnAction);
     const exitConfirm = body.querySelector('#settings-exit');
     exitConfirm.checked = store.state.settings.confirmExit !== false;
     const preview = body.querySelector('.settings-preview');
@@ -260,6 +264,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       store.state.settings.multilinePasteGuard = pasteGuard.checked;
       store.state.settings.rightClick = rightClick.value;
       store.state.settings.attentionAlert = attention();
+      store.state.settings.managedTurnAction = managedTurnAction();
       terminals.setScrollback(store.state.settings.scrollback);
       applyTheme(selectedTheme());
       scheduleSave();

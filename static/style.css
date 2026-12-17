@@ -80,6 +80,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .managed-view > div, .managed-view form { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .managed-view strong, .managed-view b { color:var(--accent); overflow-wrap:anywhere; }
 .managed-view strong { flex:1; }
+.managed-view b.steer-rejected { color:var(--danger); }
 .managed-view summary { cursor:pointer; white-space:pre-wrap; overflow-wrap:anywhere; }
 .managed-view details { margin:5px 0 16px; }
 .managed-view article { flex:1; min-height:0; overflow:auto; }
@@ -96,6 +97,10 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .managed-view form { flex-shrink:0; margin:0; }
 @container (max-width: 380px) {
   .managed-view > div:has(button:not([hidden]) + button:not([hidden])) strong { flex-basis:100%; }
+}
+@container (max-width: 340px) {
+  .managed-view form textarea { flex:1 0 100%; }
+  .managed-view form textarea + button { margin-inline-start:auto; }
 }
 .managed-view .queue-box {
   flex:none; max-height:155px; overflow:auto; padding:5px 10px;
@@ -192,9 +197,9 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .settings-section-head small { border-radius:12px; padding:2px 7px; background:var(--control); }
 .settings-section small { display:block; color:var(--muted); font-size:11px; }
 .settings-row strong { font-size:13px; }
-.settings-themes, .settings-presets, .settings-stepper, .settings-scroll-controls { display:flex; align-items:center; gap:5px; }
-.settings-dialog .settings-themes button, .settings-dialog .settings-presets button, .settings-dialog .settings-stepper button { padding:4px 8px; min-width:30px; }
-.settings-themes button[aria-pressed=true], .settings-presets button[aria-pressed=true] { background:var(--accent); color:#fff; border-color:var(--accent); }
+.settings-themes, .settings-turn-action, .settings-presets, .settings-stepper, .settings-scroll-controls { display:flex; align-items:center; gap:5px; }
+.settings-dialog .settings-themes button, .settings-dialog .settings-turn-action button, .settings-dialog .settings-presets button, .settings-dialog .settings-stepper button { padding:4px 8px; min-width:30px; }
+.settings-themes button[aria-pressed=true], .settings-turn-action button[aria-pressed=true], .settings-presets button[aria-pressed=true] { background:var(--accent); color:#fff; border-color:var(--accent); }
 .settings-stepper span { white-space:nowrap; font-size:12px; }
 .settings-dialog #settings-font { width:46px; padding:5px 2px 5px 5px; }
 .settings-dialog #settings-scrollback { width:80px; padding:5px; }
@@ -210,7 +215,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .admin-badge { color:var(--accent); }
 .admin-warning { color:var(--muted); line-height:1.4; }
 .settings-dialog .settings-save { background:var(--accent); border-color:var(--accent); color:#fff; }
-[data-theme=night] .settings-themes button[aria-pressed=true], [data-theme=night] .settings-presets button[aria-pressed=true], [data-theme=night] .settings-dialog .settings-save { color:#111827; }
+[data-theme=night] .settings-themes button[aria-pressed=true], [data-theme=night] .settings-turn-action button[aria-pressed=true], [data-theme=night] .settings-presets button[aria-pressed=true], [data-theme=night] .settings-dialog .settings-save { color:#111827; }
 @media (max-width:480px) { .settings-scroll-row { align-items:flex-start; flex-direction:column; } .settings-scroll-controls { flex-wrap:wrap; } }
 .agent-fields { display:grid; gap:12px; min-width:340px; }
 .agent-fields label { display:grid; gap:5px; }

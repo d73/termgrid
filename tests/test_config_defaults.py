@@ -14,6 +14,7 @@ class ConfigDefaultsTests(unittest.TestCase):
         self.assertEqual({
             'theme': 'system', 'fontSize': 14, 'fontFamily': 'Consolas', 'terminalPalette': 'dark-slate',
             'cursorStyle': 'block', 'cursorBlink': True, 'multilinePasteGuard': False, 'rightClick': 'menu',
+            'managedTurnAction': 'queue',
             'attentionAlert': 'mute', 'scrollback': 5000, 'confirmExit': True, 'copyOnSelection': False,
         }, config_defaults.load_defaults(ROOT)['settings'])
         default = load_layout(paths.shipped_default_layout(ROOT), root=ROOT)
