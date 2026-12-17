@@ -20,3 +20,6 @@
 
 ## 7. Hardening
 - Important · backend/jsonc.py:97. Fixed numeric overflow and conversion diagnostics. Keep Windows CI on Python 3.12 and 3.13. Local 3.13 unittest ran 451 with 40 skips and no failures. Node passed 59. Pyright, Ruff and ESLint passed with the runtime interpreter. Used the system test interpreter for unittest because the runtime lacks httpx2. Optional browser, soak and elevated desktop checks remain outside this run.
+
+### Combined verification
+- Pre-existing · backend/jsonc.py:102. Codex2 added rejection of unpaired surrogate escapes in keys and values. Reran Python discovery on 73ea85e with 452 tests, 40 skipped and no failures. Static checks passed. Retain the valid paired escape control.
