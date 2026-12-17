@@ -3,6 +3,7 @@
 import asyncio
 import unittest
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -425,6 +426,49 @@ class RuntimeTests(unittest.TestCase):
 
 
 class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_and_node_launch_use_only_provider_environment(self):
+        root = Path("C:/Adapter Fixture")
+        node_entry = root / "npm/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+        workspace = "C:/Workspace With Spaces"
+        environment = {
+            "Path": str(root), "aPpDaTa": str(root), "SystemRoot": "C:/Windows",
+            "oPeNaI_ApI_KeY": "synthetic-openai", "Anthropic_Api_Key": "synthetic-anthropic",
+            "Gh_Token": "synthetic-unrelated", "NoDe_OpTiOnS": "synthetic-override",
+            "NODE_PATH": "synthetic-search-path", "TeRmGrId_BrIdGe_ToKeN": "synthetic-wrapper",
+        }
+
+        def spawn_gated(spawn, _kill, bootstrap, arguments, **_kwargs):
+            spawn([*bootstrap, *arguments])
+            raise OSError("fixture ends before a child is started")
+
+        for provider, adapter, credential, expected_args in (
+            ("codex", root / "codex-acp.exe", "OPENAI_API_KEY", []),
+            ("claude", root / "node.exe", "ANTHROPIC_API_KEY", [str(node_entry)]),
+        ):
+            with self.subTest(provider=provider):
+                pane = SimpleNamespace(definition={"managedAgent": provider, "cwd": workspace}, status="running",
+                                       session_generation="new", connections=PaneConnections(),
+                                       terminal_launch=lambda _: ([], environment))
+                host = Host(pane)
+                files = {adapter, node_entry} if provider == "claude" else {adapter}
+                with (patch.object(Path, "is_file", autospec=True, side_effect=files.__contains__),
+                      patch("backend.winjob.spawn_gated", side_effect=spawn_gated),
+                      patch("backend.agent_runtime.transport.subprocess.Popen") as popen,
+                      self.assertLogs("backend.agent_runtime.host", level="WARNING") as logs):
+                    host.start("http://127.0.0.1:1234/mcp")
+                    await host.task
+                expected_env = {
+                    "PATH": str(root), "APPDATA": str(root), "SYSTEMROOT": "C:/Windows",
+                    credential: environment[next(key for key in environment if key.upper() == credential)],
+                }
+                self.assertEqual(popen.call_args.kwargs["env"], expected_env)
+                self.assertEqual(popen.call_args.kwargs["cwd"], workspace)
+                self.assertFalse(popen.call_args.kwargs.get("shell", False))
+                args = popen.call_args.args[0]
+                self.assertEqual(args[args.index("--hidden") + 1:], [str(adapter), *expected_args])
+                self.assertNotIn("synthetic-", str(logs.output))
+                self.assertNotIn("synthetic-", str(host.wrapper_snapshot()))
+
     async def test_retired_host_cannot_publish_into_replacement_pane(self):
         client = asyncio.Queue()
         host = Host(SimpleNamespace(session_generation="new", connections=PaneConnections()))

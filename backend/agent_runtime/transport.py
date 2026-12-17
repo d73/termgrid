@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import queue
-import shutil
 import subprocess
 import sys
 import threading
@@ -20,19 +19,27 @@ def resolve_adapter(argv, env):
     name = argv[0]
     if name not in ("codex-acp", "claude-agent-acp"):
         return argv
-    path = env.get("PATH")
-    native = shutil.which(name + ".exe", path=path)
+    native = find_on_path(name + ".exe", env)
     if native:
         return [native, *argv[1:]]
-    shim = shutil.which(name + ".cmd", path=path)
+    shim = find_on_path(name + ".cmd", env)
     roots = [Path(shim).parent] if shim else []
-    if os.environ.get("APPDATA"):
-        roots.append(Path(os.environ["APPDATA"]) / "npm")
+    if env.get("APPDATA"):
+        roots.append(Path(env["APPDATA"]) / "npm")
     for root in roots:
         entry = root / "node_modules" / "@agentclientprotocol" / name / "dist" / "index.js"
         if entry.is_absolute() and entry.is_file():
             return ["node.exe", str(entry), *argv[1:]]
     raise FileNotFoundError(name)
+
+
+def find_on_path(name, env):
+    for entry in env.get("PATH", "").split(os.pathsep):
+        directory = Path(entry.strip('"'))
+        candidate = directory / name
+        if directory.is_absolute() and candidate.is_file():
+            return str(candidate)
+    return None
 
 
 class Pipe:
@@ -44,8 +51,11 @@ class Pipe:
         self.dead = threading.Event()
         self.closed = threading.Event()
         argv = resolve_adapter(argv, env)
-        executable = shutil.which(argv[0], path=env.get("PATH"))
-        if not executable or not os.path.isabs(executable) or not executable.lower().endswith(".exe"):
+        adapter = Path(argv[0])
+        executable = str(adapter) if adapter.is_absolute() and adapter.is_file() else None
+        if not adapter.is_absolute():
+            executable = find_on_path(f"{adapter.stem}.exe", env)
+        if not executable or not executable.lower().endswith(".exe"):
             raise FileNotFoundError(argv[0])
         python = Path(sys.executable)
         if getattr(sys, "frozen", False):
