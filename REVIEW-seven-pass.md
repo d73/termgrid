@@ -17,3 +17,6 @@
 
 ## 6. Bugs and coverage
 - Pre-existing · tests/test_jsonc_numbers.py:7. Add overflow, excessive integer and finite control cases. Local docs/README.md links both new design files. Reviewed together and left out of this branch. The five newer tracking commits affect browser tests only.
+
+## 7. Hardening
+- Important · backend/jsonc.py:97. Fixed numeric overflow and conversion diagnostics. Keep Windows CI on Python 3.12 and 3.13. Local 3.13 unittest ran 451 with 40 skips and no failures. Node passed 59. Pyright, Ruff and ESLint passed with the runtime interpreter. Used the system test interpreter for unittest because the runtime lacks httpx2. Optional browser, soak and elevated desktop checks remain outside this run.
