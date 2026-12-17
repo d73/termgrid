@@ -135,7 +135,8 @@ class Session:
             self.outcome = "queued"
             self.command_id = key
             self.turn = None
-            self.messages.append({"role": "user", "text": text[-8192:]})
+            source = "aichat" if worker else "terminal"
+            self.messages.append({"role": "user", "source": source, "text": text[-8192:]})
         elif action == "interrupt" and self.state == "working" and not self.interrupting:
             if not self.adapter.interrupt():
                 return "unsupported"

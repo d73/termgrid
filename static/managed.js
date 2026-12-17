@@ -103,7 +103,8 @@ export function managedPane(element, send, notify) {
         state = view;
         log.replaceChildren();
         for (const line of view.messages) {
-          node(log, 'b', line.role === 'user' ? 'You' : view.provider);
+          const sender = line.source === 'aichat' ? 'aiChat' : 'You';
+          node(log, 'b', line.role === 'user' ? sender : view.provider);
           node(log, 'pre', line.text);
         }
         if (follow) log.scrollTop = log.scrollHeight;

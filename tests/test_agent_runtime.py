@@ -33,6 +33,17 @@ class RuntimeTests(unittest.TestCase):
         while self.adapter.events:
             self.session.event(*self.adapter.events.popleft())
 
+    def test_prompt_source_comes_from_the_delivery_path(self):
+        for worker, spoof in ((False, "aichat"), (True, "terminal")):
+            command = self.submit(text="Same prompt", source=spoof, worker=not worker)
+            self.assertEqual(self.session.command(command, worker=worker), "queued")
+            self.flush()
+        messages = self.session.snapshot()["messages"]
+        self.assertEqual([line["role"] for line in messages], ["user", "agent", "user", "agent"])
+        self.assertEqual([line["source"] for line in messages[::2]], ["terminal", "aichat"])
+        self.assertEqual([line["text"] for line in messages[::2]], ["Same prompt"] * 2)
+        self.assertNotIn("messages", self.session.snapshot(public=True))
+
     def test_single_writer_and_retired_generation(self):
         cmd = self.submit(text="wait")
         self.assertEqual(self.session.command(cmd | {"generation": "old"}), "stale")
