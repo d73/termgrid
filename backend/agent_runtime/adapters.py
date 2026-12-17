@@ -3,6 +3,7 @@
 import json
 import re
 import secrets
+from collections import Counter
 
 
 def launch(provider, args, proxy, mode="stream"):
@@ -208,9 +209,14 @@ class ACP:
         choices = {"Deny": {"outcome": {"outcome": "cancelled"}}}
         detail = json.dumps(p["toolCall"].get("rawInput"), ensure_ascii=False)
         if detail != "null" and len(detail) <= 4096:
-            for option in p["options"]:
-                if option["kind"] == "allow_once":
-                    choices["Allow once"] = {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
+            options = p["options"]
+            ids = Counter(option["optionId"] for option in options)
+            one_time = [
+                option["optionId"] for option in options
+                if option["kind"] == "allow_once" and ids[option["optionId"]] == 1
+            ]
+            if len(one_time) == 1:
+                choices["Allow once"] = {"outcome": {"outcome": "selected", "optionId": one_time[0]}}
         self.ask(msg, p["toolCall"]["title"] + "\n" + detail[:4096], choices)
         return True
 

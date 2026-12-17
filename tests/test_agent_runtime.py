@@ -391,6 +391,38 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.session.command(self.submit("interrupt")), "queued")
         self.assertEqual(self.session.command(self.submit("steer", text="wait")), "busy")
 
+    def test_permission_offers_only_an_unambiguous_one_time_grant(self):
+        adapter = self.connect("codex")
+        once = {"kind": "allow_once", "optionId": "once"}
+        always = {"kind": "allow_always", "optionId": "once"}
+        for index, (options, choices) in enumerate((
+            ([once, always], ["Deny"]),
+            ([always, once], ["Deny"]),
+            ([once, {**always, "optionId": "permanent"}], ["Deny", "Allow once"]),
+        )):
+            with self.subTest(options=options):
+                adapter.receive({
+                    "method": "session/request_permission",
+                    "id": 100 + index,
+                    "params": {"sessionId": "old", "options": options,
+                               "toolCall": {"title": "Fixture", "rawInput": {}}},
+                })
+                request = next(iter(self.session.requests.values()))
+                self.assertEqual(request["choices"], choices)
+                if choices == ["Deny"]:
+                    self.assertFalse(adapter.answer(request["id"], "Allow once"))
+                    self.assertEqual(self.session.command(
+                        self.submit("answer", request=request["id"], answer="Deny")), "queued")
+                    expected = {"outcome": "cancelled"}
+                else:
+                    self.assertEqual(self.session.command(
+                        self.submit("answer", request=request["id"], answer="Allow once"), worker=True), "denied")
+                    self.assertEqual(self.session.command(
+                        self.submit("answer", request=request["id"], answer="Allow once")), "queued")
+                    expected = {"outcome": "selected", "optionId": "once"}
+                self.assertEqual(self.sent[-1]["result"], {"outcome": expected})
+                self.assertFalse(adapter.answer(request["id"], "Allow once"))
+
 
 class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_retired_host_cannot_publish_into_replacement_pane(self):
