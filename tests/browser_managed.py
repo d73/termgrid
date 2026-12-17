@@ -2,14 +2,13 @@
 
 import json
 import os
-import threading
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import sys
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
 from backend.agent_runtime.session import Fake, Session
+from tests.browser_fixture import BrowserDiagnostics, serve_browser_files
 
 CREATED = "2026-01-01T12:07:32+00:00"
 
@@ -532,11 +531,7 @@ def verify_turn_action(page, view, peer, commands):
     expect(field).to_be_disabled()
     expect(field).to_have_value(draft)
     open_settings()
-    dialog.locator('input[type=file]').set_input_files(dict(
-        name="steer.json", mimeType="application/json",
-        buffer=b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',
-    ))
-    expect(primary).to_have_text("Steer")
+    verify_pending_import(dialog, primary)
     expect(primary).to_be_disabled()
     expect(field).to_be_disabled()
     expect(field).to_have_value(draft)
@@ -553,22 +548,86 @@ def verify_turn_action(page, view, peer, commands):
     assert_command("queue", lambda: field.press("Control+Enter"))
 
 
+def verify_pending_import(dialog, primary):
+    file_input = dialog.locator('input[type=file]')
+    trace = file_input.evaluate_handle("""input => {
+        const dialog = input.closest('dialog');
+        const status = dialog.querySelector('.settings-utility-status');
+        const events = [];
+        const record = event => {
+            const primary = document.querySelector('.managed-view form button[type=submit]');
+            events.push({
+                event, ms: Math.round(performance.now()), open: dialog.open,
+                sameInput: dialog.querySelector('input[type=file]') === input,
+                status: status.textContent, primary: primary?.textContent,
+                disabled: primary?.disabled,
+            });
+        };
+        const changed = () => {
+            record('change');
+            const file = input.files[0];
+            if (!file) return;
+            const read = file.text.bind(file);
+            file.text = () => {
+                record('read started');
+                const result = read();
+                result.then(
+                    contents => record('read resolved (' + contents.length + ' characters)'),
+                    error => record('read rejected: ' + error.name),
+                );
+                return result;
+            };
+        };
+        const closed = () => record('close');
+        const observer = new MutationObserver(records => {
+            const changedOpen = records.some(record => record.attributeName === 'open');
+            record(changedOpen ? 'dialog open state changed' : 'utility status changed');
+        });
+        observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+        observer.observe(status, { childList: true, characterData: true, subtree: true });
+        input.addEventListener('change', changed, { capture: true, once: true });
+        dialog.addEventListener('close', closed, { once: true });
+        record('open before upload');
+        return {
+            finish() {
+                record('assertion settled');
+                observer.disconnect();
+                input.removeEventListener('change', changed, true);
+                dialog.removeEventListener('close', closed);
+                return events;
+            },
+        };
+    }""")
+    failed = True
+    try:
+        file_input.set_input_files({
+            "name": "steer.json",
+            "mimeType": "application/json",
+            "buffer": b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',
+        })
+        expect(primary).to_have_text("Steer")
+        failed = False
+    finally:
+        try:
+            events = trace.evaluate("trace => trace.finish()")
+            if failed or os.environ.get("TERMGRID_BROWSER_DIAGNOSTICS"):
+                print(f"Pending steer import: {json.dumps(events)}", file=sys.stderr)
+            trace.dispose()
+        except Exception as diagnostic_error:
+            if not failed:
+                raise
+            print(f"Pending steer import trace unavailable: {diagnostic_error}", file=sys.stderr)
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    with ThreadingHTTPServer(
-        ("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root / "static"))
-    ) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(
-                    headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
-                )
-                page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
-                page.route(
-                    "**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/"))
-                )
-                verify(page, f"http://127.0.0.1:{server.server_port}")
-                browser.close()
-        finally:
-            server.shutdown()
+    with serve_browser_files(root / "static") as origin, BrowserDiagnostics() as diagnostics:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
+            )
+            page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
+            diagnostics.watch(page, "managed")
+            page.route("**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/")))
+            verify(page, origin)
+            browser.close()

@@ -1,21 +1,18 @@
 """Connection failure stays visible even with no global status dot or open panes."""
 
 import os
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+from tests.browser_fixture import BrowserDiagnostics, serve_browser_files
+
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
-thread = Thread(target=server.serve_forever, daemon=True)
-thread.start()
-try:
+with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER') or None)
         page = browser.new_page()
+        diagnostics.watch(page, "connection notice")
         bootstrap = {'sessionToken': 'test', 'panes': [], 'settings': {
             'theme': 'system', 'fontSize': 14, 'scrollback': 5000,
             'workspaces': [{'id': 'empty', 'name': 'Empty', 'layout': {}}],
@@ -24,7 +21,7 @@ try:
         page.route('**/api/settings', lambda route: route.fulfill(json={'ok': True}))
         page.route('**/api/heartbeat', lambda route: route.fulfill(json={'ok': True}))
         page.route('**/api/ws-ticket', lambda route: route.fulfill(status=503, json={'detail': 'unavailable'}))
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html', wait_until='networkidle')
+        page.goto(f'{origin}/static/index.html', wait_until='networkidle')
         assert page.locator('.health').count() == 0
         assert page.locator('.brand').count() == 0
         notice = page.locator('.notice')
@@ -42,7 +39,8 @@ try:
             token = route.request.headers.get("x-termgrid-token")
             route.fulfill(status=200 if token == bootstrap["sessionToken"] else 403, json={})
 
-        for window in pages:
+        for index, window in enumerate(pages):
+            diagnostics.watch(window, f"reload window {index + 1}")
             window.route('**/api/bootstrap', lambda route: route.fulfill(json=bootstrap))
             window.route('**/api/heartbeat', heartbeat)
             window.route('**/api/ws-ticket', lambda route: route.fulfill(status=503, json={}))
@@ -65,7 +63,3 @@ try:
             assert field.input_value() == f"Draft{pages.index(window)}"
         print("PASS: both windows reloaded with their own unsaved changes")
         browser.close()
-finally:
-    server.shutdown()
-    server.server_close()
-    thread.join()
