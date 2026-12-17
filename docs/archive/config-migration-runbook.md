@@ -1,6 +1,8 @@
 # TermGrid personal configuration migration
 
-Use the [pilot spec](config-storage.md) and [five-file allowlist](config-migration-manifest.json). The live app root is `C:\Users\DL\Documents\Github\TermGrid` and the archive root is `C:\Users\DL\Documents\Github\global-config`. Rehearse in separate disposable app and archive repositories. Installing the live files requires operator approval.
+> **Archived internal runbook.** For current configuration rules, see the [configuration reference](../readme-config.md).
+
+Use the [pilot spec](config-storage.md) and [five-file allowlist](../config-migration-manifest.json). The live app root is `C:\Users\DL\Documents\Github\TermGrid` and the archive root is `C:\Users\DL\Documents\Github\global-config`. Rehearse in separate disposable app and archive repositories. Installing the live files requires operator approval.
 
 | TermGrid source | Final app-relative path | Archive-relative path |
 |---|---|---|

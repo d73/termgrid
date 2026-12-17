@@ -1,6 +1,6 @@
 # Team onboarding baseline
 
-TermGrid `2d9ded0` · Phase 1 · 16 December 2026
+> **Archived point-in-time snapshot.** Recorded at `2d9ded0` (Phase 1 · 16 December 2026). For current user and API documentation, see the [Team directory guide](../team-directory.md).
 
 The current loader can reproduce all three profile shapes. The first wizard needs separate handling for offline configuration, instruction publication and exclusive team activation. This baseline covers TermGrid through the command it builds for each wrapper. It does not test provider sessions or aiChat authorization, state changes or history.
 

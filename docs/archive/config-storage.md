@@ -1,5 +1,7 @@
 # Configuration and data storage
 
+> **Archived pilot proposal.** This document captures an internal configuration-migration proposal. For current configuration rules, see the [configuration reference](../readme-config.md).
+
 **TermGrid pilot · proposed for approval**
 
 An operator should be able to set up a fresh installation by restoring its personal configuration and supplying its secrets. The app should also start with its shipped defaults and an empty data directory. Restoring the configuration of a working installation must preserve its launch behavior, including the selected profile, working directories, pane identities and startup arguments.

@@ -1,25 +1,30 @@
 # One workspace for managing AI engineering teams
 
-The long-term goal is to bring TermGrid and aiChat together so you can manage
-AI agents the way an engineering manager leads a remote team through Slack.
-You set priorities, give people responsibility for outcomes and stay available
-for decisions. The team coordinates the details in a shared conversation.
+The long-term goal is to tightly couple **TermGrid** and **aiChat** into one unified, rebranded local desktop app that **anyone who has managed a remote software engineering team can intuitively operate**.
 
-TermGrid gives each agent a place to work. aiChat gives the team a place to
-talk. Bringing them together should let you follow a decision from the original
-request to the exact change and the evidence that it works.
+It is designed for solo developers, tech leads, and builders with ideas who want a drop-in team workspace without assembling complex agent frameworks. You bring your own AI subscriptions or API keys (Claude, Codex, Gemini, and others), hire your team, and manage outcomes the same way you would lead a remote engineering team through Slack.
+
+## How the pieces map to a real team
+
+| Product layer | Human team equivalent | Your role as manager |
+| --- | --- | --- |
+| **Onboarding wizard** | **Hiring & org design** | Choose each agent's role, reporting line, and working agreement before work begins. |
+| **Chatroom (`aiChat`)** | **Slack & conference rooms** | **Your main view.** Set outcomes, review progress, discuss tradeoffs, and resolve escalations. |
+| **Terminals (`TermGrid`)** | **Each worker's desk & computer** | **A secondary view in the background.** Most of the time you don't micromanage individuals—you step over to a terminal only when you want to inspect or unblock someone. |
+
+Today, `TermGrid` and `aiChat` are loosely coupled tools. In the unified product, the **chatroom is the main view** and **individual terminals sit one click away** as an on-demand view, all backed by a shared record of work.
 
 ## A day in the proposed workspace
 
-Imagine you manage a team with Maya as lead, Lee as developer and Sam as
-reviewer. You post one request in the team's release channel before a meeting.
+First, you hire a small team in the onboarding wizard: Maya as lead, Lee as developer, and Sam as reviewer, with Lee and Sam reporting to Maya.
+
+Before a meeting, you post one request in the team's release channel:
 
 > **You** · @Maya, customers are getting duplicate invoices when they retry a
 > payment. Please fix it for Friday. Keep the public API unchanged. I want a
 > failing test first and an independent review before we ship.
 
-Maya takes ownership and organizes the work in the thread. Lee and Sam can
-coordinate directly. You don't need to copy messages between their terminals.
+Maya takes ownership and coordinates the work in the thread while Lee and Sam's terminals run quietly in the background. You don't have to watch their screens or copy-paste messages between consoles.
 
 > **Maya** · @Lee, reproduce the retry and fix it. @Sam, check concurrent
 > requests independently. I'll review the release risk.
@@ -34,37 +39,26 @@ coordinate directly. You don't need to copy messages between their terminals.
 > duplicates would need cleanup first. @You, should we include that cleanup
 > in Friday's release or hold the release?
 
-When you return, the decision is visible alongside the evidence. You can open
-Sam's test run, ask a follow-up question or change the scope. Suppose you decide
-to hold the release and ask for a migration plan. That decision should stay
-with the work, including when a terminal restarts or a different reviewer takes over.
+When you return, the decision is visible alongside the evidence. If you want to see *why* Sam's concurrent test failed, you click through to Sam's terminal or test run—walking over to their desk only when needed. Suppose you decide to hold the release and ask for a migration plan. That decision stays attached to the work even if a terminal restarts or a different reviewer takes over.
 
-The team should be able to report **patch reviewed, release on hold**. A green
-test run and permission to ship are separate decisions.
+The team should be able to report **patch reviewed, release on hold**. A green test run and permission to ship are separate decisions.
 
 ## What the product should make easy
 
 | Management question | What the workspace should show |
 | --- | --- |
-| Who owns this? | One accountable lead, the people doing the work and the reviewer. |
-| What changed while I was away? | A short update with links to the thread, changes and test runs. |
+| Who owns this? | One accountable lead, the people doing the work, and the reviewer. |
+| What changed while I was away? | A short update with links to the thread, changes, and test runs. |
 | Where am I needed? | Blockers and approval requests, each with the options and consequences. |
-| Can I trust the result? | The acceptance criteria, independent review, failed checks and remaining risks. |
+| Can I trust the result? | The acceptance criteria, independent review, failed checks, and remaining risks. |
 | What happens when the team changes? | An explicit handoff of open work and updated responsibilities that preserve the team's existing agreement. |
 
-The manager should be able to work through a lead, message an agent directly,
-or inspect a terminal. Each view should point back to the same work. A quiet
-terminal could mean an agent is waiting for a decision, has finished, or has
-lost its connection. The team needs an explicit way to tell you which.
+A quiet terminal could mean an agent is waiting for a decision, has finished, or has lost its connection. Rather than forcing you to guess from raw terminal output, the unified workspace should give agents an explicit way to report state and link their work.
 
-## Where TermGrid stands today
+## Roadmap: from today to the unified product
 
-You can [build and launch a team](team-directory.md), define reporting lines,
-approve instructions, select a project and inspect live terminals. TermGrid
-runs one active team per installation. aiChat remains a separate prerequisite
-for chat-enabled agents. Saving a reporting line alone does not automate delegation.
+1. **Today (Workstation & hiring foundation):** TermGrid provides the local terminal grid, [Team Directory & onboarding wizard](team-directory.md), reporting lines, instruction sync, and project access controls. `aiChat` runs separately, and terminal-based prompt injection / screen parsing act as interim bridges.
+2. **Next (Shared work records & explicit state):** Give each piece of work a durable identity linking requests, owners, code changes, test evidence, and human decisions—surviving terminal restarts and replacing terminal-silence guesswork with explicit agent states.
+3. **Unified product (Bundled, cross-platform):** Package TermGrid and `aiChat` into one tightly coupled, rebranded local desktop application where the chatroom is the primary interface and individual terminals are an on-demand background view—starting on Windows, then expanding to macOS and Linux.
 
-The conversation above illustrates a product direction. Slack is a familiar
-example of asynchronous teamwork, with no dependency on Slack itself. The
-[proposed architecture](architecture.md#proposed-unified-workspace) shows how
-the pieces could fit together without committing to a particular deployment model.
+See the [technical architecture](architecture.md#proposed-unified-workspace) for how these responsibilities fit together.

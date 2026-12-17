@@ -382,6 +382,19 @@ The profile's `startup_cmd` uses global scope for each argument and launches the
 "variables": { "TOOLS": "${APP}/../tools", "PY": "${TOOLS}/.venv/Scripts/python.exe" }
 ```
 
+### Variable scopes and layout-level variables
+
+Variables resolve in four scopes in strict load order:
+
+| Phase / Scope | Applies to | Available variables (highest → lowest) | Notes |
+| --- | --- | --- | --- |
+| **1. Layout selector** | Layout's `config_file` / `template_file` | `${APP}` → layout variables → OS env | Runs before the catalog is loaded, so catalog `variables` are not available. |
+| **2. Catalog scope** | Catalog's `variables`, `services`, `template_types`, `pane_templates` | `${APP}` → catalog `variables` → OS env *(+ deferred `${name}`, `${job_title}`)* | Cannot see layout-level variables. |
+| **3. Merged layout scope** | `profile`, `port`, `startup_cmd`, `workspaces`, `settings`, layout overrides | `${APP}` → `catalog.variables` / layout variables → OS env | A layout variable cannot share a name with a catalog variable. |
+| **4. Per-pane scope** | Resolved recipe fields, `instructions`, layout-side pane overrides | `${name}`, `${job_title}` → `${APP}` → catalog / merged → OS env | Pane/group `name` and `names` resolve before `${name}` is bound. |
+
+In a layout file, any top-level string key outside the built-in layout fields is accepted as a **layout variable** if its name matches `[A-Za-z_][A-Za-z0-9_]*` (excluding `APP`, `name`, `job_title`), its value is a non-empty string without control characters, it is actually referenced via `${key}` in the layout, and it does not collide with a catalog variable. When running `startup_cmd`, TermGrid also exports `TERMGRID_INSTANCE_CONFIG` with the absolute path to the selected layout JSONC file.
+
 ### Names in generated instructions
 
 A shared pane recipe can set `"instructions": { "master": "${job_title}.md", "destination": "AGENTS.md" }`. The pane title selects the master. Launcher arguments such as `--role Worker` continue to determine aiChat permissions.

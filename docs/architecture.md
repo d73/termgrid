@@ -79,9 +79,12 @@ before another team can take over.
 
 ## Proposed unified workspace
 
-The [product vision](vision.md) brings management conversations and execution
-into one workspace. This diagram shows proposed responsibilities. The boxes
-do not prescribe separate servers, repositories or a particular database.
+The [product vision](vision.md) brings TermGrid and aiChat together into one
+bundled application: the **chatroom is the primary view** where the manager
+directs work, while **TermGrid terminals sit in the background** as each
+worker's workstation—available on demand when inspection or intervention is
+needed. This diagram shows proposed responsibilities without prescribing a
+particular deployment or process split.
 
 ![A manager uses a shared workspace. The team directory, aiChat coordination and TermGrid execution link to one durable work record.](diagrams/unified.svg)
 
