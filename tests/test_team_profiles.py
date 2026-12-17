@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from backend.app_factory import lifespan
 from backend import app_factory, service
 from backend.layout_config import load_layout
 from backend.pane_instructions import sync_instructions
@@ -123,7 +124,7 @@ class TeamProfileTests(unittest.TestCase):
             self.assertEqual("Trio", self.store.snapshot()["activeTeam"])
 
         async def serve(app):
-            async with service.lifespan(app):
+            async with lifespan(app):
                 await asyncio.sleep(0)
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": result["path"]}),

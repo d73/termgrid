@@ -13,6 +13,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from backend.app_factory import lifespan
 from backend import app_factory
 from backend import control, jsonc, launch_entry, service, startup_hook
 from backend.instance import START_TIMEOUT
@@ -70,7 +71,7 @@ class StartupHookTests(unittest.TestCase):
                 trace.write("pane\n")
 
         async def serve(app):
-            async with service.lifespan(app):
+            async with lifespan(app):
                 await asyncio.sleep(0)
 
         with (patch("uvicorn.Server") as server,

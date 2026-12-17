@@ -5,6 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from backend.api.settings_routes import bootstrap
+from backend.api.startup import start_automatic
+from backend.app_factory import lifespan
 from backend import service
 from backend.panes import Pane
 from tests._test_paths import TEMP
@@ -19,7 +22,7 @@ class DefaultConfigTests(unittest.IsolatedAsyncioTestCase):
                          'command': [sys.executable], 'autoStart': True}, asyncio.get_running_loop())
             healthy = Pane(pane.definition | {'id': 'healthy', 'cwd': tmp}, asyncio.get_running_loop())
             with patch.object(healthy, 'start') as start:
-                await service.start_automatic([pane, healthy])
+                await start_automatic([pane, healthy])
             self.assertEqual(pane.status, 'failed')
             self.assertIn(missing, pane.start_error)
             start.assert_called_once_with(input_gate_held=True)
@@ -30,8 +33,8 @@ class DefaultConfigTests(unittest.IsolatedAsyncioTestCase):
             layout = write_pane_layout(directory)
             app = service.create_app()
             with patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(layout)}):
-                async with service.lifespan(app):
-                    boot = await service.bootstrap(app.state.termgrid)
+                async with lifespan(app):
+                    boot = await bootstrap(app.state.termgrid)
                     self.assertEqual(boot['panes'], [])
                     self.assertEqual([(space['name'], space['layout']) for space in boot['settings']['workspaces']],
                                      [('Workspace', {})])

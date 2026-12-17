@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 
 from fastapi import HTTPException
 
+from backend.app_state import AppState
 from backend import service
 from backend.api.control_routes import control_stop, session_review
 from backend.instance_lock import InstanceLock, locked, service_lock_path
@@ -45,7 +46,7 @@ class SessionTests(unittest.TestCase):
         self.lock = InstanceLock(self.store.activation_lock)
         self.addCleanup(lambda: self.lock.close() if self.lock else None)
         self.store.owner.write_text('{"team":"Alpha"}', encoding="utf-8")
-        self.state = service.AppState()
+        self.state = AppState()
         self.state.layout = SimpleNamespace(path=self.folder / "start.jsonc")
         self.state.shutdown = Mock()
         self.state.lifecycle.started()
@@ -220,7 +221,7 @@ class SessionTests(unittest.TestCase):
 
     def test_restarted_pane_cannot_be_stopped_with_old_review(self):
         pane = Pane({"id": "first", "title": "Ada"}, None)
-        state = service.AppState(instance_id="aaa", panes={"first": pane}, shutdown=Mock())
+        state = AppState(instance_id="aaa", panes={"first": pane}, shutdown=Mock())
         state.lifecycle.started()
         review = session_review(state)
         pane.session_generation = "changed"

@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from backend.api.startup import start_automatic
+from backend.pane_start import start_pane
 from backend.api import startup
-from backend import launch_entry, service
+from backend import launch_entry
 from backend.panes import Pane
 from tests._test_paths import TEMP
 
@@ -14,7 +16,7 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
     async def test_auto_start_failure_exposes_reason_and_working_directory(self):
         pane = Pane({"id": "demo", "title": "Demo", "role": "shell", "cwd": "C:\\missing", "autoStart": True}, asyncio.get_running_loop())
         with patch.object(startup, "start_pane", side_effect=RuntimeError("Executable missing")):
-            await service.start_automatic([pane])
+            await start_automatic([pane])
         self.assertEqual(pane.status, "failed")
         self.assertIn("Executable missing", pane.snapshot()["startError"])
         self.assertIn("C:\\missing", pane.snapshot()["startError"])
@@ -37,6 +39,6 @@ class ErrorReportingTests(unittest.IsolatedAsyncioTestCase):
                          "cwd": directory}, asyncio.get_running_loop())
             with patch.object(pane, "start") as spawn:
                 with self.assertRaisesRegex(RuntimeError, "Executable does not exist"):
-                    await service.start_pane(pane)
+                    await start_pane(pane)
             spawn.assert_not_called()
             self.assertIsNone(pane.process)

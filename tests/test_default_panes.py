@@ -7,6 +7,12 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 
+from backend.api.pane_routes import pane_action
+from backend.api.startup import start_automatic
+from backend.app_factory import lifespan
+from backend.app_state import AppState
+from backend.bridge import PaneBridge
+from backend.panes import Pane, wait_for_process_exit
 from backend.api import startup
 from backend.api import pane_routes
 from backend import app_factory
@@ -18,29 +24,29 @@ from tests.layout_fixture import write_pane_layout
 
 class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_restart_lets_client_exit_before_closing_bridge(self):
-        pane = service.Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
+        pane = Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
         pane.status = "running"
         pane.process = Mock(exitstatus=0)
         pane.process.isalive.return_value = True
-        bridge = pane.bridge = service.PaneBridge(pane)
+        bridge = pane.bridge = PaneBridge(pane)
         pane.bridge_env = await bridge.start()
         reader, writer = await asyncio.open_connection("127.0.0.1", int(pane.bridge_env["TERMGRID_BRIDGE_PORT"]))
         try:
             await write_frame(writer, {"type": "hello", "token": bridge.token})
             self.assertEqual(await read_frame(reader), {"type": "ready"})
             await write_frame(writer, {"type": "wait_shutdown"})
-            state = service.AppState(panes={"coordinator": pane})
+            state = AppState(panes={"coordinator": pane})
             with (
                 patch.object(startup, "start_pane", new_callable=AsyncMock) as start,
-                patch.object(pane_routes, "wait_for_process_exit", wraps=service.wait_for_process_exit) as wait,
+                patch.object(pane_routes, "wait_for_process_exit", wraps=wait_for_process_exit) as wait,
             ):
-                restart = asyncio.create_task(service.pane_action(state, "coordinator", "restart"))
+                restart = asyncio.create_task(pane_action(state, "coordinator", "restart"))
                 try:
                     self.assertEqual(await asyncio.wait_for(read_frame(reader), 1), {"type": "shutdown"})
                     self.assertIs(pane.bridge, bridge)
                     start.assert_not_awaited()
                     with self.assertRaises(HTTPException) as error:
-                        await service.pane_action(state, "coordinator", "stop")
+                        await pane_action(state, "coordinator", "stop")
                     self.assertEqual(error.exception.status_code, 409)
                     pane.process.isalive.return_value = False
                     pane._exited(pane.process)
@@ -59,30 +65,30 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
             await bridge.close()
 
     async def test_stop_falls_back_when_client_stays_alive(self):
-        pane = service.Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
+        pane = Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
         pane.status = "running"
         pane.process = Mock()
         pane.process.isalive.return_value = True
-        bridge = pane.bridge = service.PaneBridge(pane)
-        state = service.AppState(panes={"coordinator": pane})
+        bridge = pane.bridge = PaneBridge(pane)
+        state = AppState(panes={"coordinator": pane})
         with (
             patch.object(pane, "stop") as stop,
             patch("backend.panes.wait_for_process_exit", new_callable=AsyncMock) as wait,
         ):
-            await service.pane_action(state, "coordinator", "stop")
+            await pane_action(state, "coordinator", "stop")
         self.assertTrue(bridge.shutdown.is_set())
         wait.assert_awaited_once_with(pane.process, 2)
         stop.assert_called_once_with(grace=3)
         self.assertIsNone(pane.bridge)
 
     async def test_stop_without_bridge_keeps_full_interrupt_grace(self):
-        pane = service.Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
+        pane = Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
         pane.status = "running"
         pane.process = Mock()
-        state = service.AppState(panes={"coordinator": pane})
+        state = AppState(panes={"coordinator": pane})
         with (patch.object(pane, "stop") as stop,
               patch("backend.panes.wait_for_process_exit", new_callable=AsyncMock) as wait):
-            await service.pane_action(state, "coordinator", "stop")
+            await pane_action(state, "coordinator", "stop")
         wait.assert_not_awaited()
         stop.assert_called_once_with(grace=5)
 
@@ -91,9 +97,9 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_declared_bridge_dependency_waits_before_starting_followers(self):
         loop = asyncio.get_running_loop()
         panes = [
-            service.Pane({"id": "worker", "autoStart": True, "readyAfter": ["primary"]}, loop),
-            service.Pane({"id": "primary", "autoStart": True}, loop),
-            service.Pane({"id": "follower", "autoStart": True, "readyAfter": ["primary"]}, loop),
+            Pane({"id": "worker", "autoStart": True, "readyAfter": ["primary"]}, loop),
+            Pane({"id": "primary", "autoStart": True}, loop),
+            Pane({"id": "follower", "autoStart": True, "readyAfter": ["primary"]}, loop),
         ]
         primary_started = asyncio.Event()
         started = []
@@ -102,12 +108,12 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
             pane_id = pane.definition["id"]
             started.append(pane_id)
             if pane_id == "primary":
-                pane.bridge = service.PaneBridge(pane)
+                pane.bridge = PaneBridge(pane)
                 primary_started.set()
 
         with (patch.object(startup, "start_pane", side_effect=start),
-              patch.object(service.asyncio, "sleep", new_callable=AsyncMock)):
-            task = asyncio.create_task(service.start_automatic(panes))
+              patch.object(asyncio, "sleep", new_callable=AsyncMock)):
+            task = asyncio.create_task(start_automatic(panes))
             try:
                 await asyncio.wait_for(primary_started.wait(), 2)
                 self.assertEqual(started, ["primary"])
@@ -132,7 +138,7 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
             config = write_pane_layout(Path(directory))
             with (patch.object(app_factory, 'start_automatic', side_effect=slow_start),
                   patch.dict('os.environ', {'TERMGRID_INSTANCE_CONFIG': str(config)})):
-                async with service.lifespan(service.create_app()):
+                async with lifespan(service.create_app()):
                     await asyncio.wait_for(entered.wait(), 1)
                     self.assertFalse(cancelled.is_set())
         self.assertTrue(cancelled.is_set())
@@ -143,8 +149,8 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
             if pane.definition['id'] == 'first':
                 raise RuntimeError('failed')
             pane.status = 'running'
-        with patch.object(startup, 'start_pane', side_effect=start), patch('backend.service.asyncio.sleep', new_callable=AsyncMock):
-            await service.start_automatic(panes)
+        with patch.object(startup, 'start_pane', side_effect=start), patch('asyncio.sleep', new_callable=AsyncMock):
+            await start_automatic(panes)
         self.assertEqual([pane.status for pane in panes], ['failed', 'running'])
 
     async def test_only_true_starts_in_order(self):
@@ -155,17 +161,17 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
         ]
         with (
             patch.object(startup, "start_pane", new_callable=AsyncMock) as start,
-            patch("backend.service.asyncio.sleep", new_callable=AsyncMock),
+            patch("asyncio.sleep", new_callable=AsyncMock),
         ):
-            await service.start_automatic(panes)
+            await start_automatic(panes)
         self.assertEqual([call.args[0].definition["id"] for call in start.await_args_list], ["first", "last"])
 
     async def test_elevated_pane_never_starts_automatically(self):
         definition = {"id": "admin", "title": "Admin", "role": "shell", "shellType": "cmd",
                       "cwd": ".", "command": ["cmd.exe"], "autoStart": True, "elevated": True}
-        pane = service.Pane(definition, asyncio.get_running_loop())
+        pane = Pane(definition, asyncio.get_running_loop())
         with patch.object(startup, "start_pane", new_callable=AsyncMock) as start:
-            await service.start_automatic([pane])
+            await start_automatic([pane])
             self.assertEqual(pane.status, "stopped")
             self.assertFalse(pane.snapshot()["shellConfig"]["autoStart"])
             start.assert_not_awaited()

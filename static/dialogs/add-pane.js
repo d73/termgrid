@@ -1,4 +1,4 @@
-import { button, el, recipeBadge } from '../dom.js';
+import { el, recipeBadge } from '../dom.js';
 import { paneChoiceIndex, paneChoices, suggestPaneName } from '../pane-options.js';
 import { store, workspace, paneName } from '../workspace-store.js';
 import { showModal, closeModal } from './modal.js';

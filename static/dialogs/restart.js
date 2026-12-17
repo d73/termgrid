@@ -1,4 +1,4 @@
-import { button, svgIcon } from '../dom.js';
+import { svgIcon } from '../dom.js';
 import { paneName } from '../workspace-store.js';
 
 export function createConfirmRestart(dialog, { paneAction, confirmAction }) {

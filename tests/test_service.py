@@ -13,6 +13,8 @@ from unittest.mock import AsyncMock, Mock, call, patch
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from backend.app_factory import presence_watch
+from backend.panes import Pane, PaneError
 from backend.api import startup
 from backend import service
 from backend.quota_pause import ClaudeHookEvent
@@ -127,7 +129,7 @@ class ServiceSecurityTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/bootstrap").json(), first_boot)
 
     def exact_pane(self):
-        pane = service.Pane({"id": "exact"}, None, instance_id=self.state.instance_id)
+        pane = Pane({"id": "exact"}, None, instance_id=self.state.instance_id)
         pane.session_generation = "first-session"
         pane.process = Mock()
         pane.process.isalive.return_value = True
@@ -257,7 +259,7 @@ class ServiceSecurityTests(unittest.TestCase):
         client = TestClient(self.app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 12345),
                             raise_server_exceptions=False)
         with patch.object(self.state, "layout", None):
-            for error, status in ((service.PaneError("pane is still running or stopping"), 409),
+            for error, status in ((PaneError("pane is still running or stopping"), 409),
                                   (ValueError("coding error"), 500), (RuntimeError("coding error"), 500)):
                 with self.subTest(error=error):
                     with (patch.object(pane.session, "process", None),
@@ -271,17 +273,17 @@ class ServiceSecurityTests(unittest.TestCase):
 
     def test_presence_shutdown_still_runs_by_default(self):
         with (patch.dict("os.environ", {"TERMGRID_PROFILE": "ai", "TERMGRID_KEEP_RUNNING_WITHOUT_BROWSER": "0"}),
-              patch.object(service.asyncio, "sleep", new_callable=AsyncMock),
+              patch.object(asyncio, "sleep", new_callable=AsyncMock),
               patch.object(self.state.presence, "expired", return_value=True),
               patch.object(self.state, "shutdown", new_callable=Mock) as shutdown):
-            asyncio.run(service.presence_watch(self.state))
+            asyncio.run(presence_watch(self.state))
         shutdown.assert_called_once_with()
 
     def test_opt_in_ai_lifetime_skips_presence_shutdown(self):
         layout = SimpleNamespace(config=SimpleNamespace(keep_running_without_browser=True))
         with (patch.object(self.state, "layout", layout),
               patch.object(self.state, "shutdown", new_callable=Mock) as shutdown):
-            asyncio.run(service.presence_watch(self.state))
+            asyncio.run(presence_watch(self.state))
         shutdown.assert_not_called()
 
     def test_presence_ticket_is_single_use(self):
@@ -367,7 +369,7 @@ class ServiceSecurityTests(unittest.TestCase):
         reporter.send.return_value = "accepted"
 
         async def register():
-            pane = service.Pane(definition, asyncio.get_running_loop())
+            pane = Pane(definition, asyncio.get_running_loop())
             pane.status = "running"
             pane.session_generation = reporter.generation
             self.assertTrue(pane.bind_quota_source(source, "bound-provider", reporter))
@@ -455,7 +457,7 @@ class ServiceSecurityTests(unittest.TestCase):
         constructor = self.enterContext(patch("backend.panes.ScreenModel"))
 
         async def register():
-            pane = service.Pane(definition, asyncio.get_running_loop(), spawn=Mock())
+            pane = Pane(definition, asyncio.get_running_loop(), spawn=Mock())
             self.state.panes["test"] = pane
             return pane
 

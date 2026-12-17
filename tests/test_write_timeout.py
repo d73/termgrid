@@ -5,17 +5,20 @@ import threading
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from backend.api.pane_routes import pane_action
+from backend.api.ws_routes import terminal_socket
+from backend.app_state import AppState
+from backend.pane_start import cleanup_completed_start, start_pane
 from backend.api import ws_routes
-from backend import service
 from backend.panes import Pane
-from backend.service import guarded_terminal_write
+from backend.terminal_session import guarded_terminal_write
 
 
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
     async def test_output_while_connect_waits_is_replayed_after_owner_frame(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
         pane.status = "running"
-        state = service.AppState(panes={"x": pane})
+        state = AppState(panes={"x": pane})
         received = asyncio.Event()
         frames = []
 
@@ -34,7 +37,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
         await pane.input_gate.acquire()
         try:
             with patch.object(ws_routes, "authorize_socket", AsyncMock(return_value=True)):
-                task = asyncio.create_task(service.terminal_socket(state, Socket(), "x"))
+                task = asyncio.create_task(terminal_socket(state, Socket(), "x"))
                 await asyncio.sleep(0)
                 pane._publish(b"during-connect")
                 pane.input_gate.release()
@@ -50,7 +53,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
         new_process, new_bridge = object(), AsyncMock()
         pane.process, pane.bridge = old_process, old_bridge
         await pane.input_gate.acquire()
-        cleanup = asyncio.create_task(service.cleanup_completed_start(pane, old_process, old_bridge))
+        cleanup = asyncio.create_task(cleanup_completed_start(pane, old_process, old_bridge))
         try:
             await asyncio.sleep(0.02)
             self.assertFalse(cleanup.done())
@@ -74,7 +77,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
         bridge = pane.bridge = AsyncMock()
         pane.bridge_env = {"TOKEN": "existing"}
         await pane.input_gate.acquire()
-        task = asyncio.create_task(service.start_pane(pane))
+        task = asyncio.create_task(start_pane(pane))
         await asyncio.sleep(0.02)
         task.cancel()
         pane.input_gate.release()
@@ -97,14 +100,14 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
 
         pane.start = start
         pane.stop = lambda: setattr(pane, "status", "stopped")
-        task = asyncio.create_task(service.start_pane(pane))
+        task = asyncio.create_task(start_pane(pane))
         try:
             self.assertTrue(await asyncio.to_thread(entered.wait, 1))
             task.cancel()
             await asyncio.sleep(0.02)
             self.assertTrue(pane.input_gate.locked())
             with self.assertRaisesRegex(RuntimeError, "input is still in progress"):
-                await service.start_pane(pane)
+                await start_pane(pane)
             self.assertTrue(pane.input_gate.locked())
             finish.set()
             with self.assertRaises(asyncio.CancelledError):
@@ -118,9 +121,9 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_waits_for_a_short_write(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd", "command": ["test"]}, asyncio.get_running_loop())
         pane.start = lambda **kwargs: setattr(pane, "status", "running")
-        state = service.AppState(panes={"x": pane})
+        state = AppState(panes={"x": pane})
         await pane.input_gate.acquire()
-        task = asyncio.create_task(service.pane_action(state, "x", "start"))
+        task = asyncio.create_task(pane_action(state, "x", "start"))
         try:
             await asyncio.sleep(0.02)
             self.assertFalse(task.done())

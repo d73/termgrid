@@ -66,7 +66,7 @@ class GatedSpawnTest(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("TERMGRID_TEST_CONPTY") == "1", "opt-in Windows ConPTY test")
 class ConPTYTest(unittest.IsolatedAsyncioTestCase):
     async def test_job_close_unblocks_a_blocked_conpty_write(self):
-        from backend.service import guarded_terminal_write
+        from backend.terminal_session import guarded_terminal_write
 
         pane = Pane(
             {

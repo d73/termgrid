@@ -6,8 +6,11 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
+from backend.api.pane_routes import pane_action
+from backend.api.startup import start_automatic
+from backend.app_state import AppState
+from backend.panes import Pane
 from backend.api import startup
-from backend import service
 from backend.service_readiness import MAX_RESPONSE_BYTES, read_ready_json, wait_for_service
 
 READY = {"service": "agentchattr", "ready": True}
@@ -111,7 +114,7 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
 
 class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
     def pane(self, pane_id, **definition):
-        return service.Pane(
+        return Pane(
             {"id": pane_id, "title": pane_id, "role": "custom", "autoStart": True, **definition},
             asyncio.get_running_loop(),
         )
@@ -135,8 +138,8 @@ class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
 
         with (patch.object(startup, "wait_for_service", side_effect=wait_until_ready) as probe,
               patch.object(startup, "start_pane", side_effect=start),
-              patch.object(service.asyncio, "sleep", new_callable=AsyncMock)):
-            task = asyncio.create_task(service.start_automatic([follower, primary, console]))
+              patch.object(asyncio, "sleep", new_callable=AsyncMock)):
+            task = asyncio.create_task(start_automatic([follower, primary, console]))
             try:
                 await asyncio.wait_for(console_started.wait(), 1)
                 self.assertEqual(started, ["console"])
@@ -156,18 +159,18 @@ class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
         async def start(pane):
             pane.status = "running"
 
-        state = service.AppState(panes={"wrapper": wrapper})
+        state = AppState(panes={"wrapper": wrapper})
         with (patch.object(startup, "wait_for_service", side_effect=[error, error, None]) as probe,
               patch.object(startup, "start_pane", side_effect=start) as spawn):
-            await service.start_automatic([wrapper])
+            await start_automatic([wrapper])
             self.assertEqual(wrapper.status, "failed")
             self.assertIn(error, wrapper.start_error)
             with self.assertRaises(HTTPException) as failed_start:
-                await service.pane_action(state, "wrapper", "start")
+                await pane_action(state, "wrapper", "start")
             self.assertEqual(failed_start.exception.status_code, 409)
             self.assertIn(error, wrapper.start_error)
             spawn.assert_not_awaited()
-            await service.pane_action(state, "wrapper", "start")
+            await pane_action(state, "wrapper", "start")
         self.assertEqual(probe.await_count, 3)
         spawn.assert_awaited_once_with(wrapper)
         self.assertEqual(wrapper.status, "running")

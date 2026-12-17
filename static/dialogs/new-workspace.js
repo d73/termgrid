@@ -1,6 +1,6 @@
-import { button, recipeBadge } from '../dom.js';
+import { recipeBadge } from '../dom.js';
 import { paneChoices } from '../pane-options.js';
-import { store, workspace } from '../workspace-store.js';
+import { store } from '../workspace-store.js';
 import { showModal, closeModal } from './modal.js';
 
 export function createOpenNewWorkspace(dialog, { openAddPane }) {
@@ -68,7 +68,7 @@ export function createOpenNewWorkspace(dialog, { openAddPane }) {
       picker.querySelector('button')?.focus();
     });
     body.append(picker);
-    showModal(dialog, result => {
+    showModal(dialog, () => {
       if (next) openAddPane(next.preselected, next.target);
     }, name);
   }

@@ -1,6 +1,5 @@
-"""Service CLI and compatibility imports for existing callers."""
+"""Run the TermGrid service and coordinate sequential layout changes."""
 
-import asyncio
 import json
 import os
 import re
@@ -8,20 +7,12 @@ import secrets
 from contextlib import ExitStack, closing
 
 from backend import startup_hook
-from backend.api.dependencies import ROOT, WEB, layout_runtime
-from backend.api.pane_routes import create_pane, pane_action, update_pane
-from backend.api.settings_routes import bootstrap, put_settings
-from backend.api.startup import start_automatic
-from backend.api.ws_routes import terminal_socket
-from backend.app_factory import create_app, lifespan, presence_watch
-from backend.app_state import AppState
-from backend.bridge import PaneBridge
+from backend.api.dependencies import ROOT, WEB
+from backend.app_factory import create_app
 from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceLock, service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
-from backend.pane_start import cleanup_completed_start, start_pane
-from backend.panes import Pane, PaneError, wait_for_process_exit
 from backend.path_migration import migrate_logs, open_runtime_log
 from backend.paths import runtime_log_path, select_layout
 from backend.ports import claim_port
@@ -29,7 +20,6 @@ from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
 from backend.team_activation import TeamLease, managed_team
 from backend.team_sessions import empty_layout
-from backend.terminal_session import guarded_terminal_write
 
 app = create_app()
 

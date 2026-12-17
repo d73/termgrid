@@ -73,6 +73,7 @@ class ProfileIsolationTests(unittest.TestCase):
                 with OPENER.open(base + '/api/bootstrap', timeout=3) as response:
                     states = {pane['id']: pane['status'] for pane in json.load(response)['panes']}
                 self.assertEqual(states[created['id']], 'running')
+                self.assertEqual(original, (layout.read_bytes(), layout.stat().st_mtime_ns))
             finally:
                 if process.poll() is None:
                     subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--force'], cwd=app, env=env,
