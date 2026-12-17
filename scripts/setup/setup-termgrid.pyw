@@ -11,8 +11,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 from backend.error_report import format_error, report  # noqa: E402
 from backend.instance_lock import InstanceBusy, InstanceLock  # noqa: E402
-from backend.path_migration import migrate_logs, open_runtime_log  # noqa: E402
-from backend.paths import app_root, runtime_log_path  # noqa: E402
+from backend.paths import app_root, open_runtime_log, runtime_log_path  # noqa: E402
 
 ROOT = app_root()
 DATA = ROOT / 'data'
@@ -39,7 +38,6 @@ def main():
     except InstanceBusy:
         return 0  # Another first launch is already installing.
     try:
-        migrate_logs(ROOT)
         log_path = runtime_log_path(ROOT, 'setup.log')
         with open_runtime_log(log_path, encoding='utf-8', buffering=1) as log:
             try:

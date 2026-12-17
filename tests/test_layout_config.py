@@ -60,13 +60,11 @@ class LayoutConfigTests(unittest.TestCase):
         return self.load({"template_file": path.name,
                           "workspaces": [{"workspace": "Tools", "panes": []}]}).catalog
 
-    def test_catalog_factory_matches_legacy_constructor(self):
+    def test_catalog_factory_loads_shared_defaults(self):
         document = load_defaults_document(self.root)
         loaded = Catalog.load(self.catalog, self.root, self.environ, defaults_document=document)
-        legacy = Catalog(self.catalog, self.root, self.environ, defaults_document=document)
-        self.assertEqual(loaded.templates, legacy.templates)
-        self.assertEqual(loaded.metadata, legacy.metadata)
-        self.assertEqual(loaded.resolve("fixture", "Test Pane"), legacy.resolve("fixture", "Test Pane"))
+        self.assertIn("fixture", loaded.templates)
+        self.assertEqual(loaded.source, document.source)
 
     def test_optional_layout_fields_preserve_defaults_and_located_errors(self):
         raw = {"workspaces": [{"workspace": "Tools", "panes": []}]}

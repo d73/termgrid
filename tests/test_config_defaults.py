@@ -61,4 +61,4 @@ class ConfigDefaultsTests(unittest.TestCase):
             self.assertEqual(paths.shipped_default_layout(root), paths.configured_layout_path())
             (root / 'custom.json').write_text('{}', encoding='utf-8')
             with patch.dict('os.environ', {'TERMGRID_PROFILE': 'custom'}):
-                self.assertEqual(root / 'custom.jsonc', paths.configured_layout_path())
+                self.assertEqual(paths.layouts_dir(root) / 'custom.jsonc', paths.configured_layout_path())

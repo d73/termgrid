@@ -188,9 +188,8 @@ class ArchiveRestoreTests(unittest.TestCase):
             self.move_original_to_rollback(row["source"], b"original\n", installed)
         for name, profile in (("dchatroom", "pilot-chat"), ("derek", "pilot-agent")):
             final = self.source / f"config/layouts/{name}.jsonc"
-            for selected in (self.source / f"{name}.jsonc", final):
-                self.assertEqual(select_layout(self.source, selected, migrate=False), final)
-                self.assertEqual(load_layout(final, root=self.source).profile, profile)
+            self.assertEqual(select_layout(self.source, final), final)
+            self.assertEqual(load_layout(final, root=self.source).profile, profile)
         self.assertFalse((self.source / "dchatroom.jsonc").exists())
         self.assertEqual((self.root / "rollback/dchatroom.jsonc").read_bytes(), b"original\n")
 

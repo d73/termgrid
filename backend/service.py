@@ -13,22 +13,18 @@ from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceLock, service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
-from backend.path_migration import migrate_logs, open_runtime_log
-from backend.paths import runtime_log_path, select_layout
+from backend.paths import open_runtime_log, runtime_log_path, select_layout
 from backend.ports import claim_port
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
 from backend.team_activation import TeamLease, managed_team
 from backend.team_sessions import empty_layout
 
-app = create_app()
-
 
 def main():
     reject_recursive_launch()
     with service_lock(ROOT), ExitStack() as resources:
-        migrate_logs(ROOT)
-        selected = LayoutRuntime(select_layout(ROOT, migrate=True), ROOT, allow_missing_workspaces=None)
+        selected = LayoutRuntime(select_layout(ROOT), ROOT, allow_missing_workspaces=None)
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None
         notice = ""
@@ -74,7 +70,6 @@ def serve_layout(selected, endpoint, resources, app):
         team = TeamLease(ROOT)
         team.acquire(selected.config, project=selected.project)
         ownership.callback(team.release, state.panes.values())
-        migrate_logs(ROOT, profile.name)
         if sys.stdout is None or sys.stderr is None:
             log_path = runtime_log_path(ROOT, "termgrid.log", profile.name)
             stream = open_runtime_log(log_path, encoding="utf-8", buffering=1)

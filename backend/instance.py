@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from backend.instance_lock import lock_owner, locked
-from backend.paths import DATA_LOCK_NAME, legacy_layout_for, profile_data_dir, shipped_default_predecessors
+from backend.paths import DATA_LOCK_NAME, DEFAULT_LAYOUT, PERSONAL_DEFAULT_LAYOUT, layouts_dir, profile_data_dir
 from backend.startup_hook import HOOK_TIMEOUT
 
 START_TIMEOUT = 15
@@ -44,15 +44,16 @@ class Profile:
     def lock(self):
         return self.data / DATA_LOCK_NAME
 
-    def find(self, *, deadline=None, allow_legacy_layout=False):
+    def find(self, *, deadline=None):
         if deadline is None:
             deadline = time.monotonic() + self.startup_timeout
-        compatible = {self.layout, *shipped_default_predecessors(self.root, self.layout)}
-        if allow_legacy_layout:
-            compatible.add(legacy_layout_for(self.root, self.layout))
+        # A personal copy can be created while the shipped default is running.
+        selected = {self.layout}
+        if self.name == "default" and self.layout == layouts_dir(self.root) / PERSONAL_DEFAULT_LAYOUT:
+            selected.add(self.root / "config" / DEFAULT_LAYOUT)
         while locked(self.lock):
             for instance in live_records(self.data, deadline):
-                if instance.layout not in compatible:
+                if instance.layout not in selected:
                     raise RuntimeError(
                         f"TermGrid profile {self.name!r} is in use by layout {instance.layout}. "
                         f"Selected layout: {self.layout}."

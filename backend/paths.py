@@ -4,6 +4,7 @@ Moving or copying the app folder moves everything. Deleting it removes everythin
 start-on-login were enabled). Nothing is written to the registry, AppData or the Start Menu by default.
 """
 
+import logging
 import os
 import re
 import stat
@@ -16,9 +17,6 @@ DATA_LOCK_NAME = f".{APP_NAME}-instance.lock"
 DEFAULT_LAYOUT = "default.jsonc"
 DEFAULT_TEMPLATE = "default.template.jsonc"
 PERSONAL_DEFAULT_LAYOUT = "default.local.jsonc"
-BARE_LAYOUT_ALIASES = (DEFAULT_LAYOUT, "derek.jsonc")
-LEGACY_LAYOUTS = (*BARE_LAYOUT_ALIASES, "dchatroom.jsonc")
-LEGACY_GENERIC_LAYOUTS = ("generic.json", "generic.jsonc")
 DIAGNOSTICS_LOG = "diagnostics.jsonl"
 PARSER_DIAGNOSTICS_LOG = "screen-parser.jsonl"
 
@@ -108,110 +106,52 @@ def personal_default_layout(root: Path) -> Path:
     return _checked_default(root, PERSONAL_DEFAULT_LAYOUT)
 
 
-def legacy_layout_for(root: Path, current: Path) -> Path | None:
-    name = os.path.normcase(current.name)
-    if current.parent == layouts_dir(root) and name in LEGACY_LAYOUTS:
-        return root / name
-    return None
-
-
-def shipped_default_predecessors(root: Path, current: Path) -> tuple[Path, ...]:
-    if current == layouts_dir(root) / PERSONAL_DEFAULT_LAYOUT:
-        return root / "config" / DEFAULT_LAYOUT, layouts_dir(root) / DEFAULT_LAYOUT
-    return ()
-
-
 def logs_dir(root: Path, profile: str | None = None) -> Path:
     logs = root / "data" / "logs"
     return logs if profile is None else logs / profile_data_dir(root, profile).name
 
 
 def runtime_log_path(root: Path, name: str, profile: str | None = None) -> Path:
-    """Keep appending to deferred legacy logs until they can be relocated."""
-    current = logs_dir(root, profile) / name
-    legacy_dir = root / "data" if profile is None else profile_data_dir(root, profile)
-    legacy = legacy_dir / name
+    return logs_dir(root, profile) / name
+
+
+def open_runtime_log(path, mode="a", **kwargs):
     try:
-        if current.exists():
-            return current
-    except OSError:
-        return current
-    try:
-        return legacy if legacy.is_file() else current
-    except OSError:
-        return legacy
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path.open(mode, **kwargs)
+    except OSError as exc:
+        logging.getLogger(__name__).warning("Could not open %s (%s)", path, type(exc).__name__)
+        return open(os.devnull, mode, **kwargs)
 
 
-def _select_named_layout(root: Path, name: str, requested: Path) -> Path:
-    old = root / name
-    current = layouts_dir(root) / name
-    old_exists = _checked_layout_exists(root, old)
-    current_exists = _checked_layout_exists(root, current)
-    if old_exists and current_exists:
-        raise ValueError(f"Conflicting layout paths: {old} and {current}. Both files exist.")
-    if old_exists:
-        return old
-    if name == DEFAULT_LAYOUT and (requested != current or not current_exists):
-        shipped = shipped_default_layout(root)
-        if not current_exists or shipped.is_file():
-            return shipped
-    return current
-
-
-def _canonical_named_layout(root: Path, path: Path) -> Path | None:
-    """Resolve alternate spellings of the app root before checking its children."""
-    name = os.path.normcase(path.name)
-    parent = path.parent
-    if name in (*LEGACY_LAYOUTS, PERSONAL_DEFAULT_LAYOUT):
-        if Path(parent.parent.name, parent.name) == Path("config", "layouts"):
-            # Leave config/layouts unresolved so their junctions remain visible.
-            if parent.parent.parent.resolve() == root:
-                return layouts_dir(root) / name
-    if name == DEFAULT_LAYOUT and Path(parent.name) == Path("config") and parent.parent.resolve() == root:
-        return root / "config" / name
-    if name in (*LEGACY_LAYOUTS, *LEGACY_GENERIC_LAYOUTS) and parent.resolve() == root:
-        return root / name
-    return None
-
-
-def select_layout(root: Path, selected=None, *, base=None, migrate=False) -> Path:
-    """Select a layout without moving its bytes. Keep migrate for launch callers."""
+def select_layout(root: Path, selected=None, *, base=None) -> Path:
+    """Use explicit paths literally and choose the personal or shipped default only on implicit launch."""
     root = Path(root).resolve()
-    implicit_default = False
     if selected is None:
-        override = os.environ.get("TERMGRID_INSTANCE_CONFIG")
-        if override:
-            selected = Path.cwd() / override
+        selected = os.environ.get("TERMGRID_INSTANCE_CONFIG")
+        if selected:
+            selected = Path.cwd() / selected
         else:
             profile = profile_data_dir(root, configured_profile()).name
-            selected = root / f"{profile}.jsonc"
-            implicit_default = profile == "default"
-    path = Path(selected)
-    if os.fspath(selected) == path.name and os.path.normcase(path.name) in BARE_LAYOUT_ALIASES:
-        path = root / path.name
-    requested = (Path(base) if base else Path.cwd()) / path
-    path = _canonical_named_layout(root, Path(os.path.abspath(requested)))
-    if path is None:
-        return requested.resolve()
+            if profile == "default":
+                personal = personal_default_layout(root)
+                return personal if personal.is_file() else shipped_default_layout(root)
+            return _checked_default(root, f"{profile}.jsonc")
+
+    requested = (Path(base) if base else Path.cwd()) / selected
+    path = Path(os.path.abspath(requested))
+    # Canonicalize alternate app-root spellings without following junctions below it.
+    if not path.is_relative_to(root):
+        for parent in path.parents:
+            if parent.resolve() == root:
+                path = root / path.relative_to(parent)
+                break
+        else:
+            return requested.resolve()
     if ".." in requested.parts and requested.resolve() != path:
         raise ValueError(f"{requested}: redirected or escaping layout path")
-
-    name = path.name
-    if path == root / "config" / DEFAULT_LAYOUT:
-        return shipped_default_layout(root)
-    if name in LEGACY_GENERIC_LAYOUTS:
-        if _checked_layout_exists(root, path):
-            return path
-        name = DEFAULT_LAYOUT
-    if name == PERSONAL_DEFAULT_LAYOUT:
-        return personal_default_layout(root)
-
-    chosen = _select_named_layout(root, name, path)
-    if implicit_default:
-        personal = layouts_dir(root) / PERSONAL_DEFAULT_LAYOUT
-        if _checked_layout_exists(root, personal):
-            return personal
-    return chosen
+    _checked_layout_exists(root, path)
+    return path
 
 
 def configured_layout_path() -> Path:
@@ -227,11 +167,4 @@ def resolve_catalog_path(root: Path, requested: Path) -> Path:
 
 
 def layout_catalog_path(root: Path, layout: Path, selector: str) -> Path:
-    path = resolve_catalog_path(root, layout.parent / selector)
-    # A legacy layout was rooted at the app directory before its bytes were moved.
-    if (layout.parent == layouts_dir(root)
-            and os.path.normcase(layout.name) in BARE_LAYOUT_ALIASES and not path.exists()):
-        legacy = resolve_catalog_path(root, root / selector)
-        if legacy.is_file():
-            return legacy
-    return path
+    return resolve_catalog_path(root, layout.parent / selector)

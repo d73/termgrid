@@ -22,7 +22,7 @@ class BadgeIconFileTests(unittest.TestCase):
         badge = {"colors": ["#334155", "#123ABC"], **geometry}
         source = {"pane_templates": {"fixture": {"executable": "unused.exe", "badge": badge}}}
         self.catalog.write_text(json.dumps(source, indent=2), encoding="utf-8")
-        return Catalog(self.catalog, self.root, environ or {}).metadata[0]["badge"]
+        return Catalog.load(self.catalog, self.root, environ or {}).metadata[0]["badge"]
 
     def test_metadata_preserves_svg_reference_and_legacy_geometry(self):
         (self.badges / "test-icon_1.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")

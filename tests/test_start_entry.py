@@ -31,7 +31,7 @@ class StartEntryTests(unittest.TestCase):
             self.assertIn(str(missing), result.stderr.decode(errors="replace"))
             self.assertNotIn("Press Enter", result.stderr.decode(errors="replace"))
 
-    def run_entry(self, mode, config_name=None, inherited_generic=False, invalid=None, *, bare=False):
+    def run_entry(self, mode, config_name=None, inherited_generic=False, invalid=None, *, relative=False):
         ai = config_name == "ai.jsonc"
         with RetryTemporaryDirectory(dir=TEMP) as directory:
             app = Path(directory) / "termgrid"
@@ -83,11 +83,13 @@ class StartEntryTests(unittest.TestCase):
                 marker_dir = app / "data"
                 marker_dir.mkdir(exist_ok=True)
                 (marker_dir / ".termgrid-setup-pending").touch()
-            config_arg = config_name if bare else str(app / config_name) if config_name else None
+            config_arg = str(app / config_name) if config_name else None
+            if relative:
+                config_arg = str(Path(app.name) / "config/layouts" / config_name)
             result = subprocess.run(
                 [os.environ["ComSpec"], "/d", "/c", str(app / "start.bat"),
                  *(["--config", config_arg] if config_arg else [])],
-                cwd=app.parent if bare else app, env=env, capture_output=True, timeout=10,
+                cwd=app.parent if relative else app, env=env, capture_output=True, timeout=10,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
             if invalid:
@@ -123,8 +125,8 @@ class StartEntryTests(unittest.TestCase):
     def test_existing_environment_launches(self):
         self.run_entry("normal")
 
-    def test_desktop_shortcut_resolves_bare_derek_layout_and_relative_catalog(self):
-        self.run_entry("normal", config_name="derek.jsonc", bare=True)
+    def test_desktop_shortcut_resolves_relative_layout_and_catalog(self):
+        self.run_entry("normal", config_name="derek.jsonc", relative=True)
 
     def test_ai_launcher_preserves_default_environment(self):
         self.run_entry("normal", config_name="ai.jsonc")

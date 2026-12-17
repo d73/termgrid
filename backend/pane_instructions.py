@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISREG
 
-from backend.layout_config import check_workspace_directory, load_layout, pane_workspace_paths
+from backend.layout_config import load_layout
+from backend.pane_catalog import check_workspace_directory, pane_workspace_paths
 from backend.state_io import write_bytes
 
 

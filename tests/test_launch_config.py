@@ -58,11 +58,11 @@ class LaunchConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"generic\.json:"):
             launch_entry.apply_config(missing, {})
 
-    def test_implicit_start_selects_the_root_default_layout(self):
+    def test_implicit_start_selects_the_shipped_default_layout(self):
         legacy = self.root / "generic.json"
         legacy.write_text(json.dumps(self.definition | {"port": 8701}), encoding="utf-8")
-        current = self.root / 'default.jsonc'
-        current.write_text(json.dumps(self.definition | {"port": 8702}), encoding="utf-8")
+        current = self.root / 'config/default.jsonc'
+        current.write_text(json.dumps(self.definition | {"port": 8702, "template_file": "../templates.jsonc"}), encoding="utf-8")
         with (patch.dict(os.environ, {}, clear=True), patch.dict("sys.modules", {"backend.launcher": None})):
             self.assertEqual(0, launch_entry.main(["--validate"]))
             self.assertEqual(str(current), os.environ["TERMGRID_INSTANCE_CONFIG"])
@@ -97,7 +97,7 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertTrue(any(line.startswith(f"\t{self.catalog}:2:") for line in lines))
         self.assertTrue(any(line.startswith("\tselected by 'template_file' field at ") for line in lines))
 
-    def test_conflicting_alias_writes_validation_diagnostic_without_starting(self):
+    def test_invalid_explicit_path_reports_only_selected_layout(self):
         old = self.root / "dchatroom.jsonc"
         current = paths.layouts_dir(self.root) / old.name
         current.parent.mkdir()
@@ -111,8 +111,8 @@ class LaunchConfigTests(unittest.TestCase):
               patch("backend.startup_hook.run_startup_hook") as hook):
             self.assertEqual(1, launch_entry.main(["--config", str(old), "--validate"]))
         self.assertEqual(stderr.getvalue().splitlines(), diagnostic.read_text(encoding="utf-16").splitlines())
-        for path in (old, current):
-            self.assertIn(str(path), stderr.getvalue())
+        self.assertIn(str(old), stderr.getvalue())
+        self.assertNotIn(str(current), stderr.getvalue())
         hook.assert_not_called()
         launch.assert_not_called()
         self.assertFalse((self.root / "data").exists())

@@ -23,20 +23,13 @@ from backend.config_fields import (
     validate_id,
     variable_references,
 )
-from backend.jsonc import Document, identity, patch
-from backend.jsonc import LayoutConfigError as LayoutConfigError  # noqa: PLC0414 - public re-export
+from backend.jsonc import Document, LayoutConfigError, identity, patch
 from backend.pane_catalog import (
     RECIPE_FIELDS,
     Catalog,
     PaneDefinition,
     check_workspace_directory,
     pane_job_title,
-)
-from backend.pane_catalog import (
-    Recipe as Recipe,
-)
-from backend.pane_catalog import (
-    pane_workspace_paths as pane_workspace_paths,
 )
 from backend.paths import (
     app_root,

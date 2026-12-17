@@ -154,7 +154,7 @@ main()
             config = directory / "broken.jsonc"
             config.write_text("{invalid", encoding="utf-8")
             result = subprocess.run(
-                [sys.executable, "-m", "backend.control_entry", str(config), "start"],
+                [sys.executable, "-m", "backend.control", "start", "--config", str(config)],
                 cwd=app,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,

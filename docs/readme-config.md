@@ -491,7 +491,7 @@ A sample pane entry in a personal layout that selects its own catalog:
 
 Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/default.jsonc` on first run. If an older copy of the shipped layout remains at `config/layouts/default.jsonc`, the new shipped path takes precedence. You can still select the older copy by passing its path to `--config`. The first persistent browser edit to the shipped layout creates the local copy. TermGrid validates that copy on startup and reports its path if it cannot load it.
 
-An explicit `--config` chooses that layout. Relative command-line paths are based on the caller's working directory. The legacy `--config default.jsonc` spelling selects the shipped layout after the root file has moved. Supply the same explicit argument to stop or restart an instance.
+When only `TERMGRID_PROFILE` is set to a non-default name, TermGrid selects `config/layouts/<name>.jsonc`. An explicit `--config` chooses that layout directly. Relative command-line paths are based on the caller's working directory. Use `--config config/default.jsonc` from the application folder to select the shipped layout. Supply the same explicit argument to stop or restart an instance.
 
 ```powershell
 .\start.bat --config .\config\example.config.jsonc

@@ -15,8 +15,7 @@ from pathlib import Path
 from backend.control import start
 from backend.instance import Profile
 from backend.instance_lock import InstanceLock, check_service_available
-from backend.path_migration import migrate_logs, open_runtime_log
-from backend.paths import app_root, runtime_log_path, static_root
+from backend.paths import app_root, open_runtime_log, runtime_log_path, static_root
 
 
 def chrome_path():
@@ -247,7 +246,6 @@ def main(layout):
         # Detect a conflicting or unready profile owner before opening the browser.
         if profile.find() is None:
             check_service_available(profile.root)
-            migrate_logs(profile.root, profile.name)
         log_path = runtime_log_path(profile.root, "launcher.log", profile.name)
         stream = open_runtime_log(log_path, encoding="utf-8", buffering=1)
         if sys.stdout is None:

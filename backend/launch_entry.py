@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 from backend.error_report import MAX_ERROR_LINE, format_error
-from backend.path_migration import migrate_logs
 from backend.paths import app_root, runtime_log_path, select_layout
 from backend.startup_hook import reject_recursive_launch
 
@@ -64,8 +63,6 @@ def main(argv=None):
             return 0
         if not args.validate:
             reject_recursive_launch()
-            migrate_logs(root)
-            config = select_layout(root, config, migrate=True)
         layout = apply_config(config, os.environ)
         if args.validate:
             return 0

@@ -233,15 +233,10 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
 
 
 class Catalog:
-    def __init__(self, path, root, environ, *, defaults_document=None, stock_document=None):
-        # Preserve direct construction for callers that predate the factory.
-        loaded = self.load(path, root, environ, defaults_document=defaults_document, stock_document=stock_document)
-        self.__dict__.update(loaded.__dict__)
-
     @classmethod
     def load(cls, path, root, environ, *, defaults_document=None, stock_document=None, source=None):
         """Load and validate a catalog and prepare its pane previews."""
-        catalog = cls.__new__(cls)
+        catalog = cls()
         document = defaults_document if defaults_document is not None else Document(path, source)
         catalog.path, catalog.source, catalog.root, catalog.environ = document.path, document.source, root, environ
         catalog.location = Field(document, document.root)
