@@ -43,6 +43,17 @@ class TeamProfileTests(unittest.TestCase):
             path.parent.mkdir(exist_ok=True, parents=True)
             path.touch()
 
+    def test_preflight_compiles_once_without_building_preview(self):
+        from backend import team_profiles
+
+        create_team(self.store, self.value, "Trio", "new")
+        self.install_stubs()
+        with (patch.object(team_profiles, "providers", return_value=dict.fromkeys(["agy", "codex", "claude"], True)),
+              patch.object(team_profiles, "InstructionGenerator", wraps=team_profiles.InstructionGenerator) as build,
+              patch.object(team_profiles, "offline_layout", side_effect=AssertionError("preview during launch"))):
+            preflight_team(self.store, "Trio")
+        build.assert_called_once()
+
     def test_preview_save_reload_launch_and_instruction_conflict(self):
         with patch("subprocess.Popen", side_effect=AssertionError("unexpected launch")):
             folder, _, members = preview(self.store, self.value, "Trio")

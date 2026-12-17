@@ -10,7 +10,6 @@ from tempfile import TemporaryDirectory
 
 from backend.config_expansion import environment
 from backend.layout_config import auto_tile, load_layout
-from backend.organization import Organization
 from backend.pane_catalog import Catalog, check_workspace_directory, pane_workspace_paths
 from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
 from backend.paths import _checked_layout_exists
@@ -67,8 +66,74 @@ def profile_name(name):
     return "team-" + sha256(name.encode()).hexdigest()[:20]
 
 
+class CompiledTeamProfile:
+    """Generated artifacts for one team and one directory snapshot."""
+
+    def __init__(self, directory, name):
+        if not isinstance(name, str) or name not in directory["teams"]:
+            raise ValueError("Choose a team from the directory.")
+        self.directory = directory
+        self.name = name
+        self.generator = InstructionGenerator(directory, name)
+        self.files = _build_files(directory, name, self.generator)
+
+    def verify(self, store, folder):
+        verify_files(store.root, folder, self.files)
+
+    def preview_members(self, store, folder):
+        directory, generator = self.directory, self.generator
+        layout = offline_layout(store, folder, self.files)
+        spaces = {key: space for space in layout.workspaces for key in space["layout"]}
+        members = [{"name": p["title"], "destination": DESTINATIONS[directory["agents"][p["title"]]["ai"]],
+                    "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
+                    "text": generator.render(p["title"], launch=True)}
+                   for p in layout.panes if p["kind"] != "shell"]
+        team = directory["teams"][self.name]
+        order = list(team.get("order", team["members"]))
+        if len(members) < len(order):
+            suggested = seating(team, [{"id": n} for n in order])
+            for member in order:
+                agent = directory["agents"][member]
+                if agent.get("status") != "on_leave":
+                    continue
+                rect = team.get("positions", {}).get(member, suggested[member]).copy()
+                members.append({"name": member, "workspace": rect.pop("workspace", "AI"), "rect": rect,
+                                "onLeave": True, "destination": DESTINATIONS[agent["ai"]],
+                                "text": generator.render(member)})
+            members.sort(key=lambda entry: order.index(entry["name"]))
+        for entry in members:
+            entry["responsibilities"] = generator.responsibilities(entry["name"])
+        return members
+
+    def instruction_plan(self, store, layout):
+        self.verify(store, layout.path.parent)
+        location = layout.catalog.location
+        items = []
+        for pane in layout.panes:
+            if pane["kind"] == "shell":
+                continue
+            member = pane["title"]
+            paths = pane_workspace_paths(store.root, member, Path(pane["cwd"]), location,
+                                         pane.get("workspaceGeneration"))
+            for path in paths:
+                check_workspace_directory(path, location)
+            destination = paths[1] / DESTINATIONS[self.directory["agents"][member]["ai"]]
+            body = self.generator.render(member, launch=True).encode()
+            previous = regular_file_bytes(destination)
+            if previous is not None:
+                header, _, original = previous.partition(b"\n")
+                if header != f"<!-- TermGrid team sha256={digest(original)} -->".encode():
+                    raise TeamConflict(f"Existing instructions have local changes. Review {destination} before launch.")
+            desired = f"<!-- TermGrid team sha256={digest(body)} -->\n".encode() + body
+            items.append(Instruction(paths, destination, desired, previous))
+        return items
+
+
 def profile_files(directory, name):
-    generator = InstructionGenerator(directory, name)
+    return CompiledTeamProfile(directory, name).files
+
+
+def _build_files(directory, name, generator):
     team = directory["teams"][name]
     imported = team.get("imported", {})
     agents = directory["agents"]
@@ -141,33 +206,9 @@ def offline_layout(store, folder, files):
 
 def preview(store, directory, name):
     directory_document(store.path, directory)
-    if not isinstance(name, str) or name not in directory["teams"]:
-        raise ValueError("Choose a team from the directory.")
+    profile = CompiledTeamProfile(directory, name)
     folder = store.profile_folder(name)
-    generator = InstructionGenerator(directory, name)
-    files = profile_files(directory, name)
-    layout = offline_layout(store, folder, files)
-    spaces = {key: space for space in layout.workspaces for key in space["layout"]}
-    members = [{"name": p["title"], "destination": DESTINATIONS[directory["agents"][p["title"]]["ai"]],
-                "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
-                "text": generator.render(p["title"], launch=True)}
-               for p in layout.panes if p["kind"] != "shell"]
-    team = directory["teams"][name]
-    order = list(team.get("order", team["members"]))
-    if len(members) < len(order):
-        suggested = seating(team, [{"id": n} for n in order])
-        for member in order:
-            agent = directory["agents"][member]
-            if agent.get("status") != "on_leave":
-                continue
-            rect = team.get("positions", {}).get(member, suggested[member]).copy()
-            members.append({"name": member, "workspace": rect.pop("workspace", "AI"), "rect": rect,
-                            "onLeave": True, "destination": DESTINATIONS[agent["ai"]],
-                            "text": generator.render(member)})
-        members.sort(key=lambda entry: order.index(entry["name"]))
-    for entry in members:
-        entry["responsibilities"] = generator.responsibilities(entry["name"])
-    return folder, files, members
+    return folder, profile.files, profile.preview_members(store, folder)
 
 
 def verify_files(root, folder, files):
@@ -228,48 +269,28 @@ def preflight_team(store, name, *, switching=False):
     from backend.team_activation import check_sessions, validate_profile
 
     directory = store.read()[0].root.value
-    folder, files, _ = preview(store, directory, name)
-    active = Organization(directory).team(name).launch_roster()
+    profile = CompiledTeamProfile(directory, name)
+    folder = store.profile_folder(name)
+    active = profile.generator.team.launch_roster()
     # A switch disconnects the local sessions before TeamLease checks again.
     if not switching:
         check_sessions(store, active)
-    verify_files(store.root, folder, files)
+    profile.verify(store, folder)
     available = providers()
     required = {directory["agents"][member]["ai"] for member in active}
     missing = sorted(required - {k for k, v in available.items() if v})
     if missing:
         raise ValueError("Install or add these CLIs to PATH before launching: " + ", ".join(missing))
     layout = load_layout(folder / "start.jsonc", root=store.root)
-    validate_profile(store.root, layout)
-    instruction_plan(store, layout, name)
+    validate_profile(store.root, layout, directory=directory)
+    # Recheck disk contents after loading the layout, using the same compiled bytes.
+    profile.instruction_plan(store, layout)
     return layout
 
 
 def instruction_plan(store, layout, name):
-    directory = store.read()[0].root.value
-    generator = InstructionGenerator(directory, name)
-    files = profile_files(directory, name)
-    verify_files(store.root, layout.path.parent, files)
-    location = layout.catalog.location
-    items = []
-    for pane in layout.panes:
-        if pane["kind"] == "shell":
-            continue
-        member = pane["title"]
-        paths = pane_workspace_paths(store.root, member, Path(pane["cwd"]), location,
-                                     pane.get("workspaceGeneration"))
-        for path in paths:
-            check_workspace_directory(path, location)
-        destination = paths[1] / DESTINATIONS[directory["agents"][member]["ai"]]
-        body = generator.render(member, launch=True).encode()
-        previous = regular_file_bytes(destination)
-        if previous is not None:
-            header, _, original = previous.partition(b"\n")
-            if header != f"<!-- TermGrid team sha256={digest(original)} -->".encode():
-                raise TeamConflict(f"Existing instructions have local changes. Review {destination} before launch.")
-        desired = f"<!-- TermGrid team sha256={digest(body)} -->\n".encode() + body
-        items.append(Instruction(paths, destination, desired, previous))
-    return items
+    profile = CompiledTeamProfile(store.read()[0].root.value, name)
+    return profile.instruction_plan(store, layout)
 
 
 def publish_instructions(store, layout, name):
