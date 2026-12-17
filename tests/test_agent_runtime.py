@@ -47,6 +47,34 @@ class RuntimeTests(unittest.TestCase):
     def command(self, action, **data):
         return self.session.command(self.submit(action, **data))
 
+    def test_public_activity_uses_fixed_categories_and_excludes_private_data(self):
+        self.command("send", text="private prompt")
+        self.command("queue", text="private follow-up")
+        self.session.event("text", "private transcript")
+        self.session.event("tool", "Bash")
+        self.assertEqual(self.session.snapshot(public=True)["activity"], "running_command")
+
+        for raw_name in ("Bash\nprivate argument", "secret" * 1000, {"name": "Read"}):
+            with self.subTest(raw_type=type(raw_name).__name__):
+                self.session.event("tool", raw_name)
+                self.assertNotIn("activity", self.session.snapshot(public=True))
+
+        self.session.event("request", {"id": "private ID", "kind": "approval", "detail": "private request"})
+        public = self.session.snapshot(public=True)
+        self.assertEqual(public["activity"], "waiting_for_approval")
+        self.assertFalse({"messages", "queue", "tool", "requests"} & public.keys())
+        self.assertNotIn("private", str(public))
+
+        self.session.event("end", "completed")
+        self.assertNotIn("activity", self.session.snapshot(public=True))
+        self.session.advance()
+        self.session.event("tool", "RunTests")
+        self.assertEqual(self.session.snapshot(public=True)["activity"], "running_tests")
+        self.session.event("incident", "quota")
+        public = self.session.snapshot(public=True)
+        self.assertEqual(public["incident"], "quota")
+        self.assertNotIn("activity", public)
+
     def test_queue_order_attribution_and_worker_exclusion(self):
         self.command("send", text="first")
         current = self.session.command_id
