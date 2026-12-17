@@ -348,6 +348,8 @@ class RuntimeTests(unittest.TestCase):
         update(sessionUpdate="tool_call_update", toolCallId="t",
                content=[{"type": "content", "content": {"type": "text", "text": "example output"}}])
         self.assertEqual(self.session.messages[-1]["text"], "example output")
+        self.assertEqual([line["sequence"] for line in self.session.messages], [1, 2, 3])
+        self.assertEqual(datetime.fromisoformat(self.session.messages[-1]["createdAt"]).utcoffset(), timedelta(0))
         self.assertNotIn("secret", str(self.session.messages))
         self.assertNotIn("example", str(self.session.snapshot(public=True)))
         self.assertEqual(self.session.snapshot(public=True)["activity"], "running_command")
@@ -369,6 +371,47 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(self.session.state, "working")
             a.receive({"id": 7 - first, "result": {"stopReason": "end_turn"}})
             self.assertEqual(self.session.state, "idle")
+
+    def test_agy_cancelled_steer_is_rejected_in_either_reply_order(self):
+        primary = {"id": 3, "result": {"stopReason": "end_turn"}}
+        cancelled_steer = {"id": 4, "result": {"stopReason": "cancelled"}}
+        for replies in ((primary, cancelled_steer), (cancelled_steer, primary)):
+            adapter = self.connect("agy", False)
+            adapter.emit = Mock(wraps=self.session.event)
+            self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
+            self.assertEqual(self.session.command(self.submit("queue", text="next")), "queued")
+            for reply in replies:
+                adapter.receive(reply)
+            terminal = [call.args for call in adapter.emit.call_args_list if call.args[0] == "end"]
+            self.assertEqual(terminal, [("end", "completed")])
+            self.assertTrue(self.session.messages[-1]["rejected"])
+            self.assertEqual(self.session.messages[-1]["sequence"], 2)
+            self.assertEqual(datetime.fromisoformat(self.session.messages[-1]["createdAt"]).utcoffset(), timedelta(0))
+            self.session.advance()
+            self.assertEqual(self.sent[-1]["params"]["prompt"][0]["text"], "next")
+            self.assertEqual(self.session.state, "working")
+
+    def test_agy_lost_steer_reply_does_not_replay_after_disconnect(self):
+        adapter = self.connect("agy", False)
+        disconnected = self.session
+        adapter.emit = disconnected.event
+        self.assertEqual(disconnected.command(self.submit("steer", text="change")), "queued")
+        adapter.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+        self.assertEqual(disconnected.state, "working")
+        disconnected.event("disconnect")
+        self.assertEqual(disconnected.outcome, "delivery_unknown")
+        old_sent = len(self.sent)
+        adapter.receive({"id": 4, "result": {"stopReason": "end_turn"}})
+        self.assertEqual(disconnected.outcome, "delivery_unknown")
+        self.assertEqual(len(self.sent), old_sent)
+
+        replacement = self.connect("agy", False)
+        replacement.emit = Mock(wraps=self.session.event)
+        replacement.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+        replacement.emit.assert_called_once_with("end", "completed")
+        self.assertEqual(self.session.outcome, "completed")
+        prompts = [request for request in self.sent if request["method"] == "session/prompt"]
+        self.assertEqual([request["params"]["prompt"][0]["text"] for request in prompts], ["start"])
 
     def test_rejected_steer_does_not_fail_or_replay(self):
         a = self.connect("claude", False)

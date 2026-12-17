@@ -207,6 +207,18 @@ def verify_conversation(page, view, peer, state):
     expect_bottom()
     expect(field).to_be_focused()
 
+    for role, fields in (("tool", {}), ("user", {"source": "terminal", "steer": "fixture"})):
+        lines = [dict(role=role, sequence=i, createdAt=CREATED, text="Same entry", **fields)
+                 for i in range(1, 41)]
+        send(messages=lines)
+        expect_bottom()
+        scroll_up()
+        lines = lines[1:] + [dict(lines[-1], sequence=41)]
+        send(messages=lines)
+        expect_bottom()
+        expect(log.locator("time")).to_have_count(40)
+        expect(field).to_be_focused()
+
     lines = lines[:-1] + [dict(lines[-1], text="A" * 8192)]
     send(messages=lines)
     expect_bottom()
