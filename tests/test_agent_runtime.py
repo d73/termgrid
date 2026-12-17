@@ -439,9 +439,13 @@ class RuntimeTests(unittest.TestCase):
         adapter = self.connect("codex")
         once = {"kind": "allow_once", "optionId": "once"}
         always = {"kind": "allow_always", "optionId": "once"}
+        malformed = [{"kind": "allow_once", "optionId": value} for value in (None, False, 0, "", [], {})]
+        malformed.append({"kind": "allow_once"})
+        denied = ["Deny"]
         for index, (options, choices) in enumerate((
             ([once, always], ["Deny"]),
             ([always, once], ["Deny"]),
+            *(([option], denied) for option in malformed),
             ([once, {**always, "optionId": "permanent"}], ["Deny", "Allow once"]),
         )):
             with self.subTest(options=options):

@@ -211,12 +211,16 @@ class ACP:
             return False
         choices = {"Deny": {"outcome": {"outcome": "cancelled"}}}
         detail = json.dumps(p["toolCall"].get("rawInput"), ensure_ascii=False)
-        if detail != "null" and len(detail) <= 4096:
-            options = p["options"]
+        options = p.get("options")
+        valid_options = isinstance(options, list) and all(
+            isinstance(option, dict) and isinstance(option.get("optionId"), str) and option["optionId"].strip()
+            for option in options
+        )
+        if detail != "null" and len(detail) <= 4096 and valid_options:
             ids = Counter(option["optionId"] for option in options)
             one_time = [
                 option["optionId"] for option in options
-                if option["kind"] == "allow_once" and ids[option["optionId"]] == 1
+                if option.get("kind") == "allow_once" and ids[option["optionId"]] == 1
             ]
             if len(one_time) == 1:
                 choices["Allow once"] = {"outcome": {"outcome": "selected", "optionId": one_time[0]}}
