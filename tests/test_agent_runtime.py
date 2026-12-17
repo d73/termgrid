@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -46,6 +47,39 @@ class RuntimeTests(unittest.TestCase):
 
     def command(self, action, **data):
         return self.session.command(self.submit(action, **data))
+
+    def test_message_creation_metadata_survives_streaming_and_snapshot_reload(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with patch("backend.agent_runtime.session.datetime") as clock:
+            clock.now.side_effect = [start, start + timedelta(seconds=1)]
+            self.assertEqual(self.command("send", text="wait"), "queued")
+            self.session.event("text", "A" * 8192)
+            before = self.session.snapshot()["messages"]
+            self.session.event("text", "B")
+        after = self.session.snapshot()["messages"]
+        self.assertEqual([line["sequence"] for line in after], [1, 2])
+        self.assertEqual(
+            [datetime.fromisoformat(line["createdAt"]) for line in after],
+            [start, start + timedelta(seconds=1)],
+        )
+        self.assertTrue(all(line["createdAt"].endswith("+00:00") for line in after))
+        self.assertEqual(after[0], before[0])
+        self.assertEqual(after[1], {**before[1], "text": "A" * 8191 + "B"})
+        self.assertEqual(after, self.session.snapshot()["messages"])
+        self.assertFalse({"messages", "sequence", "createdAt"} & self.session.snapshot(public=True).keys())
+
+    def test_message_sequence_survives_deque_rollover_and_restarts_per_generation(self):
+        for _ in range(41):
+            self.assertEqual(self.command("send", text="wait"), "queued")
+            self.flush()
+            self.session.event("end", "completed")
+        self.assertEqual([line["sequence"] for line in self.session.messages], list(range(2, 42)))
+
+        replacement = Session("replacement", "mock", Fake())
+        replacement.event("ready", "new session")
+        command = self.submit(text="wait") | dict(generation="replacement", revision=1)
+        self.assertEqual(replacement.command(command), "queued")
+        self.assertEqual(replacement.snapshot()["messages"][0]["sequence"], 1)
 
     def test_public_activity_uses_fixed_categories_and_excludes_private_data(self):
         self.command("send", text="private prompt")
