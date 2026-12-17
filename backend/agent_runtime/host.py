@@ -12,6 +12,18 @@ from backend.agent_runtime.transport import Pipe
 
 log = logging.getLogger(__name__)
 
+SYSTEM_ENV = frozenset({
+    "APPDATA", "COMMONPROGRAMFILES", "COMPUTERNAME", "COMSPEC", "HOME", "HOMEDRIVE",
+    "HOMEPATH", "LANG", "LOCALAPPDATA", "PATH", "PATHEXT", "PROGRAMDATA", "PROGRAMFILES",
+    "PROGRAMFILES(X86)", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TERM", "TMP", "USERDOMAIN",
+    "USERNAME", "USERPROFILE", "WINDIR",
+})
+PROVIDER_ENV = {
+    "agy": frozenset({"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_REGION"}),
+    "claude": frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR"}),
+    "codex": frozenset({"CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL"}),
+}
+
 
 class Host:
     def __init__(self, pane):
@@ -28,12 +40,8 @@ class Host:
             raise ValueError("already bound or stopped")
         provider = self.pane.definition["managedAgent"]
         command, env = self.pane.terminal_launch(self.pane.session_generation)
-        env = {
-            k: v
-            for k, v in env.items()
-            if not k.upper().startswith(("TERMGRID_", "AICHAT_"))
-            and k.upper() not in ("CLAUDECODE", "QUOTA_PRODUCER_TOKEN")
-        }
+        allowed = SYSTEM_ENV | PROVIDER_ENV[provider]
+        env = {key.upper(): value for key, value in env.items() if key.upper() in allowed}
         args = command[command.index("--") + 1 :] if "--" in command else []
         argv, opts = launch(provider, args, proxy, self.pane.definition.get("mode", "stream"))
         # Only the same pane object, workspace, launch policy and room registration can resume.

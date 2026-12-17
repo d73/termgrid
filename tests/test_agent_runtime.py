@@ -3,6 +3,8 @@
 import asyncio
 import unittest
 from datetime import UTC, datetime, timedelta
+from itertools import product
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -368,6 +370,8 @@ class RuntimeTests(unittest.TestCase):
         update(sessionUpdate="tool_call_update", toolCallId="t",
                content=[{"type": "content", "content": {"type": "text", "text": "example output"}}])
         self.assertEqual(self.session.messages[-1]["text"], "example output")
+        self.assertEqual([line["sequence"] for line in self.session.messages], [1, 2, 3])
+        self.assertEqual(datetime.fromisoformat(self.session.messages[-1]["createdAt"]).utcoffset(), timedelta(0))
         self.assertNotIn("secret", str(self.session.messages))
         self.assertNotIn("example", str(self.session.snapshot(public=True)))
         self.assertEqual(self.session.snapshot(public=True)["activity"], "running_command")
@@ -389,6 +393,59 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(self.session.state, "working")
             a.receive({"id": 7 - first, "result": {"stopReason": "end_turn"}})
             self.assertEqual(self.session.state, "idle")
+
+    def test_rejected_steer_preserves_primary_completion_and_queue(self):
+        primary = {"id": 3, "result": {"stopReason": "end_turn"}}
+        malformed = product(("agy", "codex", "claude"), (None, [], 0, {}))
+        for provider, result in [*malformed, ("agy", {"stopReason": "cancelled"})]:
+            steer = {"id": 4, "result": result}
+            for replies in ((primary, steer), (steer, primary)):
+                with self.subTest(provider=provider, result=result, first=replies[0]["id"]):
+                    adapter = self.connect(provider)
+                    adapter.emit = Mock(wraps=self.session.event)
+                    self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
+                    method = "session/prompt" if provider == "agy" else "_session/steering"
+                    self.assertEqual(self.sent[-1]["method"], method)
+                    self.assertEqual(self.session.command(self.submit("queue", text="next")), "queued")
+                    for reply in replies:
+                        adapter.receive(reply)
+                    adapter.receive(steer)
+                    events = [call.args for call in adapter.emit.call_args_list]
+                    self.assertCountEqual([event[0] for event in events], ["steer_rejected", "end"])
+                    self.assertIn(("end", "completed"), events)
+                    self.assertEqual(self.session.state, "idle")
+                    line = self.session.messages[-1]
+                    self.assertTrue(line["rejected"])
+                    self.assertEqual(line["sequence"], 2)
+                    self.assertEqual(datetime.fromisoformat(line["createdAt"]).utcoffset(), timedelta(0))
+                    sent_count = len(self.sent)
+                    self.session.advance()
+                    self.session.advance()
+                    self.assertEqual(len(self.sent), sent_count + 1)
+                    self.assertEqual(self.sent[-1]["params"]["prompt"][0]["text"], "next")
+                    self.assertEqual(self.session.state, "working")
+
+    def test_agy_lost_steer_reply_does_not_replay_after_disconnect(self):
+        adapter = self.connect("agy", False)
+        disconnected = self.session
+        adapter.emit = disconnected.event
+        self.assertEqual(disconnected.command(self.submit("steer", text="change")), "queued")
+        adapter.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+        self.assertEqual(disconnected.state, "working")
+        disconnected.event("disconnect")
+        self.assertEqual(disconnected.outcome, "delivery_unknown")
+        old_sent = len(self.sent)
+        adapter.receive({"id": 4, "result": {"stopReason": "end_turn"}})
+        self.assertEqual(disconnected.outcome, "delivery_unknown")
+        self.assertEqual(len(self.sent), old_sent)
+
+        replacement = self.connect("agy", False)
+        replacement.emit = Mock(wraps=self.session.event)
+        replacement.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+        replacement.emit.assert_called_once_with("end", "completed")
+        self.assertEqual(self.session.outcome, "completed")
+        prompts = [request for request in self.sent if request["method"] == "session/prompt"]
+        self.assertEqual([request["params"]["prompt"][0]["text"] for request in prompts], ["start"])
 
     def test_rejected_steer_does_not_fail_or_replay(self):
         a = self.connect("claude", False)
@@ -412,8 +469,87 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.session.command(self.submit("interrupt")), "queued")
         self.assertEqual(self.session.command(self.submit("steer", text="wait")), "busy")
 
+    def test_permission_offers_only_an_unambiguous_one_time_grant(self):
+        adapter = self.connect("codex")
+        once = {"kind": "allow_once", "optionId": "once"}
+        always = {"kind": "allow_always", "optionId": "once"}
+        malformed = [{"kind": "allow_once", "optionId": value} for value in (None, False, 0, "", [], {})]
+        malformed.append({"kind": "allow_once"})
+        denied = ["Deny"]
+        for index, (options, choices) in enumerate((
+            ([once, always], ["Deny"]),
+            ([always, once], ["Deny"]),
+            *(([option], denied) for option in malformed),
+            ([once, {**always, "optionId": "permanent"}], ["Deny", "Allow once"]),
+        )):
+            with self.subTest(options=options):
+                adapter.receive({
+                    "method": "session/request_permission",
+                    "id": 100 + index,
+                    "params": {"sessionId": "old", "options": options,
+                               "toolCall": {"title": "Fixture", "rawInput": {}}},
+                })
+                request = next(iter(self.session.requests.values()))
+                self.assertEqual(request["choices"], choices)
+                if choices == ["Deny"]:
+                    self.assertFalse(adapter.answer(request["id"], "Allow once"))
+                    self.assertEqual(self.session.command(
+                        self.submit("answer", request=request["id"], answer="Deny")), "queued")
+                    expected = {"outcome": "cancelled"}
+                else:
+                    self.assertEqual(self.session.command(
+                        self.submit("answer", request=request["id"], answer="Allow once"), worker=True), "denied")
+                    self.assertEqual(self.session.command(
+                        self.submit("answer", request=request["id"], answer="Allow once")), "queued")
+                    expected = {"outcome": "selected", "optionId": "once"}
+                self.assertEqual(self.sent[-1]["result"], {"outcome": expected})
+                self.assertFalse(adapter.answer(request["id"], "Allow once"))
+
 
 class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_and_node_launch_use_only_provider_environment(self):
+        root = Path("C:/Adapter Fixture")
+        node_entry = root / "npm/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+        workspace = "C:/Workspace With Spaces"
+        environment = {
+            "Path": str(root), "aPpDaTa": str(root), "SystemRoot": "C:/Windows",
+            "oPeNaI_ApI_KeY": "synthetic-openai", "Anthropic_Api_Key": "synthetic-anthropic",
+            "Gh_Token": "synthetic-unrelated", "NoDe_OpTiOnS": "synthetic-override",
+            "NODE_PATH": "synthetic-search-path", "TeRmGrId_BrIdGe_ToKeN": "synthetic-wrapper",
+        }
+
+        def spawn_gated(spawn, _kill, bootstrap, arguments, **_kwargs):
+            spawn([*bootstrap, *arguments])
+            raise OSError("fixture ends before a child is started")
+
+        for provider, adapter, credential, expected_args in (
+            ("codex", root / "codex-acp.exe", "OPENAI_API_KEY", []),
+            ("claude", root / "node.exe", "ANTHROPIC_API_KEY", [str(node_entry)]),
+        ):
+            with self.subTest(provider=provider):
+                pane = SimpleNamespace(definition={"managedAgent": provider, "cwd": workspace}, status="running",
+                                       session_generation="new", connections=PaneConnections(),
+                                       terminal_launch=lambda _: ([], environment))
+                host = Host(pane)
+                files = {adapter, node_entry} if provider == "claude" else {adapter}
+                with (patch.object(Path, "is_file", autospec=True, side_effect=files.__contains__),
+                      patch("backend.winjob.spawn_gated", side_effect=spawn_gated),
+                      patch("backend.agent_runtime.transport.subprocess.Popen") as popen,
+                      self.assertLogs("backend.agent_runtime.host", level="WARNING") as logs):
+                    host.start("http://127.0.0.1:1234/mcp")
+                    await host.task
+                expected_env = {
+                    "PATH": str(root), "APPDATA": str(root), "SYSTEMROOT": "C:/Windows",
+                    credential: environment[next(key for key in environment if key.upper() == credential)],
+                }
+                self.assertEqual(popen.call_args.kwargs["env"], expected_env)
+                self.assertEqual(popen.call_args.kwargs["cwd"], workspace)
+                self.assertFalse(popen.call_args.kwargs.get("shell", False))
+                args = popen.call_args.args[0]
+                self.assertEqual(args[args.index("--hidden") + 1:], [str(adapter), *expected_args])
+                self.assertNotIn("synthetic-", str(logs.output))
+                self.assertNotIn("synthetic-", str(host.wrapper_snapshot()))
+
     async def test_retired_host_cannot_publish_into_replacement_pane(self):
         client = asyncio.Queue()
         host = Host(SimpleNamespace(session_generation="new", connections=PaneConnections()))

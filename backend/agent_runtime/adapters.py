@@ -3,6 +3,7 @@
 import json
 import re
 import secrets
+from collections import Counter
 
 
 def launch(provider, args, proxy, mode="stream"):
@@ -103,7 +104,11 @@ class ACP:
             return
         if key in self.steers:
             command = self.steers.pop(key)
-            if "error" in msg or (method == "_session/steering" and msg["result"].get("outcome") != "injected"):
+            result = msg.get("result")
+            if ("error" in msg
+                    or not isinstance(result, dict)
+                    or (method == "_session/steering" and result.get("outcome") != "injected")
+                    or (method == "session/prompt" and result.get("stopReason") != "end_turn")):
                 self.emit("steer_rejected", command)
             if method == "session/prompt" and self.primary_end:
                 self.complete_if_ready()
@@ -207,10 +212,19 @@ class ACP:
             return False
         choices = {"Deny": {"outcome": {"outcome": "cancelled"}}}
         detail = json.dumps(p["toolCall"].get("rawInput"), ensure_ascii=False)
-        if detail != "null" and len(detail) <= 4096:
-            for option in p["options"]:
-                if option["kind"] == "allow_once":
-                    choices["Allow once"] = {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
+        options = p.get("options")
+        valid_options = isinstance(options, list) and all(
+            isinstance(option, dict) and isinstance(option.get("optionId"), str) and option["optionId"].strip()
+            for option in options
+        )
+        if detail != "null" and len(detail) <= 4096 and valid_options:
+            ids = Counter(option["optionId"] for option in options)
+            one_time = [
+                option["optionId"] for option in options
+                if option.get("kind") == "allow_once" and ids[option["optionId"]] == 1
+            ]
+            if len(one_time) == 1:
+                choices["Allow once"] = {"outcome": {"outcome": "selected", "optionId": one_time[0]}}
         self.ask(msg, p["toolCall"]["title"] + "\n" + detail[:4096], choices)
         return True
 
