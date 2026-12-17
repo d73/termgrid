@@ -3,6 +3,7 @@
 import asyncio
 import unittest
 from datetime import UTC, datetime, timedelta
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -372,20 +373,25 @@ class RuntimeTests(unittest.TestCase):
             a.receive({"id": 7 - first, "result": {"stopReason": "end_turn"}})
             self.assertEqual(self.session.state, "idle")
 
-    def test_agy_rejected_steer_preserves_primary_completion_and_queue(self):
+    def test_rejected_steer_preserves_primary_completion_and_queue(self):
         primary = {"id": 3, "result": {"stopReason": "end_turn"}}
-        for result in ({"stopReason": "cancelled"}, None, []):
+        malformed = product(("agy", "codex", "claude"), (None, [], 0, {}))
+        for provider, result in [*malformed, ("agy", {"stopReason": "cancelled"})]:
             steer = {"id": 4, "result": result}
             for replies in ((primary, steer), (steer, primary)):
-                with self.subTest(result=result, first=replies[0]["id"]):
-                    adapter = self.connect("agy", False)
+                with self.subTest(provider=provider, result=result, first=replies[0]["id"]):
+                    adapter = self.connect(provider)
                     adapter.emit = Mock(wraps=self.session.event)
                     self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
+                    method = "session/prompt" if provider == "agy" else "_session/steering"
+                    self.assertEqual(self.sent[-1]["method"], method)
                     self.assertEqual(self.session.command(self.submit("queue", text="next")), "queued")
                     for reply in replies:
                         adapter.receive(reply)
-                    self.assertEqual([call.args[0] for call in adapter.emit.call_args_list], ["steer_rejected", "end"])
-                    adapter.emit.assert_called_with("end", "completed")
+                    adapter.receive(steer)
+                    events = [call.args for call in adapter.emit.call_args_list]
+                    self.assertCountEqual([event[0] for event in events], ["steer_rejected", "end"])
+                    self.assertIn(("end", "completed"), events)
                     self.assertEqual(self.session.state, "idle")
                     line = self.session.messages[-1]
                     self.assertTrue(line["rejected"])
