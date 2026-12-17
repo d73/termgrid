@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.layout_config import LayoutConfigError
-from backend.pane_catalog import Catalog, aichat_wrapper
+from backend.pane_catalog import Catalog, aichat_wrapper, wrapper_root
 from tests._test_paths import ROOT, TEMP
 
 ENVIRON = {'COMSPEC': 'cmd.exe', 'USERPROFILE': 'C:/u', 'LOCALAPPDATA': 'C:/l'}
@@ -53,6 +53,32 @@ class ArgsAppendTests(unittest.TestCase):
         self.assertEqual(aichat_wrapper(old), old)
         new.unlink()
         self.assertEqual(aichat_wrapper(new), old)
+
+    def test_nested_install_named_scripts_wins_over_outer_wrapper(self):
+        inner = self.dir / "scripts"
+        for root in (self.dir, inner):
+            client = root / "aichat/wrappers/managed.py"
+            client.parent.mkdir(parents=True)
+            client.touch()
+        (self.dir / "wrapper.py").touch()
+        target = inner / "scripts/wrapper.py"
+        target.parent.mkdir()
+        target.touch()
+        self.assertEqual(aichat_wrapper(inner / "wrapper.py"), target)
+        self.assertEqual(wrapper_root(target), inner)
+
+    def test_mixed_case_scripts_uses_the_installation_client(self):
+        managed = self.dir / "aichat/wrappers/managed.py"
+        managed.parent.mkdir(parents=True)
+        managed.touch()
+        old = self.dir / "wrapper.py"
+        old.touch()
+        new = self.dir / "Scripts/wrapper.py"
+        self.assertEqual(aichat_wrapper(new), old)
+        new.parent.mkdir()
+        new.touch()
+        self.assertEqual(aichat_wrapper(new), new)
+        self.assertEqual(wrapper_root(new), self.dir)
 
     def test_append_must_be_an_array(self):
         with self.assertRaisesRegex(LayoutConfigError, 'expected an array'):

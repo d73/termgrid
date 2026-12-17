@@ -48,13 +48,22 @@ def join_arrays(head, tail):
     return Field(head.document, node, trail=head.trail)
 
 
+def wrapper_root(path: Path) -> Path:
+    """An installation named scripts takes precedence over a containing checkout."""
+    parent = path.parent
+    if (parent / "aichat/wrappers/managed.py").is_file():
+        return parent
+    if parent.name.casefold() == "scripts":
+        return parent.parent
+    return parent
+
+
 def aichat_wrapper(path: Path) -> Path:
     """Prefer an explicitly configured script across both aiChat layouts."""
     if path.name.lower() != "wrapper.py" or not path.is_absolute() or path.exists():
         return path
-    nested = path.parent.name == "scripts"
-    root = path.parent.parent if nested else path.parent
-    alternate = root / "wrapper.py" if nested else root / "scripts/wrapper.py"
+    root = wrapper_root(path)
+    alternate = root / ("scripts/wrapper.py" if root == path.parent else "wrapper.py")
     if (root / "aichat/wrappers/managed.py").is_file() and alternate.is_file():
         return alternate
     return path
@@ -403,10 +412,7 @@ class Catalog:
             if (not provider or kind != "pane" or not pane["ptyBridge"] or value("elevated", False)
                     or ("managedAgent" in recipe and recipe["managedAgent"].value != provider)):
                 raise source.error("Agent panes require a matching non-elevated aiChat wrapper and ptyBridge")
-            root = Path(command[1]).parent
-            if root.name == "scripts" and not (root / "aichat").is_dir():
-                root = root.parent
-            client = root / "aichat" / "wrappers" / "managed.py"
+            client = wrapper_root(Path(command[1])) / "aichat/wrappers/managed.py"
             if not offline and not client.is_file():
                 raise source.error("Update aiChat before launching agents")
             pane["managedAgent"] = provider
