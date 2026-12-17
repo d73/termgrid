@@ -2,14 +2,14 @@
 
 import json
 import os
-import threading
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
 from backend.agent_runtime.session import Fake, Session
+from tests.browser_fixture import BrowserDiagnostics, serve_browser_files
 
 CREATED = "2026-01-01T12:07:32+00:00"
 
@@ -527,21 +527,27 @@ def verify_turn_action(page, view, peer, commands):
     dispatch("steer", lambda: field.press("Control+Enter"))
 
     # Reset and import while that steer is still pending. Only its ack clears the draft.
-    reset_to_default()
-    expect(primary).to_have_text("Queue")
-    expect(field).to_be_disabled()
-    expect(field).to_have_value(draft)
-    open_settings()
-    dialog.locator('input[type=file]').set_input_files(dict(
-        name="steer.json", mimeType="application/json",
-        buffer=b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',
-    ))
-    expect(primary).to_have_text("Steer")
-    expect(primary).to_be_disabled()
-    expect(field).to_be_disabled()
-    expect(field).to_have_value(draft)
-    assert field.evaluate("(el, original) => el === original", composer)
-    assert managed_actions() == ["steer"]
+    with pending_import_trace(page) as trace:
+        reset_to_default()
+        expect(primary).to_have_text("Queue")
+        expect(field).to_be_disabled()
+        expect(field).to_have_value(draft)
+        open_settings()
+        trace.evaluate("trace => trace.startImport()")
+        dialog.locator('input[type=file]').set_input_files({
+            "name": "steer.json",
+            "mimeType": "application/json",
+            "buffer": b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',
+        })
+        expect(primary).to_have_text("Steer")
+        response = page.wait_for_function("trace => trace.importResponse()", arg=trace, timeout=10000).json_value()
+        assert response["status"] and 200 <= response["status"] < 300, response
+        expect(primary).to_have_text("Steer")
+        expect(primary).to_be_disabled()
+        expect(field).to_be_disabled()
+        expect(field).to_have_value(draft)
+        assert field.evaluate("(el, original) => el === original", composer)
+        assert managed_actions() == ["steer"]
     publish("queued")
     expect(field).to_have_value("")
     expect(field).to_be_focused()
@@ -553,22 +559,131 @@ def verify_turn_action(page, view, peer, commands):
     assert_command("queue", lambda: field.press("Control+Enter"))
 
 
+@contextmanager
+def pending_import_trace(page):
+    """Track the pending reset/import without delaying either settings write."""
+    trace = page.evaluate_handle("""() => {
+        const events = [];
+        const inputs = new WeakMap();
+        let inputSequence = 0;
+        let requestSequence = 0;
+        const dialog = document.querySelector('dialog');
+        const readState = () => {
+            const input = dialog.querySelector('input[type=file]');
+            if (input && !inputs.has(input)) inputs.set(input, ++inputSequence);
+            const primary = document.querySelector('.managed-view form button[type=submit]');
+            return {
+                open: dialog.open, input: inputs.get(input) ?? null,
+                status: dialog.querySelector('.settings-utility-status')?.textContent ?? '',
+                primary: primary?.textContent, disabled: primary?.disabled,
+                saveError: Array.from(document.querySelectorAll('.notice'))
+                    .some(notice => notice.textContent.includes('E_SETTINGS_SAVE')),
+            };
+        };
+        let previous = readState();
+        const record = (event, details = {}) => {
+            events.push({ event, ms: performance.now(), ...readState(), ...details });
+        };
+        const observer = new MutationObserver(() => {
+            const current = readState();
+            if (current.open !== previous.open || current.input !== previous.input) record('dialog changed');
+            if (current.status !== previous.status) record('utility status changed');
+            if (current.primary !== previous.primary) record('primary label changed');
+            if (current.saveError && !previous.saveError) record('E_SETTINGS_SAVE');
+            previous = current;
+        });
+        observer.observe(document.body, {
+            subtree: true, childList: true, characterData: true, attributes: true,
+            attributeFilter: ['open', 'disabled'],
+        });
+        const changed = event => {
+            if (!event.target.matches('input[type=file]')) return;
+            record('change');
+            const file = event.target.files[0];
+            if (!file) return;
+            const read = file.text.bind(file);
+            file.text = () => {
+                record('read started');
+                const result = read();
+                result.then(
+                    contents => record('read resolved', { length: contents.length }),
+                    error => record('read rejected', { error: error.name }),
+                );
+                return result;
+            };
+        };
+        const closed = () => record('close');
+        dialog.addEventListener('change', changed, true);
+        dialog.addEventListener('close', closed);
+        const fetch = window.fetch;
+        const requests = [];
+        let importing = false;
+        window.fetch = function (path, options) {
+            if (path !== '/api/settings' || options?.method !== 'PUT') return fetch.call(this, path, options);
+            const value = JSON.parse(options.body).settings.managedTurnAction;
+            const action = ['queue', 'steer'].includes(value) ? value : null;
+            const request = { id: ++requestSequence, action, importing, status: null, failure: null };
+            requests.push(request);
+            record('settings PUT', { id: request.id, action });
+            const response = fetch.call(this, path, options);
+            response.then(result => {
+                request.status = result.status;
+                record('settings response', { id: request.id, action, status: result.status });
+            }, error => {
+                request.failure = error.name;
+                record('settings request failed', { id: request.id, action, failure: error.name });
+            });
+            return response;
+        };
+        record('before pending reset');
+        return {
+            startImport() {
+                importing = true;
+                record('before import');
+            },
+            importResponse() {
+                const request = requests.find(item => item.importing && item.action === 'steer');
+                if (!request) return null;
+                if (request.status >= 200 && request.status < 300) return request;
+                if ((request.status !== null || request.failure) && readState().saveError) return request;
+                return null;
+            },
+            finish() {
+                record('assertion settled');
+                observer.disconnect();
+                dialog.removeEventListener('change', changed, true);
+                dialog.removeEventListener('close', closed);
+                window.fetch = fetch;
+                return events;
+            },
+        };
+    }""")
+    failed = True
+    try:
+        yield trace
+        failed = False
+    finally:
+        try:
+            events = trace.evaluate("trace => trace.finish()")
+            if failed or os.environ.get("TERMGRID_BROWSER_DIAGNOSTICS"):
+                print(f"Pending steer import: {json.dumps(events)}", file=sys.stderr)
+            trace.dispose()
+        except Exception as diagnostic_error:
+            if not failed:
+                raise
+            print(f"Pending steer import trace unavailable: {diagnostic_error}", file=sys.stderr)
+
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    with ThreadingHTTPServer(
-        ("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root / "static"))
-    ) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(
-                    headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
-                )
-                page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
-                page.route(
-                    "**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/"))
-                )
-                verify(page, f"http://127.0.0.1:{server.server_port}")
-                browser.close()
-        finally:
-            server.shutdown()
+    with serve_browser_files(root / "static") as origin, BrowserDiagnostics() as diagnostics:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
+            )
+            page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
+            diagnostics.watch(page, "managed")
+            page.route("**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/")))
+            verify(page, origin)
+            browser.close()
