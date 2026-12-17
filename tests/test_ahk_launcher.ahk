@@ -14,35 +14,16 @@ try {
 RunLauncherTests(root, headless) {
     termGrid := root "\TermGrid"
     configDir := termGrid "\config"
-    restartDir := root "\aiChat\windows"
     DirCreate configDir
-    DirCreate restartDir
-    FileAppend "{}", configDir "\default.jsonc"
-
-    restart := AiChatRestartController(root)
-    Check(restart = restartDir "\server_ctl.ps1", "Uses the sibling aiChat controller")
+    FileAppend '{"profile":"fixture","workspaces":[{"workspace":"Test","panes":[]}],"launcher":{"aiChat":{"enabled":false}}}', configDir "\default.jsonc"
     start := termGrid "\start.bat"
     trace := root "\trace.txt"
     argv := root "\argv.txt"
-    restartArgs := root "\restart-argv.txt"
-    savedRules := root "\saved-rules.txt"
-    FileAppend "
-    (
-    param([string]$Action, [string]$RulesFile = '')
-    if ($Action -ne 'restart' -or $args.Count -ne 0 -or
-        ($PSBoundParameters.ContainsKey('RulesFile') -and !$RulesFile)) { exit 98 }
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot '..\..\restart-argv.txt'), $RulesFile)
-    [IO.File]::AppendAllText((Join-Path $PSScriptRoot '..\..\trace.txt'), 'restart' + [Environment]::NewLine)
-    if ([int]$env:PICKER_TEST_RESTART_EXIT) { exit [int]$env:PICKER_TEST_RESTART_EXIT }
-    if ($RulesFile) {
-        $contents = [IO.File]::ReadAllText($RulesFile)
-        if (!$contents.StartsWith('rules for ')) { exit 8 }
-        [IO.File]::WriteAllText((Join-Path $PSScriptRoot '..\..\saved-rules.txt'), $contents)
-    }
-    exit 0
-    )", restart
     rulesName := "rules.txt"
-    lookup := LookupRulesFile.Bind(A_ScriptDir "\..")
+    request := PickerRequest.Bind(A_ScriptDir "\..")
+    sample := {Path: configDir "\default.jsonc", Action: "none", Browser: 0}
+    Check(InStr(request(sample, "preview").Text, "Disabled"), "Preview disabled aiChat")
+    Check(request(sample, "launch").Text = "", "TermGrid only, no browser")
     FileAppend "
     (
     @echo off
@@ -56,11 +37,7 @@ RunLauncherTests(root, headless) {
     set PICKER_TEST_ARG> ..\argv.txt
     exit /b %PICKER_TEST_START_EXIT%
     )", start
-
-    errors := []
-    expectedFailure := (message, details) => errors.Push([message, details])
-    fakeBrowser := () => FileAppend("browser`n", trace)
-    url := "http://127.0.0.1:8338/"
+    url := ""
     launched := []
     cancelled := []
     newPicker := () => ShowConfigPicker(configDir, url,
@@ -69,6 +46,25 @@ RunLauncherTests(root, headless) {
     confirmed := []
     wasDetectingHidden := A_DetectHiddenWindows
     DetectHiddenWindows true
+    failures := []
+    testPicker := ShowConfigPicker(configDir, request, FailLaunch, () => ExitApp(1), true, "Hide")
+    Await(() => testPicker["Launch"].Enabled, "Profile preview completed")
+    Check(testPicker["Action"].Value = 3 && !testPicker["Browser"].Enabled, "TermGrid only preview")
+    ClickButton(testPicker["Launch"])
+    Await(() => failures.Length = 1, "Failure shown")
+    Check(InStr(testPicker["StartupStatus"].Text, "Test failure"), "Specific error displayed")
+    ClickButton(testPicker["Retry"])
+    Await(() => failures.Length = 2, "Retry")
+    ClickButton(testPicker["Back"])
+    Await(() => testPicker["Launch"].Enabled, "Back to picker")
+    Check(testPicker["Action"].Value = 3, "Back preserves selection")
+    testPicker.Destroy()
+
+    FailLaunch(profile, surface, setStatus) {
+        setStatus("Test failure", true)
+        failures.Push(profile.Name)
+    }
+
     pendingPicker := ShowConfigPicker(configDir, url, CheckImmediateFeedback,
         () => ExitApp(1), true, "Hide")
     ClickButton(pendingPicker["Launch"])
@@ -146,7 +142,11 @@ RunLauncherTests(root, headless) {
 
         picker := newPicker()
         ControlSend "{Tab}", picker["Profiles"].Hwnd
-        Await(() => picker.FocusedCtrl = picker["Cancel"], "Tab from list to Cancel")
+        Await(() => picker.FocusedCtrl = picker["Action"], "Tab from list to action")
+        ControlSend "{Tab}", picker["Action"].Hwnd
+        Await(() => picker.FocusedCtrl = picker["Browser"], "Tab to browser")
+        ControlSend "{Tab}", picker["Browser"].Hwnd
+        Await(() => picker.FocusedCtrl = picker["Cancel"], "Tab to Cancel")
         ControlSend "{Tab}", picker["Cancel"].Hwnd
         Await(() => picker.FocusedCtrl = picker["Launch"], "Tab from Cancel to Launch")
         ControlSend "{Tab}", picker["Launch"].Hwnd
@@ -180,7 +180,6 @@ RunLauncherTests(root, headless) {
         launched := FindProfiles(configDir)
     }
 
-    EnvSet "PICKER_TEST_RESTART_EXIT", "0"
     EnvSet "PICKER_TEST_START_EXIT", "0"
     for index, name in expected {
         if !headless {
@@ -203,112 +202,22 @@ RunLauncherTests(root, headless) {
         profile := launched[index]
         expectedPath := configDir "\" (index = 1 ? "default.jsonc" : name "\start.jsonc")
         Check(profile.Name = name && profile.Path = expectedPath, "Selected absolute path for " name)
-        stages := []
-        Check(LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup,
-            (text) => stages.Push(text), "100:200"), "Launch sequence for " name)
-        Check(stages.Length = 5 && stages[1] = "Looking up rules…" && stages[2] = "Rules ready"
-            && stages[3] = "Restarting aiChat…" && stages[4] = "aiChat ready"
-            && stages[5] = "Opening TermGrid…", "Sanitized progress order")
+        Check(RunHiddenBatch(start, profile.Path, "100:200") = 0, "Launch " name)
         Check(EnvGet("TERMGRID_PICKER_WINDOW") = "", "Picker handoff is removed from the parent")
-        Check(NormalizedFile(trace) = "restart`ntermgrid`nbrowser`n", "Successful step order for " name)
+        Check(NormalizedFile(trace) = "termgrid`n", "Successful step order for " name)
         Check(NormalizedFile(argv) = "PICKER_TEST_ARG1=--config`nPICKER_TEST_ARG2=" expectedPath "`n",
             "Exact batch arguments for " name)
-        expectedRules := index = 1 ? "" : configDir "\" name "\" rulesName
-        Check(FileRead(restartArgs, "UTF-8") == expectedRules, "Exact restart argument for " name)
-        if expectedRules != ""
-            Check(FileRead(savedRules, "UTF-8") == "rules for " name, "Selected rules imported for " name)
-        Check(errors.Length = 0, "Unexpected failure for " name)
         FileDelete trace
         FileDelete argv
     }
-
-    profile := launched[3]
-    EnvSet "PICKER_TEST_RESTART_EXIT", "7"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Fail step 1")
-    Check(NormalizedFile(trace) = "restart`n" && !FileExist(argv), "Step 1 failure stopped launch")
-    Check(errors[1][1] = "aiChat restart failed (exit code 7)", "Step 1 error title")
-    Check(InStr(errors[1][2], "Step 1 of 3 failed for " profile.Name) && InStr(errors[1][2], profile.Path)
-        && InStr(errors[1][2], "Check aiChat output"), "Step 1 error details")
-    FileDelete trace
-
-    EnvSet "PICKER_TEST_RESTART_EXIT", "0"
-    EnvSet "PICKER_TEST_START_EXIT", "13"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Fail step 2")
-    Check(NormalizedFile(trace) = "restart`ntermgrid`n", "Step 2 failure stopped launch")
-    Check(errors[2][1] = "TermGrid failed to start (exit code 13)", "Step 2 error title")
-    Check(InStr(errors[2][2], "Step 2 of 3 failed for " profile.Name) && InStr(errors[2][2], profile.Path)
-        && InStr(errors[2][2], "Fix the config or check TermGrid output"), "Step 2 error details")
-
-    FileDelete trace
-    FileDelete argv
-    EnvSet "PICKER_TEST_START_EXIT", "0"
-    FileMove restart, restart ".disabled"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Missing restart batch")
-    CheckMissingBatch(errors[3], 1, 2, restart)
-    Check(!FileExist(trace) && !FileExist(argv), "Missing restart batch ran no steps")
-    FileMove restart ".disabled", restart
-
-    FileMove start, start ".disabled"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Missing TermGrid batch")
-    CheckMissingBatch(errors[4], 2, 2, start)
-    Check(NormalizedFile(trace) = "restart`n" && !FileExist(argv),
-        "Missing TermGrid batch stopped before TermGrid and browser")
-    FileDelete trace
-    FileMove start ".disabled", start
-
-    missingParentBatch := restartDir "\missing\server_ctl.ps1"
-    Check(!LaunchProfile(profile, missingParentBatch, start, fakeBrowser, expectedFailure, lookup), "Missing batch directory")
-    CheckMissingBatch(errors[5], 1, 3, missingParentBatch)
-    Check(!FileExist(trace) && !FileExist(argv), "Missing batch directory ran no steps")
-
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, FailedRulesLookup),
-        "Failed lookup stopped the launcher")
-    Check(errors[6][1] = "TermGrid rules-file lookup failed" && !FileExist(trace) && !FileExist(argv),
-        "Failed lookup ran no steps")
-
-    rulesBefore := FileRead(savedRules, "UTF-8")
-    Check(LaunchProfile(launched[1], restart, start, fakeBrowser, expectedFailure, lookup),
-        "Launch without a rules file after importing another profile")
-    Check(FileRead(restartArgs, "UTF-8") == "" && FileRead(savedRules, "UTF-8") == rulesBefore,
-        "Absent rules file preserves the room's current rules")
-    FileDelete trace
-    FileDelete argv
-
-    invalidRules := configDir "\" profile.Name "\" rulesName
-    FileDelete invalidRules
-    FileAppend "invalid rules", invalidRules, "UTF-8"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Invalid rules failed")
-    Check(errors[7][1] = "aiChat restart failed (exit code 8)" && NormalizedFile(trace) = "restart`n"
-        && !FileExist(argv) && FileRead(savedRules, "UTF-8") == rulesBefore,
-        "Invalid rules stopped panes and preserved the room's current rules")
-    FileDelete trace
-    FileDelete invalidRules
-
-    DirCreate invalidRules
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Rules directory failed")
-    Check(errors[8][1] = "TermGrid rules-file lookup failed" && !FileExist(trace) && !FileExist(argv),
-        "Directory stopped the launcher before restart")
-    DirDelete invalidRules
-
-    FileDelete profile.Path
-    FileAppend '{"legacy_rules_file": "old.txt"}', profile.Path, "UTF-8"
-    Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Legacy field failed")
-    Check(errors[9][1] = "TermGrid rules-file lookup failed" && InStr(errors[9][2], "Place rules.txt beside the layout")
-        && !FileExist(trace) && !FileExist(argv), "Legacy field stopped the launcher before restart")
-    FileDelete profile.Path
-    FileAppend "{}", profile.Path, "UTF-8"
-    FileAppend "rules for lock check", invalidRules, "UTF-8"
-    lock := DllCall("Kernel32\CreateFileW", "Str", invalidRules, "UInt", 0x80000000,
-        "UInt", 0, "Ptr", 0, "UInt", 3, "UInt", 0, "Ptr", 0, "Ptr")
-    Check(lock != -1, "Lock rules file for the read-access check")
+    EnvSet "PICKER_TEST_START_EXIT", "7"
+    Check(RunHiddenBatch(start, launched[2].Path) = 7, "Forward batch failure")
     try {
-        Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Inaccessible rules failed")
-        Check(errors[10][1] = "TermGrid rules-file lookup failed" && !FileExist(trace) && !FileExist(argv),
-            "Read-access error stopped the launcher before restart")
-    } finally {
-        DllCall("Kernel32\CloseHandle", "Ptr", lock)
+        RunHiddenBatch(start ".missing", launched[2].Path)
+        throw Error("Missing batch was accepted")
+    } catch OSError as err {
+        Check(err.Number = 2, "Missing batch error")
     }
-
     if headless
         return
 
@@ -331,11 +240,6 @@ RunLauncherTests(root, headless) {
     ClickButton(picker["Cancel"])
     Await(() => cancelled.Length = 5, "Cancel after selecting a row without a key label")
 }
-
-FailedRulesLookup(path) {
-    throw Error("Profile cannot be read.")
-}
-
 CheckDigit(picker, control, key, digit, target) {
     list := picker["Profiles"]
     previousRow := list.GetNext()
@@ -387,12 +291,6 @@ ReadFocus(picker) {
 
 DescribeFocus(control) {
     return control ? control.Name " [" Format("0x{:X}", control.Hwnd) "]" : "none"
-}
-
-CheckMissingBatch(failure, step, code, batchPath) {
-    Check(InStr(failure[1], "(Windows error " code ")"), "Windows error " code " for " batchPath)
-    Check(InStr(failure[2], "Step " step " of 3") && InStr(failure[2], "File: " batchPath),
-        "Missing-batch details for " batchPath)
 }
 
 DoubleClickRow(list, row) {

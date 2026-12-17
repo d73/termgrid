@@ -15,7 +15,10 @@ def lookup_rules_file(layout: Path) -> Path | None:
     document = Document(layout)
     reject_legacy_rules_file(Field(document, document.root).members())
 
-    path = layout.with_name("rules.txt")
+    return readable_rules_file(layout.with_name("rules.txt"))
+
+
+def readable_rules_file(path: Path) -> Path | None:
     try:
         info = path.lstat()
     except FileNotFoundError:

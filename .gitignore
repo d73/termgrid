@@ -11,6 +11,7 @@ __pycache__/
 
 # Personal TermGrid configuration. The legacy root paths remain local during migration.
 /config/*
+!/config/launch-termgrid.ahk
 /*.jsonc
 /start-ai-*.bat
 /tooling/checks/node_modules/

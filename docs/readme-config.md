@@ -137,17 +137,44 @@ directories so the command can provision them. Startup checks those directories 
 before opening the service. Keep the command and its arguments in a trusted local
 profile and keep secrets out of its arguments and environment.
 
-### aiChat rules on startup
+### Windows launcher and aiChat rules
 
-The combined picker is [config/launch-termgrid-aichat.ahk](../config/launch-termgrid-aichat.ahk).
-It uses the `windows/server_ctl.ps1` controller in the aiChat checkout beside TermGrid.
+Run [launch-termgrid.ahk](../config/launch-termgrid.ahk) with AutoHotkey v2.
+The old `launch-termgrid-aichat.ahk` shortcut still works. The picker remembers
+the last successful selection and displays the room status for each selected profile.
+The action and browser controls override the profile for one launch.
 
-Place `rules.txt` beside the selected layout file. The combined launcher
-passes that file to aiChat and waits for the room to start before launching
-TermGrid. If the file is absent, aiChat starts with its last saved rules.
-If `rules.txt` is a directory or cannot be opened, the launcher stops before
-restarting the room. aiChat validates the contents and blocks pane startup
-on invalid input.
+The picker reads `launcher.aiChat` from `config/default.template.jsonc`.
+Override individual keys at the top level of a layout, for example
+
+```jsonc
+"launcher": {
+  "aiChat": {
+    "action": "startIfNeeded",
+    "url": "http://127.0.0.1:8338",
+    "openBrowser": false
+  }
+}
+```
+
+- `startIfNeeded` reuses a ready room or starts a stopped room.
+- `restart` asks before restarting an active room. A stopped room starts normally.
+- `none` or `enabled: false` selects TermGrid only. The picker skips the room probe,
+  controller and browser. Pane service requirements still apply.
+- `url` must be an HTTP origin on localhost or 127.0.0.1 with port 1024–65535.
+  Match aiChat's listening port. Changing this setting does not reconfigure aiChat
+  or web workspaces. The picker checks `/api/ready` and rejects unexpected responses.
+- `directory` defaults to `${CHATROOM_DIR}` and must contain `windows/server_ctl.ps1`
+  for startup or restart. Only use trusted profiles and controllers.
+- `rulesFile` defaults to an optional `${config_dir}/rules.txt` beside the layout.
+  Set it to `null` to keep saved rules. A custom filename must exist. Relative
+  paths resolve beside the layout. Launcher paths also support `${APP}`.
+
+When a room is already running and the profile supplies rules, choose Yes to
+restart and import the file, No to keep the running room and its existing rules,
+or Cancel to return to the picker. The picker cannot compare authenticated live
+rules, so it asks even if the file is unchanged. aiChat validates rule contents
+during startup. Use **View log** for picker errors in `logs/picker.log`.
 
 To migrate a profile with a legacy `*_rules_file` setting, place its rules in
 `rules.txt` beside the layout and remove the field. The combined launcher
