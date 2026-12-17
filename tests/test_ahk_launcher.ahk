@@ -35,6 +35,7 @@ RunLauncherTests(root, headless) {
     set "PICKER_TEST_ARG2=%~2"
     set "PICKER_TEST_ARG3=%~3"
     set PICKER_TEST_ARG> ..\argv.txt
+    if not "%PICKER_TEST_START_EXIT%"=="0" echo executable not found 1>&2
     exit /b %PICKER_TEST_START_EXIT%
     )", start
     url := ""
@@ -211,7 +212,8 @@ RunLauncherTests(root, headless) {
         FileDelete argv
     }
     EnvSet "PICKER_TEST_START_EXIT", "7"
-    Check(RunHiddenBatch(start, launched[2].Path) = 7, "Forward batch failure")
+    Check(RunHiddenBatch(start, launched[2].Path, "", &diagnostics) = 7, "Forward batch failure")
+    Check(diagnostics = "executable not found", "Forward hidden startup diagnostics")
     try {
         RunHiddenBatch(start ".missing", launched[2].Path)
         throw Error("Missing batch was accepted")

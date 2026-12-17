@@ -40,9 +40,10 @@ Main() {
                 result := request(choice = "Yes" ? "confirm" : "reuse")
             }
             setStatus("Opening TermGrid…")
-            code := RunHiddenBatch(batch, profile.Path, handoff)
+            code := RunHiddenBatch(batch, profile.Path, handoff, &diagnostics)
             if code
-                throw Error("TermGrid failed to start (exit " code "). Check the profile and TermGrid logs.")
+                throw Error("TermGrid failed to start (exit " code ")." Chr(10)
+                    . (diagnostics != "" ? diagnostics : "No diagnostics returned. Check the TermGrid logs."))
             try {
                 DirCreate termGridDir "\logs"
                 file := FileOpen(history, "w", "UTF-8-RAW")
@@ -276,12 +277,16 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
     }
 }
 
-PickerRequest(termGridDir, profile, decision) {
-    command := RulesLookupPython(termGridDir)
+PickerTempFile() {
     outputName := Buffer(520, 0)
     if !DllCall("Kernel32\GetTempFileNameW", "Str", A_Temp, "Str", "tgr", "UInt", 0, "Ptr", outputName)
         throw OSError()
-    output := StrGet(outputName, "UTF-16")
+    return StrGet(outputName, "UTF-16")
+}
+
+PickerRequest(termGridDir, profile, decision) {
+    command := RulesLookupPython(termGridDir)
+    output := PickerTempFile()
     try {
         command .= " -B -m backend.picker --config " QuoteFileArg(profile.Path)
             . " --output " QuoteFileArg(output) " --decision " decision
@@ -328,9 +333,12 @@ CheckLaunchFile(path) {
         throw OSError(267) ; ERROR_DIRECTORY
 }
 
-RunHiddenBatch(batchPath, configPath, handoff := "") {
+RunHiddenBatch(batchPath, configPath, handoff := "", &diagnostics := "") {
     CheckLaunchFile(batchPath)
     SplitPath batchPath, , &workingDir
+    output := PickerTempFile()
+    previousErrors := EnvGet("TERMGRID_PICKER_ERRORS")
+    EnvSet "TERMGRID_PICKER_ERRORS", output
     ; cmd expands each quoted value once. Disable delayed expansion and invoke
     ; the batch directly so CALL cannot re-expand percent signs in a profile name.
     EnvSet "TERMGRID_PICKER_BATCH", batchPath
@@ -339,8 +347,12 @@ RunHiddenBatch(batchPath, configPath, handoff := "") {
     EnvSet "TERMGRID_PICKER_WINDOW", handoff
     configArgument := configPath = "" ? "" : ' --config "%TERMGRID_PICKER_CONFIG%"'
     ; Redirect input so the batch files cannot wait for input in a hidden window.
-    command := '"' A_WinDir '\System32\cmd.exe" /d /v:off /s /c ""%TERMGRID_PICKER_BATCH%"' configArgument ' <NUL"'
-    try return RunWait(command, workingDir, "Hide")
+    command := '"' A_WinDir '\System32\cmd.exe" /d /v:off /s /c ""%TERMGRID_PICKER_BATCH%"' configArgument ' <NUL >"%TERMGRID_PICKER_ERRORS%" 2>&1"'
+    try {
+        code := RunWait(command, workingDir, "Hide")
+        diagnostics := code ? Trim(FileRead(output, "CP0"), " `t`r`n") : ""
+        return code
+    }
     catch ValueError as err {
         ; The working directory may have disappeared since the attributes check.
         if !DirExist(workingDir)
@@ -351,5 +363,7 @@ RunHiddenBatch(batchPath, configPath, handoff := "") {
         EnvSet "TERMGRID_PICKER_BATCH", ""
         EnvSet "TERMGRID_PICKER_CONFIG", ""
         EnvSet "TERMGRID_PICKER_WINDOW", previousHandoff
+        EnvSet "TERMGRID_PICKER_ERRORS", previousErrors
+        try FileDelete output
     }
 }
