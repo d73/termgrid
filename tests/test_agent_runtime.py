@@ -2,7 +2,7 @@
 
 import asyncio
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -49,7 +49,7 @@ class RuntimeTests(unittest.TestCase):
         return self.session.command(self.submit(action, **data))
 
     def test_message_creation_metadata_survives_streaming_and_snapshot_reload(self):
-        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        start = datetime(2026, 1, 1, tzinfo=UTC)
         with patch("backend.agent_runtime.session.datetime") as clock:
             clock.now.side_effect = [start, start + timedelta(seconds=1)]
             self.assertEqual(self.command("send", text="wait"), "queued")

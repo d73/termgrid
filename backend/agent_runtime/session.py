@@ -5,7 +5,7 @@ import json
 import secrets
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 # Only fixed values cross the public boundary. Some providers supply tool names
 # from plugins, so even a short name can contain private data.
@@ -101,7 +101,7 @@ class Session:
             role=role,
             text=text,
             sequence=self.message_sequence,
-            createdAt=datetime.now(timezone.utc).isoformat(),
+            createdAt=datetime.now(UTC).isoformat(),
             **fields,
         ))
 
