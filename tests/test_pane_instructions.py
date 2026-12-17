@@ -405,7 +405,7 @@ class PaneInstructionTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 status, output = self.command(mode)
                 self.assertEqual(1, status)
-                self.assertIn("working directory is not a directory", output)
+                self.assertIn("working directory is not a directory", " ".join(output.split()), output)
                 self.assertEqual([self.scratch], list(self.temp.iterdir()))
                 self.assertEqual(b"Operator file", self.scratch.read_bytes())
         self.scratch.unlink()
@@ -414,7 +414,7 @@ class PaneInstructionTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 status, output = self.command(mode)
                 self.assertEqual(1, status)
-                self.assertIn("invalid pane workspace folder name", output)
+                self.assertIn("invalid pane workspace folder name", " ".join(output.split()), output)
                 self.assertEqual([], list(self.temp.iterdir()))
 
     def test_new_pane_and_rule_change_leave_scratch_untouched(self):
