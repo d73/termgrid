@@ -72,6 +72,8 @@ class PaneBridge:
     async def _handle(self, reader, writer):
         self.clients.add(writer)
         try:
+            if self.server is None or not self.server.is_serving():
+                return
             peer = writer.get_extra_info("peername")
             if not peer or peer[0] != "127.0.0.1":
                 return
@@ -142,9 +144,11 @@ class PaneBridge:
         self.shutdown.set()
         if self.server:
             self.server.close()
-            await self.server.wait_closed()
+        # wait_closed can wait for existing clients, including idle handshakes.
         for client in tuple(self.clients):
             client.close()
+        if self.server:
+            await self.server.wait_closed()
 
     def request_shutdown(self):
         self.shutdown.set()

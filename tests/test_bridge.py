@@ -34,6 +34,17 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.bridge.close()
 
+    async def test_shutdown_with_idle_connected_client(self):
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        try:
+            await write_frame(writer, {"type": "hello", "token": self.bridge.token})
+            self.assertEqual(await read_frame(reader), {"type": "ready"})
+            await asyncio.wait_for(self.bridge.close(), 2)
+            self.assertEqual(await asyncio.wait_for(reader.read(), 2), b"")
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
     async def test_authenticated_shutdown_notification(self):
         reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
         await write_frame(writer, {"type": "hello", "token": self.bridge.token})

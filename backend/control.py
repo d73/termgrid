@@ -229,6 +229,9 @@ def start_instance(profile, *, preferred=None, on_startup_event=None, project=No
         while time.monotonic() < deadline:
             current = profile.find(deadline=deadline)
             if current is not None:
+                # A detached service outlives a short-lived launcher. Long-lived callers
+                # must retain and reap the Popen handle once that service exits.
+                Thread(target=child.wait, name="termgrid-service-wait", daemon=True).start()
                 print(f"{APP_NAME} started: http://127.0.0.1:{current.port}")
                 return current
             if child.poll() is not None:
