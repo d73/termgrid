@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import venv
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,11 +22,7 @@ class ControlScriptsTests(unittest.TestCase):
         helpers.mkdir(parents=True)
         for name in ('control.bat', 'interactive-console.ps1'):
             shutil.copy2(ROOT / 'scripts' / 'setup' / name, helpers / name)
-        venv = app / 'data' / '.venv'
-        python = venv / 'Scripts' / 'python.exe'
-        python.parent.mkdir(parents=True)
-        shutil.copy2(sys.executable, python)
-        shutil.copy2(Path(sys.prefix) / 'pyvenv.cfg', venv / 'pyvenv.cfg')
+        venv.EnvBuilder(with_pip=False).create(app / 'data' / '.venv')
         package = app / 'backend'
         package.mkdir()
         (package / '__init__.py').touch()
