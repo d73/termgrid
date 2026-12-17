@@ -23,6 +23,7 @@
     "rightClick": "menu",
     // Terminal bell behavior. "mute", "visual", or "bell".
     "attentionAlert": "mute",
+    "managedTurnAction": "queue",
     // Lines retained per terminal. The Settings dialog accepts integers from 100 to 100000.
     "scrollback": 5000,
     // Ask before closing or reloading the browser when a pane is placed in a workspace.

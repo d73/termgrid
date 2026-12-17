@@ -167,6 +167,8 @@ export function createTerminals(grid, {
     };
     const managed = pane.managedAgent
       ? managedPane(element, data => entry.socket?.send(JSON.stringify(data)), showNotice, () => pane.title) : null;
+    entry.managed = managed;
+    managed?.setTurnAction(store.state.settings.managedTurnAction);
     const reflectOwnership = owner => {
       managed?.ownership(owner);
       entry.owner = owner;
@@ -284,7 +286,10 @@ export function createTerminals(grid, {
   });
 
   function refreshAppearance() {
-    for (const entry of terminals.values()) applyTerminalAppearance(entry.term);
+    for (const entry of terminals.values()) {
+      applyTerminalAppearance(entry.term);
+      entry.managed?.setTurnAction(store.state.settings.managedTurnAction);
+    }
   }
 
   function setScrollback(lines) {

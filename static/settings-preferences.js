@@ -10,6 +10,7 @@ const allowed = {
   confirmExit: v => typeof v === 'boolean',
   multilinePasteGuard: v => typeof v === 'boolean',
   rightClick: v => ['menu', 'paste'].includes(v),
+  managedTurnAction: v => v === 'queue' || v === 'steer',
   attentionAlert: v => ['mute', 'visual', 'bell'].includes(v),
 };
 

@@ -24,6 +24,7 @@ def verify(page, origin):
         catalog=[],
         replayBoundary=True,
         panes=[pane],
+        settingsDefaults={"managedTurnAction": "queue"},
         settings={"workspaces": [{"id": "workspace", "name": "Demo", "layout": layout}]},
     )
     page.route(
@@ -81,6 +82,7 @@ def verify(page, origin):
     assert not any(isinstance(c, bytes) for c in commands)
     verify_conversation(page, view, peer, state)
     verify_queue(page, view, peers, commands)
+    verify_turn_action(page, view, peers[-1], commands)
     verify_long_title(page)
     assert not errors, errors
 
@@ -371,6 +373,128 @@ def verify_queue(page, view, peers, commands):
     button("Clear all").click()
     accept("queue_clear")
     expect(view.locator(".queue-box")).to_be_hidden()
+
+
+def verify_turn_action(page, view, peer, commands):
+    field = view.get_by_label("Message agent")
+    settings = page.get_by_role("button", name="Settings", exact=True)
+    dialog = page.get_by_role("dialog")
+    choices = dialog.get_by_role("group", name="While agent is working")
+    queue = view.get_by_role("button", name="Queue", exact=True)
+    steer = view.get_by_role("button", name="Steer", exact=True)
+    primary = view.locator("form button[type=submit]")
+    state = dict(generation="turn-action", revision=0, state="working", provider="codex",
+                 capabilities=["steer"], requests=[], messages=[], queue=[])
+    captures = os.environ.get("TERMGRID_MANAGED_CAPTURES")
+
+    def publish(result=None, **changes):
+        state.update(changes)
+        state["revision"] += 1
+        peer.send(json.dumps({"managed": state, "managedResult": result}))
+
+    def open_settings():
+        settings.evaluate("(button) => button.click()")
+        dialog.get_by_role("tab", name="Behavior").click()
+
+    def assert_command(action, trigger):
+        commands.clear()
+        trigger()
+        expect(field).to_be_disabled()
+        assert [command['managed']['action'] for command in commands
+                if isinstance(command, dict) and 'managed' in command] == [action]
+        publish("queued")
+        expect(field).to_have_value("")
+        expect(field).to_be_focused()
+
+    publish()
+    expect(primary).to_have_text("Queue")
+    for theme, width in (("night", 292), ("night", 472), ("day", 292), ("day", 472)):
+        view.evaluate("(el, width) => { el.style.width = width + 'px'; }", width)
+        page.locator("html").evaluate("(el, theme) => { el.dataset.theme = theme; }", theme)
+        field.fill("Draft while changing settings")
+        open_settings()
+        expect(choices.get_by_role("button", name="Queue")).to_have_attribute("aria-pressed", "true")
+        if captures:
+            dialog.screenshot(path=Path(captures) / f"turn-action-settings-{theme}-{width}.png")
+        choices.get_by_role("button", name="Steer").click()
+        dialog.get_by_role("button", name="Apply").click()
+        expect(primary).to_have_text("Steer")
+        expect(primary).to_have_attribute("aria-keyshortcuts", "Control+Enter")
+        expect(queue).not_to_have_attribute("aria-keyshortcuts", "Control+Enter")
+        expect(field).to_have_value("Draft while changing settings")
+        expect(field).to_be_focused()
+        page.locator("html").evaluate("(el, theme) => { el.dataset.theme = theme; }", theme)
+        assert view.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+        if width == 292:
+            assert view.evaluate("""(el) => {
+                const input = el.querySelector('form textarea').getBoundingClientRect();
+                const button = el.querySelector('form button').getBoundingClientRect();
+                return input.bottom <= button.top;
+            }""")
+        field.press("ArrowLeft")
+        assert field.evaluate("(el) => getComputedStyle(el).outlineWidth") == "2px"
+        field.press("Tab")
+        expect(steer).to_be_focused()
+        assert steer.evaluate("(el) => getComputedStyle(el).outlineWidth") == "2px"
+        steer.press("Shift+Tab")
+        if captures:
+            view.screenshot(path=Path(captures) / f"turn-action-steer-{theme}-{width}.png")
+        assert_command("steer", lambda: field.press("Control+Enter"))
+        field.fill("Steer with the primary button")
+        assert_command("steer", steer.click)
+
+        request = dict(id="approval", kind="approval", detail="Allow fixture?", choices=["Allow once", "Deny"])
+        publish(requests=[request], needsInput=True)
+        expect(steer).to_be_disabled()
+        expect(queue).to_be_enabled()
+        commands.clear()
+        field.fill("Keep draft during approval")
+        field.press("Control+Enter")
+        expect(field).to_have_value("Keep draft during approval")
+        assert not any(isinstance(command, dict) and "managed" in command for command in commands)
+        if captures:
+            view.screenshot(path=Path(captures) / f"turn-action-permission-{theme}-{width}.png")
+        assert_command("queue", queue.click)
+
+        rejected = dict(role="user", source="terminal", steer=f"rejected-{theme}-{width}", sequence=1,
+                        createdAt=CREATED, text="An undelivered steer", rejected=True)
+        publish(requests=[], needsInput=False, messages=[rejected])
+        expect(view.locator("b.steer-rejected")).to_have_text("You · Steer not delivered")
+        expect(page.get_by_text("Steer not delivered. Resend or queue if needed.").last).to_be_visible()
+        if captures:
+            view.screenshot(path=Path(captures) / f"turn-action-rejected-{theme}-{width}.png")
+
+        field.fill("Draft while resetting settings")
+        open_settings()
+        dialog.get_by_role("button", name="Reset to defaults").click()
+        dialog.get_by_role("button", name="Reset", exact=True).click()
+        expect(primary).to_have_text("Queue")
+        expect(field).to_have_value("Draft while resetting settings")
+        expect(field).to_be_focused()
+        page.locator("html").evaluate("(el, theme) => { el.dataset.theme = theme; }", theme)
+        if captures:
+            view.screenshot(path=Path(captures) / f"turn-action-queue-{theme}-{width}.png")
+        assert_command("queue", lambda: field.press("Control+Enter"))
+
+    open_settings()
+    choices.get_by_role("button", name="Steer").click()
+    dialog.get_by_role("button", name="Apply").click()
+    expect(primary).to_have_text("Steer")
+    open_settings()
+    dialog.locator('input[type=file]').set_input_files(dict(
+        name="invalid.json", mimeType="application/json",
+        buffer=b'{"version":1,"preferences":{"managedTurnAction":"send","fontSize":20}}',
+    ))
+    expect(dialog.locator(".settings-utility-status")).to_have_text("Settings file contains an unknown or invalid value.")
+    expect(choices.get_by_role("button", name="Steer")).to_have_attribute("aria-pressed", "true")
+    expect(dialog.get_by_label("Terminal font size")).to_have_value("14")
+    dialog.get_by_role("button", name="Close settings").click()
+    expect(primary).to_have_text("Steer")
+    publish(capabilities=[])
+    expect(primary).to_have_text("Queue")
+    expect(steer).to_have_count(0)
+    field.fill("Fallback on an unsupported pane")
+    assert_command("queue", lambda: field.press("Control+Enter"))
 
 
 if __name__ == "__main__":
