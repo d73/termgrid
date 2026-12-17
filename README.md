@@ -37,6 +37,9 @@ macOS and Linux).
 
 1. **Launch:** Run `start.bat` from a source checkout or extracted portable bundle
    to open the empty workspace in `config/default.jsonc` with built-in shell templates.
+   - TermGrid opens the Chrome app window immediately with a startup progress
+     screen while any startup hooks and the local service initialize, then loads
+     the workspace in that same window.
    - Your first saved edit goes to `config/layouts/default.local.jsonc`, which
      later launches select automatically.
    - Pass `--config <path>` to launch a specific layout (use the same `--config`

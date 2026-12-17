@@ -18,6 +18,9 @@
 
 ## Operations and internals
 
+- [Profile automation design](automation.md) — Proposed Python handlers, manual override, recovery and pilot plan.
+
+- [TurboDev and DeepClean workflow](operating-modes.md) — Fast TurboDev delivery, DeepClean verification and Away triggers.
 - [Windows quality checks](quality-checks.md) — Static checks, failure recovery, endurance, release gates and local support reports.
 
 - [Operations, runtime, and internals](operations.md) — Service locking, instruction sync, diagnostics, recovery API, UAC panes, PTY bridge, and running tests.

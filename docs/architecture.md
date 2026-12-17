@@ -13,9 +13,17 @@ long-term product direction.
 ### Follow a terminal session
 
 1. **Open a layout.** The [launcher](../backend/launcher.py) checks for an
-   existing instance. The [service](../backend/service.py) takes the installation
-   lock, loads the selected layout and binds a loopback socket. The browser
-   window can reconnect to a running service.
+   existing instance and opens the Chrome `--app` window immediately on a
+   temporary, read-only loopback splash server (`StartupWindow`) serving
+   [startup.html](../static/startup.html) and [startup.js](../static/startup.js).
+   While the splash screen polls `/snapshot` for stage progress (`rules`,
+   `chatroom`, `sync`, `service`), the [service](../backend/service.py) takes
+   the installation lock, loads the selected layout, runs any `startup_cmd`,
+   reports progress via `ServiceStartupEvents` in
+   [control.py](../backend/control.py), and binds its loopback socket. Once
+   ready, the splash page navigates the same window (`location.replace`) to the
+   live service URL; if startup fails, it stays open with the failure reason.
+   The browser window can also reconnect to an already-running service.
 2. **Connect the browser.** The [browser transport](../static/transport.js)
    reads the layout and session token from `GET /api/bootstrap`. It requests
    a single-use ticket for each [WebSocket](../backend/api/ws_routes.py).
