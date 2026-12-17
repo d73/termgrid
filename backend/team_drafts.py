@@ -2,12 +2,11 @@
 
 import json
 import os
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
 
 from backend.startup_hook import run_command
-from backend.team_profiles import BIN_DIRS
+from backend.team_providers import PROVIDERS
 
 COMMANDS = {
     "claude": ["--print", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
@@ -55,8 +54,7 @@ def draft(root, body, cancel):
     if approved != body.get("approved"):
         raise ValueError("Review the prompt and provider again.")
     provider = approved["provider"]
-    search = os.pathsep.join(filter(None, (os.path.expandvars(BIN_DIRS.get(provider, "")), os.getenv("PATH"))))
-    executable = shutil.which(provider + (".exe" if os.name == "nt" else ""), path=search)
+    executable = PROVIDERS[provider].executable(exe_only=True)
     if not executable:
         raise ValueError(f"Install {provider} or choose a different provider.")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TERMGRID_")}

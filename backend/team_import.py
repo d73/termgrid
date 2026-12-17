@@ -1,6 +1,5 @@
 """Read local layouts offline and convert supported recipes to self-contained team data."""
 
-import re
 from hashlib import sha256
 
 from backend.config_defaults import load_defaults_document
@@ -11,6 +10,7 @@ from backend.layout_config import catalog_selector, layout_fields, load_layout
 from backend.paths import _checked_layout_exists
 from backend.team_config import directory_document
 from backend.team_profiles import offline_layout, profile_files
+from backend.team_providers import TEMPLATES
 from backend.team_store import TeamConflict
 
 
@@ -55,28 +55,9 @@ def read_source(store, source):
 
 
 def agent_settings(pane, kind):
-    providers = {"claude_wrapper": "claude", "antigravity_wrapper": "agy",
-                 "codex_leader": "codex", "codex_worker": "codex", "codex_wrapper": "codex"}
-    if kind not in providers or not pane.get("job_title"):
+    if kind not in TEMPLATES or not pane.get("job_title"):
         raise ValueError(f"{pane['title']}: unsupported template_type or missing job_title.")
-    settings = {"ai": providers[kind]}
-    command = pane["command"]
-    args = command[command.index("--") + 1:] if "--" in command else []
-    if kind in ("codex_leader", "codex_worker"):
-        args = args[4:]  # Stock flags and scratch directory are verified by the round trip.
-    while args:
-        if len(args) < 2:
-            raise ValueError(f"{pane['title']}: incomplete argsAppend.")
-        flag, value, *args = args
-        if flag == "--model":
-            settings["model"] = value
-        elif flag == "--effort":
-            settings["effort"] = value
-        elif flag == "--config" and (match := re.fullmatch(r'model_reasoning_effort="([a-z]+)"', value)):
-            settings["effort"] = match[1]
-        else:
-            raise ValueError(f"{pane['title']}: unsupported argsAppend flag {flag!r}.")
-    return settings
+    return TEMPLATES[kind].import_settings(pane, kind)
 
 
 def check_conversion(original, converted):

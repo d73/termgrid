@@ -1,8 +1,6 @@
 """Compile approved local teams into ordinary TermGrid layouts without launching them."""
 
 import json
-import os
-import shutil
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
@@ -13,41 +11,15 @@ from backend.layout_config import auto_tile, load_layout
 from backend.pane_catalog import Catalog, check_workspace_directory, pane_workspace_paths
 from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
 from backend.paths import _checked_layout_exists
-from backend.team_config import PROVIDERS, directory_document, generation_for
+from backend.team_config import directory_document, generation_for
 from backend.team_folders import prepare_folders
 from backend.team_instructions import InstructionGenerator
+from backend.team_providers import PROVIDERS
 from backend.team_store import TeamConflict, TeamService, refresh_rosters
-
-DESTINATIONS = {"claude": "CLAUDE.md", "agy": "GEMINI.md", "codex": "AGENTS.md"}
-BIN_DIRS = {"claude": "${USERPROFILE}/.local/bin", "agy": "${LOCALAPPDATA}/agy/bin"}
 
 
 def providers():
-    result = {}
-    for ai in PROVIDERS:
-        extra = os.path.expandvars(BIN_DIRS.get(ai, ""))
-        search = os.pathsep.join(filter(None, (extra, os.environ.get("PATH"))))
-        result[ai] = bool(shutil.which(ai, path=search))
-    return result
-
-
-def recipe(agent):
-    ai = agent["ai"]
-    result = {"template_type": PROVIDERS[ai] + "_wrapper"}
-    if ai in BIN_DIRS:
-        result["pathPrepend"] = [BIN_DIRS[ai]]
-    args = []
-    if "model" in agent:
-        args.extend(["--model", agent["model"]])
-    effort = agent.get("effort")
-    if effort:
-        if ai == "codex":
-            args.extend(["--config", f'model_reasoning_effort="{effort}"'])
-        else:
-            args.extend(["--effort", effort])
-    if args:
-        result["argsAppend"] = ["--", *args]
-    return result
+    return {ai: bool(provider.executable()) for ai, provider in PROVIDERS.items()}
 
 
 def seating(team, panes):
@@ -84,7 +56,7 @@ class CompiledTeamProfile:
         directory, generator = self.directory, self.generator
         layout = offline_layout(store, folder, self.files)
         spaces = {key: space for space in layout.workspaces for key in space["layout"]}
-        members = [{"name": p["title"], "destination": DESTINATIONS[directory["agents"][p["title"]]["ai"]],
+        members = [{"name": p["title"], "destination": PROVIDERS[directory["agents"][p["title"]]["ai"]].destination,
                     "workspace": spaces[p["id"]]["name"], "rect": spaces[p["id"]]["layout"][p["id"]],
                     "text": generator.render(p["title"], launch=True)}
                    for p in layout.panes if p["kind"] != "shell"]
@@ -98,7 +70,7 @@ class CompiledTeamProfile:
                     continue
                 rect = team.get("positions", {}).get(member, suggested[member]).copy()
                 members.append({"name": member, "workspace": rect.pop("workspace", "AI"), "rect": rect,
-                                "onLeave": True, "destination": DESTINATIONS[agent["ai"]],
+                                "onLeave": True, "destination": PROVIDERS[agent["ai"]].destination,
                                 "text": generator.render(member)})
             members.sort(key=lambda entry: order.index(entry["name"]))
         for entry in members:
@@ -117,7 +89,7 @@ class CompiledTeamProfile:
                                          pane.get("workspaceGeneration"))
             for path in paths:
                 check_workspace_directory(path, location)
-            destination = paths[1] / DESTINATIONS[self.directory["agents"][member]["ai"]]
+            destination = paths[1] / PROVIDERS[self.directory["agents"][member]["ai"]].destination
             body = self.generator.render(member, launch=True).encode()
             previous = regular_file_bytes(destination)
             if previous is not None:
@@ -148,13 +120,9 @@ def _build_files(directory, name, generator):
         slots.append({"id": binding.get("id", key)})
         if agent.get("status") == "on_leave":
             continue
-        item = recipes[key] = recipe(agent)
+        item = recipes[key] = PROVIDERS[agent["ai"]].recipe(agent, binding.get("type"))
         if generation := generation_for(agents, member):
             item["workspaceGeneration"] = generation
-        if agent["ai"] == "codex" and binding.get("type") in ("codex_leader", "codex_worker"):
-            item["template_type"] = binding["type"]
-            if "argsAppend" in item:
-                item["argsAppend"] = item["argsAppend"][1:]
         if binding.get("readyAfter"):
             item["readyAfter"] = binding["readyAfter"]
         panes.append({"id": binding.get("id", key), "template": key, "name": member,

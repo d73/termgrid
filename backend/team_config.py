@@ -10,9 +10,8 @@ from unicodedata import normalize
 from backend.config_fields import Field, check_keys, require, validate_id
 from backend.jsonc import Document
 from backend.pane_catalog import pane_job_title, pane_workspace_paths, reserved_windows_name
+from backend.team_providers import PROVIDERS, TEMPLATES
 
-PROVIDERS = {"claude": "claude", "codex": "codex", "agy": "antigravity"}
-EFFORTS = {"claude": ("low", "medium", "high", "max"), "codex": ("low", "medium", "high", "xhigh"), "agy": ()}
 EMPTY_DIRECTORY = '{"version": 1, "agents": {}, "teams": {}}\n'
 
 
@@ -77,7 +76,7 @@ def validate_agent(entry):
             value = fields[key].text()
             if value != value.strip() or value.startswith("-") or "${" in value:
                 raise fields[key].error("expected a provider setting without flags or padding")
-    if "effort" in fields and fields["effort"].value not in EFFORTS[ai.value]:
+    if "effort" in fields and fields["effort"].value not in PROVIDERS[ai.value].efforts:
         raise fields["effort"].error(f"Unsupported effort for {ai.value}. Choose provider default.")
 
 
@@ -122,8 +121,7 @@ def validate_import(field, ids):
         props = pane.members()
         check_keys(props, {"id", "type", "readyAfter"})
         validate_id(require(props, "id", pane))
-        if key not in ids or require(props, "type", pane).text() not in {
-                "codex_leader", "codex_worker", "codex_wrapper", "claude_wrapper", "antigravity_wrapper"}:
+        if key not in ids or require(props, "type", pane).text() not in TEMPLATES:
             raise pane.error("unsupported imported member or template type")
         for target in require(props, "readyAfter", pane).elements():
             validate_id(target)

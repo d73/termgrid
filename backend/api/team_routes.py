@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
-from backend.team_config import EFFORTS
+from backend.team_providers import EFFORTS
 from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources

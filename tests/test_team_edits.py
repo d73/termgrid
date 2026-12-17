@@ -146,7 +146,7 @@ class DraftTests(unittest.TestCase):
                      "roster": [{"name": "Lee", "jobTitle": "Reviewer", "reportsTo": "You"}]}
         self.body["approved"] = review(self.body)
         self.cancel = Event()
-        self.enterContext(patch("backend.team_drafts.shutil.which", return_value="stub.exe"))
+        self.enterContext(patch("backend.team_providers.shutil.which", return_value="stub.exe"))
 
     def test_prompt_is_bound_to_provider_and_input(self):
         for change in ({"provider": "claude"}, {"guidance": "New"}, {"approved": None}):
@@ -185,6 +185,6 @@ class DraftTests(unittest.TestCase):
 
     def test_local_process_receives_only_prompt_on_stdin(self):
         command = ["-I", "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"]
-        with (patch("backend.team_drafts.shutil.which", return_value=sys.executable),
+        with (patch("backend.team_providers.shutil.which", return_value=sys.executable),
               patch.dict("backend.team_drafts.COMMANDS", codex=command)):
             self.assertEqual(self.body["approved"]["prompt"], draft(self.root, self.body, self.cancel)["text"])

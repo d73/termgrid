@@ -5,6 +5,7 @@ from pathlib import Path
 
 from backend.team_config import project_path
 from backend.team_profiles import offline_layout, profile_files
+from backend.team_providers import PROVIDERS
 from backend.team_store import TeamConflict, TeamService
 
 
@@ -127,6 +128,6 @@ def project_command(command, project):
     path = project["path"]
     if folder_id(Path(path)) != project["identity"]:
         raise TeamConflict("Project folder changed. Stop the team and review access again.")
-    if command[2] not in {"codex", "claude", "antigravity"}:
+    if command[2] not in {provider.wrapper for provider in PROVIDERS.values()}:
         raise ValueError("This provider does not support project folders.")
     return [*command, *([] if "--" in command else ["--"]), "--add-dir", path]

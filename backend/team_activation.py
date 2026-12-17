@@ -7,7 +7,8 @@ from time import monotonic
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.organization import Organization
 from backend.state_io import write_bytes
-from backend.team_config import PROVIDERS, generation_for, name_key
+from backend.team_config import generation_for, name_key
+from backend.team_providers import PROVIDERS
 from backend.team_store import TeamConflict, TeamStore
 
 
@@ -37,18 +38,6 @@ def managed_team(root, path):
     return path.parent.name
 
 
-def _setting(options, flag):
-    values = []
-    for i, arg in enumerate(options):
-        if arg == flag:
-            if i + 1 == len(options):
-                raise ValueError(f"Missing value for {flag}")
-            values.append(options[i + 1])
-        elif arg.startswith(flag + "="):
-            values.append(arg.split("=", 1)[1])
-    return values
-
-
 def validate_profile(root, layout, *, directory=None):
     folder = managed_team(root, layout.path)
     if folder is None:
@@ -71,20 +60,12 @@ def validate_profile(root, layout, *, directory=None):
         agent = agents[member]
         role = members[member]["jobTitle"]
         args = pane["command"][2:]
-        prefix = [PROVIDERS[agent["ai"]], "--name", member, "--role", role, "--inherit-cwd"]
+        provider = PROVIDERS[agent["ai"]]
+        prefix = [provider.wrapper, "--name", member, "--role", role, "--inherit-cwd"]
         if pane.get("job_title") != role or args[:len(prefix)] != prefix or args.count("--") > 1:
             raise ValueError(f"Stale provider or role for {member!r}. Regenerate the launch profile.")
         options = args[args.index("--") + 1:] if "--" in args else []
-        models = _setting(options, "--model")
-        if models != ([agent["model"]] if "model" in agent else []):
-            raise ValueError(f"Stale model for {member!r}. Regenerate the launch profile.")
-        if agent["ai"] == "codex":
-            efforts = [arg.split("=", 1)[1].strip('"') for arg in _setting(options, "--config")
-                       if arg.startswith("model_reasoning_effort=")]
-        else:
-            efforts = _setting(options, "--effort")
-        if efforts != ([agent["effort"]] if "effort" in agent else []):
-            raise ValueError(f"Stale effort for {member!r}. Regenerate the launch profile.")
+        provider.validate_options(member, agent, options)
     return name
 
 
