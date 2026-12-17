@@ -1,20 +1,20 @@
 """Team operations behind TermGrid's local request guard."""
 
 import asyncio
-from contextlib import contextmanager
 from threading import Event
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
-from backend.team_providers import EFFORTS
 from backend.team_drafts import draft, review
 from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources
 from backend.team_instructions import InstructionGenerator
 from backend.team_profiles import create_team, preview, providers
 from backend.team_projects import change_project, list_projects, project_review
+from backend.team_providers import EFFORTS
 from backend.team_retirement import retire_agent
 from backend.team_sessions import transition
 from backend.team_store import TeamStore
@@ -22,8 +22,7 @@ from backend.team_store import TeamStore
 router = APIRouter(prefix="/api/teams")
 
 
-@contextmanager
-def team_store(state):
+def team_store(state: ServiceState):
     try:
         yield TeamStore(layout_runtime(state).root)
     except (RuntimeError, OSError) as exc:
@@ -32,46 +31,44 @@ def team_store(state):
         raise HTTPException(400, format_error(exc)) from exc
 
 
-@router.post("/draft-preview")
-def review_draft(state: ServiceState, body: dict):
-    with team_store(state):
-        return review(body)
+RequestStore = Annotated[TeamStore, Depends(team_store)]
+
+
+@router.post("/draft-preview", dependencies=[Depends(team_store)])
+def review_draft(body: dict):
+    return review(body)
 
 
 @router.post("/draft")
-async def generate_draft(state: ServiceState, body: dict, request: Request):
-    with team_store(state) as store:
-        cancel = Event()
-        task = asyncio.create_task(asyncio.to_thread(draft, store.root, body, cancel))
-        try:
-            while not task.done():
-                if await request.is_disconnected():
-                    cancel.set()
-                await asyncio.wait({task}, timeout=0.25)
-            return await task
-        finally:
-            cancel.set()
+async def generate_draft(store: RequestStore, body: dict, request: Request):
+    cancel = Event()
+    task = asyncio.create_task(asyncio.to_thread(draft, store.root, body, cancel))
+    try:
+        while not task.done():
+            if await request.is_disconnected():
+                cancel.set()
+            await asyncio.wait({task}, timeout=0.25)
+        return await task
+    finally:
+        cancel.set()
 
 
 @router.get("")
-def get_teams(state: ServiceState):
-    with team_store(state) as store:
-        snapshot = store.snapshot()
-        directory = snapshot["directory"]
-        generated = {name: InstructionGenerator(directory, name).generated_sections() for name in directory["teams"]}
-        return snapshot | {"efforts": EFFORTS, "generatedSections": generated}
+def get_teams(store: RequestStore):
+    snapshot = store.snapshot()
+    directory = snapshot["directory"]
+    generated = {name: InstructionGenerator(directory, name).generated_sections() for name in directory["teams"]}
+    return snapshot | {"efforts": EFFORTS, "generatedSections": generated}
 
 
 @router.post("/validate")
-def validate_teams(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return store.preview(body.get("directory"))
+def validate_teams(store: RequestStore, body: dict):
+    return store.preview(body.get("directory"))
 
 
 @router.put("")
-def save_teams(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return store.save(body.get("directory"), body.get("revision"))
+def save_teams(store: RequestStore, body: dict):
+    return store.save(body.get("directory"), body.get("revision"))
 
 
 @router.get("/providers")
@@ -80,66 +77,56 @@ def provider_status():
 
 
 @router.get("/layouts")
-def list_sources(state: ServiceState):
-    with team_store(state) as store:
-        return sorted(sources(store), key=str.casefold)
+def list_sources(store: RequestStore):
+    return sorted(sources(store), key=str.casefold)
 
 
 @router.post("/import-preview")
-def preview_import(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return inspect_source(store, body.get("source"))
+def preview_import(store: RequestStore, body: dict):
+    return inspect_source(store, body.get("source"))
 
 
 @router.post("/preview")
-def preview_team(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        store.preview(body.get("directory"))
-        _, _, members = preview(store, body.get("directory"), body.get("name"))
-        return {"members": members}
+def preview_team(store: RequestStore, body: dict):
+    store.preview(body.get("directory"))
+    _, _, members = preview(store, body.get("directory"), body.get("name"))
+    return {"members": members}
 
 
 @router.post("/create")
-def create_profile(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return create_team(store, body.get("directory"), body.get("name"), body.get("revision"),
-                           receipt=body.get("receipt"))
+def create_profile(store: RequestStore, body: dict):
+    return create_team(store, body.get("directory"), body.get("name"), body.get("revision"),
+                       receipt=body.get("receipt"))
 
 
 @router.get("/projects")
-def projects(state: ServiceState, team: str):
-    with team_store(state) as store:
-        return list_projects(store, team)
+def projects(store: RequestStore, team: str):
+    return list_projects(store, team)
 
 
 @router.post("/projects")
-def update_project(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return change_project(store, body)
+def update_project(store: RequestStore, body: dict):
+    return change_project(store, body)
 
 
 @router.post("/project-review")
-def review_project(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return project_review(store, body.get("team"), body.get("path"))
+def review_project(store: RequestStore, body: dict):
+    return project_review(store, body.get("team"), body.get("path"))
 
 
 @router.post("/transition")
-async def transition_team(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return await transition(state, store, body.get("outgoing"), body.get("incoming"),
-                                confirm=body.get("confirm"), project=body.get("project"))
+async def transition_team(state: ServiceState, store: RequestStore, body: dict):
+    return await transition(state, store, body.get("outgoing"), body.get("incoming"),
+                            confirm=body.get("confirm"), project=body.get("project"))
 
 
 @router.post("/edit")
-def edit_profile(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return edit_team(store, body.get("directory"), body.get("name"), body.get("revision"),
-                         confirm=body.get("confirm"))
+def edit_profile(store: RequestStore, body: dict):
+    return edit_team(store, body.get("directory"), body.get("name"), body.get("revision"),
+                     confirm=body.get("confirm"))
 
 
 @router.post("/retire")
-def retire_member(state: ServiceState, body: dict):
-    with team_store(state) as store:
-        return retire_agent(store, body.get("name"), body.get("revision"), confirm=body.get("confirm"),
-                            typed_name=body.get("typedName"), delete_folders=body.get("deleteFolders", False))
+def retire_member(store: RequestStore, body: dict):
+    return retire_agent(store, body.get("name"), body.get("revision"), confirm=body.get("confirm"),
+                        typed_name=body.get("typedName"), delete_folders=body.get("deleteFolders", False))

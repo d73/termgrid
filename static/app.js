@@ -542,17 +542,18 @@ function toggleMaximize(id) {
   scheduleFit();
 }
 
+function disposePaneView(id) {
+  terminals.get(id)?.dispose();
+  terminals.delete(id);
+  tiles.get(id)?.remove();
+  tiles.delete(id);
+}
+
 async function paneAction(pane, action) {
   const space = workspace();
   const result = await transport.action(pane.id, action);
   if (result?.pane) Object.assign(pane, result.pane);
-  const entry = terminals.get(pane.id);
-  if (entry) {
-    entry.dispose();
-    terminals.delete(pane.id);
-  }
-  tiles.get(pane.id)?.remove();
-  tiles.delete(pane.id);
+  disposePaneView(pane.id);
   if (action === 'stop' && store.state.settings.workspaces.includes(space)) {
     removePaneFromWorkspace(space, pane.id);
     scheduleSave();
@@ -601,13 +602,7 @@ async function pollStartingPanes() {
       Object.assign(pane, fresh);
       const oldTile = tiles.get(pane.id);
       const visible = oldTile && grid.contains(oldTile);
-      const entry = terminals.get(pane.id);
-      if (entry) {
-        entry.dispose();
-        terminals.delete(pane.id);
-      }
-      oldTile?.remove();
-      tiles.delete(pane.id);
+      disposePaneView(pane.id);
       if (visible) {
         tileFor(pane);
         tiles.get(pane.id).classList.toggle('maximized', workspace().maximized === pane.id);

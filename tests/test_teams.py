@@ -150,6 +150,8 @@ class TeamTests(unittest.TestCase):
         body = {"directory": self.value, "revision": client.get("/api/teams").json()["revision"]}
         self.assertEqual(403, client.put("/api/teams", json=body).status_code)
         client.headers.update({"Origin": origin, "X-Termgrid-Token": state.token})
+        self.assertEqual(400, client.post("/api/teams/draft-preview", json={}).status_code)
+        self.assertEqual(400, client.post("/api/teams/draft", json={}).status_code)
         self.assertEqual(400, client.post("/api/teams/validate", json={}).status_code)
         self.assertEqual(200, client.post("/api/teams/validate", json=body).status_code)
         self.assertFalse(self.store.path.exists())
