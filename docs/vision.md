@@ -67,4 +67,4 @@ A quiet terminal could mean an agent is waiting for a decision, has finished, or
 2. **Next (Shared work records & explicit state):** Give each piece of work a durable identity linking requests, owners, code changes, test evidence, and human decisions—surviving terminal restarts and replacing terminal-silence guesswork with explicit agent states.
 3. **Unified product (Bundled, cross-platform):** Package TermGrid and `aiChat` into one tightly coupled, rebranded local desktop application where the chatroom is the primary interface and individual terminals are an on-demand background view—starting on Windows, then expanding to macOS and Linux.
 
-See the [technical architecture](architecture.md#proposed-unified-workspace) for how these responsibilities fit together.
+See the [Roadmap to Version 1.0](roadmap.md) for the phased plan to ship this, and the [technical architecture](architecture.md#proposed-unified-workspace) for how these responsibilities fit together.

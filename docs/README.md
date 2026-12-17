@@ -3,6 +3,7 @@
 ## Vision and architecture
 
 - [Product vision](vision.md) — The unified TermGrid + aiChat workspace, three-part management model, and roadmap.
+- [Roadmap to Version 1.0](roadmap.md) — Phased plan from today's foundation to the commercial v1.0 Windows release.
 - [Technical architecture](architecture.md) — Current runtime, team switching, and proposed unified workspace responsibilities.
 - [Diagrams](diagrams/unified.svg) — Visuals for [runtime](diagrams/runtime.svg), [team switching](diagrams/switch.svg), and the [proposed unified workspace](diagrams/unified.svg).
 
