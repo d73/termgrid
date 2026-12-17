@@ -100,6 +100,8 @@ class Document:
             raise self.error("number outside supported range", start) from exc
         if isinstance(value, float) and not math.isfinite(value):
             raise self.error("number outside supported range", start)
+        if isinstance(value, str) and re.search(r"[\ud800-\udfff]", value):
+            raise self.error("unpaired Unicode surrogate", start)
         return Node(value, start, self.pos)
 
     def read_collection(self, start, *, object_value):
