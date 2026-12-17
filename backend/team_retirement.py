@@ -34,10 +34,11 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
     generator = InstructionGenerator(old, owner) if team else None
     approved = generator.render(name) if generator else None
     archive, reports = organization.retire(name, datetime.now(UTC), approved_text=approved)
-    effects = {"agent": name, "revision": revision, "team": owner, "reports": reports, "vacant": False}
+    effects = {"agent": name, "revision": revision, "team": owner, "reports": reports, "archiveTeam": False}
     if owner:
-        effects["reviewSections"] = generator.refresh_after_retirement(team, name)
-        effects["vacant"] = not team["members"]
+        effects["archiveTeam"] = owner not in directory["teams"]
+        if not effects["archiveTeam"]:
+            effects["reviewSections"] = generator.refresh_after_retirement(team, name)
         effects["profile"] = review_profile(store, old, directory, owner)
     check_sessions(store, [name])
     projects = [Path(item["path"]) for item in old.get("projects", [])]

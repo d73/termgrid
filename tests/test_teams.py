@@ -37,6 +37,7 @@ class TeamTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP))).resolve()
         (self.root / "config").mkdir()
+        shutil.copyfile(ROOT / "config/default.template.jsonc", self.root / "config/default.template.jsonc")
         self.store = TeamStore(self.root)
         self.value = directory()
 
@@ -44,6 +45,7 @@ class TeamTests(unittest.TestCase):
         self.assertEqual({"revision": "new", "affectedTeams": ["Alpha", "Beta"]}, self.store.preview(self.value))
         self.assertFalse(self.store.path.exists())
         self.assertFalse(self.store.data.exists())
+        self.store.save(self.value, "new")
         self.store.path.write_text("// Local roster\n" + json.dumps(self.value), encoding="utf-8")
         snapshot = self.store.snapshot()
         self.assertEqual(self.value, snapshot["directory"])
@@ -108,6 +110,16 @@ class TeamTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly once"):
                 self.store.preview(self.value)
 
+    def test_direct_save_cannot_leave_an_empty_or_missing_team(self):
+        saved = self.store.save(self.value, "new")
+        alpha = self.value["teams"].pop("Alpha")
+        with self.assertRaises(TeamConflict):
+            self.store.save(self.value, saved["revision"])
+        self.value["teams"]["Alpha"] = {"members": {}, "vacant": True}
+        with self.assertRaises(ValueError):
+            self.store.save(self.value, saved["revision"])
+        self.assertEqual(self.store.snapshot()["directory"]["teams"]["Alpha"], alpha)
+
     def test_regular_save_cannot_bypass_retirement(self):
         saved = self.store.save(self.value, "new")
         self.value["agents"]["Pat"]["status"] = "retired"
@@ -156,6 +168,10 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(200, client.post("/api/teams/validate", json=body).status_code)
         self.assertFalse(self.store.path.exists())
         self.assertEqual(200, client.put("/api/teams", json=body).status_code)
+        for team in self.value["teams"]:
+            folder = self.store.profile_folder(team)
+            for file in ("start.jsonc", "config.jsonc", "member-1.md"):
+                self.assertTrue((folder / file).is_file())
         self.assertEqual(409, client.put("/api/teams", json=body).status_code)
         self.assertEqual(self.value, client.get("/api/teams").json()["directory"])
 
@@ -234,7 +250,7 @@ class TeamTests(unittest.TestCase):
         (web / "index.html").touch()
         self.store.save(self.value, "new")
         directory_path = self.root / "config/teams/Alpha"
-        directory_path.mkdir(parents=True)
+        self.assertTrue(directory_path.is_dir())
         catalog = {"pane_templates": {"codex": {
             "executable": sys.executable,
             "args": ["wrapper.py", "codex", "--name", "${name}", "--role", "${job_title}", "--inherit-cwd"],

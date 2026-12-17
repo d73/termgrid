@@ -72,8 +72,6 @@ class Team:
                 for space in imported["workspaces"]:
                     if space.get("maximized") == binding["id"]:
                         space["maximized"] = None
-        if not team["members"]:
-            team["vacant"] = True
         return reports
 
 
@@ -97,7 +95,18 @@ class Organization:
         if owner:
             team = self.team(owner)
             record.update(lastTeam=owner, lastTitle=team.members[name]["jobTitle"], approvedText=approved_text)
-            reports = team.remove_member(name)
+            if len(team.members) == 1:
+                record["archivedTeam"] = self.teams.pop(owner)
+                links = []
+                for project in self.directory.get("projects", []):
+                    if owner in project["teams"]:
+                        links.append({"name": project["name"], "path": project["path"]})
+                        project["teams"].remove(owner)
+                if links:
+                    record["archivedProjects"] = links
+                    self.directory["projects"] = [p for p in self.directory["projects"] if p["teams"]]
+            else:
+                reports = team.remove_member(name)
         del self.agents[name]
         self.agents[archive] = record
         return archive, reports
@@ -127,7 +136,13 @@ class Organization:
 
     def check_change(self, after, activation, *, retirement=None, projects=False):
         before = self.directory
-        if not projects and before.get("projects", []) != after.get("projects", []):
+        removed = before["teams"].keys() - after["teams"].keys()
+        if removed:
+            owner = self.owner(retirement[0]) if retirement else None
+            if (removed != {owner} or len(self.teams[owner]["members"]) != 1
+                    or after["agents"].get(retirement[1], {}).get("archivedTeam") != self.teams[owner]):
+                raise TeamConflict("Only retiring the last agent can archive a team.")
+        if not projects and not removed and before.get("projects", []) != after.get("projects", []):
             raise TeamConflict("Use Projects to change folder links.")
         if activation["recoveryRequired"]:
             raise TeamConflict("Verify the previous team shutdown before editing the directory.")
@@ -148,8 +163,6 @@ class Organization:
                 raise TeamConflict(f"Stop {active!r} before removing members or changing employment status.")
         for team, roster in after["teams"].items():
             previous_members = before["teams"].get(team, {}).get("members", {})
-            if roster.get("vacant") and not before["teams"].get(team, {}).get("vacant") and not retirement:
-                raise TeamConflict("Only retirement can leave a team empty.")
             for name in roster["members"]:
                 if name in before["agents"] and name not in previous_members:
                     raise TeamConflict(f"{name!r} is already registered. Choose a new name for {team!r}.")

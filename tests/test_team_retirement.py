@@ -73,10 +73,36 @@ class RetirementTests(unittest.TestCase):
             self.assertTrue(path.name.startswith("Ada.generation-"))
             self.assertTrue((self.temp / "Scratch" / path.name).is_dir())
             paths.add(path)
-            self.assertTrue(self.review()["vacant"])
-            self.retire()
+            self.assertTrue(self.review()["archiveTeam"])
+            archive = self.retire()["archive"]
+            saved = self.store.snapshot()["directory"]
+            self.assertNotIn(name, saved["teams"])
+            self.assertIn("Ada", saved["agents"][archive]["archivedTeam"]["members"])
+            self.assertFalse(self.folder.exists())
         self.assertEqual(len(paths), 2)
         self.assertEqual(len(self.store.snapshot()["directory"]["agents"]), 4)
+
+    def test_last_member_archive_preserves_project_history_and_allows_name_reuse(self):
+        self.retire()
+        self.add_team("Beta")
+        project = self.store.root.parent / "Project"
+        project.mkdir()
+        from backend.team_projects import change_project
+        for team in ("Alpha", "Beta"):
+            result = change_project(self.store, {"team": team, "action": "link", "path": str(project),
+                                                 "revision": self.revision})
+            self.revision = result["revision"]
+        with patch("backend.team_store.write_bytes", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.retire()
+        self.assertIn("Beta", self.store.snapshot()["directory"]["teams"])
+        self.assertTrue((self.folder / "start.jsonc").exists())
+        key = self.retire()["archive"]
+        saved = self.store.snapshot()["directory"]
+        self.assertEqual(saved["projects"][0]["teams"], ["Alpha"])
+        self.assertEqual(saved["agents"][key]["archivedProjects"][0]["path"], str(project))
+        self.assertTrue(project.is_dir())
+        self.add_team("Beta")
+        self.assertTrue((self.folder / "start.jsonc").is_file())
 
     def test_explicit_custom_text_is_preserved_even_if_it_matches_a_default(self):
         from backend.team_instructions import worker_text

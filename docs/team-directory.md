@@ -49,7 +49,7 @@ To change availability, stop the team first. In **Edit → Members**, choose **O
 
 ## Retire an agent
 
-Choose **Teams → Agents** to retire a member or release a removed agent's reserved name. Stop the team and any other matching sessions first. Review the direct reports who will report to you, then type the exact name. Retirement is permanent. TermGrid automatically renames the directory entry, saves its history and releases the original name. The last member's departure leaves an empty team. Add a member in Edit before launching it again.
+Choose **Teams → Agents** to retire a member or release a removed agent's reserved name. Stop the team and any other matching sessions first. Review the direct reports who will report to you, then type the exact name. Retirement is permanent. TermGrid automatically renames the directory entry, saves its history and releases the original name. Every team needs at least one member. Retiring the last member archives the team with that agent’s history, including the agreement, layout and project links. The team name becomes available again. Project folders and other teams’ links stay intact. Members on leave still count.
 
 Folder deletion is optional. Check the displayed paths before selecting it. Only working and scratch folders created and marked by TermGrid for this agent qualify. Existing unverified folders, redirected paths and Git worktrees are protected. Cleanup follows the archive save. A reused name gets separate folders even if cleanup fails or is skipped. Retirement updates generated handoffs and identifies custom sections that still mention the retiring agent. Review those sections before launching. aiChat permissions and chat history stay unchanged.
 
@@ -122,7 +122,7 @@ Pass the revision originally loaded for editing. Keep edits on a 409 conflict an
 
 ## Managed launch boundary
 
-Managed launches use `config/teams/<team name>/start.jsonc` with an ordinary TermGrid catalog. This convention keeps team metadata out of the launch schema. The directory alone does not generate launch profiles. The team name comes from the folder. The layout’s profile still selects its own TermGrid runtime directory.
+Managed launches use `config/teams/<team name>/start.jsonc` with an ordinary TermGrid catalog. This convention keeps team metadata out of the launch schema. Saving a new team also creates its launch profile. Use Import layout for imported teams. The team name comes from the folder. The layout’s profile still selects its own TermGrid runtime directory.
 
 The launcher, control CLI and service check the resolved active roster, job titles and stock wrapper arguments. Inactive members on leave have no launchable agent panes. While the team runs, stop it before removing one of its members or changing their employment status. Editing saved settings never restarts a process.
 

@@ -64,8 +64,7 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
   return result ? { ...payload, confirm: result } : null;
 }
 
-function launchControls(name, index, vacant, activeTeam) {
-  if (vacant) return '<small>Add a member to launch</small>';
+function launchControls(name, index, activeTeam) {
   const running = activeTeam === name;
   if (running) return '<span class="tag">Running here</span>' + button('stop', 'Stop team');
   return button('launch', activeTeam ? 'Switch team' : 'Launch', '', `data-index="${index}"`);
@@ -73,7 +72,7 @@ function launchControls(name, index, vacant, activeTeam) {
 
 export function list({ draft, saved, directory, activeTeam }) {
   function teamRow(name, index) {
-    const { members, vacant } = directory.teams[name];
+    const { members } = directory.teams[name];
     const count = Object.keys(members).length;
     const label = esc(name);
     const projects = button(
@@ -85,7 +84,7 @@ export function list({ draft, saved, directory, activeTeam }) {
     const edit = button('edit', 'Edit', '', `data-index="${index}" aria-label="Edit ${label}"`);
     return `<div class="row summary">
       <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
-      <div class="tools">${projects}${edit}${launchControls(name, index, vacant, activeTeam)}</div>
+      <div class="tools">${projects}${edit}${launchControls(name, index, activeTeam)}</div>
     </div>`;
   }
   const actions =

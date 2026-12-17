@@ -23,18 +23,18 @@ export async function showAgents(dialog, request, snapshot, owners, esc) {
       }).join('') || '<p>No current agents.</p>'}</div>
       ${history.length ? '<h3>Retirement history</h3>' : ''}
       ${history.map(([key, a]) => `<details><summary>${esc(a.originalName || key)} (Retired) · ${esc(a.retiredAt?.slice(0,10) || 'Date unknown')}</summary>
-        <p>${esc(a.lastTeam || 'Unassigned')} · ${esc(key)}</p>${a.approvedText ? `<pre>${esc(a.approvedText)}</pre>` : ''}</details>`).join('')}
+        <p>${esc(a.lastTeam || 'Unassigned')}${a.archivedTeam ? ' (team archived)' : ''} · ${esc(key)}</p>${a.approvedText ? `<pre>${esc(a.approvedText)}</pre>` : ''}</details>`).join('')}
       <div role="alert"></div>`;
   }
 
   function confirmView() {
-    const {agent, team, reports, vacant, folders} = review;
+    const {agent, team, reports, archiveTeam, folders} = review;
     const eligible = folders.some(f => !f.keep);
     panel.innerHTML = `<h2 id="agent-heading">Retire ${esc(agent)}?</h2>
       <p>This permanently archives ${esc(agent)}${team ? ' and removes them from ' + esc(team) : ''}. You can reuse the name with fresh local folders.</p>
-      ${vacant ? '<p>Add a new member before launching this team again.</p>' : ''}
+      ${archiveTeam ? `<p>This is the last member. TermGrid will archive ${esc(team)} and unlink its projects. Project folders stay in place.</p>` : ''}
       ${reports.length ? `<p>${esc(reports.join(', '))} will report directly to you.</p>` : ''}
-      <p>TermGrid will update the roster and reporting lines. Your agreement and custom instructions stay intact.</p>
+      ${archiveTeam ? '' : '<p>TermGrid will update the roster and reporting lines. Your agreement and custom instructions stay intact.</p>'}
       ${review.reviewSections?.length ? `<p>Review mentions of ${esc(agent)} in ${esc(review.reviewSections.join(', '))} before launch.</p>` : ''}
       <p>Retirement leaves aiChat history and permissions unchanged.</p>
       <h3>Local folders</h3>

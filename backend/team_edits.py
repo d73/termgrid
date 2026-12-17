@@ -2,7 +2,7 @@
 
 import json
 import re
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from backend.pane_instructions import digest, regular_file_bytes
 from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
 from backend.team_config import affected_teams
-from backend.team_profiles import preview, profile_files, verify_files
+from backend.team_profiles import offline_layout, preview, profile_files, stage_profile, verify_files
 from backend.team_store import TeamConflict, TeamService, refresh_rosters
 
 
@@ -38,9 +38,18 @@ def recover_edit(store):
     if revision not in (record["before"], record["after"]):
         raise TeamConflict("The directory changed during interrupted team recovery. Check the saved profiles.")
     for name, changes in record["changes"].items():
-        if name not in doc.root.value["teams"]:
-            raise TeamConflict("Recovery references a missing team.")
-        approved = profile_files(doc.root.value, name)
+        directory = doc.root.value
+        if name in directory["teams"]:
+            approved = profile_files(directory, name)
+        else:
+            archive = directory["agents"].get(record.get("archive"), {})
+            if (revision != record["after"] or archive.get("lastTeam") != name
+                    or "archivedTeam" not in archive or Path(name).name != name or name in {".", ".."}):
+                raise TeamConflict("Recovery references a missing team.")
+            # Directory committed only after all managed files were removed.
+            # Never delete files recreated since then.
+            _remove_empty_profile(store, name)
+            continue
         for filename, hashes in changes.items():
             if not re.fullmatch(r"(start\.jsonc|config\.jsonc|member-[1-9][0-9]?\.md)", filename):
                 raise TeamConflict("Unexpected recovery filename.")
@@ -91,8 +100,18 @@ class FileChange:
         return [self.before, _hash(self.content)]
 
 
+def _remove_empty_profile(store, name):
+    folder = store.profile_folder(name)
+    _checked_layout_exists(store.root, folder / "start.jsonc")
+    with suppress(OSError):  # Keep any non-managed files.
+        folder.rmdir()
+
+
 def profile_changes(store, old, directory, name):
-    folder, updated, _ = preview(store, directory, name)
+    if name in directory["teams"]:
+        folder, updated, _ = preview(store, directory, name)
+    else:
+        folder, updated = store.profile_folder(name), {}
     original = profile_files(old, name)
     verify_files(store.root, folder, original)
     changes = []
@@ -110,12 +129,12 @@ def profile_changes(store, old, directory, name):
 def summary(store, old, directory, name, changes):
     affected = affected_teams(old, directory)
     availability = {}
-    for member in directory["teams"][name]["members"]:
+    team = directory["teams"].get(name, {"members": {}})
+    for member in team["members"]:
         status = directory["agents"][member].get("status", "active")
         if status != old["agents"].get(member, {}).get("status", "active"):
             availability[member] = status
     # Bind the review to the exact roster and settings, including members on leave.
-    team = directory["teams"][name]
     agents = {n: directory["agents"][n] for n in team["members"]}
     fingerprint = digest(json.dumps([team, agents], sort_keys=True).encode())
     return {"affectedTeams": affected, "files": [str(change.path) for change in changes],
@@ -132,13 +151,26 @@ def review_profile(store, old, directory, name):
 def publish_edits(store, old, candidate, revision, affected, reviewed, retirement):
     """Plan all existing profile edits under the directory lock, then publish one journal."""
     directory = candidate.root.value
+    with ExitStack() as stages:
+        for name in directory["teams"].keys() - old["teams"].keys():
+            if "imported" in directory["teams"][name]:
+                raise TeamConflict("Use Import layout to create a team from a saved layout.")
+            folder = store.profile_folder(name)
+            files = profile_files(directory, name)
+            offline_layout(store, folder, files)
+            stages.enter_context(stage_profile(store, folder, files))
+        with _update_profiles(store, old, candidate, revision, affected, reviewed, retirement):
+            yield
+
+
+@contextmanager
+def _update_profiles(store, old, candidate, revision, affected, reviewed, retirement):
+    directory = candidate.root.value
     writes = []
     changes = {}
     for name in affected:
-        if name not in old["teams"] or not store.profile_folder(name).exists():
+        if name not in old["teams"]:
             continue
-        if name not in directory["teams"]:
-            raise TeamConflict("Keep saved profiles in the directory.")
         if not retirement and directory["teams"][name].get("imported") != old["teams"][name].get("imported"):
             raise TeamConflict("Keep imported pane mappings and console definitions intact.")
         edits = profile_changes(store, old, directory, name)
@@ -152,6 +184,9 @@ def publish_edits(store, old, candidate, revision, affected, reviewed, retiremen
         yield
         return
     record = {"before": revision, "after": digest(candidate.source.encode()), "changes": changes}
+    archived = old["teams"].keys() - directory["teams"].keys()
+    if archived:
+        record["archive"] = retirement[1]
     write_bytes(store.journal, json.dumps(record).encode(), replace=False)
     try:
         for edit in writes:
@@ -160,4 +195,6 @@ def publish_edits(store, old, candidate, revision, affected, reviewed, retiremen
     except Exception:
         recover_edit(store)
         raise
+    for name in archived:
+        _remove_empty_profile(store, name)
     store.journal.unlink()

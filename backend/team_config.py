@@ -61,7 +61,21 @@ def validate_agent(entry):
     fields = entry.members()
     allowed = {"ai", "model", "effort", "status"}
     if "originalName" in fields:
-        allowed.update({"originalName", "retiredAt", "lastTeam", "lastTitle", "approvedText"})
+        allowed.update({"originalName", "retiredAt", "lastTeam", "lastTitle", "approvedText", "archivedTeam"})
+        if "archivedTeam" in fields:
+            require(fields, "lastTeam", entry).text()
+            original = fields["originalName"].text()
+            archived = fields["archivedTeam"]
+            if set(require(archived.members(), "members", archived).members()) != {original}:
+                raise archived.error("expected the final member of the archived team")
+            validate_team(archived, {name_key(original): (original, {})})
+            allowed.add("archivedProjects")
+            if "archivedProjects" in fields:
+                for project in fields["archivedProjects"].elements():
+                    props = project.members()
+                    check_keys(props, {"name", "path"})
+                    require(props, "name", project).text()
+                    project_path(require(props, "path", project).text())
         for key in ("lastTeam", "lastTitle", "approvedText"):
             if key in fields:
                 fields[key].text(multiline=key == "approvedText")
@@ -139,17 +153,14 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported", "vacant", "includeRoster"})
+    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported", "includeRoster"})
     if "includeRoster" in fields and fields["includeRoster"].value is not True:
         raise fields["includeRoster"].error("expected true for generated team rosters")
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)
     members = dict(named_entries(roster, agents=True))
-    if "vacant" in fields:
-        if fields["vacant"].value is not True or members:
-            raise roster.error("only an empty team can be vacant")
-    elif not 1 <= len(members) <= 32:
+    if not 1 <= len(members) <= 32:
         raise roster.error("a team needs 1 to 32 members")
     if "paneIds" in fields:
         ids = fields["paneIds"].members()
