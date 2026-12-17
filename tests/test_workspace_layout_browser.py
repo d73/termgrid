@@ -41,7 +41,7 @@ class WorkspaceLayoutBrowserTest(unittest.TestCase):
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
-            control_path = app / "data" / "generic" / f".termgrid-control-{port}.json"
+            control_path = app / "logs" / "runtime" / "generic" / f".termgrid-control-{port}.json"
             try:
                 deadline = time.monotonic() + 15
                 while not control_path.is_file():

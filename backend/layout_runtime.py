@@ -34,7 +34,9 @@ class LayoutRuntime:
         self.catalog_path = self.config.catalog.path
         self.catalog_bytes = self.config.catalog.source.encode('utf-8')
         self.check_disk()
-        self.session_path = (session_dir or self.config.data_dir) / 'layout-session.json'
+        profile = self.config.data_dir.name
+        self.session_path = (session_dir or self.root / 'config' / 'state' / profile) / 'layout-session.json'
+        self.legacy_session = None if session_dir else self.root / 'data' / profile / self.session_path.name
         if restore:
             self.config = self.restore_session(allow_missing_workspaces)
         self.last_selection = self.selection(self.config)
@@ -77,7 +79,10 @@ class LayoutRuntime:
     def restore_session(self, allow_missing_workspaces):
         config = self.disk_config
         try:
-            record = json.loads(self.session_path.read_text(encoding='utf-8'))
+            path = self.session_path
+            if self.legacy_session and not path.exists():
+                path = self.legacy_session
+            record = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return config
         if not isinstance(record, dict) or any(
@@ -111,7 +116,8 @@ class LayoutRuntime:
             raise LayoutConflict(str(exc)) from exc
 
     def save_session(self, config, selection):
-        if selection == self.selection(config) and not self.session_path.exists():
+        if (selection == self.selection(config) and not self.session_path.exists()
+                and not (self.legacy_session and self.legacy_session.exists())):
             return
         self.session_path.parent.mkdir(parents=True, exist_ok=True)
         record = self.session_identity(config) | selection

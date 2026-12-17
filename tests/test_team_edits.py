@@ -176,7 +176,8 @@ class DraftTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "cancelled"):
                 draft(self.root, self.body, self.cancel)
             run.assert_called_once()
-        self.assertFalse(list((self.root.parent / "Temp").iterdir()))
+        self.assertFalse(list((self.root / "logs" / "drafts").iterdir()))
+        self.assertFalse((self.root.parent / "Temp").exists())
 
     def test_timeout(self):
         with (patch("backend.team_drafts.run_command", side_effect=subprocess.TimeoutExpired("stub", 90)),

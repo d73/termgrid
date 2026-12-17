@@ -1,4 +1,4 @@
 {
   "pythonVersion": "3.12",
-  "include": ["backend"]
+  "include": ["../../backend"]
 }

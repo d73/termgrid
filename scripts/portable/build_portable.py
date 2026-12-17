@@ -161,7 +161,7 @@ def main():
         if args.certificate:
             sign_programs(bundle, args.certificate, args.timestamp_url)
         with ZipFile(build / archive.name, "w", ZIP_DEFLATED) as output:
-            output.writestr("termgrid/data/", "")
+            output.writestr("termgrid/logs/", "")
             node_module_marker = bundle / "_internal" / "static" / "package.json"
             for path in sorted(bundle.rglob("*")):
                 if path.is_file() and path != node_module_marker:

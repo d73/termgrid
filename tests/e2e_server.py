@@ -29,7 +29,7 @@ SERVER_PYTHON = os.environ["TERMGRID_SERVER_PYTHON"]
 
 with tempfile.TemporaryDirectory(prefix="termgrid-e2e-", dir=TEMP) as tmp:
     app = isolated_app(Path(tmp), source=SERVER_ROOT)
-    data = app / 'data' / 'generic'
+    data = app / 'logs' / 'runtime' / 'generic'
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]

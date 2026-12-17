@@ -86,7 +86,7 @@ class ProfilePortTests(unittest.TestCase):
 
     def stop_remaining_instances(self):
         for path, profile in reversed(self.layouts):
-            data = self.root / 'data' / profile
+            data = self.root / 'logs' / 'runtime' / profile
             for record in data.glob('.termgrid-control-*.json'):
                 owner = json.loads(record.read_text(encoding='utf-8'))
                 if Path(owner['layoutPath']) == path:
@@ -126,7 +126,7 @@ class ProfilePortTests(unittest.TestCase):
             barrier.unlink(missing_ok=True)
 
     def live_record(self, profile, layout):
-        data = self.root / 'data' / profile
+        data = self.root / 'logs' / 'runtime' / profile
         live = []
         for path in data.glob('.termgrid-control-*.json'):
             try:
@@ -180,7 +180,7 @@ class ProfilePortTests(unittest.TestCase):
             result = self.run_control('start', fixed)
             self.assertNotEqual(0, result.returncode)
             self.assertIn(str(self.low), result.stdout + result.stderr)
-            self.assertFalse(list((self.root / 'data' / 'fixed').glob('.termgrid-control-*.json')))
+            self.assertFalse(list((self.root / 'logs' / 'runtime' / 'fixed').glob('.termgrid-control-*.json')))
             with exclusive_socket(self.high) as high_sock:
                 high_sock.listen()
                 result = self.run_control('start', automatic)
@@ -188,7 +188,7 @@ class ProfilePortTests(unittest.TestCase):
                 message = result.stdout + result.stderr
                 for marker in ('automatic', str(self.low), str(self.high)):
                     self.assertIn(marker, message)
-                self.assertFalse(list((self.root / 'data' / 'automatic').glob('.termgrid-control-*.json')))
+                self.assertFalse(list((self.root / 'logs' / 'runtime' / 'automatic').glob('.termgrid-control-*.json')))
                 with socket.create_connection(('127.0.0.1', self.low), timeout=1), \
                      socket.create_connection(('127.0.0.1', self.high), timeout=1):
                     pass
@@ -223,7 +223,7 @@ class ProfilePortTests(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
                 process.wait(timeout=5)
-        stale = self.root / 'data' / 'crash' / f'.termgrid-control-{port}.json'
+        stale = self.root / 'logs' / 'runtime' / 'crash' / f'.termgrid-control-{port}.json'
         self.assertTrue(stale.is_file())
         self.assertFalse(locked(lock))
         self.assert_success(self.run_control('start', layout))

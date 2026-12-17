@@ -58,8 +58,8 @@ def draft(root, body, cancel):
     if not executable:
         raise ValueError(f"Install {provider} or choose a different provider.")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TERMGRID_")}
-    base = root.parent / "Temp"
-    base.mkdir(exist_ok=True)
+    base = root / "logs" / "drafts"
+    base.mkdir(parents=True, exist_ok=True)
     with (TemporaryDirectory(dir=base) as cwd, TemporaryFile(dir=base) as source,
           TemporaryFile(dir=base) as output):
         source.write(approved["prompt"].encode())

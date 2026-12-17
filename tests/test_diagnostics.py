@@ -238,7 +238,7 @@ class SupportTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir=TEMP) as scratch:
             root = Path(scratch).resolve()
-            log = root / "data/logs/private-team" / LOG_NAME
+            log = root / "logs/private-team" / LOG_NAME
             log.parent.mkdir(parents=True)
             log.write_bytes(b'{"event":"renderer_selected","secret":"sentinel"}\n'
                             b'{"event":"sentinel"}\ninvalid sentinel')

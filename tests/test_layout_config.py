@@ -489,7 +489,7 @@ class LayoutConfigTests(unittest.TestCase):
                              "fixture", {"template": "fixture", "names": ["Big Bird 1", "Unit 2"], "autoStart": False},
                          ]}, {"workspace": "Empty", "panes": []}]})
         self.assertIsNone(cfg.port)
-        self.assertEqual(self.root / 'data' / 'generic', cfg.data_dir)
+        self.assertEqual(self.root / 'logs' / 'runtime' / 'generic', cfg.data_dir)
         self.assertTrue(cfg.keep_running_without_browser)
         self.assertNotIn("saveLayoutOnEdit", cfg.settings)
         self.assertEqual({"fontSize": 18, "theme": "system"},

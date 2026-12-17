@@ -6,13 +6,16 @@ This guide covers TermGrid's service lifecycle, workspace instruction sync, diag
 
 Each TermGrid installation runs one service at a time. Reopening the same layout reuses its service; close TermGrid before opening a different standalone layout, or use **Teams** to switch teams in place.
 
-- **Locking:** The service keeps its PID and browser port until exit. Windows releases the lock on `data/.termgrid-service.lock` even after a crash (its recorded PID is diagnostic and may be stale after exit).
-- **Profiles & logs:** Set `profile` in a JSONC layout to choose `data/<profile>/` under the application directory (where Chrome user data lives). Launcher and service logs go to `data/logs/<profile>/`.
+- **Locking:** The service keeps its PID and browser port until exit. Windows releases the lock on `logs/runtime/.termgrid-service.lock` even after a crash (its recorded PID is diagnostic and may be stale after exit).
+- **Saved preferences:** TermGrid writes the selected workspace and maximized pane to `config/state/<profile>/layout-session.json`. Existing `data/<profile>/layout-session.json` files remain readable until the first new save. Hand-edited layouts and team definitions belong in `config/`.
+- **Upgrades:** Stop the old service before switching versions. The new version detects the previous locks and can stop an older running profile. Finish interrupted team edits on the previous version first. Old logs and Chrome profiles stay in place. Chrome starts a fresh profile under `logs/runtime/`, so embedded sites may require sign-in again.
+- **Privacy:** Keep `logs/` private. It includes live control records, browser storage, temporary drafts and team recovery records. Avoid clearing it while running or during recovery. Share only reviewed diagnostics.
+- **Profiles & logs:** Set `profile` in a JSONC layout to choose `logs/runtime/<profile>/` under the application directory (where Chrome user data lives). Launcher and service logs go to `logs/<profile>/`.
 - **Ports:** Set `port` in the layout to choose a fixed port, or leave it unset to select an available port from `min_port` through `max_port` in `config/default.template.jsonc`. A fixed port must be available for the instance to start. TermGrid checks the selected layout and private control token before stopping an instance.
 
 ## Installation and runtime options
 
-- **Source checkout setup:** First launch creates a private `data/.venv`. Setup searches `PATH` for Python 3.12+ (or uses `TERMGRID_SETUP_PYTHONW`), installs pinned dependencies, and writes progress to `data/logs/setup.log`.
+- **Source checkout setup:** First launch creates a private `data/.venv`. Setup searches `PATH` for Python 3.12+ (or uses `TERMGRID_SETUP_PYTHONW`), installs pinned dependencies, and writes progress to `logs/setup.log`.
 - **Browser window:** The normal launcher opens a standalone Chrome app window and accepts `TERMGRID_BROWSER_PATH` for an alternate compatible browser executable.
 - **Headless backend:** Run `python -m backend.control start --config <layout>` to start the backend without opening Chrome. Set `keep_running_without_browser` in a layout to keep its backend and panes alive after the last client disconnects.
 - **Grid retiling & settings:** **Settings** controls global theme, terminal font, scrollback, and exit confirmation. Adding or removing a pane automatically retiles its workspace; moving a pane between workspace tabs retiles both source and destination, preserving reading order and clearing any maximized pane. Manual movement within a workspace does not trigger retiling.
@@ -57,8 +60,8 @@ python -m backend.launch_entry --config <layout.jsonc> --check-instructions
 
 ## Diagnostics and benchmarks
 
-- **Browser performance diagnostics:** Stored locally in `data/logs/<profile>/diagnostics.jsonl` (rotated with `diagnostics.jsonl.1`, up to 256 KiB each). Entries record UTC timestamps, a random page-load ID, pane count, renderer/long-task details, and local app version. They contain no terminal output or user commands and are never uploaded.
-- **Screen parser diagnostics:** Set `TERMGRID_SCREEN_PARSER_DIAGNOSTICS=1` in the server environment to log CPU/wall time (ns), interval length, bytes, and calls per pane ID and session generation to `data/logs/<profile>/screen-parser.jsonl` (30-second intervals + final interval on exit; up to two 256 KiB files, 1024-byte max record). Disabled by default.
+- **Browser performance diagnostics:** Stored locally in `logs/<profile>/diagnostics.jsonl` (rotated with `diagnostics.jsonl.1`, up to 256 KiB each). Entries record UTC timestamps, a random page-load ID, pane count, renderer/long-task details, and local app version. They contain no terminal output or user commands and are never uploaded.
+- **Screen parser diagnostics:** Set `TERMGRID_SCREEN_PARSER_DIAGNOSTICS=1` in the server environment to log CPU/wall time (ns), interval length, bytes, and calls per pane ID and session generation to `logs/<profile>/screen-parser.jsonl` (30-second intervals + final interval on exit; up to two 256 KiB files, 1024-byte max record). Disabled by default.
 - **Performance baseline benchmark:** Run `python -m tests.benchmark_screen_parser --panes 13` (and `--panes 21`) from the repo root (requires server dependencies, Playwright, and Chrome). Use `--expect-unbridged-disabled` when testing the optimization that skips parsing for unbridged panes.
 
 ## Exact pane recovery API
@@ -89,7 +92,7 @@ See [THIRD_PARTY.md](THIRD_PARTY.md) for license details and [ERRORS.md](ERRORS.
 Run these commands from the repository root:
 
 - **Browser JS unit tests:** `npm --prefix tests test`
-- **Python lint:** `ruff check --config tooling/python/pyproject.toml .` (cache stored in ignored `data/.ruff_cache`)
+- **Python lint:** `ruff check --config tooling/python/pyproject.toml .` (cache stored in ignored `logs/.ruff_cache`)
 - **Python unit tests (PowerShell, 64-bit Python 3.13):**
 
 ```powershell

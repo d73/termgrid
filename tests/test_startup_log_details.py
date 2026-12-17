@@ -17,7 +17,7 @@ class StartupDetailsTests(unittest.TestCase):
             with self.subTest(exited=exited), tempfile.TemporaryDirectory(dir=TEMP) as directory:
                 root = Path(directory)
                 profile = Profile(root, root / 'default.jsonc', 'fixture')
-                path = root / 'data' / 'logs' / 'fixture' / 'termgrid.log'
+                path = root / 'logs' / 'fixture' / 'termgrid.log'
                 path.parent.mkdir(parents=True)
                 path.write_text('previous run\n')
                 child = Mock()
@@ -29,7 +29,7 @@ class StartupDetailsTests(unittest.TestCase):
                 ticks = iter([0, 1, 21])
                 with (patch.object(control, 'app_root', return_value=root),
                       patch.object(Profile, 'find', return_value=None),
-                      patch.object(control.Path, 'is_file', return_value=True),
+                      patch.object(control, 'check_service_available'),
                       patch.object(control.subprocess, 'Popen', side_effect=launch),
                       patch.object(control.time, 'monotonic', side_effect=ticks),
                       patch.object(control.time, 'sleep'), self.assertRaises(RuntimeError) as raised):

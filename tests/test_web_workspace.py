@@ -16,7 +16,7 @@ class WebWorkspaceTests(unittest.TestCase):
 
     def test_invalid_destinations(self):
         for url in ("javascript:alert(1)", "file:///tmp", "//host", "https://a@host", "http://*.org",
-                    "http://host;script-src", "http://host\path", "http://host\n", "http://127.1",
+                    "http://host;script-src", r"http://host\path", "http://host\n", "http://127.1",
                     "http://host:0", "http://host:65536", "http://host:"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 web_url(url)

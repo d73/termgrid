@@ -1,12 +1,12 @@
 Option Explicit
 Dim fs, shell, env, root, pythonw, command, dataDir, logFile, bootstrap, marker, entry, candidate
-Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logDir, logPath, legacyLog, offset
+Dim validationFile, validationResult, diagnostics, needsSetup, candidateName, pythonOptions, popupText, logDir, logPath, offset
 Set fs = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 Set env = shell.Environment("PROCESS")
 root = fs.GetParentFolderName(fs.GetParentFolderName(fs.GetParentFolderName(WScript.ScriptFullName)))
 dataDir = fs.BuildPath(root, "data")
-logDir = fs.BuildPath(dataDir, "logs")
+logDir = fs.BuildPath(root, "logs")
 pythonw = fs.BuildPath(dataDir, ".venv\Scripts\pythonw.exe")
 env("PYTHONDONTWRITEBYTECODE") = "1"
 If env("TERMGRID_PYTHONW") <> "" Then
@@ -35,12 +35,9 @@ If needsSetup Then
     End If
     If bootstrap = "" Or Not fs.FileExists(bootstrap) Or Not SupportsSetup(bootstrap, pythonOptions) Then
         logPath = fs.BuildPath(logDir, "launcher.log")
-        legacyLog = fs.BuildPath(dataDir, "launcher.log")
-        If Not fs.FileExists(logPath) And fs.FileExists(legacyLog) Then logPath = legacyLog
         ' Diagnostics may be unavailable if another process has the log open.
         On Error Resume Next
-        If Not fs.FolderExists(dataDir) Then fs.CreateFolder dataDir
-        If logPath <> legacyLog And Not fs.FolderExists(logDir) Then fs.CreateFolder logDir
+        If Not fs.FolderExists(logDir) Then fs.CreateFolder logDir
         Set logFile = fs.OpenTextFile(logPath, 8, True)
         If IsObject(logFile) Then
             logFile.WriteLine "Setup needs Python 3.12 or newer on PATH or in TERMGRID_SETUP_PYTHONW."
@@ -64,7 +61,13 @@ If needsSetup Then
     pythonw = bootstrap
 End If
 shell.CurrentDirectory = root
-validationFile = fs.BuildPath(fs.GetSpecialFolder(2), fs.GetTempName())
+If Not fs.FolderExists(logDir) Then
+    On Error Resume Next
+    fs.CreateFolder logDir
+    On Error GoTo 0
+    If Not fs.FolderExists(logDir) Then WScript.Quit 1
+End If
+validationFile = fs.BuildPath(logDir, fs.GetTempName())
 env("TERMGRID_VALIDATION_FILE") = validationFile
 validationResult = shell.Run(Quoted(pythonw) & pythonOptions & " -I -B -c " & Quoted(ValidateCode()) & " " & Quoted(root), 0, True)
 env.Remove "TERMGRID_VALIDATION_FILE"

@@ -4,13 +4,13 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 import venv
 from pathlib import Path
 from unittest.mock import patch
 
 from tests._test_paths import TEMP
+from tests.layout_fixture import RetryTemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,7 +54,7 @@ class ControlScriptsTests(unittest.TestCase):
         })
 
     def test_stop_selects_profile_and_forwards_force(self):
-        with tempfile.TemporaryDirectory(dir=TEMP, prefix='control scripts ') as directory:
+        with RetryTemporaryDirectory(dir=TEMP, prefix='control scripts ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'stop.bat', app)
             self.install_control_fixture(app)
@@ -74,7 +74,7 @@ class ControlScriptsTests(unittest.TestCase):
             self.assertNotEqual(self.run_batch(app, 'stop.bat', '--force', 'extra').returncode, 0)
 
     def test_stop_requires_setup_when_environment_is_pending(self):
-        with tempfile.TemporaryDirectory(dir=TEMP, prefix='control setup ') as directory:
+        with RetryTemporaryDirectory(dir=TEMP, prefix='control setup ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'stop.bat', app)
             self.install_control_fixture(app)
@@ -85,7 +85,7 @@ class ControlScriptsTests(unittest.TestCase):
             self.assertFalse((app / 'result.json').exists())
 
     def test_restart_forwards_config_and_does_not_start_after_refusal(self):
-        with tempfile.TemporaryDirectory(dir=TEMP, prefix='restart scripts ') as directory:
+        with RetryTemporaryDirectory(dir=TEMP, prefix='restart scripts ') as directory:
             app = Path(directory)
             shutil.copy2(ROOT / 'restart.bat', app)
             self.install_control_fixture(app)

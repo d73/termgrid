@@ -195,7 +195,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         self.assertEqual(str(source / 'work'), selected.panes[0]['cwd'])
         self.assertEqual({'fontSize': 17, 'theme': 'dark'},
                          {name: selected.settings[name] for name in ('fontSize', 'theme')})
-        self.assertEqual(self.root / 'data' / 'fixture', selected.data_dir)
+        self.assertEqual(self.root / 'logs' / 'runtime' / 'fixture', selected.data_dir)
         self.assertIsNone(selected.port)
 
     def test_app_anchored_recipe_resolves_identically_after_catalog_moves(self):

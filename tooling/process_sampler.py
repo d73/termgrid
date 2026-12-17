@@ -6,7 +6,7 @@ Then run:
   python -m tooling.process_sampler --app-root PATH --profile NAME --agentchattr-port PORT
   python -m tooling.process_sampler --app-root PATH --profile NAME --synthetic
 The synthetic mode also needs the existing benchmark's Playwright dependencies.
-Each run writes a CSV and checkpointed JSON summary under data/NAME/process-samples.
+Each run writes a CSV and checkpointed JSON summary under logs/runtime/NAME/process-samples.
 """
 
 import argparse

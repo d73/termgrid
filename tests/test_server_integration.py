@@ -44,7 +44,7 @@ class ServerIntegrationTest(unittest.TestCase):
         # Proactor transport can fail before detaching from asyncio.Server.
         with tempfile.TemporaryDirectory(prefix='termgrid-reset-', dir=TEMP) as tmp:
             app = isolated_app(Path(tmp))
-            data = app / 'data' / 'generic'
+            data = app / 'logs' / 'runtime' / 'generic'
             with socket.socket() as listener:
                 listener.bind(('127.0.0.1', 0))
                 port = listener.getsockname()[1]
@@ -163,7 +163,7 @@ main()
             )
             self.assertEqual(result.returncode, 1)
             self.assertIn(str(config), result.stderr.decode(errors="replace"))
-            self.assertFalse(list((app / "data").rglob(".termgrid-control-*.json")))
+            self.assertFalse(list((app / "logs").rglob(".termgrid-control-*.json")))
 
     def test_crash_releases_lock_and_replaces_stale_control_file(self):
         with tempfile.TemporaryDirectory(prefix="termgrid-restart-test-", dir=TEMP) as tmp:
@@ -186,7 +186,7 @@ main()
             }], port=port)
             env = os.environ | {"TERMGRID_INSTANCE_CONFIG": str(layout)}
             base = f"http://127.0.0.1:{port}"
-            path = app / "data" / "generic" / f".termgrid-control-{port}.json"
+            path = app / "logs" / "runtime" / "generic" / f".termgrid-control-{port}.json"
             children = []
 
             def start():
@@ -270,11 +270,11 @@ main()
             if frozen:
                 portable_service = Path(frozen).resolve()
                 app = Path(tmp) / "portable"
-                shutil.copytree(portable_service.parent, app, ignore=shutil.ignore_patterns('data'))
+                shutil.copytree(portable_service.parent, app, ignore=shutil.ignore_patterns('data', 'logs'))
                 frozen = str(app / portable_service.name)
             else:
                 app = isolated_app(Path(tmp))
-            data = app / 'data' / 'generic'
+            data = app / 'logs' / 'runtime' / 'generic'
             cmd = os.environ['COMSPEC']
             layout = write_pane_layout(Path(tmp), [
                 {"id": "test", "title": "Test", "command": [cmd, "/Q", "/K"], "cwd": tmp},
@@ -327,7 +327,7 @@ main()
                 adjacent = request(adjacent_path, headers=control_headers)
                 self.assertEqual(original["instanceId"], control["instanceId"])
                 self.assertTrue(original["running"] and adjacent["running"])
-                (app / "data" / "logs" / "generic" / "diagnostics.jsonl").mkdir(parents=True, exist_ok=True)
+                (app / "logs" / "generic" / "diagnostics.jsonl").mkdir(parents=True, exist_ok=True)
                 with self.assertRaises(urllib.error.HTTPError) as unavailable:
                     request("/api/diagnostics", {
                         "event": "renderer_startup", "timestamp": "2026-11-30T00:14:00.000Z",

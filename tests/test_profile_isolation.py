@@ -171,7 +171,7 @@ class ProfileIsolationTests(unittest.TestCase):
                         self.assertTrue(ready(port))
                 self.assertNotEqual(0, processes[1].wait(timeout=10))
                 self.assertFalse(ready(ports[1]))
-                self.assertFalse(list((app / 'data/generic').glob('.termgrid-control-*.json')))
+                self.assertFalse(list((app / 'logs/runtime/generic').glob('.termgrid-control-*.json')))
                 self.assertTrue(ready(ports[0]))
                 result = subprocess.run([sys.executable, '-m', 'backend.control', 'stop', '--config', str(layouts[0])],
                                         cwd=app, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)

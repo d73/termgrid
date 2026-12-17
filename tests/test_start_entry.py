@@ -120,7 +120,7 @@ class StartEntryTests(unittest.TestCase):
                 self.assertEqual(Path(actual["TERMGRID_INSTANCE_CONFIG"]),
                                  app / config_name if ai else app / "config" / "default.jsonc")
                 self.assertEqual(actual['TERMGRID_PORT'], '8791' if ai else None)
-                self.assertEqual(Path(actual['TERMGRID_DATA_DIR']), app / 'data' / profile)
+                self.assertEqual(Path(actual['TERMGRID_DATA_DIR']), app / 'logs' / 'runtime' / profile)
 
     def test_existing_environment_launches(self):
         self.run_entry("normal")

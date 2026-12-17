@@ -51,8 +51,13 @@ class Profile:
         selected = {self.layout}
         if self.name == "default" and self.layout == layouts_dir(self.root) / PERSONAL_DEFAULT_LAYOUT:
             selected.add(self.root / "config" / DEFAULT_LAYOUT)
-        while locked(self.lock):
-            for instance in live_records(self.data, deadline):
+        # Control a still-running installation from before the runtime directory moved.
+        lock = self.lock
+        legacy = self.root / "data" / self.data.name / DATA_LOCK_NAME
+        if not locked(lock) and locked(legacy):
+            lock = legacy
+        while locked(lock):
+            for instance in live_records(lock.parent, deadline):
                 if instance.layout not in selected:
                     raise RuntimeError(
                         f"TermGrid profile {self.name!r} is in use by layout {instance.layout}. "
@@ -60,7 +65,7 @@ class Profile:
                     )
                 return instance
             if time.monotonic() >= deadline:
-                owner = lock_owner(self.lock)
+                owner = lock_owner(lock)
                 holder = owner.get("layoutPath", "unavailable")
                 instance_id = owner.get("instanceId", "unavailable")
                 raise RuntimeError(

@@ -78,7 +78,7 @@ class FreshSetupTests(unittest.TestCase):
                 deadline = time.monotonic() + 95
                 while not marker.exists() and time.monotonic() < deadline:
                     time.sleep(0.2)
-                log_path = app / "data" / "logs" / "setup.log"
+                log_path = app / "logs" / "setup.log"
                 log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else "No setup log"
                 self.assertTrue(marker.exists(), log)
                 self.assertEqual(Path(marker.read_text()), target)

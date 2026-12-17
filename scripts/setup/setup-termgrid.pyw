@@ -33,8 +33,9 @@ def notice(message):
 
 def main():
     DATA.mkdir(exist_ok=True)
+    (ROOT / 'logs').mkdir(exist_ok=True)
     try:
-        lock = InstanceLock(DATA / '.termgrid-setup.lock')
+        lock = InstanceLock(ROOT / 'logs' / '.termgrid-setup.lock')
     except InstanceBusy:
         return 0  # Another first launch is already installing.
     try:

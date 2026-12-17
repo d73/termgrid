@@ -22,6 +22,13 @@ wizard, team directory, and terminal workstations while `aiChat` runs separately
 The long-term roadmap brings them together into one app (Windows first, then
 macOS and Linux).
 
+### Local files
+
+Keep layouts, catalogs and team settings in `config/`. TermGrid saves view
+preferences in `config/state/`. Logs, runtime locks, browser storage and
+temporary files go under `logs/`. Keep this folder private. Source installs
+use `data/.venv/` for Python. See [operations](docs/operations.md) before upgrading.
+
 ### Optional web workspaces
 
 Add a web entry to the `workspaces` array in your layout (for example,

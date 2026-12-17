@@ -51,7 +51,8 @@ provider nor aiChat.
 | Team | `config/teams.jsonc` | Named agents, membership, reporting lines, approved text and project links |
 | Generated profile | `config/teams/<team>/` | Launch layout, catalog and member Markdown derived from the team |
 | Agent | Persistent working folder | Agent files and published instructions across launches |
-| Layout | `data/<profile>/` | Profile data and saved view selections. Live control records are temporary. |
+| Layout | `config/state/<profile>/` | Saved view selections. |
+| Runtime | `logs/runtime/<profile>/` | Browser storage, locks and temporary control records. |
 | Terminal session | Service memory | Recent output for reconnects while that session exists |
 
 See [configuration precedence](readme-config.md) and the [team guide](team-directory.md)

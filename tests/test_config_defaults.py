@@ -28,10 +28,10 @@ class ConfigDefaultsTests(unittest.TestCase):
             default = load_layout(paths.shipped_default_layout(root), root=root)
             self.assertEqual([], default.panes)
             self.assertIsNone(default.port)
-            self.assertEqual(root / 'data' / 'default', default.data_dir)
+            self.assertEqual(root / 'logs' / 'runtime' / 'default', default.data_dir)
 
             example = load_layout(root / 'config' / 'example.config.jsonc', root=root)
-            self.assertEqual(root / 'data' / 'example', example.data_dir)
+            self.assertEqual(root / 'logs' / 'runtime' / 'example', example.data_dir)
             self.assertNotEqual(default.data_dir, example.data_dir)
             self.assertEqual('cmd', example.panes[0]['shellType'])
 

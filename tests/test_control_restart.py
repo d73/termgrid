@@ -7,11 +7,30 @@ from unittest.mock import Mock, patch
 
 from backend import control
 from backend.instance import Instance, Profile
-from backend.instance_lock import InstanceBusy, InstanceLock
+from backend.instance_lock import InstanceBusy, InstanceLock, service_lock, service_lock_path
 from tests._test_paths import TEMP
 
 
 class StopLockTest(unittest.TestCase):
+    def test_previous_installation_can_be_stopped_and_blocks_duplicate_start(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as directory:
+            root = Path(directory)
+            profile = Profile(root, root / 'layout.jsonc', 'fixture')
+            old = root / 'data' / 'fixture'
+            old.mkdir(parents=True)
+            current = Mock(layout=profile.layout)
+            lock = InstanceLock(old / profile.lock.name)
+            try:
+                with patch('backend.instance.live_records', return_value=[current]) as records:
+                    self.assertIs(profile.find(), current)
+                    self.assertEqual(records.call_args.args[0], old)
+                with self.assertRaises(InstanceBusy), service_lock(root):
+                    self.fail('Started alongside a previous installation')
+            finally:
+                lock.close()
+            with service_lock(root):
+                self.assertEqual(service_lock_path(root), root / 'logs/runtime/.termgrid-service.lock')
+
     def test_profile_lock_applies_across_ports(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             profile = Profile(Path(directory), Path(directory) / 'layout.jsonc', 'fixture')
@@ -35,11 +54,12 @@ class StopLockTest(unittest.TestCase):
                 profile.find()
 
     def test_stop_waits_for_final_service_unlock(self):
-        current = Mock(record=Path("data/fixture/control.json"))
-        with (patch.object(control, "lock_owner", return_value={"pid": 33}),
+        current = Mock(record=Path("logs/runtime/fixture/control.json"))
+        with (patch.object(control, "lock_owner", return_value={"pid": 33}) as owner,
               patch.object(control, "locked", side_effect=[False, True, False, False]),
               patch.object(control.time, "sleep") as sleep):
             control.stop_instance(current, force=True)
+        self.assertEqual(owner.call_args_list[0].args[0], service_lock_path(Path(".")))
         sleep.assert_called_once()
 
     def test_stop_waits_for_the_profile_lock_to_release(self):

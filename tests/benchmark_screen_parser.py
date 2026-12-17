@@ -184,7 +184,7 @@ def run(pane_count, browser, expect_unbridged_disabled):
             port = listener.getsockname()[1]
         layout, workspaces, mask = fixture(directory, pane_count, port)
         base = f"http://127.0.0.1:{port}"
-        data = app / "data" / "parser-bench"
+        data = app / "logs" / "runtime" / "parser-bench"
         env = os.environ | {
             "TERMGRID_INSTANCE_CONFIG": str(layout), "TERMGRID_STATIC_DIR": str(app / "static"),
             PARSER_DIAGNOSTICS_ENV: "1",

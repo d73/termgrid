@@ -45,7 +45,7 @@ class LaunchConfigTests(unittest.TestCase):
         env = {}
         layout = launch_entry.apply_config(self.path, env)
         self.assertNotIn('TERMGRID_PORT', env)
-        self.assertEqual(self.root / "data" / "generic", Path(env["TERMGRID_DATA_DIR"]))
+        self.assertEqual(self.root / "logs" / "runtime" / "generic", Path(env["TERMGRID_DATA_DIR"]))
         self.assertEqual("dark", layout.settings["theme"])
         self.assertEqual(17, layout.settings["fontSize"])
         self.assertFalse((self.root / "data").exists())
@@ -74,14 +74,14 @@ class LaunchConfigTests(unittest.TestCase):
         launch_entry.apply_config(self.path, env)
         self.assertEqual("custom", env["TERMGRID_PROFILE"])
         self.assertEqual("8793", env["TERMGRID_PORT"])
-        self.assertEqual(self.root / 'data' / 'custom', Path(env['TERMGRID_DATA_DIR']))
+        self.assertEqual(self.root / 'logs' / 'runtime' / 'custom', Path(env['TERMGRID_DATA_DIR']))
         self.assertEqual(self.path, Path(env["TERMGRID_INSTANCE_CONFIG"]))
 
     def test_unread_data_directory_cannot_redirect_storage(self):
         self.definition['data_dir'] = 'previous data'
         self.write_layout()
         layout = launch_entry.apply_config(self.path, {})
-        self.assertEqual(layout.data_dir, self.root / "data" / "generic")
+        self.assertEqual(layout.data_dir, self.root / "logs" / "runtime" / "generic")
 
     def test_bad_catalog_exits_one_without_importing_launcher(self):
         self.write_layout()

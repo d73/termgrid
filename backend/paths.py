@@ -40,6 +40,10 @@ def configured_profile() -> str:
     return os.environ.get("TERMGRID_PROFILE", "default")
 
 
+def runtime_dir(root: Path) -> Path:
+    return root / "logs" / "runtime"
+
+
 def profile_data_dir(root: Path, profile: str) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", profile):
         raise ValueError("profile must be a simple name for its data directory")
@@ -47,7 +51,7 @@ def profile_data_dir(root: Path, profile: str) -> Path:
         profile = profile.lower()
         if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", profile):
             raise ValueError(f"Invalid Windows profile directory name: {profile}")
-    return root / "data" / profile
+    return runtime_dir(root) / profile
 
 
 def layouts_dir(root: Path) -> Path:
@@ -107,7 +111,7 @@ def personal_default_layout(root: Path) -> Path:
 
 
 def logs_dir(root: Path, profile: str | None = None) -> Path:
-    logs = root / "data" / "logs"
+    logs = root / "logs"
     return logs if profile is None else logs / profile_data_dir(root, profile).name
 
 

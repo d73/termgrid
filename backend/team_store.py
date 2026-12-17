@@ -8,7 +8,7 @@ from pathlib import Path
 from backend.instance_lock import InstanceBusy, InstanceLock, locked
 from backend.jsonc import Document, patch
 from backend.organization import Organization, TeamConflict
-from backend.paths import _checked_layout_exists
+from backend.paths import _checked_layout_exists, runtime_dir
 from backend.state_io import write_bytes
 from backend.team_config import (
     EMPTY_DIRECTORY,
@@ -71,12 +71,14 @@ class TeamTransaction:
     @contextmanager
     def locked(self):
         store = self.store
-        store.data.mkdir(exist_ok=True)
+        store.data.mkdir(parents=True, exist_ok=True)
         try:
             lock = InstanceLock(store.data / ".termgrid-directory.lock")
         except InstanceBusy as exc:
             raise TeamConflict("Another team change is in progress. Retry the operation.") from exc
         with closing(lock):
+            if (store.root / "data" / store.journal.name).exists():
+                raise TeamConflict("Recover the pending team edit with the previous TermGrid version before upgrading.")
             if store.journal.exists():
                 from backend.team_edits import recover_edit
                 recover_edit(store)
@@ -107,7 +109,7 @@ class TeamStore:
         self.root = Path(root).resolve()
         self.repository = TeamRepository(self.root)
         self.path = self.repository.path
-        self.data = self.root / "data"
+        self.data = runtime_dir(self.root)
         self.activation_lock = self.data / ".termgrid-team.lock"
         self.owner = self.data / ".termgrid-active-team.json"
         self.journal = self.data / ".termgrid-team-edit.json"

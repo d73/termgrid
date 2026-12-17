@@ -55,7 +55,7 @@ class SetupMarkerTests(unittest.TestCase):
         self.assertEqual(self.install.call_count, 2)
         self.launch.assert_called_once()
         self.report.assert_not_called()
-        self.assertTrue((self.data / "logs" / "setup.log").is_file())
+        self.assertTrue((self.root / "logs" / "setup.log").is_file())
         self.assertFalse(self.marker.exists())
 
     def test_install_failure_keeps_marker_until_success(self):
@@ -77,7 +77,8 @@ class SetupMarkerTests(unittest.TestCase):
     def test_second_install_attempt_leaves_pending_setup_alone(self):
         self.data.mkdir()
         self.marker.touch()
-        lock = self.setup.InstanceLock(self.data / ".termgrid-setup.lock")
+        (self.root / "logs").mkdir()
+        lock = self.setup.InstanceLock(self.root / "logs" / ".termgrid-setup.lock")
         try:
             self.assertEqual(self.setup.main(), 0)
             self.assertTrue(self.marker.is_file())

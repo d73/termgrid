@@ -59,7 +59,7 @@ config/default.jsonc (no template_file) ──▶ config/default.template.jsonc
 | `settings` | `config/default.template.jsonc` `settings`, then layout `settings` override them key by key (shallow merge). |
 | `pane_templates`, `template_types`, `variables`, `services` | Layout **without** `template_file`: `config/default.template.jsonc`. Layout **with** `template_file`: that file, plus any stock entries it names in `extends`. |
 | `${APP}` | The application root folder (where `start.bat` lives). |
-| Data directory | `<APP>/data/<profile>`. Not configurable. |
+| Runtime directory | `<APP>/logs/runtime/<profile>`. Not configurable. |
 
 > **A layout can explicitly select the built-in catalog.** If a layout selects a different file, the templates in `config/default.template.jsonc` (`cmd`, `powershell`, `other`, `command_shell`) are **not** available to it unless the catalog asks for them with [`extends`](#extends-reuse-stock-templates). Nothing is inherited implicitly, so new stock templates never appear in your pane picker on their own.
 >

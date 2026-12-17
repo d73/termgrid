@@ -1,6 +1,6 @@
 # Build a portable copy of TermGrid for Windows
 
-The builder produces a ZIP containing the TermGrid executables, Python runtime, three public JSONC files and an empty `data/` directory. Personal layouts, agent instructions and browser profiles stay on the build machine.
+The builder produces a ZIP containing the TermGrid executables, Python runtime, three public JSONC files and an empty `logs/` directory. Personal layouts, agent instructions and browser profiles stay on the build machine.
 
 ## Prepare the build machine
 

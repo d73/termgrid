@@ -18,7 +18,7 @@ from playwright.sync_api import expect, sync_playwright
 @contextmanager
 def run_server(app, port):
     base = f'http://127.0.0.1:{port}'
-    record_path = app / 'data' / 'default' / f'.termgrid-control-{port}.json'
+    record_path = app / 'logs' / 'runtime' / 'default' / f'.termgrid-control-{port}.json'
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith('TERMGRID_')}
     log_path = app.parent / 'service.log'
     with log_path.open('wb') as stream:

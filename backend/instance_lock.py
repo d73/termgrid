@@ -5,6 +5,10 @@ import msvcrt
 import os
 from contextlib import closing, contextmanager
 
+from backend.paths import DATA_LOCK_NAME, runtime_dir
+
+SERVICE_LOCK_NAME = ".termgrid-service.lock"
+
 
 class InstanceBusy(RuntimeError):
     pass
@@ -75,7 +79,7 @@ def locked(path):
 
 
 def service_lock_path(root):
-    return root / "data" / ".termgrid-service.lock"
+    return runtime_dir(root) / SERVICE_LOCK_NAME
 
 
 def service_busy(path):
@@ -93,14 +97,16 @@ def check_service_available(root):
 def service_lock(root):
     """Own the installation across startup, all layout switches and final shutdown."""
     path = service_lock_path(root)
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         lock = InstanceLock(path, {})
     except InstanceBusy as exc:
         raise service_busy(path) from exc
     with closing(lock):
-        from backend.paths import DATA_LOCK_NAME
         # Older releases only took the per-profile lock.
-        if any(locked(item) for item in path.parent.glob(f"*/{DATA_LOCK_NAME}")):
+        legacy = root / "data"
+        if locked(legacy / path.name) or any(
+            locked(item) for base in (path.parent, legacy) for item in base.glob(f"*/{DATA_LOCK_NAME}")
+        ):
             raise InstanceBusy("Close the existing TermGrid profile before starting TermGrid.")
         yield

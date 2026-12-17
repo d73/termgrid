@@ -38,6 +38,24 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
     def make_runtime(self, path, root):
         return LayoutRuntime(path, root, session_dir=self.directory)
 
+    def test_restore_previous_selection_and_save_only_under_config(self):
+        root = self.directory
+        (root / 'config').mkdir(exist_ok=True)
+        shutil.copy2(ROOT / 'config/default.template.jsonc', root / 'config')
+        runtime = LayoutRuntime(self.layout, root)
+        original = runtime.selection(runtime.config)
+        previous = original | {'activeWorkspaceId': runtime.config.workspaces[1]['id']}
+        legacy = root / 'data/generic/layout-session.json'
+        legacy.parent.mkdir(parents=True)
+        saved = json.dumps(runtime.session_identity(runtime.config) | previous)
+        legacy.write_text(saved)
+        restored = LayoutRuntime(self.layout, root)
+        self.assertEqual(restored.selection(restored.config), previous)
+        restored.save_session(restored.disk_config, original)
+        self.assertTrue((root / 'config/state/generic/layout-session.json').is_file())
+        self.assertEqual(legacy.read_text(), saved)
+        self.assertEqual(LayoutRuntime(self.layout, root).last_selection, original)
+
     def persisted(self):
         return load_layout(self.layout, root=service.ROOT)
 
