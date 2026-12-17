@@ -54,13 +54,18 @@ def verify(page, origin):
         state="working",
         revision=5,
         needsInput=True,
-        messages=[{"role": "agent", "text": "<img src=x onerror=alert(1)>"}],
+        messages=[
+            {"role": "user", "source": "terminal", "text": "Same prompt"},
+            {"role": "user", "source": "aichat", "text": "Same prompt"},
+            {"role": "agent", "text": "<img src=x onerror=alert(1)>"},
+        ],
         requests=[
             {"id": "req", "kind": "approval", "detail": "Read synthetic fixture", "choices": ["Allow once", "Deny"]}
         ],
     )
     peer.send(json.dumps({"managed": state, "managedResult": "queued"}))
     expect(view.locator("strong")).to_have_text("Blocked on You")
+    expect(view.locator("article b")).to_have_text(["You", "aiChat", "claude"])
     expect(view.locator("img")).to_have_count(0)
     peer.send(json.dumps({"inputOwner": False}))
     expect(view.get_by_text("Deny")).to_be_disabled()
