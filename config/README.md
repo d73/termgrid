@@ -6,3 +6,18 @@ The canonical configuration reference lives in [docs/readme-config.md](../docs/r
 - Layout, catalog, and pane recipe schemas
 - Variable scoping, `${...}` substitution, and generated instruction placeholders
 - Service HTTP readiness checks, workspace grid limits, and validation commands
+
+## Managed agent streaming
+
+The shared `ai_wrapper` template sets `"mode": "stream"`. Managed panes use ACP v1 over
+stdio. TermGrid streams messages and available tool display text into the conversation.
+Provider permission modes are configured independently.
+
+Install `@agentclientprotocol/claude-agent-acp` and `@agentclientprotocol/codex-acp`
+globally with npm and make Node available on PATH, or install their native executables
+on PATH. Antigravity uses `agy acp`. Sign in with each provider before launching a team.
+
+During a turn, Ctrl+Enter steers Claude and Codex through the advertised
+`_session/steering` extension and Agy through another `session/prompt`.
+Resolve pending approvals or questions first. Queue schedules a separate turn
+and is the default when an adapter lacks steering support.

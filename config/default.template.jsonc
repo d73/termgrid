@@ -48,6 +48,7 @@
     // Recipes add their own pathPrepend (for example ${USERPROFILE}/.local/bin for claude and
     // ${LOCALAPPDATA}/agy/bin for antigravity), because this file must load without those variables.
     "ai_wrapper": {
+      "mode": "stream",
       "executable": "${CHATROOM_DIR}/.venv/Scripts/python.exe",
       "cwd": "${APP}/../Temp/${name}",
       "paneWorkspace": true,

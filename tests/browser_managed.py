@@ -310,9 +310,34 @@ def verify_queue(page, view, peers, commands):
     expect(button("Send")).to_be_enabled()
     session.command(dict(version=1, generation="followups", revision=session.revision,
                          id="second", action="send", text="More tests"))
-    for i in range(10):
+    for i in range(9):
         session.command(dict(version=1, generation="followups", revision=session.revision,
                              id=f"queue-{i}", action="queue", text="<img src=x> " + "x" * 500))
+    for capabilities in (Fake.capabilities, [*Fake.capabilities, "steer"]):
+        session.adapter.capabilities = capabilities
+        for use_shortcut in (False, True):
+            refresh()
+            expect(view.locator(".queue-box li")).to_have_count(9)
+            expect(button("Queue")).to_be_enabled()
+            field.fill("Queue at capacity")
+            if use_shortcut:
+                field.press("Control+Enter")
+            else:
+                button("Queue").click()
+            accept("queue")
+            expect(button("Queue")).to_be_disabled()
+            field.fill("Keep this draft")
+            command_count = len(commands)
+            button("Queue").evaluate("(button) => button.click()")
+            field.press("Control+Enter")
+            expect(field).to_have_value("Keep this draft")
+            expect(view.locator(".queue-box li")).to_have_count(10)
+            assert len(commands) == command_count
+            button("Remove follow-up 10").click()
+            accept("queue_remove")
+        field.fill("")
+    session.command(dict(version=1, generation="followups", revision=session.revision,
+                         id="last", action="queue", text="Tenth follow-up"))
     refresh()
     expect(view.locator(".queue-box li")).to_have_count(10)
     expect(view.locator(".queue-box img")).to_have_count(0)
