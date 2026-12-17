@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.layout_config import LayoutConfigError
-from backend.pane_catalog import Catalog
+from backend.pane_catalog import Catalog, aichat_wrapper
 from tests._test_paths import ROOT, TEMP
 
 ENVIRON = {'COMSPEC': 'cmd.exe', 'USERPROFILE': 'C:/u', 'LOCALAPPDATA': 'C:/l'}
@@ -39,6 +39,21 @@ class ArgsAppendTests(unittest.TestCase):
             self.load({'template_types': {'base': {'executable': 'tool.exe', 'args': ['a']}},
                        'pane_templates': {'x': {'template_type': 'base', 'args': ['b'], 'argsAppend': ['c']}}})
 
+    def test_wrapper_compatibility_requires_aichat_and_respects_explicit_path(self):
+        old = self.dir / "wrapper.py"
+        new = self.dir / "scripts" / "wrapper.py"
+        new.parent.mkdir()
+        new.touch()
+        self.assertEqual(aichat_wrapper(old), old)
+        managed = self.dir / "aichat/wrappers/managed.py"
+        managed.parent.mkdir(parents=True)
+        managed.touch()
+        self.assertEqual(aichat_wrapper(old), new)
+        old.touch()
+        self.assertEqual(aichat_wrapper(old), old)
+        new.unlink()
+        self.assertEqual(aichat_wrapper(new), old)
+
     def test_append_must_be_an_array(self):
         with self.assertRaisesRegex(LayoutConfigError, 'expected an array'):
             self.load({'template_types': {'base': {'executable': 'tool.exe', 'args': ['a']}},
@@ -53,7 +68,7 @@ class ArgsAppendTests(unittest.TestCase):
                 'worker': {'template_type': 'codex_worker'},
             },
         })
-        wrapper = '/aiChat/wrapper.py'
+        wrapper = '/aiChat/scripts/wrapper.py'
         claude = self.args(catalog, 'claude')
         self.assertTrue(claude[0].replace('\\', '/').endswith(wrapper))
         self.assertEqual(['claude', '--name', 'Ada', '--role', 'Builder', '--inherit-cwd', '--', '--model', 'm'],

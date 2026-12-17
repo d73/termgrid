@@ -48,6 +48,18 @@ def join_arrays(head, tail):
     return Field(head.document, node, trail=head.trail)
 
 
+def aichat_wrapper(path: Path) -> Path:
+    """Prefer an explicitly configured script across both aiChat layouts."""
+    if path.name.lower() != "wrapper.py" or not path.is_absolute() or path.exists():
+        return path
+    nested = path.parent.name == "scripts"
+    root = path.parent.parent if nested else path.parent
+    alternate = root / "wrapper.py" if nested else root / "scripts/wrapper.py"
+    if (root / "aichat/wrappers/managed.py").is_file() and alternate.is_file():
+        return alternate
+    return path
+
+
 def resolve_path(value, base):
     path = Path(value)
     return (base / path).resolve()
@@ -343,9 +355,16 @@ class Catalog:
             cwd = resolve_path(raw_cwd, base)
             if not cwd.is_dir():
                 raise cwd_location.error(f"working directory does not exist: {cwd_location.describe(cwd)}")
+        args = items("args")
+        wrapper = Path(args[0]) if args and Path(args[0]).name.lower() == "wrapper.py" else None
+        selected = aichat_wrapper(wrapper) if wrapper else None
+        if selected and selected != wrapper:
+            args[0] = str(selected)
         if "requires" in recipe:
             for item in recipe["requires"].elements():
                 required_path = resolve_path(item.value, base)
+                if selected and wrapper and wrapper.is_absolute() and required_path == wrapper.resolve():
+                    required_path = selected
                 if not offline and not required_path.exists():
                     raise item.error(f"required path does not exist: {item.describe(required_path)}")
         path_prepend = [str(resolve_path(entry, base)) for entry in items("pathPrepend")]
@@ -373,7 +392,7 @@ class Catalog:
         kind = value("kind", "shell" if value("role", "custom") == "shell" else "pane")
         pane: PaneDefinition = {"id": pane_id, "title": name, "template": template, "kind": kind,
                 "role": value("role", "shell" if kind == "shell" else "custom"),
-                "command": [executable, *items("args")], "cwd": str(cwd), "autoStart": value("autoStart", True),
+                "command": [executable, *args], "cwd": str(cwd), "autoStart": value("autoStart", True),
                 "ptyBridge": value("ptyBridge", False), "env": env, "pathPrepend": path_prepend}
         command = pane["command"]
         is_wrapper = len(command) >= 2 and Path(command[1]).name.lower() == "wrapper.py"
@@ -384,7 +403,10 @@ class Catalog:
             if (not provider or kind != "pane" or not pane["ptyBridge"] or value("elevated", False)
                     or ("managedAgent" in recipe and recipe["managedAgent"].value != provider)):
                 raise source.error("Agent panes require a matching non-elevated aiChat wrapper and ptyBridge")
-            client = Path(command[1]).parent / "aichat" / "wrappers" / "managed.py"
+            root = Path(command[1]).parent
+            if root.name == "scripts" and not (root / "aichat").is_dir():
+                root = root.parent
+            client = root / "aichat" / "wrappers" / "managed.py"
             if not offline and not client.is_file():
                 raise source.error("Update aiChat before launching agents")
             pane["managedAgent"] = provider
