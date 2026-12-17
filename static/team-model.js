@@ -136,21 +136,13 @@ export function candidate(state) {
     if (row.instructions === undefined) member.instructionSource = 'generated';
     else if (row.instructions || !previous || 'instructions' in previous || previous.instructionSource) {
       member.instructions = row.instructions;
-      if (previous?.instructions !== row.instructions || previous.instructionSource)
-        member.instructionSource = 'custom';
+      member.instructionSource = 'custom';
     }
     members[row.name] = member;
   }
   const order = (seats.length ? seats : indices()).map((i) => rows[i].name);
   const original = editingName && directory.teams[editingName];
   const profile = { members };
-  if (
-    !original ||
-    original.includeRoster ||
-    rows.some((row) => !row.existing) ||
-    Object.keys(original.members).length !== rows.length
-  )
-    profile.includeRoster = true;
   if (imported) {
     profile.imported = imported;
     profile.paneIds = Object.fromEntries(rows.map((r) => [r.name, r.id]));
@@ -193,7 +185,7 @@ export function openSavedTeam(state, team) {
       effort: agent.effort || '',
       manager: m.reportsTo == null ? HUMAN_MANAGER : names.indexOf(m.reportsTo),
       instructions:
-        m.instructionSource === 'generated' || Object.hasOwn(state.generatedSections?.[team] ?? {}, name)
+        m.instructionSource === 'generated'
           ? undefined
           : (m.instructions ?? ''),
       position: original.positions?.[name],

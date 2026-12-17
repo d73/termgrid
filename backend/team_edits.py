@@ -11,7 +11,7 @@ from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
 from backend.team_config import affected_teams
 from backend.team_profiles import offline_layout, preview, profile_files, stage_profile, verify_files
-from backend.team_store import TeamConflict, TeamService, refresh_rosters
+from backend.team_store import TeamConflict, TeamService
 
 
 def _hash(content):
@@ -143,7 +143,6 @@ def summary(store, old, directory, name, changes):
 
 
 def review_profile(store, old, directory, name):
-    directory = refresh_rosters(old, directory)
     return summary(store, old, directory, name, profile_changes(store, old, directory, name))
 
 

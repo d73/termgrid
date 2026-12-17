@@ -116,9 +116,8 @@ class RetirementTests(unittest.TestCase):
         self.assertIn(text, (self.folder / "member-2.md").read_text(encoding="utf-8"))
 
     def test_last_report_retiring_refreshes_generated_lead(self):
-        from backend.team_instructions import LEAD_TEXT
         value = self.store.snapshot()["directory"]
-        value["teams"]["Alpha"]["members"]["Ada"]["instructions"] = LEAD_TEXT
+        value["teams"]["Alpha"]["members"]["Ada"]["instructionSource"] = "generated"
         rev = self.store.save(value, self.revision)["revision"]
         review = retire_agent(self.store, "Lee", rev)
         retire_agent(self.store, "Lee", rev, confirm=review, typed_name="Lee")
@@ -130,9 +129,8 @@ class RetirementTests(unittest.TestCase):
         value = self.store.snapshot()["directory"]
         team = value["teams"]["Alpha"]
         team["agreement"] = "Keep reviews short."
-        team["members"]["Lee"]["instructions"] = (
-            "Carry out the work of the Reviewer on Alpha. Confirm scope, report blockers and hand off results to Ada."
-        )
+        team["members"]["Lee"].pop("instructions")
+        team["members"]["Lee"]["instructionSource"] = "generated"
         self.revision = self.store.save(value, self.revision)["revision"]
         self.retire()
         text = (self.folder / "member-2.md").read_text(encoding="utf-8")

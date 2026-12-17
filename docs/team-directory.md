@@ -37,7 +37,7 @@ Links are saved in the optional `projects` list in `config/teams.jsonc`. **Locat
 
 Adding or retiring a member rebuilds the instructions for the whole team. Each file lists the current members, roles and reporting lines. The shared agreement and individual responsibilities carry forward. A new member gets a starting description based on their role and manager. Use **Draft with AI** for optional revisions, then review and approve them. No provider runs automatically.
 
-Teams created in the wizard use `includeRoster: true`. Older saved teams adopt this format at the first membership change so existing files remain valid. TermGrid checks for local file edits before publishing changes.
+Every generated document includes the current roster. Set `instructionSource` to `generated` to recalculate responsibilities after a change. Custom instructions keep their exact wording. TermGrid checks for local file edits before publishing changes.
 
 ## Stop, switch and manage availability
 

@@ -38,7 +38,7 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
     if owner:
         effects["archiveTeam"] = owner not in directory["teams"]
         if not effects["archiveTeam"]:
-            effects["reviewSections"] = generator.refresh_after_retirement(team, name)
+            effects["reviewSections"] = InstructionGenerator.retirement_mentions(team, name)
         effects["profile"] = review_profile(store, old, directory, owner)
     check_sessions(store, [name])
     projects = [Path(item["path"]) for item in old.get("projects", [])]

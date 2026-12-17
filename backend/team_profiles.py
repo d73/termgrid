@@ -15,7 +15,7 @@ from backend.team_config import directory_document, generation_for
 from backend.team_folders import prepare_folders
 from backend.team_instructions import InstructionGenerator
 from backend.team_providers import PROVIDERS
-from backend.team_store import TeamConflict, TeamService, refresh_rosters
+from backend.team_store import TeamConflict, TeamService
 
 
 def providers():
@@ -219,7 +219,6 @@ def create_team(store, directory, name, revision, *, receipt=None):
     if current != revision:
         raise TeamConflict("Directory changed. Reload before creating this team.")
     old = before.root.value
-    directory = refresh_rosters(old, directory)
     if name in old["teams"] or directory["teams"] != (old["teams"] | {name: directory["teams"][name]}):
         raise TeamConflict("Create one new team without changing other teams.")
     if any(directory["agents"].get(n) != a for n, a in old["agents"].items()):

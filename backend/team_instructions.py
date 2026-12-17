@@ -27,11 +27,7 @@ class InstructionGenerator:
         return worker_text(role["jobTitle"], self.team.name, manager)
 
     def generated(self, name):
-        role = self.members[name]
-        if "instructionSource" in role:
-            return role["instructionSource"] == "generated"
-        # Only older documents need the exact original template comparison.
-        return role.get("instructions") == self.default(name, self.members)
+        return self.members[name].get("instructionSource") == "generated"
 
     def responsibilities(self, name, *, launch=False):
         if self.generated(name):
@@ -44,11 +40,10 @@ class InstructionGenerator:
         reports = [n for n, m in members.items() if m.get("reportsTo") == name]
         lines = [f"# {name} · {role['jobTitle']}", f"Reports to {role.get('reportsTo') or 'the human manager'}.",
                  "Direct reports: " + (", ".join(reports) or "none") + "."]
-        if self.team.data.get("includeRoster"):
-            lines.extend(["", "## Current team", ""])
-            for colleague, entry in members.items():
-                manager = entry.get("reportsTo") or "the human manager"
-                lines.append(f"- {colleague} · {entry['jobTitle']} · reports to {manager}")
+        lines.extend(["", "## Current team", ""])
+        for colleague, entry in members.items():
+            manager = entry.get("reportsTo") or "the human manager"
+            lines.append(f"- {colleague} · {entry['jobTitle']} · reports to {manager}")
         for title, content in (("Responsibilities", self.responsibilities(name, launch=launch)),
                                ("Team agreement", self.team.data.get("agreement"))):
             if content:
@@ -58,14 +53,11 @@ class InstructionGenerator:
     def generated_sections(self):
         return {name: self.responsibilities(name) for name in self.members if self.generated(name)}
 
-    def refresh_after_retirement(self, team, retiring):
-        """Use the pre-retirement roster to recognize legacy templates before reporting changes."""
+    @staticmethod
+    def retirement_mentions(team, retiring):
         mention = re.compile(rf"(?<![\w-]){re.escape(retiring)}(?![\w-])", re.IGNORECASE)
         review = ["Team agreement"] if mention.search(team.get("agreement", "")) else []
         for member, role in team["members"].items():
-            if self.generated(member):
-                role.pop("instructions", None)
-                role["instructionSource"] = "generated"
-            elif mention.search(role.get("instructions", "")):
+            if mention.search(role.get("instructions", "")):
                 review.append(member)
         return review

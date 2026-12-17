@@ -153,9 +153,7 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported", "includeRoster"})
-    if "includeRoster" in fields and fields["includeRoster"].value is not True:
-        raise fields["includeRoster"].error("expected true for generated team rosters")
+    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported"})
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)
@@ -278,6 +276,7 @@ def affected_teams(before, after):
         team = directory["teams"].get(name)
         if team is not None:
             return team, {agent: directory["agents"][agent] for agent in team["members"]}
+        return None
 
     names = before["teams"].keys() | after["teams"].keys()
     return sorted((n for n in names if snapshot(before, n) != snapshot(after, n)), key=name_key)

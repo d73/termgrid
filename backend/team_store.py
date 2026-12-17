@@ -30,16 +30,6 @@ def check_availability(root, name, generation=None, *, team=None):
     organization.check_available(name, generation, team, activation["activeTeam"])
 
 
-def refresh_rosters(before, value):
-    """Keep legacy files byte-stable until membership changes, including direct directory saves."""
-    teams = value["teams"].copy()
-    for name, team in teams.items():
-        original = before["teams"].get(name)
-        if original and (original.get("includeRoster") or original["members"].keys() != team["members"].keys()):
-            teams[name] = team | {"includeRoster": True}
-    return value | {"teams": teams}
-
-
 class TeamRepository:
     """Read and replace a validated JSONC directory while preserving authored comments."""
 
@@ -102,7 +92,6 @@ class TeamTransaction:
         if revision != latest:
             raise TeamConflict("The team directory changed. Reload it before saving.")
         before = current.root.value
-        value = refresh_rosters(before, value)
         check(Organization(before), value, self.store.activation())
         candidate = self.store.repository.prepare(current, value, latest)
         if latest != "new" and candidate.source == current.source:

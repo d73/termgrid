@@ -102,10 +102,9 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(attempts, [path, self.folder / "start.jsonc", path])
 
     def test_leave_resolves_reporting_without_altering_approved_text(self):
-        from backend.team_instructions import InstructionGenerator, worker_text
-        self.team["includeRoster"] = True
+        from backend.team_instructions import InstructionGenerator
         role = self.team["members"]["Lee"]
-        role.update(reportsTo="Ada", instructions=worker_text("Reviewer", "Alpha", "Ada"))
+        role.update(reportsTo="Ada", instructionSource="generated")
         self.value["agents"]["Ada"]["status"] = "on_leave"
         text = InstructionGenerator(self.value, "Alpha").render("Lee", launch=True)
         self.assertNotIn("Ada", text)
