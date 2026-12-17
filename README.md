@@ -22,6 +22,14 @@ wizard, team directory, and terminal workstations while `aiChat` runs separately
 The long-term roadmap brings them together into one app (Windows first, then
 macOS and Linux).
 
+Select **aiChat** beside the workspace tabs to open the running room. Switch
+back to a terminal tab without losing an unsent chat draft. Click the chat
+composer to type. TermGrid reads the Windows controller's
+`data/web-port-runtime.json` under the catalog's `CHATROOM_DIR` (default
+`../aiChat`) and checks the local room before opening it. If aiChat is
+offline, start it and select **Retry**. After a port change, reload TermGrid
+to allow the new local address. Selecting a tab never starts or stops a server.
+
 ![Proposed workspace connecting the team directory, aiChat conversations and TermGrid terminals to a shared record of work](docs/diagrams/unified.svg)
 
 - [Product vision](docs/vision.md) — the management workflow, three-part model, and roadmap.

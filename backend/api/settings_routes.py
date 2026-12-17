@@ -1,8 +1,9 @@
+import asyncio
 import json
 import os
 import re
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from backend.api.dependencies import (
@@ -19,6 +20,7 @@ from backend.api.layout import (
     editor_pane,
     prune_unplaced_panes,
 )
+from backend.chat_workspace import room_origin, room_ready
 from backend.layout_config import (
     WORKSPACE_LAYOUT_OPTIONS,
     workspace_layout_option_error,
@@ -29,10 +31,19 @@ router = APIRouter()
 
 
 @router.get("/")
-async def index():
+async def index(request: Request, state: ServiceState):
     if not (WEB / "index.html").is_file():
         raise HTTPException(503, "Frontend not installed")
+    request.state.chat_origin = await asyncio.to_thread(room_origin, state.layout, state.port)
     return FileResponse(WEB / "index.html")
+
+
+@router.get("/api/chat-workspace")
+async def chat_workspace(state: ServiceState):
+    origin = await asyncio.to_thread(room_origin, state.layout, state.port)
+    if not await room_ready(origin):
+        raise HTTPException(503, "aiChat is not ready")
+    return {"origin": origin}
 
 
 @router.get("/api/bootstrap")

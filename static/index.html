@@ -17,6 +17,7 @@
 </head>
 <body>
   <header class="topbar">
+    <button type="button" class="chat-tab" aria-controls="chat-workspace" aria-pressed="false" hidden>aiChat</button>
     <nav class="tabs" aria-label="Workspaces"></nav>
     <button class="icon-button" type="button" data-action="add-workspace" aria-label="Add workspace" data-tooltip="Add workspace">＋</button>
     <span class="spacer"></span>
@@ -31,6 +32,15 @@
     <button class="icon-button" type="button" data-action="settings" aria-label="Settings" data-tooltip="Settings">⚙</button>
   </header>
   <main class="grid" aria-label="Terminal workspace"></main>
+  <section id="chat-workspace" aria-label="aiChat workspace" hidden>
+    <div class="chat-state">
+      <h2>aiChat</h2>
+      <p role="status">Connecting to aiChat…</p>
+      <button type="button" hidden>Retry</button>
+    </div>
+    <iframe title="aiChat" referrerpolicy="no-referrer" hidden
+      sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"></iframe>
+  </section>
   <div class="notice-stack" popover="manual"><div class="notice-list"></div></div>
   <template id="notice-template"><div class="notice"><span class="notice-text"></span><button type="button" class="notice-undo" hidden>Undo</button><button type="button" class="notice-close" aria-label="Dismiss message" data-tooltip="Dismiss (Esc)">×</button></div></template>
   <dialog class="dialog"><form method="dialog"><h2 class="dialog-title"></h2><div class="dialog-body"></div><div class="dialog-actions"><button value="cancel" formnovalidate autofocus>Cancel</button><button value="confirm">Confirm</button></div></form></dialog>

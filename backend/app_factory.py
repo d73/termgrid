@@ -131,9 +131,11 @@ async def guard(request, call_next):
         response = JSONResponse({"detail": "Disconnecting sessions."}, status_code=503)
     else:
         response = await call_next(request)
-    response.headers["Content-Security-Policy"] = (
+    policy = (
         "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     )
+    origin = getattr(request.state, "chat_origin", None)
+    response.headers["Content-Security-Policy"] = policy + (f"; frame-src {origin}" if origin else "")
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "no-store"
     return response

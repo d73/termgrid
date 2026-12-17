@@ -1,4 +1,5 @@
 import { createTerminals } from './terminals.js';
+import { setupChatWorkspace } from './chat-workspace.js';
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
 import { formatError, ServerTransport } from './transport.js';
@@ -128,7 +129,10 @@ const dialogs = createDialogs(dialog, {
   renderPositions, scheduleFit, scheduleSave, showNotice, terminals,
   updateTabs: () => tabBar.updateTabs(), writePaneLayout,
 });
+let leaveChat;
 const tabBar = createTabBar(tabs, {
+  chatActive: () => grid.hidden,
+  showTerminals: () => leaveChat?.(),
   confirmAction: dialogs.confirmAction, dismissNotice,
   render: () => tileView.render(), scheduleSave, showNotice,
 });
@@ -403,6 +407,7 @@ retileButton.addEventListener('click', () => {
   if (retileButton.getAttribute('aria-disabled') !== 'true') retile();
 });
 document.addEventListener('keydown', event => {
+  if (grid.hidden) return;
   if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !dialog.open && !store.paneLayoutPending) {
     event.preventDefault();
     event.stopPropagation();
@@ -410,7 +415,10 @@ document.addEventListener('keydown', event => {
   }
 }, true);
 
-document.querySelector('[data-action="add-workspace"]').addEventListener('click', dialogs.openNewWorkspace);
+document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
+  leaveChat?.();
+  dialogs.openNewWorkspace();
+});
 document.querySelector('[data-action="theme"]').addEventListener('click', () => {
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[store.state.settings.theme] || 'system');
   scheduleSave();
@@ -423,7 +431,7 @@ const showTeams = build => mockMode ? showNotice('Team setup requires the local 
 document.querySelector('[data-action="teams"]').addEventListener('click', () => showTeams(false));
 document.addEventListener('termgrid:build-team', () => showTeams(true));
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !dialog.open && !store.paneLayoutPending && store.state) {
+  if (event.key === 'Escape' && !grid.hidden && !dialog.open && !store.paneLayoutPending && store.state) {
     if (workspace().maximized) toggleMaximize(workspace().maximized);
   }
 });
@@ -435,6 +443,7 @@ window.addEventListener('beforeunload', event => {
   }
 });
 start().then(()=>{
+  if (!mockMode) leaveChat = setupChatWorkspace({ grid, scheduleFit, updateTabs });
   if(location.hash==='#teams')showTeams(false);
 }).catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
 
