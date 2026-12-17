@@ -26,6 +26,18 @@ function approveEdit(team, summary) {
   );
 }
 
+let currentWizard;
+
+export function checkpointTeam() {
+  if (!currentWizard?.state.dirty) return false;
+  try {
+    return currentWizard.checkpoint(window.sessionStorage);
+  } catch {
+    if (!confirm('This window could not save your draft. Discard changes and reload?')) return null;
+    return false;
+  }
+}
+
 export async function openTeams(transport, build) {
   if (document.querySelector('.team-wizard')) return;
   const request = (method, body) =>
@@ -90,7 +102,10 @@ export async function openTeams(transport, build) {
     e.preventDefault();
     if (!dialog.inert) close();
   });
-  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('close', () => {
+    if (currentWizard === wizard) currentWizard = undefined;
+    dialog.remove();
+  });
   bindEvents(state, ui);
 
   async function dispatch(control) {
@@ -188,7 +203,15 @@ export async function openTeams(transport, build) {
       problem(error.message);
     }
   });
+  currentWizard = wizard;
+  let recovery;
+  try {
+    if (wizard.restoreCheckpoint(window.sessionStorage)) recovery = 'Restored your unsaved changes after the team switch.';
+  } catch (error) {
+    recovery = error.message;
+  }
   document.body.append(dialog);
   render();
   dialog.showModal();
+  if (recovery) problem(recovery);
 }

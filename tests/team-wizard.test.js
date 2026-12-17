@@ -220,3 +220,25 @@ test('teams on leave stay editable without launch controls', () => {
   assert.doesNotMatch(list(state), /data-do="launch"/);
   assert.match(finish({team: 'Trio', rows: Object.values(state.directory.agents)}), /All members on leave/);
 });
+
+test('team switches preserve dirty edits in this tab without touching the shared draft', () => {
+  const saved = new Map();
+  const tab = {
+    setItem: (key, value) => saved.set(key, value),
+    getItem: (key) => saved.get(key),
+    removeItem: (key) => saved.delete(key),
+  };
+  const shared = { read: () => draftData(trio()) };
+  const open = () => new TeamWizard(wizard(), {}, false, null, shared);
+  const before = open();
+  assert.equal(before.checkpoint(tab), false);
+  Object.assign(before.state, { team: 'Unsaved', dirty: true });
+  assert.equal(before.checkpoint(tab), true);
+  const after = open();
+  assert.equal(after.restoreCheckpoint(tab), true);
+  assert.equal(after.state.team, 'Unsaved');
+  assert.equal(after.state.dirty, true);
+  assert.equal(after.state.resumed, false);
+  assert.deepEqual(after.state.draft, shared.read());
+  assert.equal(open().restoreCheckpoint(tab), false);
+});

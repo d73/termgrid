@@ -31,12 +31,41 @@ def _replace(root, path, expected, content):
         write_bytes(path, content, before_replace=check, replace=expected is not None)
 
 
+def _read_journal(path):
+    """Reject incomplete recovery instructions before modifying any managed file."""
+    try:
+        record = json.loads(path.read_bytes())
+        for key in ("before", "after"):
+            if not re.fullmatch(r"[0-9a-f]{64}", record[key]):
+                raise ValueError(key)
+        if "archive" in record and not isinstance(record["archive"], str):
+            raise ValueError("archive")
+        if not isinstance(record["changes"], dict) or not record["changes"]:
+            raise ValueError("changes")
+        for changes in record["changes"].values():
+            if not isinstance(changes, dict):
+                raise ValueError("profile")
+            for filename, hashes in changes.items():
+                if not re.fullmatch(r"(start\.jsonc|config\.jsonc|member-[1-9][0-9]?\.md)", filename):
+                    raise ValueError("filename")
+                if not isinstance(hashes, list) or len(hashes) != 2:
+                    raise ValueError("hashes")
+                for value in hashes:
+                    if value is not None and not re.fullmatch(r"[0-9a-f]{64}", value):
+                        raise ValueError("hash")
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        raise TeamConflict("Invalid team recovery journal. Preserve the files and restore a verified backup.") from exc
+    return record
+
+
 def recover_edit(store):
     """Called under the directory lock. Regenerate only from the authoritative JSONC."""
-    record = json.loads(store.journal.read_bytes())
+    record = _read_journal(store.journal)
     doc, revision = store.read()
     if revision not in (record["before"], record["after"]):
         raise TeamConflict("The directory changed during interrupted team recovery. Check the saved profiles.")
+    repairs = []
+    archived = []
     for name, changes in record["changes"].items():
         directory = doc.root.value
         if name in directory["teams"]:
@@ -48,11 +77,9 @@ def recover_edit(store):
                 raise TeamConflict("Recovery references a missing team.")
             # Directory committed only after all managed files were removed.
             # Never delete files recreated since then.
-            _remove_empty_profile(store, name)
+            archived.append(name)
             continue
         for filename, hashes in changes.items():
-            if not re.fullmatch(r"(start\.jsonc|config\.jsonc|member-[1-9][0-9]?\.md)", filename):
-                raise TeamConflict("Unexpected recovery filename.")
             path = store.profile_folder(name) / filename
             _checked_layout_exists(store.root, path)
             current = _hash(regular_file_bytes(path))
@@ -61,7 +88,11 @@ def recover_edit(store):
                 continue
             if current not in hashes or _hash(expected) not in hashes:
                 raise TeamConflict(f"Recovery paused to preserve external changes to {path}.")
-            _replace(store.root, path, current, expected)
+            repairs.append((path, current, expected))
+    for repair in repairs:
+        _replace(store.root, *repair)
+    for name in archived:
+        _remove_empty_profile(store, name)
     store.journal.unlink()
 
 

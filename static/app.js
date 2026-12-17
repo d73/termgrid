@@ -14,11 +14,13 @@ import { createTabBar } from './tabs.js';
 import { createPointerInteractions } from './pointer.js';
 import { createTileView } from './tiles.js';
 import { paneChoices } from './pane-options.js';
-import { openTeams } from './teams.js';
+import { checkpointTeam, openTeams } from './teams.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
-  location.hash = team || notice ? '' : 'teams';
+  const saved = checkpointTeam();
+  if (saved === null) return;
+  location.hash = saved || (!team && !notice) ? 'teams' : '';
   location.reload();
 });
 const grid = document.querySelector('.grid');

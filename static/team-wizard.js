@@ -50,6 +50,24 @@ export class TeamWizard {
     this.state = initialState(snapshot, detected, drafts.read(), build);
   }
 
+  checkpoint(storage) {
+    if (!this.state.dirty) return false;
+    storage.setItem(draftKey, JSON.stringify(draftData(this.state)));
+    return true;
+  }
+
+  restoreCheckpoint(storage) {
+    const saved = new DraftStore(() => storage).read();
+    if (!saved) return false;
+    // Keep the shared draft independent. A restored edit must still pass revision checks.
+    const restored = { ...this.state, draft: saved };
+    resumeDraft(restored);
+    Object.assign(this.state, draftData(restored), { dirty: true, resumed: false });
+    this.start();
+    storage.removeItem(draftKey);
+    return true;
+  }
+
   get editing() {
     return this.state.page >= PAGE.MEMBERS && this.state.page <= PAGE.LAYOUT;
   }
