@@ -1,6 +1,7 @@
 """Bounded JSON lines over private pipes, with Windows process-tree containment."""
 
 import json
+import logging
 import os
 import queue
 import shutil
@@ -11,6 +12,7 @@ from contextlib import suppress
 from pathlib import Path
 
 MAX_FRAME = 4 * 1024 * 1024
+log = logging.getLogger(__name__)
 
 
 class Pipe:
@@ -60,14 +62,25 @@ class Pipe:
         try:
             while not self.closed.is_set():
                 line = self.process.stdout.readline(MAX_FRAME + 1)
-                if not line or len(line) > MAX_FRAME:
+                if not line:
+                    break
+                if len(line) > MAX_FRAME:
+                    log.warning("Managed provider exceeded frame size limit")
                     break
                 msg = json.loads(line)
                 if not isinstance(msg, dict):
+                    log.warning("Managed provider sent a non-object frame")
                     break
-                self.inbox.put_nowait(msg)
-        except (OSError, ValueError, RecursionError, queue.Full):
-            pass
+                # Slow the provider during bursts without losing a protocol event.
+                while not self.closed.is_set():
+                    try:
+                        self.inbox.put(msg, timeout=0.1)
+                        break
+                    except queue.Full:
+                        continue
+        except (OSError, ValueError, RecursionError) as exc:
+            if not self.closed.is_set():
+                log.warning("Managed provider read failed (%s)", type(exc).__name__)
         finally:
             self.dead.set()
 
