@@ -351,9 +351,20 @@ class ServiceSecurityTests(unittest.TestCase):
             self.assertEqual(second.receive_json()["managed"]["state"], "working")
             self.assertEqual(first.receive_json()["managed"]["state"], "working")
             self.assertEqual(second.receive_json(), {"managedResult": "queued"})
+            followup = {"managed": dict(version=1, generation="current", revision=2,
+                                        action="queue", id="b", text="next")}
+            first.send_json(followup)
+            self.assertEqual(first.receive_json(), {"managedResult": "denied"})
+            second.send_json(followup)
+            expected = [{"id": "b", "text": "next"}]
+            for ws in (first, second):
+                self.assertEqual(ws.receive_json()["managed"]["queue"], expected)
+            self.assertEqual(second.receive_json(), {"managedResult": "queued"})
         with connect() as observer:
             self.assertEqual(observer.receive_json(), {"inputOwner": True})
-            self.assertEqual(observer.receive_json()["managed"]["command"], "a")
+            restored = observer.receive_json()["managed"]
+            self.assertEqual(restored["command"], "a")
+            self.assertEqual(restored["queue"], expected)
         pane.write.assert_not_called()
 
     def test_focus_transfer_waits_for_prior_input(self):

@@ -44,6 +44,92 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual([line["text"] for line in messages[::2]], ["Same prompt"] * 2)
         self.assertNotIn("messages", self.session.snapshot(public=True))
 
+    def command(self, action, **data):
+        return self.session.command(self.submit(action, **data))
+
+    def test_queue_order_attribution_and_worker_exclusion(self):
+        self.command("send", text="first")
+        current = self.session.command_id
+        queued = self.submit("queue", text="second")
+        self.assertEqual(self.session.command(queued), "queued")
+        self.assertEqual(self.session.command(queued), "duplicate")
+        self.assertEqual(self.command("queue", text="third"), "queued")
+        self.assertEqual(self.session.command_id, current)
+        self.assertEqual(len(self.session.messages), 1)
+        public = self.session.snapshot(public=True)
+        self.assertNotIn("queue", public)
+        self.assertFalse(public["ready"])
+        for action in ("queue", "queue_remove", "queue_clear", "send_next"):
+            self.assertEqual(self.session.command(self.submit(action, text="x"), worker=True), "denied")
+        host = Host(SimpleNamespace(session_generation="new", status="running", team_stopping=False))
+        host.session = self.session
+        while self.adapter.events:
+            host.emit(*self.adapter.events.popleft())
+        prompts = [m for m in self.session.messages if m["role"] == "user"]
+        self.assertEqual([m["text"] for m in prompts], ["first", "second", "third"])
+        self.assertTrue(all(m["source"] == "terminal" for m in prompts))
+        self.assertEqual(self.session.snapshot()["queue"], [])
+        self.assertTrue(self.session.snapshot(public=True)["ready"])
+
+    def test_reload_snapshot_and_worker_cannot_modify_queue(self):
+        self.command("send", text="wait")
+        self.command("queue", text="private")
+        restored = self.session.snapshot()
+        self.assertEqual(restored["queue"][0]["text"], "private")
+        restored["queue"][0]["text"] = "changed"
+        self.assertEqual(self.session.snapshot()["queue"][0]["text"], "private")
+        self.assertEqual(self.session.command(self.submit(text="room"), worker=True), "busy")
+        self.assertEqual(self.command("send_next"), "busy")
+        self.assertEqual(self.command("interrupt"), "queued")
+        self.session.event("end", "completed")
+        self.session.advance()
+        self.assertEqual(self.session.snapshot()["queuePaused"], "interrupt")
+        self.assertEqual(self.command("queue_clear"), "queued")
+        self.assertTrue(self.session.snapshot(public=True)["ready"])
+
+    def test_queue_limits_and_removal(self):
+        self.command("send", text="wait")
+        for text in ("  ", "é" * 32769):
+            self.assertEqual(self.command("queue", text=text), "invalid")
+        for _ in range(10):
+            self.assertEqual(self.command("queue", text="é" * 32768), "queued")
+        self.assertEqual(self.command("queue", text="overflow"), "full")
+        items = self.session.snapshot()["queue"]
+        self.assertEqual(self.command("queue_remove", item=items[3]["id"]), "queued")
+        self.assertEqual(self.command("queue_remove", item=items[3]["id"]), "stale")
+        self.assertEqual(self.session.snapshot()["queue"], items[:3] + items[4:])
+        self.assertEqual(self.command("queue_clear"), "queued")
+        self.assertEqual(self.session.snapshot()["queue"], [])
+
+    def test_pause_blocks_worker_and_never_replays_without_owner(self):
+        for reason in ("interrupt", "failed", "incident", "disconnect"):
+            with self.subTest(reason=reason):
+                self.setUp()
+                self.command("send", text="wait")
+                self.flush()
+                self.command("queue", text="next")
+                if reason == "interrupt":
+                    self.command("interrupt")
+                    self.flush()
+                elif reason == "incident":
+                    self.session.event("incident", "quota")
+                    self.session.event("end", "completed")
+                elif reason == "disconnect":
+                    self.session.event("disconnect")
+                else:
+                    self.session.event("end", "failed")
+                view = self.session.snapshot()
+                self.assertEqual(view["queuePaused"], "interrupt" if reason == "interrupt" else "error")
+                self.assertFalse(view["ready"])
+                self.assertEqual(view["queue"][0]["text"], "next")
+                if reason == "disconnect":
+                    self.assertEqual(self.command("send_next"), "stale")
+                    continue
+                self.assertEqual(self.session.command(self.submit(text="room"), worker=True), "busy")
+                self.assertEqual(self.command("send_next"), "queued")
+                self.assertEqual(self.session.messages[-1]["text"], "next")
+                self.assertEqual(self.session.snapshot()["queue"], [])
+
     def test_single_writer_and_retired_generation(self):
         cmd = self.submit(text="wait")
         self.assertEqual(self.session.command(cmd | {"generation": "old"}), "stale")

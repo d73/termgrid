@@ -32,8 +32,8 @@ class Fixture:
             self.inbox.put({"type": "control_response", "response": {"subtype": "success", "request_id": "init"}})
         elif data["type"] == "user":
             self.inbox.put({"type": "system", "subtype": "init", "session_id": "demo"})
-            if self.resumed:
-                assert data["message"]["content"] == "reconcile"
+            if self.resumed or data["message"]["content"] == "queued follow-up":
+                assert data["message"]["content"] == ("reconcile" if self.resumed else "queued follow-up")
                 self.inbox.put({"type": "result", "session_id": "demo", "is_error": False})
                 return
             self.inbox.put(
@@ -113,7 +113,7 @@ async def exercise(pane, prior_answer=None):
                             revision=host.session.revision,
                             id=action,
                             action=action,
-                            text="reconcile",
+                            text="queued follow-up" if action == "queue" else "reconcile",
                         )
                     )
 
@@ -136,10 +136,16 @@ async def exercise(pane, prior_answer=None):
                 response = await IdentityHandlers.runtime_action(room, "test", request)
                 assert response.status_code == 200
                 answer = IdentityHandlers.update_runtime_request(room, agent, item)
+                assert command("queue") == "queued"
+                assert "queue" not in host.wrapper_snapshot()
+                while checker.state["revision"] != host.session.revision:
+                    await asyncio.sleep(0.05)
                 assert await asyncio.to_thread(checker.resolve, answer)
                 while not checker.input_ready():
                     await asyncio.sleep(0.05)
                 assert checker.state["outcome"] == "completed"
+                assert host.session.messages[-1]["text"] == "queued follow-up"
+                assert host.session.messages[-1]["source"] == "terminal"
                 assert not checker.resolve(answer)
                 assert await asyncio.to_thread(state["send"], "cancel me")
                 while not checker.pending():

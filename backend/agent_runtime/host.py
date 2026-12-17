@@ -69,6 +69,8 @@ class Host:
             self.session.event(name, value)
             if self.quota:
                 self.quota.observe(name, value, self.session)
+            if name == "end" and self.pane.status == "running" and not self.pane.team_stopping:
+                self.session.advance()
 
     def wrapper_snapshot(self):
         """Expose one actionable request to the registered wrapper, never the transcript."""

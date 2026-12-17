@@ -86,6 +86,30 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .managed-view textarea, .managed-view button { padding:8px; background:var(--control); color:var(--text); border:1px solid var(--border); border-radius:6px; font:inherit; }
 .managed-view textarea { flex:1; resize:vertical; min-width:0; max-width:100%; }
 .managed-view button:disabled { opacity:.55; cursor:default; }
+.managed-view { overflow:auto; container-type:inline-size; }
+.managed-view form { flex-shrink:0; margin:0; }
+@container (max-width: 380px) {
+  .managed-view > div:has(button:not([hidden]) + button:not([hidden])) strong { flex-basis:100%; }
+}
+.managed-view .queue-box {
+  flex:none; max-height:155px; overflow:auto; padding:5px 10px;
+  background:var(--bg); border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:8px;
+}
+.queue-box header, .queue-box li { display:flex; align-items:center; gap:7px; padding:4px 0; }
+.queue-box header { flex-wrap:wrap; }
+.queue-box header span { flex:1; font-size:12px; font-weight:bold; text-transform:uppercase; color:var(--accent); }
+.queue-box ol { margin:0; padding:0; }
+.queue-box li { border-top:1px solid var(--border); font:13px/1.45 Consolas,monospace; }
+.queue-box li span:nth-child(2) { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.managed-view .queue-box button { font:13px "Segoe UI",sans-serif; min-height:26px; padding:3px 7px; }
+.managed-view .queue-box button:last-child { background:transparent; border-color:transparent; color:var(--accent); }
+.managed-view .queue-box.paused { border-left-color:var(--queue-warning); }
+.queue-box.paused { --queue-warning:#954c00; }
+[data-theme=night] .queue-box.paused { --queue-warning:#ffb347; }
+.queue-box.paused header span { color:var(--queue-warning); }
+.managed-view button.send-next, .managed-view form button.queue-submit {
+  background:var(--accent); color:var(--bg); font-weight:bold;
+}
 .pane-launch-status {
   position:absolute; inset:0; z-index:1; display:grid; place-items:center;
   padding:16px; text-align:center; overflow-wrap:anywhere;
