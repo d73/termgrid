@@ -10,10 +10,10 @@ def load_defaults_document(root=None):
     path = shared_defaults_path(root)
     try:
         document = Document(checked_shared_defaults_path(root))
-        value = document.root.value
-        if not isinstance(value, dict):
-            raise document.error('expected an object', document.root.start)
+        value = document.object_value()
         fields = document.root.children
+        if not isinstance(fields, dict):
+            raise document.error('expected an object', document.root.start)
         for key in ('min_port', 'max_port'):
             node = fields[key].node if key in fields else document.root
             port = value.get(key)
@@ -32,4 +32,4 @@ def load_defaults_document(root=None):
 
 
 def load_defaults(root=None):
-    return load_defaults_document(root).root.value
+    return load_defaults_document(root).object_value()

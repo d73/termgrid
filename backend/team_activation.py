@@ -43,7 +43,7 @@ def validate_profile(root, layout, *, directory=None):
     if folder is None:
         return None
     if directory is None:
-        directory = TeamStore(root).read()[0].root.value
+        directory = TeamStore(root).read()[0].object_value()
     name = next((n for n in directory["teams"] if name_key(n) == name_key(folder)), None)
     if name is None:
         raise ValueError(f"Unknown managed team {folder!r}. Regenerate the launch profile.")

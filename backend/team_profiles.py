@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict
 
 from backend.config_expansion import environment
 from backend.layout_config import auto_tile, load_layout
@@ -105,6 +106,13 @@ def profile_files(directory, name):
     return CompiledTeamProfile(directory, name).files
 
 
+class ProfileWorkspace(TypedDict):
+    workspace: str
+    panes: list[dict]
+    layout: dict[str, dict]
+    maximized: NotRequired[str | None]
+
+
 def _build_files(directory, name, generator):
     team = directory["teams"][name]
     imported = team.get("imported", {})
@@ -137,7 +145,12 @@ def _build_files(directory, name, generator):
     catalog = {"extends": {"pane_templates": ["powershell", "cmd", "other"],
                            "template_types": sorted({r["template_type"] for r in recipes.values()})},
                "pane_templates": recipes}
-    spaces = {s["workspace"]: dict(s, panes=[], layout={}) for s in imported.get("workspaces", [])}
+    spaces: dict[str, ProfileWorkspace] = {}
+    for item in imported.get("workspaces", []):
+        group: ProfileWorkspace = item.copy()
+        group["panes"] = []
+        group["layout"] = {}
+        spaces[group["workspace"]] = group
 
     def place(pane, position):
         rect = position.copy()
@@ -155,7 +168,8 @@ def _build_files(directory, name, generator):
         rects = {key: rect for key, rect in seating(team, slots).items() if key in available}
         spaces["AI"] = {"workspace": "AI", "panes": panes, "layout": rects}
     for group in spaces.values():
-        if group.get("maximized") and group["maximized"] not in group["layout"]:
+        maximized = group.get("maximized")
+        if maximized and maximized not in group["layout"]:
             group["maximized"] = None
     layout = {"profile": profile_name(name), "config_file": "config.jsonc",
               "workspaces": list(spaces.values())}

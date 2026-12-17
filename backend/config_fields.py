@@ -44,12 +44,12 @@ class Field:
         return "(expanded environment value)" if isinstance(self.value, EnvironmentText) else str(value)
 
     def members(self):
-        if not isinstance(self.value, dict):
+        if not isinstance(self.value, dict) or not isinstance(self.node.children, dict):
             raise self.error("expected an object")
         return {key: self.at(key) for key in self.node.children}
 
     def elements(self):
-        if not isinstance(self.value, list):
+        if not isinstance(self.value, list) or not isinstance(self.node.children, list):
             raise self.error("expected an array")
         return [Field(self.document, entry.node, trail=(*self.trail, index))
                 for index, entry in enumerate(self.node.children)]

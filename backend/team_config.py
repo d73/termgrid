@@ -198,10 +198,11 @@ def validate_team(entry, agents):
             values["instructions"].text(allow_empty=True, multiline=True)
         manager = values.get("reportsTo")
         parent = None if manager is None or manager.value is None else manager.text()
-        if parent == name:
-            raise manager.error("a member cannot report to themselves")
-        if parent is not None and parent not in members:
-            raise manager.error(f"manager {parent!r} must be in this team")
+        if manager is not None and parent is not None:
+            if parent == name:
+                raise manager.error("a member cannot report to themselves")
+            if parent not in members:
+                raise manager.error(f"manager {parent!r} must be in this team")
         managers[name] = parent
     for name in members:
         chain = []

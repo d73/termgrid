@@ -47,6 +47,12 @@ class Document:
         if self.pos != len(self.source):
             raise self.error("unexpected content after the root value", self.pos)
 
+    def object_value(self) -> dict:
+        value = self.root.value
+        if not isinstance(value, dict):
+            raise self.error("expected an object", self.root.start)
+        return value
+
     def error(self, message, position):
         line = self.source.count("\n", 0, position) + 1
         column = position - self.source.rfind("\n", 0, position)
@@ -97,19 +103,21 @@ class Document:
         self.skip_trivia()
         while not self.take(end):
             entry_start = self.pos
-            if object_value:
+            if isinstance(children, dict):
                 if not self.source.startswith('"', self.pos):
                     raise self.error("expected a quoted property name", self.pos)
                 key = self.read_value().value
+                if not isinstance(key, str):
+                    raise self.error("expected a quoted property name", entry_start)
                 if key in children:
                     raise self.error(f"duplicate property {key!r}", entry_start)
                 self.skip_trivia()
                 if not self.take(":"):
                     raise self.error("expected ':' after property name", self.pos)
-            entry = Entry(entry_start, self.read_value())
-            if object_value:
+                entry = Entry(entry_start, self.read_value())
                 children[key] = entry
             else:
+                entry = Entry(entry_start, self.read_value())
                 children.append(entry)
             self.skip_trivia()
             if self.take(end):
@@ -118,7 +126,7 @@ class Document:
                 raise self.error(f"expected ',' or '{end}'", self.pos)
             entry.comma = self.pos - 1
             self.skip_trivia()
-        value = ({key: entry.node.value for key, entry in children.items()} if object_value
+        value = ({key: entry.node.value for key, entry in children.items()} if isinstance(children, dict)
                  else [entry.node.value for entry in children])
         return Node(value, start, self.pos, children)
 
@@ -145,7 +153,8 @@ def patch(document, updated, *, array_identity=identity):
 
     def indentation(position):
         start = source.rfind("\n", 0, position) + 1
-        return re.match(r"[ \t]*", source[start:position]).group()
+        line = source[start:position]
+        return line[:len(line) - len(line.lstrip(" \t"))]
 
     def remove(entry):
         # Leave surrounding whitespace and comments in place.

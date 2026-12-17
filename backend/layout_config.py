@@ -151,9 +151,12 @@ def pane_entries(location, bindings):
     single, group = fields.pop("name", None), fields.pop("names", None)
     if (single is None) == (group is None) or (group is not None and entry_id is not None):
         raise location.error("use one pane name or a group of names; only single panes may declare an ID")
-    names = [single] if single is not None else group.elements()
-    if not names:
-        raise group.error("names needs at least one pane name")
+    if group is not None:
+        names = group.elements()
+        if not names:
+            raise group.error("names needs at least one pane name")
+    else:
+        names = [single]
     fields.pop("template")
     job_title = pane_job_title(fields.pop("job_title", None))
     return (template.text(), [bindings.resolve(member) for member in names],
@@ -241,7 +244,14 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
         maximized = bindings.resolve(fields["maximized"]).value if "maximized" in fields else None
         if maximized is not None and maximized not in ordered:
             raise fields["maximized"].error("maximized must reference a pane ID in this workspace")
-        workspaces.append({"id": space_id, "name": name, "layout": layout, "maximized": maximized, **options})
+        resolved: Workspace = {"id": space_id, "name": name, "layout": layout, "maximized": maximized}
+        if "layoutStyle" in options:
+            resolved["layoutStyle"] = options["layoutStyle"]
+        if "minColumnWidthPx" in options:
+            resolved["minColumnWidthPx"] = options["minColumnWidthPx"]
+        if "minRowHeightPx" in options:
+            resolved["minRowHeightPx"] = options["minRowHeightPx"]
+        workspaces.append(resolved)
     if not workspaces:
         raise location.error("a layout needs at least one workspace")
 
@@ -250,10 +260,13 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
     for pane in panes:
         if "readyAfter" not in pane:
             continue
-        dependencies = [target if target in pane_by_id else pane_by_name.get(target) for target in pane["readyAfter"]]
-        if any(target is None for target in dependencies):
-            raise locations[pane["id"]].error("readyAfter references an unknown pane")
-        pane["readyAfter"] = list(dict.fromkeys(dependencies))
+        dependencies = {}
+        for target in pane["readyAfter"]:
+            dependency = target if target in pane_by_id else pane_by_name.get(target)
+            if dependency is None:
+                raise locations[pane["id"]].error("readyAfter references an unknown pane")
+            dependencies[dependency] = None
+        pane["readyAfter"] = list(dependencies)
 
     def visit(pane_id, active, done):
         if pane_id in active:
@@ -352,12 +365,14 @@ def bind_layout(catalog, selector_bindings):
 
 
 def load_selected_catalog(selector, location, override, root, environ, defaults_document):
-    if selector is None and override is None:
-        document = defaults_document or load_defaults_document(root)
-        return Catalog.load(document.path, root, environ, defaults_document=document)
     field_name = f"{selector.trail[-1]!r} field" if selector is not None else "catalog override"
     try:
-        path = override or layout_catalog_path(root, location.document.path, selector.text())
+        if override is not None:
+            path = override
+        elif selector is not None:
+            path = layout_catalog_path(root, location.document.path, selector.text())
+        else:
+            path = shared_defaults_path(root)
     except (OSError, RuntimeError, ValueError):
         if selector is not None and isinstance(selector.node, ExpandedString):
             raise selector.error(f"cannot resolve expanded {selector.trail[-1]}") from None
@@ -452,19 +467,21 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         default_bindings = (Bindings(root, environ, section_members(Field(stock, stock.root).members(), "variables"))
                             if defaults_document is not None else catalog.bindings)
         default_settings = default_bindings.resolve(stock_fields).value
+    if not isinstance(default_settings, dict):
+        raise location.error("expected default settings to be an object")
     settings = default_settings | {key: item.value for key, item in raw_settings.items()}
     if "saveLayoutOnEdit" in settings:
         raise raw_settings.get("saveLayoutOnEdit", location).error(
             "Remove saveLayoutOnEdit. Browser edits apply only to the running session.")
     settings.update(version=1, workspaces=workspaces, activeWorkspaceId=active)
-    if prepare_workspaces:
+    if prepare_workspaces and workspace_setup is not None:
         for paths, cwd_location in workspace_setup:
             for path in paths:
                 check_workspace_directory(path, cwd_location, create=True)
     return LayoutConfig(
         path=path,
         source=document.source,
-        raw=document.root.value,
+        raw=document.object_value(),
         profile=profile,
         port=port,
         data_dir=data_dir,
