@@ -35,6 +35,7 @@ class Session:
         self.provider = provider
         self.adapter = adapter
         self.revision = 0
+        self.queue_revision = 0
         self.state = "connecting"
         self.changed = time.time()
         self.command_id = None
@@ -44,6 +45,7 @@ class Session:
         self.incident = None
         self.requests = {}
         self.messages = deque(maxlen=40)
+        self.rejected_steers = deque(maxlen=8)
         self.message_sequence = 0
         self.followups: list[dict[str, str]] = []
         self.paused: str | None = None
@@ -51,8 +53,10 @@ class Session:
         self.tool = None
         self.interrupting = False
 
-    def change(self):
+    def change(self, *, streaming=False):
         self.revision += 1
+        if not streaming:
+            self.queue_revision = self.revision
         self.changed = time.time()
 
     def snapshot(self, *, public=False):
@@ -81,8 +85,13 @@ class Session:
                 ):
                     result["activity"] = activity
         else:
+            # Keep recent failures visible even if another burst of tool
+            # output rolls the transcript before the host publishes it.
+            first = self.messages[0]["sequence"] if self.messages else 0
+            retained = [dict(line) for line in self.rejected_steers if line["sequence"] < first]
+            retained.sort(key=lambda line: line["sequence"])
             result.update(
-                messages=[dict(line) for line in self.messages],
+                messages=retained + [dict(line) for line in self.messages],
                 queue=[dict(item) for item in self.followups],
                 queuePaused=self.paused,
                 requests=[] if self.interrupting else list(self.requests.values()),
@@ -174,11 +183,16 @@ class Session:
             self._pause("error")
         elif name == "recovered":
             self.incident = None
-        elif name == "steer_rejected":
-            for line in self.messages:
-                if line.get("steer") == value:
-                    line["rejected"] = True
+        elif name == "steer_rejected" and isinstance(value, tuple) and len(value) == 2:
+            key, text = value
+            for line in reversed(self.messages):
+                if line.get("steer") == key:
+                    line.update(rejected=True, text=text)
                     break
+            else:
+                self._append_message("user", text, source="terminal", steer=key, rejected=True)
+                line = self.messages[-1]
+            self.rejected_steers.append(line)
         elif self.state != "working":
             return
         elif name == "interrupt_rejected":
@@ -215,7 +229,7 @@ class Session:
                 self.incident = None
         else:
             return
-        self.change()
+        self.change(streaming=name in ("accepted", "text", "tool", "activity"))
 
     def command(self, data, *, worker=False):
         if (
@@ -232,9 +246,12 @@ class Session:
         digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
         if key in self.commands:
             return "duplicate" if self.commands[key] == (worker, digest) else "stale"
-        if data.get("revision") != self.revision or self.state in ("connecting", "offline"):
-            return "stale"
         action = data.get("action")
+        # Only appending a follow-up tolerates intervening stream output.
+        # New turns, requests, incidents and all commands invalidate it.
+        minimum = self.queue_revision if action == "queue" else self.revision
+        if not minimum <= data["revision"] <= self.revision or self.state in ("connecting", "offline"):
+            return "stale"
         if worker and action != "send":
             return "denied"
         if action in ("send", "queue", "steer"):

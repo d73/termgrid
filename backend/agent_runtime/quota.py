@@ -17,6 +17,7 @@ class ManagedQuota(QuotaEndpoint):
             "digest": hashlib.sha256(self._token.encode()).hexdigest(),
         }
         self.latest = None
+        self.pending_recovery = None
         self.delivery = None
         self.changed = asyncio.Event()
 
@@ -30,6 +31,10 @@ class ManagedQuota(QuotaEndpoint):
         if self.latest and self.latest[1] == state:
             return
         self.latest = (session.revision, state)
+        # A later pause must start a new grace period in aiChat. Keep the
+        # intervening recovery until acknowledged, even across retry delays.
+        if state["state"] == RECOVERED:
+            self.pending_recovery = self.latest
         self.changed.set()
         if self.delivery is None or self.delivery.done():
             self.delivery = asyncio.create_task(self._deliver())
@@ -37,14 +42,18 @@ class ManagedQuota(QuotaEndpoint):
     async def _deliver(self):
         while self.latest:
             self.changed.clear()
-            seq, state = self.latest
+            report = self.pending_recovery or self.latest
+            seq, state = report
             result = await asyncio.to_thread(self._post, self._token, seq, state)
+            acknowledged = result in ("accepted", "duplicate")
+            if acknowledged and report is self.pending_recovery:
+                self.pending_recovery = None
+                if report is self.latest:
+                    return
+                continue
             if self.changed.is_set():
                 continue
             if result in ("stale", "invalid"):
-                return
-            acknowledged = result in ("accepted", "duplicate")
-            if acknowledged and state["state"] == RECOVERED:
                 return
             # Replay pauses to reconcile a restarted aiChat server. A first
             # report can precede the wrapper's authenticated heartbeat.

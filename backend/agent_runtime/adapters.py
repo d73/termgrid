@@ -188,7 +188,9 @@ class ACP:
             rpc = self.call("session/prompt", **params)
         else:
             rpc = self.call("_session/steering", _meta={"steering": {"idleBehavior": "promptRequired"}}, **params)
-        self.steers[rpc] = key
+        # Retain the original draft until the provider replies. The visible
+        # transcript may have rolled over by the time it rejects the steer.
+        self.steers[rpc] = (key, text)
         return True
 
     def interrupt(self):

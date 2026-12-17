@@ -60,8 +60,11 @@ Commercial distribution and minimum version support remain unverified.
 
 ### Follow-up messages
 
-While an agent works, use **Queue** or **Ctrl+Enter** to add up to ten
-follow-ups of 65,536 UTF-8 bytes each. A successful turn starts the next
+While an agent works, use **Queue** to add up to ten follow-ups of
+65,536 UTF-8 bytes each. **Ctrl+Enter** uses the primary action selected
+in Settings under **While agent is working**. The default is **Queue**.
+With **Steer** selected, the shortcut sends the message into the current
+turn on supported panes. Other panes still queue it. A successful turn starts the next
 message in order. Interrupts, errors and provider incidents pause the queue.
 **Send next** resumes it. **Edit** removes an item and returns it to the
 composer. Queue it again to append it at the end.

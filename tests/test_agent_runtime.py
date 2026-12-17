@@ -447,6 +447,39 @@ class RuntimeTests(unittest.TestCase):
         prompts = [request for request in self.sent if request["method"] == "session/prompt"]
         self.assertEqual([request["params"]["prompt"][0]["text"] for request in prompts], ["start"])
 
+    def test_queue_tolerates_streaming_only_within_same_control_state(self):
+        adapter = self.connect("codex")
+        pending = self.submit("queue", text="next")
+        adapter.notification("session/update", {"sessionId": "old", "update": {
+            "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "progress"}}})
+        self.session.event("tool", "Read")
+        self.assertEqual(self.session.command(pending | {"action": "interrupt"}), "stale")
+        self.assertEqual(self.session.command(pending | {"revision": self.session.revision + 1}), "stale")
+        self.assertEqual(self.session.command(pending), "queued")
+        self.assertEqual(self.session.command(pending), "duplicate")
+        self.assertEqual(self.session.command(pending | {"id": "different"}), "stale")
+        late = self.submit("queue", text="wrong turn")
+        adapter.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+        self.session.advance()
+        self.assertEqual(self.session.command(late), "stale")
+        self.assertFalse(self.session.followups)
+
+    def test_delayed_rejection_survives_transcript_rollover_without_replay(self):
+        adapter = self.connect("codex")
+        draft = "preserve this prefix" + "x" * 8192
+        self.assertEqual(self.session.command(self.submit("steer", text=draft)), "queued")
+        for batch in range(2):
+            for i in range(40):
+                adapter.notification("session/update", {"sessionId": "old", "update": {
+                    "sessionUpdate": "tool_call", "toolCallId": str(i), "title": "Read"}})
+            if batch == 0:
+                adapter.receive({"id": 4, "result": {"outcome": "promptRequired"}})
+            failures = [line for line in self.session.snapshot()["messages"] if line.get("rejected")]
+            self.assertEqual([line["text"] for line in failures], [draft])
+            self.assertNotIn("messages", self.session.snapshot(public=True))
+        self.assertFalse(self.session.followups)
+        self.assertEqual(len(self.sent), 4)
+
     def test_rejected_steer_does_not_fail_or_replay(self):
         a = self.connect("claude", False)
         self.assertEqual(self.session.command(self.submit("steer", text="change")), "unsupported")
@@ -582,6 +615,33 @@ class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(reporter.delivery, 3)
             self.assertEqual(post.call_args.args[1:], (5, {"state": "recovered"}))
             self.assertEqual(post.call_count, 2)
+
+    async def test_retry_recovery_before_new_pause(self):
+        reporter = ManagedQuota(1234, "uid", "a" * 32)
+        self.addAsyncCleanup(reporter.close)
+        session = SimpleNamespace(revision=1, outcome="failed")
+        calls = []
+        done = asyncio.Event()
+
+        async def deliver(post, token, seq, state):
+            calls.append((seq, state["state"]))
+            if len(calls) == 1:
+                session.revision, session.outcome = 2, "completed"
+                reporter.observe("end", "completed", session)
+            elif len(calls) == 2:
+                session.revision = 3
+                reporter.observe("incident", "quota", session)
+                return "retry"
+            elif len(calls) == 3:
+                return "duplicate"
+            else:
+                done.set()
+            return "accepted"
+
+        with patch("backend.agent_runtime.quota.asyncio.to_thread", deliver):
+            reporter.observe("incident", "quota", session)
+            await asyncio.wait_for(done.wait(), 1)
+        self.assertEqual(calls, [(1, "quota_paused"), (2, "recovered"), (2, "recovered"), (3, "quota_paused")])
 
     async def test_resume_bound_to_workspace_and_identity(self):
         pane = SimpleNamespace(
