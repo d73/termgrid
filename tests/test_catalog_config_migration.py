@@ -159,6 +159,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         self.assertTrue(pane['autoStart'])
         self.assertTrue(pane['ptyBridge'])
         self.assertEqual(pane['managedAgent'], 'codex')
+        self.assertEqual(pane['mode'], 'stream')
         client.unlink()
         with self.assertRaisesRegex(LayoutConfigError, 'Update aiChat'):
             agent.catalog.resolve('fixture-agent', 'Unit One')

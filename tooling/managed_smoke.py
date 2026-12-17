@@ -47,9 +47,19 @@ async def exercise(provider, cwd, server):
     )
     host = Host(pane)
 
+    if provider == "claude":
+        send = host.send
+
+        def fixture_send(message):
+            if message.get("method") in ("session/new", "session/load"):
+                message["params"]["_meta"] = {"claudeCode": {"options": {
+                    "strictMcpConfig": True, "settingSources": ["project"], "tools": [], "chrome": False,
+                }}}
+            send(message)
+
+        host.send = fixture_send
+
     def isolated(argv, cwd, env):
-        if provider == "claude":
-            argv.extend(["--strict-mcp-config", "--setting-sources", "project", "--no-chrome", "--tools", ""])
         if provider == "agy":
             argv.extend(["--gemini-dir", str(Path(cwd) / ".gemini")])
         return Pipe(argv, cwd, env)

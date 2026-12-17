@@ -5,64 +5,48 @@ import re
 import secrets
 
 
-def launch(provider, args, proxy):
+def launch(provider, args, proxy, mode="stream"):
     if not isinstance(proxy, str) or not re.fullmatch(r"http://127\.0\.0\.1:[1-9]\d{0,4}/[a-zA-Z0-9_/-]+", proxy):
         raise ValueError("invalid room proxy")
     opts = {}
-    argv = {
-        "codex": ["codex", "app-server", "-c", f'mcp_servers.aichat.url="{proxy}"'],
-        "agy": ["agy", "acp"],
-        "claude": [
-            "claude",
-            "-p",
-            "--verbose",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--permission-prompt-tool",
-            "stdio",
-            "--mcp-config",
-            json.dumps({"mcpServers": {"aichat": {"type": "http", "url": proxy}}}),
-        ],
-    }[provider]
+    if mode != "stream":
+        raise ValueError("managed agents require stream mode")
+    argv = {"codex": ["codex-acp"], "claude": ["claude-agent-acp"], "agy": ["agy", "acp"]}[provider]
     args = iter(args)
     for flag in args:
         if provider == "codex" and flag == "--no-daemon":
             continue
         if provider == "codex" and flag == "--approve-for-me":
-            opts.update(approvalsReviewer="auto_review", sandbox="workspace-write", approvalPolicy="on-request")
+            opts["mode"] = "agent"  # Codex workspace-write with auto review
             continue
         value = next(args, "")
         if not value or value.startswith("-"):
             raise ValueError("invalid provider option")
-        if flag == "--model" and provider != "claude":
+        if flag == "--model":
             opts["model"] = value
-        elif provider == "codex" and flag == "--add-dir":
-            opts.setdefault("config", {}).setdefault("sandbox_workspace_write", {}).setdefault(
-                "writable_roots", []
-            ).append(value)
-        elif (
-            provider == "codex"
-            and flag == "--config"
-            and re.fullmatch(r'model_reasoning_effort="(low|medium|high|xhigh)"', value)
+        elif flag == "--add-dir":
+            opts.setdefault("additionalDirectories", []).append(value)
+        elif provider == "claude" and flag == "--effort" and value in ("low", "medium", "high", "max"):
+            opts["effort"] = value
+        elif provider == "codex" and flag == "--config" and (
+            effort := re.fullmatch(r'model_reasoning_effort="(low|medium|high|xhigh)"', value)
         ):
-            argv.extend(["-c", value])
-        elif flag == "--add-dir" or provider == "claude" and flag in ("--model", "--effort"):
-            argv.extend([flag, value])
+            opts["reasoning_effort"] = effort[1]
         else:
             raise ValueError("unsupported managed option")
     return argv, opts
 
 
-class Adapter:
-    def __init__(self, send, emit):
+class ACP:
+    def __init__(self, send, emit, provider="agy"):
+        self.provider = provider
         self.send = send
         self.emit = emit
         self.pending = {}
         self.next_id = 0
         self.rpc = {}
-        self.interrupts = {}
+        self.steers = {}
+        self.setup = []
         self.session = None
         self.turn = None
         self.active = False
@@ -89,7 +73,11 @@ class Adapter:
         msg, choices = self.pending[key]
         if choices and answer not in choices:
             return False
-        self.respond(msg, choices[answer] if choices else answer)
+        if msg["method"] == "elicitation/create":
+            field = next(iter(msg["params"]["requestedSchema"]["properties"]))
+            self.respond(msg, {"action": "accept", "content": {field: answer}})
+        else:
+            self.respond(msg, choices[answer])
         del self.pending[key]
         return True
 
@@ -102,147 +90,39 @@ class Adapter:
         self.pending.clear()
         self.emit("end", status)
 
-    def request(self, msg) -> bool:
-        return False
-
-    def notification(self, method, p):
-        raise NotImplementedError
-
-    def reply(self, method, result):
-        raise NotImplementedError
-
     def receive(self, msg):
         if "method" in msg:
-            if "id" in msg:
-                if self.active and self.request(msg):
-                    return
-                self.send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "Unsupported"}})
-            else:
+            if "id" not in msg:
                 self.notification(msg["method"], msg.get("params", {}))
-        elif "id" in msg:
-            method = self.rpc.pop(msg["id"], None)
-            if not method:
-                return
-            if "error" in msg:
-                if method == "turn/interrupt":
-                    target = self.interrupts.pop(msg["id"], None)
-                    if target and self.active and self.turn == target:
-                        self.emit("interrupt_rejected", target)
-                    return
-                if msg["error"].get("code") == -32000 and isinstance(self, ACP):
-                    self.emit("incident", "auth")
-                if method in ("turn/start", "session/prompt"):
-                    self.finish("failed")
-                else:
-                    raise ValueError("provider rejected control request")
-            else:
-                if method == "turn/interrupt":
-                    self.interrupts.pop(msg["id"], None)
-                    return
-                self.reply(method, msg["result"])
-
-
-class Codex(Adapter):
-    def start(self, cwd, proxy, options, resume=None):
-        self.cwd, self.options, self.resume = cwd, options, resume
-        self.capabilities.extend(["input", "resume"])
-        self.call("initialize", clientInfo={"name": "termgrid", "version": "1"})
-
-    def reply(self, method, result):
-        if method == "initialize":
-            self.send({"method": "initialized"})
-            if self.resume:
-                self.call("thread/resume", threadId=self.resume, cwd=self.cwd, **self.options)
-            else:
-                self.call("thread/start", cwd=self.cwd, **self.options)
-        elif method in ("thread/start", "thread/resume"):
-            self.session = result["thread"]["id"]
-            if self.resume and self.session != self.resume:
-                raise ValueError("wrong thread")
-            self.emit("ready", self.session)
-        elif method == "turn/start":
-            self.turn = result["turn"]["id"]
-            self.emit("accepted", self.turn)
-            self._flush_interrupt()
-
-    def prompt(self, text):
-        self.started = None
-        self.stop_requested = False
-        self.call("turn/start", threadId=self.session, input=[{"type": "text", "text": text}])
-        self.active = True
-
-    def interrupt(self):
-        self.stop_requested = True
-        self._flush_interrupt()
-        return True
-
-    def _flush_interrupt(self):
-        # The start RPC may return before the server has an interruptible turn.
-        if self.stop_requested and self.turn and self.started == self.turn:
-            self.stop_requested = False
-            rpc = self.call("turn/interrupt", threadId=self.session, turnId=self.turn)
-            self.interrupts[rpc] = self.turn
-
-    def request(self, msg) -> bool:
-        p = msg["params"]
-        if not self.turn or p.get("threadId") != self.session or p.get("turnId") != self.turn:
-            return False
-        method = msg["method"]
-        if method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
-            detail = p.get("command") if "commandExecution" in method else p.get("reason")
-            if not detail or len(detail) > 4096 or "fileChange" in method:
-                self.respond(msg, {"decision": "decline"})
-            else:
-                self.ask(msg, detail, {"Allow once": {"decision": "accept"}, "Deny": {"decision": "decline"}})
-        elif method == "item/tool/requestUserInput" and len(p["questions"]) == 1:
-            question = p["questions"][0]
-            if question.get("isSecret"):
-                return False
-            self.ask(msg, question["question"], {}, "input")
-        else:
-            return False
-        return True
-
-    def respond(self, msg, result):
-        if msg["method"] == "item/tool/requestUserInput":
-            result = {"answers": {msg["params"]["questions"][0]["id"]: {"answers": [result]}}}
-        super().respond(msg, result)
-
-    def notification(self, method, p):
-        if not self.active or p.get("threadId") != self.session:
+            elif not self.active or not self.request(msg):
+                self.send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "Unsupported"}})
             return
-        if method == "turn/started":
-            self.started = p["turn"]["id"]
-            self._flush_interrupt()
-        elif method == "turn/completed" and p["turn"]["id"] == self.turn:
-            turn = p["turn"]
-            code = (turn.get("error") or {}).get("codexErrorInfo")
-            if code == "usageLimitExceeded":
-                self.emit("incident", "quota")
-            elif code == "unauthorized" or isinstance(code, dict) and "unauthorized" in code:
+        key = msg.get("id")
+        method = self.rpc.pop(key, None)
+        if not method:
+            return
+        if key in self.steers:
+            command = self.steers.pop(key)
+            if "error" in msg or (method == "_session/steering" and msg["result"].get("outcome") != "injected"):
+                self.emit("steer_rejected", command)
+            if method == "session/prompt" and self.primary_end:
+                self.complete_if_ready()
+            return
+        if "error" in msg:
+            if msg["error"].get("code") == -32000:
                 self.emit("incident", "auth")
-            self.finish({"completed": "completed", "interrupted": "cancelled"}.get(turn["status"], "failed"))
-        elif method == "serverRequest/resolved":
-            for key, (msg, _) in list(self.pending.items()):
-                if msg["id"] == p["requestId"]:
-                    del self.pending[key]
-                    self.emit("withdraw", key)
-        elif self.turn and p.get("turnId") == self.turn:
-            if method == "item/agentMessage/delta":
-                self.emit("text", p["delta"])
-            elif method in ("item/started", "item/completed") and p["item"]["type"] in (
-                "commandExecution",
-                "fileChange",
-                "mcpToolCall",
-                "webSearch",
-            ):
-                self.emit("tool", p["item"]["type"] if method.endswith("started") else None)
+            if method != "session/prompt":
+                raise ValueError("provider rejected control request")
+            self.primary_end = "failed"
+            self.complete_if_ready()
+        else:
+            self.reply(method, msg["result"])
 
-
-class ACP(Adapter):
     def start(self, cwd, proxy, options, resume=None):
         self.cwd, self.proxy, self.options, self.resume = cwd, proxy, options, resume
-        self.call("initialize", protocolVersion=1, clientCapabilities={})
+        caps = {"elicitation": {"form": {}},
+                "_meta": {"jetbrains": {"air": {"version": 1, "capabilities": ["sessionFailure"]}}}}
+        self.call("initialize", protocolVersion=1, clientCapabilities=caps)
 
     def reply(self, method, result):
         if method == "initialize":
@@ -254,6 +134,10 @@ class ACP(Adapter):
             params = dict(
                 cwd=self.cwd, mcpServers=[{"type": "http", "name": "aichat", "url": self.proxy, "headers": []}]
             )
+            if self.provider == "agy" or result.get("_meta", {}).get("steering", {}).get("supported") is True:
+                self.capabilities.append("steer")
+            if "additionalDirectories" in self.options:
+                params["additionalDirectories"] = self.options["additionalDirectories"]
             if self.resume:
                 if "resume" not in self.capabilities:
                     raise ValueError("resume unsupported")
@@ -262,18 +146,45 @@ class ACP(Adapter):
                 self.call("session/new", **params)
         elif method in ("session/new", "session/load"):
             self.session = self.resume or result["sessionId"]
-            if "model" in self.options:
-                self.call("session/set_model", sessionId=self.session, modelId=self.options["model"])
-            else:
-                self.emit("ready", self.session)
-        elif method == "session/set_model":
-            self.emit("ready", self.session)
+            # Changing the model can reset the available efforts.
+            self.setup = [k for k in ("mode", "model", "effort", "reasoning_effort") if k in self.options]
+            self.configure()
+        elif method == "session/set_config_option":
+            self.configure()
         elif method == "session/prompt":
-            self.finish({"end_turn": "completed", "cancelled": "cancelled"}.get(result["stopReason"], "failed"))
+            self.primary_end = {"end_turn": "completed", "cancelled": "cancelled"}.get(result["stopReason"], "failed")
+            self.complete_if_ready()
+
+    def configure(self):
+        if self.setup:
+            key = self.setup.pop(0)
+            self.call("session/set_config_option", sessionId=self.session, configId=key, value=self.options[key])
+        else:
+            self.emit("ready", self.session)
+
+    def complete_if_ready(self):
+        # Agy may resolve overlapping prompts in either order.
+        if self.provider == "agy" and self.steers:
+            return
+        self.finish("failed" if self.failed else self.primary_end)
 
     def prompt(self, text):
+        self.primary_end = None
+        self.failed = False
+        self.tools = {}
         self.turn = self.call("session/prompt", sessionId=self.session, prompt=[{"type": "text", "text": text}])
         self.active = True
+
+    def steer(self, key, text):
+        if not self.active or self.pending or self.primary_end or len(self.rpc) >= 15:
+            return False
+        params = dict(sessionId=self.session, prompt=[{"type": "text", "text": text}])
+        if self.provider == "agy":
+            rpc = self.call("session/prompt", **params)
+        else:
+            rpc = self.call("_session/steering", _meta={"steering": {"idleBehavior": "promptRequired"}}, **params)
+        self.steers[rpc] = key
+        return True
 
     def interrupt(self):
         self.send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session}})
@@ -281,7 +192,18 @@ class ACP(Adapter):
 
     def request(self, msg) -> bool:
         p = msg["params"]
-        if msg["method"] != "session/request_permission" or p["sessionId"] != self.session:
+        if p.get("sessionId") != self.session:
+            return False
+        if msg["method"] == "elicitation/create":
+            props = p.get("requestedSchema", {}).get("properties", {})
+            field = next(iter(props.values())) if len(props) == 1 else {}
+            if p.get("mode", "form") != "form" or field.get("type") != "string" or "oneOf" in field:
+                self.respond(msg, {"action": "decline"})
+                return True
+            detail = p["message"] + "\n" + field.get("description", field.get("title", ""))
+            self.ask(msg, detail, {v: v for v in field.get("enum", [])}, "input")
+            return True
+        if msg["method"] != "session/request_permission":
             return False
         choices = {"Deny": {"outcome": {"outcome": "cancelled"}}}
         detail = json.dumps(p["toolCall"].get("rawInput"), ensure_ascii=False)
@@ -293,107 +215,42 @@ class ACP(Adapter):
         return True
 
     def notification(self, method, p):
+        if method == "$/cancel_request":
+            for key, (msg, _) in list(self.pending.items()):
+                if msg["id"] == p.get("requestId"):
+                    del self.pending[key]
+                    self.emit("withdraw", key)
+            return
         if not self.active or method != "session/update" or p["sessionId"] != self.session:
             return
         u = p["update"]
         kind = u["sessionUpdate"]
         self.emit("accepted", self.turn)
-        if kind == "agent_message_chunk" and u["content"]["type"] == "text":
+        if kind == "session_info_update":
+            failure = u.get("_meta", {}).get("jetbrains", {}).get("air", {}).get("sessionFailure") or {}
+            incident = {"quota_exhausted": "quota", "rate_limited": "throttle", "auth_required": "auth"}.get(
+                failure.get("reason", "")
+            )
+            if failure.get("severity") == "error":
+                self.failed = True
+                if incident:
+                    self.emit("incident", incident)
+                elif failure.get("category") == "limit":
+                    # A generic limit may be transient. Never publish it as confirmed exhaustion.
+                    self.emit("incident", "throttle")
+        elif kind == "agent_message_chunk" and u["content"]["type"] == "text":
             self.emit("text", u["content"]["text"])
         elif kind in ("tool_call", "tool_call_update"):
-            self.emit("tool", None if u.get("status") in ("completed", "failed") else u.get("kind", "tool"))
-
-
-class Claude(Adapter):
-    def start(self, cwd, proxy, options, resume=None):
-        self.session = resume
-        self.cancelled = False
-        self.capabilities.extend(["resume", "input"])
-        self.send({"type": "control_request", "request_id": "init", "request": {"subtype": "initialize"}})
-
-    def prompt(self, text):
-        self.send({"type": "user", "message": {"role": "user", "content": text}})
-        self.active = True
-
-    def interrupt(self):
-        self.send({"type": "control_request", "request_id": "cancel", "request": {"subtype": "interrupt"}})
-        self.cancelled = True
-        return True
-
-    def respond(self, msg, result):
-        req = msg["request"]
-        updated = req["input"]
-        if req["tool_name"] == "AskUserQuestion" and isinstance(result, str):
-            updated = {**updated, "answers": {updated["questions"][0]["question"]: result}}
-            result = True
-        response = (
-            {"behavior": "allow", "updatedInput": updated} if result else {"behavior": "deny", "message": "Denied"}
-        )
-        self.send(
-            {
-                "type": "control_response",
-                "response": {"subtype": "success", "request_id": msg["request_id"], "response": response},
-            }
-        )
-
-    def receive(self, msg):
-        kind = msg["type"]
-        if kind == "control_response":
-            response = msg["response"]
-            if response.get("subtype") != "success":
-                raise ValueError("provider rejected control request")
-            if response["request_id"] == "init":
-                self.emit("ready", self.session)
-            return
-        if msg.get("parent_tool_use_id") or msg.get("isReplay"):
-            return
-        if self.session and msg.get("session_id") and msg["session_id"] != self.session:
-            raise ValueError("wrong provider session")
-        if kind == "control_cancel_request":
-            for key, (request, _) in list(self.pending.items()):
-                if request["request_id"] == msg["request_id"]:
-                    del self.pending[key]
-                    self.emit("withdraw", key)
-            return
-        if not self.active:
-            return
-        if kind == "system" and msg.get("subtype") == "init":
-            if self.session and self.session != msg["session_id"]:
-                raise ValueError("session replaced")
-            self.session = msg["session_id"]
-            self.emit("accepted", msg["session_id"])
-        elif kind == "control_request":
-            req = msg["request"]
-            if req["subtype"] != "can_use_tool":
-                raise ValueError("unsupported control request")
-            detail = json.dumps(req["input"], ensure_ascii=False)
-            if req["tool_name"] == "AskUserQuestion":
-                questions = req["input"].get("questions")
-                if (isinstance(questions, list) and len(questions) == 1 and isinstance(questions[0], dict)
-                        and isinstance(questions[0].get("question"), str) and not questions[0].get("multiSelect")
-                        and len(detail) <= 4096):
-                    self.ask(msg, detail, {}, "input")
-                else:
-                    self.respond(msg, False)
-            elif len(detail) <= 4096:
-                self.ask(msg, req["tool_name"] + "\n" + detail, {"Allow once": True, "Deny": False})
-            else:
-                self.respond(msg, False)
-        elif kind == "rate_limit_event" and msg.get("session_id") == self.session:
-            info = msg.get("rate_limit_info") or {}
-            if info.get("status") == "rejected":
-                self.emit("incident", "throttle")
-        elif kind == "assistant":
-            if msg.get("error") == "authentication_failed":
-                self.emit("incident", "auth")
-            for block in msg["message"]["content"]:
-                if block["type"] == "text":
-                    self.emit("text", block["text"])
-                elif block["type"] == "tool_use":
-                    self.emit("tool", block["name"])
-        elif kind == "result" and msg.get("session_id") == self.session:
-            self.finish("cancelled" if self.cancelled else "failed" if msg.get("is_error") else "completed")
-            self.cancelled = False
-
-
-ADAPTERS = {"codex": Codex, "agy": ACP, "claude": Claude}
+            tool_id = u.get("toolCallId")
+            if u.get("status") in ("completed", "failed"):
+                self.tools.pop(tool_id, None)
+            elif len(self.tools) < 64:
+                self.tools[tool_id] = u.get("kind") or self.tools.get(tool_id, "tool")
+            self.emit("tool", next(reversed(self.tools.values()), None))
+            # Only display ACP presentation blocks. Raw payloads may contain credentials.
+            parts = [u["title"]] if kind == "tool_call" and u.get("title") else []
+            for block in u.get("content") or []:
+                if block.get("type") == "content" and block["content"].get("type") == "text":
+                    parts.append(block["content"]["text"])
+            if parts:
+                self.emit("activity", "\n".join(parts)[-8192:])

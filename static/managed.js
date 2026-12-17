@@ -168,7 +168,7 @@ export function managedPane(element, send, notify, paneTitle) {
       if (item) {
         node(request, 'pre', item.detail);
         const answer = value => command('answer', { request: item.id, answer: value });
-        if (item.kind === 'input') {
+        if (item.kind === 'input' && !item.choices?.length) {
           const field = node(request, 'textarea');
           field.setAttribute('aria-label', 'Answer');
           field.maxLength = 4096;

@@ -376,7 +376,7 @@ class Catalog:
                 "ptyBridge": value("ptyBridge", False), "env": env, "pathPrepend": path_prepend}
         command = pane["command"]
         is_wrapper = len(command) >= 2 and Path(command[1]).name.lower() == "wrapper.py"
-        if is_wrapper or "managedAgent" in recipe:
+        if is_wrapper or "managedAgent" in recipe or "mode" in recipe:
             source = recipe.get("managedAgent", executable_field)
             providers = {"codex": "codex", "claude": "claude", "antigravity": "agy"}
             provider = providers.get(command[2]) if is_wrapper and len(command) >= 3 else None
@@ -387,6 +387,7 @@ class Catalog:
             if not offline and not client.is_file():
                 raise source.error("Update aiChat before launching agents")
             pane["managedAgent"] = provider
+            pane["mode"] = value("mode", "stream")
         if job_title is not None:
             pane["job_title"] = job_title.value
         if "shellType" in recipe:
@@ -417,6 +418,7 @@ class Catalog:
 
 
 class Recipe(TypedDict, total=False):
+    mode: str
     managedAgent: str
     executable: str | dict[str, list[str]]
     args: list[str]
@@ -445,6 +447,7 @@ class Recipe(TypedDict, total=False):
 
 
 class PaneDefinition(TypedDict):
+    mode: NotRequired[str]
     managedAgent: NotRequired[str]
     workspaceGeneration: NotRequired[str]
     id: str
