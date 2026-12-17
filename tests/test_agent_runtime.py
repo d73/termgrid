@@ -337,6 +337,27 @@ class RuntimeTests(unittest.TestCase):
             a.receive({"id": 3, "result": {"stopReason": "end_turn"}})
             self.assertEqual(self.session.state, "idle")
 
+    def test_verbosity_filters_only_tool_display(self):
+        for level in ("minimal", "concise", "verbose"):
+            session = Session("new", "mock", Fake(), verbosity=level)
+            session.event("ready", "s")
+            session.command(self.submit(text="test"))
+            session.event("text", "progress")
+            for key in ("a", "b"):
+                session.event("activity", dict(id=key, title=key, output="", status="in_progress"))
+            session.event("activity", dict(id="a", output="result", status="completed"))
+            session.event("activity", dict(id="b", output="error", status="failed"))
+            lines = session.snapshot()["messages"]
+            self.assertEqual(lines[1]["text"], "progress")
+            self.assertNotIn("messages", session.snapshot(public=True))
+            if level == "minimal":
+                self.assertEqual(len(lines), 2)
+            elif level == "concise":
+                self.assertEqual([(x["text"], x["output"], x["failed"]) for x in lines[2:]],
+                                 [("a", "result", False), ("b", "error", True)])
+            else:
+                self.assertEqual([x["text"] for x in lines[2:]], ["a", "b", "result", "error"])
+
     def test_tool_display_is_private_and_generic_limit_is_not_quota(self):
         a = self.connect("claude")
 

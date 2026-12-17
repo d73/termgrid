@@ -6,7 +6,7 @@ from ipaddress import ip_address
 from sys import float_info
 from urllib.parse import urlsplit
 
-from backend.config_fields import ID, check_keys, require
+from backend.config_fields import ID, check_setting_names, require
 
 
 def validate_service_url(url, location):
@@ -29,10 +29,10 @@ def resolve_services(bindings, entries):
         if not ID.fullmatch(name):
             raise service.error(f"invalid service name {name!r}")
         fields = bindings.resolve(service).members()
-        check_keys(fields, {"check", "timeoutSeconds", "intervalSeconds"})
+        check_setting_names(fields)
         check_location = require(fields, "check", service)
         check = check_location.members()
-        check_keys(check, {"type", "url", "expect"})
+        check_setting_names(check)
         check_type = require(check, "type", check_location)
         if check_type.value != "httpJson":
             raise check_type.error("service check type must be 'httpJson'")

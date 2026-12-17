@@ -15,7 +15,8 @@ from backend.config_fields import (
     Bindings,
     ExpandedString,
     Field,
-    check_keys,
+    Settings,
+    check_setting_names,
     make_id,
     optional,
     require,
@@ -24,7 +25,7 @@ from backend.config_fields import (
     variable_references,
 )
 from backend.jsonc import Document, LayoutConfigError, identity, patch
-from backend.pane_catalog import Catalog, PaneDefinition
+from backend.pane_catalog import Catalog, PaneDefinition, expands_variables
 from backend.pane_workspace import check_workspace_directory, pane_job_title
 from backend.paths import (
     app_root,
@@ -34,7 +35,6 @@ from backend.paths import (
     resolve_catalog_path,
     shared_defaults_path,
 )
-from backend.recipe_validation import RECIPE_FIELDS
 
 LAYOUT_SELECTORS = {"template_file", "config_file"}
 LAYOUT_FIELDS = LAYOUT_SELECTORS | {
@@ -99,7 +99,7 @@ def rebuild_layout(config, updated_raw, *, path=None, allow_missing_workspaces=F
                        environ=config.catalog.environ, defaults=config._defaults_document or config._defaults,
                        source=source,
                        allow_missing_workspaces=allow_missing_workspaces,
-                       catalog_snapshot=config.catalog if path is None else None, retained_variables=variables)
+                       catalog_snapshot=config.catalog if path is None else None, retained_variables=config._variables)
 
 
 class Workspace(TypedDict):
@@ -127,6 +127,7 @@ class LayoutConfig:
     settings: dict
     settings_defaults: dict
     catalog: Catalog
+    _variables: frozenset[str] = field(repr=False)
     _document: Document = field(repr=False)
     _defaults: dict = field(repr=False)
     _defaults_document: Document | None = field(repr=False)
@@ -142,7 +143,7 @@ def pane_entries(location, bindings):
         name = location.text()
         return name, [location], None, {}, location, None
     fields = location.members()
-    check_keys(fields, RECIPE_FIELDS | {"id", "name", "names", "template", "job_title"})
+    check_setting_names(fields)
     template = bindings.resolve(require(fields, "template", location))
     entry_id = fields.pop("id", None)
     single, group = fields.pop("name", None), fields.pop("names", None)
@@ -200,7 +201,7 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
     instruction_sources = {}
     for workspace in location.elements():
         fields = workspace.members()
-        check_keys(fields, {"id", "workspace", "panes", "layout", "maximized", *WORKSPACE_LAYOUT_OPTIONS})
+        check_setting_names(fields)
         options = {}
         for key in WORKSPACE_LAYOUT_OPTIONS:
             if key in fields:
@@ -308,6 +309,8 @@ def literal_layout_field(trail):
     match trail:
         case ("workspaces", _, "panes", _, "startupCommand" | "job_title"):
             return True
+        case ("workspaces", _, "panes", _, key):
+            return key not in ("name", "names", "id", "template") and not expands_variables(key)
         case _:
             return False
 
@@ -339,7 +342,7 @@ def layout_fields(location, retained_variables=()):
         item.text()
         variables[key] = item
         pending.extend(variable_references(item))
-    check_keys(declarations, variables)
+    check_setting_names(declarations)
     return fields, variables
 
 
@@ -454,18 +457,21 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if not any(active == workspace["id"] for workspace in workspaces):
         raise fields.get("activeWorkspace", location).error(active_error)
     raw_settings = fields["settings"].members() if "settings" in fields else {}
+    check_setting_names(raw_settings)
     for reserved in {"version", "workspaces", "activeWorkspaceId"} & raw_settings.keys():
         raise raw_settings[reserved].error(f"settings cannot override derived field {reserved!r}")
     default_settings = defaults.get("settings", {})
     if default_settings:
         stock = defaults_document or Document(path, json.dumps({"settings": default_settings}))
         stock_fields = Field(stock, stock.root).at("settings")
+        if isinstance(default_settings, dict):
+            check_setting_names(stock_fields.members())
         default_bindings = (Bindings(root, environ, section_members(Field(stock, stock.root).members(), "variables"))
                             if defaults_document is not None else catalog.bindings)
         default_settings = default_bindings.resolve(stock_fields).value
     if not isinstance(default_settings, dict):
         raise location.error("expected default settings to be an object")
-    settings = default_settings | {key: item.value for key, item in raw_settings.items()}
+    settings = Settings(default_settings | {key: item.value for key, item in raw_settings.items()}, "settings")
     if "saveLayoutOnEdit" in settings:
         raise raw_settings.get("saveLayoutOnEdit", location).error(
             "Remove saveLayoutOnEdit. Browser edits apply only to the running session.")
@@ -488,6 +494,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
         settings=settings,
         settings_defaults=default_settings,
         catalog=catalog,
+        _variables=frozenset(bindings.variables.keys() - catalog.variables.keys()),
         _document=document,
         _defaults=defaults,
         _defaults_document=defaults_document,

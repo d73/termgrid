@@ -144,13 +144,14 @@ class LayoutConfigTests(unittest.TestCase):
     def test_literal_values_do_not_make_declarations_reachable(self):
         raw = {
             "spelling": "unused",
-            "settings": {"${spelling}": "$${spelling}"},
+            "settings": {"literal": "$${spelling}"},
             "workspaces": [{"workspace": "Tools", "panes": [
                 {"template": "fixture", "name": "Tool", "startupCommand": "echo ${spelling}"},
             ]}],
         }
-        with self.assertRaisesRegex(LayoutConfigError, "unknown field 'spelling'"):
-            self.load(raw)
+        layout = self.load(raw)
+        self.assertEqual(layout.settings["literal"], "${spelling}")
+        self.assertEqual(layout.panes[0]["startupCommand"], "echo ${spelling}")
 
     def test_catalog_recipes_cannot_refer_to_layout_variables(self):
         raw = {
@@ -337,6 +338,29 @@ class LayoutConfigTests(unittest.TestCase):
         self.assertEqual(array_form.templates, empty_object.templates)
         self.assertEqual(array_form.metadata, empty_object.metadata)
 
+    def test_optional_metadata_is_preserved_and_reads_are_remembered(self):
+        catalog = self.load_catalog({"extends": {
+            "template_types": {"base": {"futureOption": {"value": "${unknown}"}}},
+            "pane_templates": ["fixture"],
+        }})
+        self.assertNotIn("futureOption", catalog.resolve("fixture", "Example"))
+        template = catalog.templates["fixture"]
+        self.assertIn("futureOption", template.unread_keys())
+        self.assertEqual(template.get("futureOption"), {"value": "${unknown}"})
+        self.assertNotIn("futureOption", self.load_catalog({
+            "pane_templates": {"fixture": {"executable": "test.exe", "futureOption": False}}
+        }).templates["fixture"].unread_keys())
+
+        raw = {"extra": {"nested": 1}, "settings": {"futureTheme": "a"},
+               "workspaces": [{"workspace": "Tools", "futureLayout": 4, "panes": [
+                   {"template": "fixture", "name": "Tool", "metadata": ["${missing}"]}]}]}
+        config = self.load(raw)
+        rebuilt = rebuild_layout(config, raw | {"port": 1234})
+        self.assertEqual(rebuilt.raw, raw | {"port": 1234})
+        self.assertNotIn("metadata", rebuilt.panes[0])
+        with self.assertRaisesRegex(LayoutConfigError, "invalid setting name"):
+            self.load(raw | {"settings": {"bad name": 1}})
+
     def test_catalog_extends_imports_stock_variables_used_by_overrides_and_services(self):
         defaults = {"min_port": 8791, "max_port": 8800, "settings": {}}
         defaults.update(
@@ -370,7 +394,7 @@ class LayoutConfigTests(unittest.TestCase):
             ({"extends": {"pane_templates": {"fixture": []}}}, "expected an object"),
             ({"extends": {"pane_templates": {"fixture": {"template_type": "base"}}}},
              "template_type cannot be overridden in extends"),
-            ({"extends": {"template_types": {"base": {"unknown": 1}}}}, "unknown field 'unknown'"),
+            ({"extends": {"template_types": {"base": {"bad name": 1}}}}, "invalid setting name"),
             ({"extends": {"pane_templates": {"fixture": {"args": "invalid"}}}}, "expected an array"),
             ({"extends": {"pane_templates": {"fixture": {}}}, "pane_templates": {"fixture": {}}},
              "'fixture' is both overridden in extends and defined locally"),

@@ -8,6 +8,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from backend.config_expansion import (
     DEFER_PANE_VALUE,
+    IDENTIFIER,
     EnvironmentText,
     expand,
     external_variable,
@@ -105,6 +106,43 @@ def variable_references(location, *, skip=None):
     elif isinstance(value, list):
         for item in location.elements():
             yield from variable_references(item, skip=skip)
+
+
+def check_setting_names(fields):
+    for key, location in fields.items():
+        if not IDENTIFIER.fullmatch(key):
+            raise location.error(f"invalid setting name {key!r}")
+
+
+class Settings(dict):
+    """Remember direct lookups across reloads, without registering keys during bulk copies."""
+
+    _reads: dict[str, set[str]] = {}
+
+    def __init__(self, values, scope):
+        super().__init__(values)
+        self.scope = scope
+        self._reads.setdefault(scope, set())
+
+    def __contains__(self, key):
+        present = super().__contains__(key)
+        if present:
+            self._reads[self.scope].add(key)
+        return present
+
+    def __getitem__(self, key):
+        value = super().__getitem__(key)
+        self._reads[self.scope].add(key)
+        return value
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def unread_keys(self):
+        return self.keys() - self._reads[self.scope]
 
 
 def check_keys(fields, allowed):

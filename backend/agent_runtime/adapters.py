@@ -248,9 +248,11 @@ class ACP:
                 self.tools[tool_id] = u.get("kind") or self.tools.get(tool_id, "tool")
             self.emit("tool", next(reversed(self.tools.values()), None))
             # Only display ACP presentation blocks. Raw payloads may contain credentials.
-            parts = [u["title"]] if kind == "tool_call" and u.get("title") else []
+            parts = []
             for block in u.get("content") or []:
                 if block.get("type") == "content" and block["content"].get("type") == "text":
                     parts.append(block["content"]["text"])
-            if parts:
-                self.emit("activity", "\n".join(parts)[-8192:])
+            self.emit("activity", {
+                "id": tool_id, "title": u.get("title"), "status": u.get("status"),
+                "output": "\n".join(parts)[-8192:],
+            })

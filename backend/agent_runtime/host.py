@@ -44,7 +44,8 @@ class Host:
         if identity and prior and prior[0] == self.binding:
             _, self.resume, interrupted = prior
         adapter = ACP(self.send, self.emit, provider)
-        self.session = Session(self.pane.session_generation, provider, adapter)
+        self.session = Session(self.pane.session_generation, provider, adapter,
+                               verbosity=self.pane.definition.get("verbosity", "verbose"))
         if isinstance(identity, str):
             port, _, uid = identity.partition("/")
             if port.isdecimal() and 0 < int(port) <= 65535 and uid:

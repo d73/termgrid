@@ -77,12 +77,11 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertEqual(self.root / 'data' / 'custom', Path(env['TERMGRID_DATA_DIR']))
         self.assertEqual(self.path, Path(env["TERMGRID_INSTANCE_CONFIG"]))
 
-    def test_legacy_layout_data_directory_is_unknown(self):
+    def test_unread_data_directory_cannot_redirect_storage(self):
         self.definition['data_dir'] = 'previous data'
         self.write_layout()
-        with self.assertRaisesRegex(ValueError, r":\d+:\d+: data_dir: unknown field 'data_dir'") as raised:
-            launch_entry.apply_config(self.path, {})
-        self.assertIn(str(self.path), str(raised.exception))
+        layout = launch_entry.apply_config(self.path, {})
+        self.assertEqual(layout.data_dir, self.root / "data" / "generic")
 
     def test_bad_catalog_exits_one_without_importing_launcher(self):
         self.write_layout()
@@ -265,7 +264,7 @@ class LayoutVariableValidationTests(unittest.TestCase):
     def test_invalid_layout_variables_fail_with_a_source_location_and_no_writes(self):
         path, catalog, _, raw = self.profile_fixture("dChatroom - 4 Leaders")
         cases = (
-            ({"startup_cdm": ["ignored"]}, "startup_cdm: unknown field"),
+            ({"startup cmd": ["ignored"]}, "invalid setting name"),
             ({"assets_dir": 42}, "assets_dir: expected nonempty text"),
             ({"assets_dir": "${catalog_base}"}, "circular variable reference"),
             ({"startup_cmd": ["${MISSING_LAYOUT_FIXTURE_VALUE}"]}, "startup_cmd.0: unknown variable"),

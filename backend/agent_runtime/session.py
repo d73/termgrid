@@ -28,7 +28,9 @@ _ACTIVITY_CATEGORIES = {
 
 
 class Session:
-    def __init__(self, generation, provider, adapter):
+    def __init__(self, generation, provider, adapter, *, verbosity="verbose"):
+        self.verbosity = verbosity
+        self.tool_lines = {}
         self.generation = generation
         self.provider = provider
         self.adapter = adapter
@@ -105,7 +107,35 @@ class Session:
             **fields,
         ))
 
+    def _activity(self, event):
+        if self.verbosity == "minimal":
+            return
+        title, output = event.get("title"), event["output"]
+        if self.verbosity == "verbose":
+            if title or output:
+                self._append_message("tool", "\n".join(filter(None, (title, output)))[-8192:])
+            return
+
+        # One expandable entry per ACP tool call, even with interleaved updates.
+        key = event["id"]
+        line = self.tool_lines.get(key)
+        if line is None or line["sequence"] < self.messages[0]["sequence"]:
+            self._append_message("tool", (title or "Tool")[:8192], output="")
+            line = self.messages[-1]
+            if key is not None:
+                if self.messages.maxlen and len(self.tool_lines) >= self.messages.maxlen:
+                    self.tool_lines.pop(next(iter(self.tool_lines)))
+                self.tool_lines[key] = line
+        elif title:
+            line["text"] = title[:8192]
+        if output and output != line["output"]:
+            line["output"] = (line["output"] + output)[-8192:]
+        if event["status"] in ("failed", "completed"):
+            line["failed"] = event["status"] == "failed"
+            self.tool_lines.pop(key, None)
+
     def _start(self, key, text, *, worker=False):
+        self.tool_lines.clear()
         self.adapter.prompt(text)
         self.state = "working"
         self.outcome = "queued"
@@ -161,8 +191,8 @@ class Session:
             if not self.messages or self.messages[-1]["role"] != "agent":
                 self._append_message("agent", "")
             self.messages[-1]["text"] = (self.messages[-1]["text"] + value)[-8192:]
-        elif name == "activity" and isinstance(value, str):
-            self._append_message("tool", value[-8192:])
+        elif name == "activity" and isinstance(value, dict):
+            self._activity(value)
         elif name == "tool":
             self.tool = value
         elif name == "request":
