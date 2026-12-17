@@ -28,8 +28,8 @@ export function createTabBar(tabs, {
       dot.setAttribute('aria-hidden', 'true');
       const label = el('span', { className: 'tab-label', text: space.name });
       tab.append(dot, label);
-      const chat = space.type === 'aiChat';
-      if (chat) tab.dataset.chat = 'true';
+      const web = space.type === 'web';
+      if (web) tab.dataset.web = 'true';
       tab.setAttribute('aria-selected', String(index === store.selected));
       const activate = () => {
         if (store.selected !== index) {
@@ -45,9 +45,9 @@ export function createTabBar(tabs, {
       if (store.revealedWorkspaceId === space.id) {
         tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
         const close = button('Close tab', 'close', () => closeWorkspace(space), true);
-        if (chat || store.state.settings.workspaces.length <= 1) {
+        if (web || store.state.settings.workspaces.length <= 1) {
           close.disabled = true;
-          close.dataset.tooltip = chat ? 'Remove aiChat in the layout file' : 'Cannot close the last workspace';
+          close.dataset.tooltip = web ? 'Remove this web workspace in the layout file' : 'Cannot close the last workspace';
           close.setAttribute('aria-label', close.dataset.tooltip);
         }
         tab.append(close);
@@ -81,7 +81,7 @@ export function createTabBar(tabs, {
         tabs.children[target].focus();
       });
       tab.addEventListener('dragover', event => {
-        if (chat && !event.dataTransfer.types.includes('application/x-termgrid-tab')) return;
+        if (web && !event.dataTransfer.types.includes('application/x-termgrid-tab')) return;
         event.preventDefault();
         tab.classList.add('drop-target');
       });
@@ -102,7 +102,7 @@ export function createTabBar(tabs, {
           return;
         }
         const id = event.dataTransfer.getData('text/plain');
-        if (chat || !id || !workspace().layout[id] || index === store.selected) return;
+        if (web || !id || !workspace().layout[id] || index === store.selected) return;
         removePaneFromWorkspace(workspace(), id);
         addPaneToWorkspace(space, id);
         scheduleSave();

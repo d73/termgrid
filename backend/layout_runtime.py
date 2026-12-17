@@ -171,8 +171,10 @@ class LayoutRuntime:
             previous = by_id.get(workspace_id)
             if space.get('type') != (previous or {}).get('type'):
                 raise ValueError('Configure workspace types in the layout file')
-            if space.get('type') == 'aiChat' and layout:
-                raise ValueError('An aiChat workspace cannot contain terminal panes')
+            if space.get('url') != (previous or {}).get('url'):
+                raise ValueError('Configure web addresses in the layout file')
+            if space.get('type') == 'web' and layout:
+                raise ValueError('A web workspace cannot contain terminal panes')
             edited = deepcopy(old) if old is not None else {'workspace': name, 'id': workspace_id, 'panes': []}
             if (previous is None or name != previous['name']):
                 edited.update(workspace=name, id=workspace_id)
@@ -265,8 +267,8 @@ class LayoutRuntime:
         workspaces = self.raw_workspaces()
         if workspace_id in workspaces:
             index = list(workspaces).index(workspace_id)
-            if self.config.workspaces[index].get('type') == 'aiChat':
-                raise ValueError('An aiChat workspace cannot contain terminal panes')
+            if self.config.workspaces[index].get('type') == 'web':
+                raise ValueError('A web workspace cannot contain terminal panes')
             edited = raw['workspaces'][index]
             layout = self.config.workspaces[index]['layout']
         else:

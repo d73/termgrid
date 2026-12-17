@@ -31,16 +31,15 @@
     <button class="icon-button" type="button" data-action="settings" aria-label="Settings" data-tooltip="Settings">⚙</button>
   </header>
   <main class="grid" aria-label="Terminal workspace"></main>
-  <template id="chat-workspace-template">
-  <section id="chat-workspace" aria-label="aiChat workspace" hidden>
-    <div class="chat-state">
-      <h2>aiChat</h2>
-      <p role="status">Connecting to aiChat…</p>
-      <button type="button" hidden>Retry</button>
-    </div>
-    <iframe title="aiChat" referrerpolicy="no-referrer" hidden
-      sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"></iframe>
-  </section>
+  <template id="web-workspace-template">
+    <section class="web-workspace" hidden>
+      <div class="web-tools">
+        <a target="_blank" rel="noopener noreferrer"></a>
+        <button type="button">Reload</button>
+      </div>
+      <iframe referrerpolicy="no-referrer"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups"></iframe>
+    </section>
   </template>
   <div class="notice-stack" popover="manual"><div class="notice-list"></div></div>
   <template id="notice-template"><div class="notice"><span class="notice-text"></span><button type="button" class="notice-undo" hidden>Undo</button><button type="button" class="notice-close" aria-label="Dismiss message" data-tooltip="Dismiss (Esc)">×</button></div></template>

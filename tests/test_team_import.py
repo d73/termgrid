@@ -69,13 +69,15 @@ class ImportTests(unittest.TestCase):
         for path, content in originals.items():
             self.assertEqual(content, path.read_bytes())
 
-    def test_import_preserves_opt_in_chat_workspace(self):
+    def test_import_preserves_web_workspace(self):
         path = self.config / "Trio/start.jsonc"
         source = path.read_text(encoding="utf-8")
-        path.write_text(source.replace('"workspaces": [', '"workspaces": [{"workspace":"Room","type":"aiChat"},'),
+        entry = '{"workspace":"Room","type":"web","url":"http://localhost","port":8765}'
+        path.write_text(source.replace('"workspaces": [', '"workspaces": [' + entry + ','),
                         encoding="utf-8")
         layout = self.save(inspect_source(self.store, "Trio/start.jsonc"))
-        self.assertEqual(layout.workspaces[0]["type"], "aiChat")
+        self.assertEqual(layout.workspaces[0]["type"], "web")
+        self.assertEqual(layout.workspaces[0]["url"], "http://localhost:8765")
         self.assertEqual(layout.workspaces[0]["layout"], {})
         self.assertEqual(len(layout.panes), 3)
 

@@ -1,5 +1,5 @@
 import { createTerminals } from './terminals.js';
-import { setupChatWorkspace } from './chat-workspace.js';
+import { createWebWorkspaces } from './web-workspaces.js';
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
 import { formatError, ServerTransport } from './transport.js';
@@ -137,12 +137,8 @@ const pointer = createPointerInteractions(grid, {
   changeRect, flush, render: () => tileView.render(), renderPositions,
   scheduleFit, scheduleSave, showNotice,
 });
-let showChat;
 const tileView = createTileView(grid, {
-  selectChat(active) {
-    if (active) showChat ??= setupChatWorkspace(grid);
-    showChat?.(active);
-  },
+  selectWeb: createWebWorkspaces(grid),
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace: tabBar.closeWorkspace, updateTabs: tabBar.updateTabs,
@@ -326,14 +322,6 @@ async function start() {
   store.state = await transport.bootstrap();
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
   store.selected = Math.max(0, savedIndex);
-  if (location.hash === '#aichat') {
-    const chat = store.state.settings.workspaces.findIndex(space => space.type === 'aiChat');
-    if (chat >= 0) {
-      store.selected = chat;
-      store.state.settings.activeWorkspaceId = workspace().id;
-    }
-    history.replaceState(null, '', location.pathname + location.search);
-  }
   store.savedSettings = structuredClone(store.state.settings);
   const mode = store.state.settings.theme || 'system';
   applyTheme(mode);

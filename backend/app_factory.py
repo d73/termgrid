@@ -134,8 +134,8 @@ async def guard(request, call_next):
     policy = (
         "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     )
-    origin = getattr(request.state, "chat_origin", None)
-    response.headers["Content-Security-Policy"] = policy + (f"; frame-src {origin}" if origin else "")
+    sources = getattr(request.state, "frame_sources", "'none'")
+    response.headers["Content-Security-Policy"] = f"{policy}; frame-src {sources}"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "no-store"
     return response

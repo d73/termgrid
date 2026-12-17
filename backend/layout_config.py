@@ -35,6 +35,7 @@ from backend.paths import (
     resolve_catalog_path,
     shared_defaults_path,
 )
+from backend.web_workspace import web_url
 
 LAYOUT_SELECTORS = {"template_file", "config_file"}
 LAYOUT_FIELDS = LAYOUT_SELECTORS | {
@@ -105,6 +106,7 @@ def rebuild_layout(config, updated_raw, *, path=None, allow_missing_workspaces=F
 class Workspace(TypedDict):
     id: str
     type: NotRequired[str]
+    url: NotRequired[str]
     name: str
     layout: dict[str, dict[str, int]]
     maximized: str | None
@@ -220,19 +222,26 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
         space_ids.add(space_id.casefold())
         if "type" in fields:
             kind = bindings.resolve(fields["type"]).text()
-            if kind.casefold() != "aichat":
-                raise fields["type"].error("unsupported workspace type; use aiChat or omit type for terminals")
-            if any(space.get("type") == "aiChat" for space in workspaces):
-                raise fields["type"].error("only one aiChat workspace is supported")
+            if kind != "web":
+                raise fields["type"].error("use type web with a url, or omit type for terminals")
+            url = bindings.resolve(require(fields, "url", workspace))
+            port = bindings.resolve(fields["port"]).value if "port" in fields else None
+            try:
+                if "port" in fields and port is None:
+                    raise ValueError("port cannot be null")
+                destination = web_url(url.text(), port)
+            except ValueError as exc:
+                raise url.error(str(exc)) from exc
             if "panes" in fields and fields["panes"].value != []:
-                raise fields["panes"].error("an aiChat workspace cannot contain terminal panes")
+                raise fields["panes"].error("a web workspace cannot contain terminal panes")
             if "layout" in fields and fields["layout"].value != {}:
-                raise fields["layout"].error("aiChat requires an empty layout")
+                raise fields["layout"].error("a web workspace requires an empty layout")
             if "maximized" in fields and fields["maximized"].value is not None:
-                raise fields["maximized"].error("aiChat has no panes to maximize")
-            if fields.keys() - {"workspace", "id", "type", "panes", "layout", "maximized"}:
-                raise workspace.error("unsupported aiChat workspace field")
-            workspaces.append({"id": space_id, "name": name, "type": "aiChat", "layout": {}, "maximized": None})
+                raise fields["maximized"].error("web workspaces have no panes to maximize")
+            if fields.keys() - {"workspace", "id", "type", "url", "port", "panes", "layout", "maximized"}:
+                raise workspace.error("unsupported web workspace field")
+            workspaces.append({"id": space_id, "name": name, "type": "web", "url": destination,
+                               "layout": {}, "maximized": None})
             continue
         ordered = []
         for entry in require(fields, "panes", workspace).elements():

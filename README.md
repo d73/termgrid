@@ -22,32 +22,34 @@ wizard, team directory, and terminal workstations while `aiChat` runs separately
 The long-term roadmap brings them together into one app (Windows first, then
 macOS and Linux).
 
-### Optional aiChat workspace
+### Optional web workspaces
 
-By default, open aiChat in its own browser window. To also open the running
-room in TermGrid, add an entry with `"type": "aiChat"` to the existing
-`workspaces` array in your layout (for example, `start.jsonc`).
+Add a web entry to the `workspaces` array in your layout (for example,
+`start.jsonc`). Keep your existing terminal entries. This example assumes
+the local app listens on port 8765. Use the port your app actually serves.
 
 ```jsonc
 {
   "workspaces": [
     { "workspace": "Workspace", "panes": [] },
-    { "workspace": "aiChat", "type": "aiChat" }
+    { "workspace": "aiChat", "type": "web", "url": "http://127.0.0.1", "port": "8765" },
+    { "workspace": "Docs", "type": "web", "url": "https://docs.example.org/guide" }
   ]
 }
 ```
 
-Keep your existing terminal entries. The workspace name is a label you
-can change. The type opts in to a single dedicated chat workspace without
-terminal panes. Remove that entry to return to browser-only use. The
-standalone browser remains available in either case.
+Use a distinct label for each tab and an absolute HTTP or HTTPS URL.
+The optional port accepts a number or a decimal string from 1 to 65535.
+Omit it when the URL already includes a port. Replace any old
+`"type": "aiChat"` entry with `"type": "web"` and the service address.
+TermGrid no longer discovers the port. It never starts or stops the site.
 
-Select the chat tab and click the composer to type. Switching back to a
-terminal tab preserves your unsent chat draft. TermGrid reads the Windows controller's
-`data/web-port-runtime.json` under the catalog's `CHATROOM_DIR` (default
-`../aiChat`) and checks the local room before opening it. If aiChat is
-offline, start it and select **Retry**. After a port change, reload TermGrid
-to allow the new local address. Selecting a tab never starts or stops a server.
+Only configure trusted sites. Keep credentials and secrets out of URLs.
+Each site loads on first selection and stays open while you switch tabs.
+Click inside the page to type. Use **Reload** to retry an offline site
+or the address link to open it separately if the site blocks embedding.
+Remove the entry to use the site separately. With no web entries, TermGrid
+loads no embedded sites.
 
 ![Proposed workspace connecting the team directory, aiChat conversations and TermGrid terminals to a shared record of work](docs/diagrams/unified.svg)
 

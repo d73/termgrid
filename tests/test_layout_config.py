@@ -60,20 +60,23 @@ class LayoutConfigTests(unittest.TestCase):
         return self.load({"template_file": path.name,
                           "workspaces": [{"workspace": "Tools", "panes": []}]}).catalog
 
-    def test_chat_workspace_requires_explicit_type_and_preserves_order(self):
+    def test_web_workspaces_require_explicit_type_and_preserve_order(self):
         normal = {"workspace": "aiChat", "panes": []}
-        room = {"workspace": "Room", "id": "chat", "type": "aiChat"}
+        room = {"workspace": "Room", "id": "chat", "type": "web", "url": "http://127.0.0.1", "port": "8765"}
+        site = {"workspace": "Docs", "type": "web", "url": "https://example.org/docs"}
         for entry in (room, room | {"panes": []}):
-            layout = self.load({"workspaces": [normal, entry], "activeWorkspace": "chat"})
+            layout = self.load({"workspaces": [normal, entry, site], "activeWorkspace": "chat"})
             self.assertNotIn("type", layout.workspaces[0])
-            self.assertEqual(layout.workspaces[1]["type"], "aiChat")
+            self.assertEqual(layout.workspaces[1]["type"], "web")
+            self.assertEqual(layout.workspaces[1]["url"], "http://127.0.0.1:8765")
+            self.assertEqual(layout.workspaces[2]["url"], site["url"])
             self.assertEqual(layout.settings["activeWorkspaceId"], "chat")
             self.assertEqual(layout.panes, [])
-        for invalid in ({"panes": ["fixture"]}, {"type": "web"}, {"url": "https://example.org"}):
+        for invalid in ({"panes": ["fixture"]}, {"type": "aiChat"}, {"url": "file:///tmp"}, {"port": None}):
             with self.assertRaises(LayoutConfigError):
                 self.load({"workspaces": [room | invalid]})
-        with self.assertRaisesRegex(LayoutConfigError, "only one aiChat"):
-            self.load({"workspaces": [room, {"workspace": "Second", "type": "aiChat"}]})
+        with self.assertRaises(LayoutConfigError):
+            self.load({"workspaces": [{"workspace": "Second", "type": "web"}]})
 
     def test_catalog_factory_loads_shared_defaults(self):
         document = load_defaults_document(self.root)
