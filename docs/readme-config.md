@@ -149,7 +149,7 @@ If `rules.txt` is a directory or cannot be opened, the launcher stops before
 restarting the room. aiChat validates the contents and blocks pane startup
 on invalid input.
 
-To migrate a profile with `dchatroom_rules_file`, place the desired rules in
+To migrate a profile with a legacy `*_rules_file` setting, place its rules in
 `rules.txt` beside the layout and remove the field. The combined launcher
 rejects profiles with the old field before restarting the room.
 
@@ -243,11 +243,11 @@ The file named by a layout's `template_file`. Allowed top-level fields: `extends
 
 ```jsonc
 {
-  "variables": { "AGENTCHATTR_DIR": "${APP}/../agentchattr" },
+  "variables": { "CHATROOM_DIR": "${APP}/../aiChat" },
   "template_types": {
     "ai_wrapper": {
-      "executable": "${AGENTCHATTR_DIR}/.venv/Scripts/python.exe",
-      "cwd": "${AGENTCHATTR_DIR}",
+      "executable": "${CHATROOM_DIR}/.venv/Scripts/python.exe",
+      "cwd": "${CHATROOM_DIR}",
       "ptyBridge": true
     },
     "codex_wrapper": { "template_type": "ai_wrapper", "icon": "codex" }
@@ -255,7 +255,7 @@ The file named by a layout's `template_file`. Allowed top-level fields: `extends
   "pane_templates": {
     "codex-worker": {
       "template_type": "codex_wrapper",
-      "args": ["${AGENTCHATTR_DIR}/wrapper.py", "codex", "--name", "${name}"]
+      "args": ["${CHATROOM_DIR}/scripts/wrapper.py", "codex", "--name", "${name}"]
     }
   }
 }
@@ -416,19 +416,19 @@ A service is an HTTP readiness check defined in a catalog's `services`. Panes li
 
 ```jsonc
 {
-  "variables": { "AGENTCHATTR_PORT": "9830" },
+  "variables": { "AICHAT_PORT": "9830" },
   "services": {
-    "agentchattr": {
+    "aichat": {
       "check": {
         "type": "httpJson",
-        "url": "http://127.0.0.1:${AGENTCHATTR_PORT}/api/ready",
-        "expect": { "service": "agentchattr", "ready": true }
+        "url": "http://127.0.0.1:${AICHAT_PORT}/api/ready",
+        "expect": { "service": "aichat", "ready": true }
       },
       "timeoutSeconds": 30,
       "intervalSeconds": 0.5
     }
   },
-  "template_types": { "wrapper": { "requiresServices": ["agentchattr"] } }
+  "template_types": { "wrapper": { "requiresServices": ["aichat"] } }
 }
 ```
 
@@ -471,7 +471,7 @@ A sample pane entry in a personal layout that selects its own catalog:
 1. `config/layouts/my-profile.jsonc` selects the operator-supplied `config/my-templates.jsonc` via `"template_file": "../my-templates.jsonc"`.
 2. `pane_templates["codex-worker"]` inherits `codex_wrapper` → `ai_wrapper`.
 3. Merge: `ai_wrapper | codex_wrapper | codex-worker | { "readyAfter": ["Prime"] }`.
-4. Substitute: `${AGENTCHATTR_DIR}` = `<APP>/../agentchattr`, `${name}` = `c1`.
+4. Substitute: `${CHATROOM_DIR}` = `<APP>/../aiChat`, `${name}` = `c1`.
 5. Check that the `requires` files exist, find `executable`, check `cwd`.
 6. Result (simplified):
 
@@ -479,8 +479,8 @@ A sample pane entry in a personal layout that selects its own catalog:
    {
      "id": "Worker1", "title": "c1", "kind": "pane", "role": "custom",
      "autoStart": true, "ptyBridge": true, "readyAfter": ["Prime"],
-     "command": [".../agentchattr/.venv/Scripts/python.exe",
-                 ".../agentchattr/wrapper.py", "codex", "--name", "c1", "--role", "Worker", "..."]
+     "command": [".../aiChat/.venv/Scripts/python.exe",
+                 ".../aiChat/scripts/wrapper.py", "codex", "--name", "c1", "--role", "Worker", "..."]
    }
    ```
 

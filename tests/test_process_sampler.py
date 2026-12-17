@@ -50,7 +50,7 @@ class ProcessSamplerTest(unittest.TestCase):
             "elsewhere": {"available": True, "activity_known": True, "needs_input": False, "busy": True},
         }
         with patch("tooling.process_sampler.read_url", side_effect=[
-            b'{"service":"agentchattr","ready":true}', f'window.__SESSION_TOKEN__="{token}"'.encode(),
+            b'{"service":"aichat","ready":true}', f'window.__SESSION_TOKEN__="{token}"'.encode(),
             json.dumps(status).encode(),
         ]) as request:
             self.assertEqual(activity(8300, {"c1", "c2"}), (token, 1, False))
@@ -58,7 +58,13 @@ class ProcessSamplerTest(unittest.TestCase):
         with patch("tooling.process_sampler.read_url", side_effect=OSError):
             self.assertIsNone(activity(8300, {"c1"}))
 
-    def test_qualification_pauses_on_status_loss_or_agentchattr_restart(self):
+    def test_sampler_rejects_other_services_and_non_boolean_readiness(self):
+        for response in (b'{"service":"other","ready":true}', b'{"service":"aichat","ready":1}', b'[]'):
+            with patch("tooling.process_sampler.read_url", return_value=response) as request:
+                self.assertIsNone(activity(8300, {"c1"}))
+                request.assert_called_once_with(8300, "/api/ready")
+
+    def test_qualification_pauses_on_status_loss_or_aichat_restart(self):
         active = ("old", 3, False)
         idle = ("old", 0, True)
         self.assertEqual(qualification(active, active, 5, "active"), 5)

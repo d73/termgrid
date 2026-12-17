@@ -56,7 +56,7 @@ class LayoutPathTests(unittest.TestCase):
 
     def test_explicit_symlink_is_rejected(self):
         layouts_dir(self.root).mkdir(parents=True)
-        for link in (self.root / "dchatroom.jsonc", layouts_dir(self.root) / "dchatroom.jsonc",
+        for link in (self.root / "team.jsonc", layouts_dir(self.root) / "team.jsonc",
                      layouts_dir(self.root) / "default.local.jsonc"):
             with self.subTest(link=link):
                 try:
@@ -71,7 +71,7 @@ class LayoutPathTests(unittest.TestCase):
                     link.unlink()
 
     def test_symbolic_link_metadata_is_rejected_without_resolving_target(self):
-        layout = layouts_dir(self.root) / "dchatroom.jsonc"
+        layout = layouts_dir(self.root) / "team.jsonc"
         layout.parent.mkdir(parents=True)
         lstat = Path.lstat
 
@@ -100,7 +100,7 @@ class LayoutPathTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
                 try:
                     with self.assertRaisesRegex(ValueError, "redirected layout path") as error:
-                        select_layout(self.root, layouts_dir(self.root) / "dchatroom.jsonc")
+                        select_layout(self.root, layouts_dir(self.root) / "team.jsonc")
                     self.assertIn(str(link), str(error.exception))
                     with self.assertRaisesRegex(ValueError, "redirected layout path"):
                         personal_default_layout(self.root)

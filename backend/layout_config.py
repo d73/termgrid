@@ -342,8 +342,13 @@ def literal_layout_field(trail):
 
 
 def reject_legacy_rules_file(fields):
-    if (legacy := fields.get("dchatroom_rules_file")) is not None:
-        raise legacy.error("Place rules.txt beside the layout and remove the dchatroom_rules_file field.")
+    for key, location in fields.items():
+        if not key.endswith("_rules_file"):
+            continue
+        # Layout variables can also name files. Keep explicitly referenced variables valid.
+        if any(key in variable_references(item, skip=literal_layout_field) for item in fields.values()):
+            continue
+        raise location.error(f"Place rules.txt beside the layout and remove the {key} field.")
 
 
 def layout_fields(location, retained_variables=()):

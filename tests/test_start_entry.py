@@ -45,11 +45,11 @@ class StartEntryTests(unittest.TestCase):
                 layouts = app / "config" / "layouts"
                 layouts.mkdir()
                 (layouts / config_name).write_text(
-                    '{"profile":"derek-agentchattr","template_file":"../agentchattr.jsonc",'
+                    '{"profile":"derek-aichat","template_file":"../aichat.jsonc",'
                     '"workspaces":[{"workspace":"Fixture","panes":[]}]}',
                     encoding="utf-8",
                 )
-                (app / "config" / "agentchattr.jsonc").write_text('{"pane_templates":{}}', encoding="utf-8")
+                (app / "config" / "aichat.jsonc").write_text('{"pane_templates":{}}', encoding="utf-8")
             if ai:
                 (app / config_name).write_text(
                     '{"profile":"ai","port":8791,"workspaces":[{"workspace":"Fixture","panes":[]}]}',
@@ -111,9 +111,9 @@ class StartEntryTests(unittest.TestCase):
                 actual = json.loads(expected.read_text())
                 shipped = app / "config" / "layouts"
                 if config_name == "derek.jsonc":
-                    self.assertEqual("derek-agentchattr", actual["TERMGRID_PROFILE"])
+                    self.assertEqual("derek-aichat", actual["TERMGRID_PROFILE"])
                     self.assertEqual(shipped / config_name, Path(actual["TERMGRID_INSTANCE_CONFIG"]))
-                    self.assertEqual(app / "config" / "agentchattr.jsonc", Path(actual["catalog"]))
+                    self.assertEqual(app / "config" / "aichat.jsonc", Path(actual["catalog"]))
                     return
                 profile = "ai" if ai else "default"
                 self.assertEqual(actual["TERMGRID_PROFILE"], profile)

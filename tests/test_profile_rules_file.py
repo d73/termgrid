@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from backend import rules_file_lookup
 from backend.layout_config import LayoutConfigError, load_layout
-from tests._test_paths import TEMP
+from tests._test_paths import ROOT, TEMP
 
 
 class RulesFileLookupTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class RulesFileLookupTests(unittest.TestCase):
             result = rules_file_lookup.main(["--config", str(self.profile), *args])
         return result, stdout.getvalue(), stderr.getvalue()
 
-    def test_lookup_uses_selected_folder_and_leaves_content_validation_to_dchatroom(self):
+    def test_lookup_uses_selected_folder_and_leaves_content_validation_to_aichat(self):
         self.write_profile(template_file="not-installed-yet.jsonc", startup_cmd=["must-not-run.exe"])
         self.rules_path.write_bytes(b"\xff")
         files = sorted(self.root.rglob("*"))
@@ -68,14 +68,19 @@ class RulesFileLookupTests(unittest.TestCase):
         self.rules_path.touch()
         for value in ("old.txt", None):
             with self.subTest(value=value):
-                self.write_profile(dchatroom_rules_file=value)
+                self.write_profile(legacy_rules_file=value)
                 result, stdout, stderr = self.invoke("--output", str(output))
                 self.assertEqual((1, ""), (result, stdout))
                 self.assertIn("start.jsonc:2:", stderr)
-                self.assertIn("Place rules.txt beside the layout and remove the dchatroom_rules_file field.", stderr)
+                self.assertIn("Place rules.txt beside the layout and remove the legacy_rules_file field.", stderr)
                 self.assertEqual(stderr.rstrip(), output.read_text(encoding="utf-8"))
                 with self.assertRaisesRegex(LayoutConfigError, "Place rules.txt beside the layout"):
                     load_layout(self.profile, root=self.root)
+
+    def test_referenced_file_variable_is_not_a_legacy_setting(self):
+        self.write_profile(custom_rules_file="other.txt", startup_cmd=["tool.exe", "${custom_rules_file}"])
+        self.assertEqual((0, "", ""), self.invoke())
+        self.assertEqual(load_layout(self.profile, root=ROOT).startup_cmd, ("tool.exe", "other.txt"))
 
     def test_directory_fails_lookup(self):
         self.write_profile()

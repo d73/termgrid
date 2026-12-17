@@ -13,14 +13,14 @@ Follows `app-template/TEMPLATE.md`; exceptions are listed at the end.
 Goals
 1. Drag a tile by its header to reorder or move it; drag edges and corners to resize; terminal contents refit on resize (cols/rows change, no scaling).
 2. Layout and every option persist across refresh and restart (server-side `data/settings.json`).
-3. The agentchattr wrappers keep working unchanged in phase 1 (typing into the agent, activity detection).
+3. The aiChat wrappers keep working unchanged in phase 1 (typing into the agent, activity detection).
 4. **Closing the window stops termgrid and its agents** (Derek, 2026-11-20). A page reload does not: the server waits 10 s for a client to reconnect before shutting down.
 5. No window flashes and no focus steals, at launch or at any time (the PTYs are hidden by construction).
 
 Non-goals (v1)
 - Not a general terminal emulator for other users; local only, Derek's machine.
 - No tabs-within-tiles, no SSH, no file transfer.
-- Not a replacement for the agentchattr chat UI.
+- Not a replacement for the aiChat chat UI.
 
 ## 2. Architecture
 
@@ -34,8 +34,8 @@ Browser (PC/laptop)                         termgrid server (Python, loopback on
 - **PTY host:** ConPTY through `pywinpty` (portable wheel, no admin). Each pane is a child process started from an argument list, never a shell string. It lives in the **server process**, so a page reload keeps it.
 - **Frontend:** `xterm.js` + `fit` addon + `webgl` addon (fallback to canvas), all self-hosted under `/static/vendor/` (CSP `default-src 'self'`). Plain JS modules, no build step.
 - **Pane definitions** are data in `data/panes.json`: id, title, command (argument list), cwd, env, role icon. Profile configuration declares the initial panes and workspaces.
-- **Wrapper compatibility (phase 1, no agentchattr change):** each pane runs the existing `wrapper.py` as a normal console app inside the ConPTY. The wrapper's `WriteConsoleInput` and screen-buffer reads go to the pseudo console, which is its own console, so they should keep working. **This is the main risk and the first thing to verify** (spike, section 9).
-- **Phase 2 (optional, needs an agentchattr PR):** a PTY-native injection and activity path: the host writes the injected text straight to the PTY input and feeds PTY output to `screen_state`, removing the Win32 console scraping. Not required for v1.
+- **Wrapper compatibility (phase 1, no aiChat change):** each pane runs the existing `wrapper.py` as a normal console app inside the ConPTY. The wrapper's `WriteConsoleInput` and screen-buffer reads go to the pseudo console, which is its own console, so they should keep working. **This is the main risk and the first thing to verify** (spike, section 9).
+- **Phase 2 (optional, needs an aiChat PR):** a PTY-native injection and activity path: the host writes the injected text straight to the PTY input and feeds PTY output to `screen_state`, removing the Win32 console scraping. Not required for v1.
 - **Reattach (reloads):** on WebSocket connect the server replays the ring buffer, then streams live. Several browser tabs may view one pane; only one at a time may type (the most recent focus wins, others show a read-only badge).
 - **Resize:** the frontend measures cols/rows with the fit addon and sends `{resize: cols, rows}`; the server calls the ConPTY resize. Debounced 100 ms.
 
@@ -54,7 +54,7 @@ Browser (PC/laptop)                         termgrid server (Python, loopback on
 
 Icons over text with instant tooltips and `aria-label`; theme System/Day/Night with `theme-init.js`; template fonts and tokens.
 
-Per-tile header, left to right: role icon + title, status dot (working / idle / needs input from the agentchattr status API when available; otherwise running/exited), then icons: maximize, restart pane, copy output, close. An exited pane shows an inline "Process exited (code N). Restart" (no `alert()`).
+Per-tile header, left to right: role icon + title, status dot (working / idle / needs input from the aiChat status API when available; otherwise running/exited), then icons: maximize, restart pane, copy output, close. An exited pane shows an inline "Process exited (code N). Restart" (no `alert()`).
 
 Window: Chrome opens the local URL in app mode with a Termgrid-specific profile, without normal browser tabs or address bar. A standalone web manifest makes the site installable; the launcher does not register an installed app. The app's own top bar holds the workspace tabs (with a status dot per tab if any pane there needs input), then auto-retile, add pane, theme, settings, health pill.
 
@@ -94,10 +94,10 @@ Reported as unverified until tried: real agent CLIs, real wrapper injection, GPU
 
 ## 9. Plan
 
-0. **Spike (about 1 day, blocks everything):** run `wrapper.py claude` inside a pywinpty ConPTY, attach xterm.js, and confirm (a) the TUI renders (Claude, Codex, Agy), (b) the wrapper's injected chat messages reach the agent, (c) activity detection (`screen_state`) still reports working/idle. Exit criterion: all three on a real Claude pane. If (b) or (c) fails, phase 2 (PTY-native path, PR to `d73/agentchattr`) becomes part of v1.
+0. **Spike (about 1 day, blocks everything):** run `wrapper.py claude` inside a pywinpty ConPTY, attach xterm.js, and confirm (a) the TUI renders (Claude, Codex, Agy), (b) the wrapper's injected chat messages reach the agent, (c) activity detection (`screen_state`) still reports working/idle. Exit criterion: all three on a real Claude pane. If (b) or (c) fails, phase 2 (PTY-native path, PR to `d73/aiChat`) becomes part of v1.
 1. Server: pane registry, ConPTY host, WebSocket bridge, ring buffer, guards, tests.
 2. Frontend: grid, drag/resize, xterm tiles, keyboard alternative, auto-retile, persistence.
-3. Wire-in: `start.bat`, status dots from agentchattr, dashboard registration.
+3. Wire-in: `start.bat`, status dots from aiChat, dashboard registration.
 4. Docs and cutover: README, error catalog; ConsoleZ kept as a fallback for two weeks.
 
 Branches: `codex/termgrid-*` (Codex builds), `claude/termgrid-*` (second builder and review), Agy leads UX and merges.
@@ -106,13 +106,13 @@ Branches: `codex/termgrid-*` (Codex builds), `claude/termgrid-*` (second builder
 
 1. App-mode window: no browser bars or tabs. Workspace tabs live inside the app (for example 4 agents on tab 1 and 4 on tab 2).
 2. Closing the window stops the agents. No detached pane host.
-3. OK to change agentchattr's wrapper to a PTY-native path if the spike fails.
+3. OK to change aiChat's wrapper to a PTY-native path if the spike fails.
 
 Still open: mockup approval (Approved / Not Approved).
 
 ## Exceptions to the template
 
-- The portable application includes its own Python runtime, but the agent panes integrate with a separately running agentchattr checkout and installed agent CLIs. Those services, their own configuration and credentials are outside the bundle; the bundle does not install them. Portable pane defaults store location tokens and resolve them at runtime.
+- The portable application includes its own Python runtime, but the agent panes integrate with a separately running aiChat checkout and installed agent CLIs. Those services, their own configuration and credentials are outside the bundle; the bundle does not install them. Portable pane defaults store location tokens and resolve them at runtime.
 
 - Idle shutdown is replaced by stop-on-close with a 10 s reconnect grace (Derek's decision), instead of a configurable idle timer.
 - No LAN mode at all (stricter than the template).

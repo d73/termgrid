@@ -39,7 +39,7 @@ class DetectionTests(unittest.TestCase):
     def test_pinned_fixture_detection(self):
         fixture_path = os.environ.get("TERMGRID_QUOTA_FIXTURE")
         if not fixture_path:
-            self.skipTest("Set TERMGRID_QUOTA_FIXTURE to the pinned dChatroom fixture")
+            self.skipTest("Set TERMGRID_QUOTA_FIXTURE to the pinned aiChat fixture")
         fixture = json.loads(Path(fixture_path).read_text(encoding="utf-8"))
         trusted_hooks = {"claude_active": ACTIVE_HOOK, "spend_only": SPEND_HOOK, "successful_turn": SUCCESS_HOOK}
         self.assertEqual(len(fixture["detection"]), 8)
