@@ -57,11 +57,11 @@
       "autoStart": true,
       "ptyBridge": true,
       "requires": [
-        "${CHATROOM_DIR}/wrapper.py",
+        "${CHATROOM_DIR}/scripts/wrapper.py",
         "${CHATROOM_DIR}/aichat/wrappers/managed.py",
         "${CHATROOM_DIR}/aichat/common/pty_bridge.py"
       ],
-      "args": ["${CHATROOM_DIR}/wrapper.py"]
+      "args": ["${CHATROOM_DIR}/scripts/wrapper.py"]
     },
     // Ends at --inherit-cwd. A recipe appends "--" and the model flags.
     "claude_wrapper": {
