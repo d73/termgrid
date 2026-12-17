@@ -3,22 +3,20 @@
 import ntpath
 import re
 
-from backend.config_fields import check_keys, require
+from backend.config_fields import check_setting_names, require
 from backend.pane_workspace import valid_role_stem
 from backend.paths import static_root
 
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable", "paneWorkspace"}
 TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand", "managedAgent", "mode"}
-RECIPE_FIELDS = BOOLEANS | TEXT | {
-    "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
-    "instructions", "workspaceGeneration",
-}
 
 
 def check_recipe(fields, services, root, environ):
-    check_keys(fields, RECIPE_FIELDS)
+    check_setting_names(fields)
     for key, location in fields.items():
+        if key == "verbosity" and not location.deferred and location.value not in ("minimal", "concise", "verbose"):
+            raise location.error("verbosity must be minimal, concise or verbose")
         if key == "mode" and not location.deferred and location.value != "stream":
             raise location.error("managed agent mode must be stream")
         if key == "managedAgent" and not location.deferred and location.value not in ("codex", "claude", "agy"):
@@ -50,7 +48,7 @@ def check_recipe(fields, services, root, environ):
             executable_candidates(location)
         elif key == "instructions":
             instruction = location.members()
-            check_keys(instruction, {"master", "destination"})
+            check_setting_names(instruction)
             master = require(instruction, "master", location)
             stem, suffix = ntpath.splitext(master.text())
             if not master.deferred and (suffix != ".md" or not valid_role_stem(stem)):
@@ -60,7 +58,7 @@ def check_recipe(fields, services, root, environ):
                 raise destination.error("instruction destination must be AGENTS.md, CLAUDE.md or GEMINI.md")
         elif key == "badge":
             badge = location.members()
-            check_keys(badge, {"colors", "fillPath", "strokePath", "iconFile"})
+            check_setting_names(badge)
             colors = require(badge, "colors", location).elements()
             if not 1 <= len(colors) <= 2:
                 raise location.error("badge colors must contain one or two six-digit hex colors")
@@ -99,7 +97,7 @@ def executable_candidates(location):
     if isinstance(value, str):
         return [location.text()]
     fields = location.members()
-    check_keys(fields, {"findOnPath"})
+    check_setting_names(fields)
     candidates = require(fields, "findOnPath", location).elements()
     if not candidates:
         raise location.error("findOnPath needs at least one executable")

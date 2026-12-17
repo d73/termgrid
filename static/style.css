@@ -80,6 +80,8 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .managed-view > div, .managed-view form { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .managed-view strong, .managed-view b { color:var(--accent); overflow-wrap:anywhere; }
 .managed-view strong { flex:1; }
+.managed-view summary { cursor:pointer; white-space:pre-wrap; overflow-wrap:anywhere; }
+.managed-view details { margin:5px 0 16px; }
 .managed-view article { flex:1; min-height:0; overflow:auto; }
 .managed-view article:focus-visible, .managed-view textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .managed-message-meta { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:6px; row-gap:2px; }

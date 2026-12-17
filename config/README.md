@@ -11,7 +11,9 @@ The canonical configuration reference lives in [docs/readme-config.md](../docs/r
 
 The shared `ai_wrapper` template sets `"mode": "stream"`. Managed panes use ACP v1 over
 stdio. TermGrid streams messages and available tool display text into the conversation.
-Provider permission modes are configured independently.
+The shared `"verbosity": "concise"` setting keeps tool titles visible, with expandable output
+and failures shown in full up to the transcript limit. Use `minimal` for messages only
+or `verbose` for individual tool updates. Provider permission modes are configured independently.
 
 Install `@agentclientprotocol/claude-agent-acp` and `@agentclientprotocol/codex-acp`
 globally with npm and make Node available on PATH, or install their native executables

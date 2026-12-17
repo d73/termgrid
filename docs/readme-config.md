@@ -28,7 +28,8 @@ Sources of truth: [backend/layout_config.py](../backend/layout_config.py) (layou
 - `//` line comments and `/* ... */` block comments are allowed.
 - Trailing commas in objects and arrays are accepted.
 - Errors are reported as `<file>:<line>:<column>: <message>`.
-- Unknown fields are errors everywhere (`unknown field 'x'`), so typos fail fast.
+- Layout and catalog setting names use letters, digits and underscores, with a letter or underscore first. Unused settings are preserved. TermGrid still validates required fields, values it uses and references to templates, services and variables. A typo in an optional setting can leave its default in effect.
+- The Python loader remembers direct reads of recipe and preference names across reloads in the same process. This history is diagnostic only. It does not determine which settings are allowed.
 - When TermGrid saves edits made in the browser, it patches the original text in place, so your comments and formatting are kept.
 
 ## 2. The three kinds of configuration file
@@ -299,7 +300,7 @@ The loader reports these errors with the file, line, and column.
 - `extends` in `config/default.template.jsonc`.
 - A top-level `extends` value that is not an object, an unknown section, an invalid section value, or a non-string name in an array.
 - A duplicate array name or a name missing from the matching section of `config/default.template.jsonc`.
-- An override value that is not an object, an unknown override field, or a field value of the wrong type.
+- An override value that is not an object, an invalid setting name, or a field value of the wrong type.
 - `template_type` in an override.
 - A name that has both an override object and a local definition.
 - A pane template that still lacks `executable` after inheritance.
@@ -331,6 +332,7 @@ Valid in `template_types`, `pane_templates`, and as per-pane overrides in a layo
 | `readyAfter` | string \| string[] | — | Pane names or IDs that must start first. If a prerequisite has `ptyBridge`, this pane also waits for that bridge to connect, up to the prerequisite's `readyTimeout`. Unknown names and cycles are errors. |
 | `readyTimeout` | integer ≥ 1 | `45` | Seconds dependents wait for this pane's bridge. |
 | `autoStart` | boolean | `true` | Start when TermGrid starts. Elevated panes never auto-start. |
+| `verbosity` | `minimal` / `concise` / `verbose` | `concise` in `ai_wrapper` | Controls ACP tool display. Minimal hides tool messages. Concise shows titles, collapses available output and exposes failed calls. Verbose shows each available update. Agent replies and approval prompts remain visible in all modes. |
 | `ptyBridge` | boolean | `false` | Attach the PTY bridge and screen model (used by agent wrappers for readiness and screen parsing). |
 | `kind` | `"shell"` \| `"pane"` | `"shell"` if `role` is `"shell"`, else `"pane"` | Shells get the terminal badge and appear in shell choices. |
 | `role` | string (free text) | `"shell"` for kind `shell`, else `"custom"` | Shell-only features (`startupCommand`, `elevated`, shell configuration) require role `"shell"`. |

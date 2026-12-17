@@ -50,6 +50,7 @@ export function managedPane(element, send, notify, paneTitle) {
     lastConversation = conversation;
     lastSender = sender;
     const scrollTop = log.scrollTop;
+    const expanded = new Set(Array.from(log.querySelectorAll('details[open]'), item => item.dataset.key));
     log.replaceChildren();
     for (const line of view.messages) {
       const meta = node(log, 'div');
@@ -70,7 +71,16 @@ export function managedPane(element, send, notify, paneTitle) {
         time.dateTime = line.createdAt;
         time.title = stamp.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' });
       }
-      node(log, 'pre', line.text);
+      if (line.role === 'tool' && line.output && !line.failed) {
+        const details = node(log, 'details');
+        details.dataset.key = view.generation + '/' + line.sequence;
+        details.open = expanded.has(details.dataset.key);
+        node(details, 'summary', line.text);
+        node(details, 'pre', line.output);
+      } else {
+        node(log, 'pre', line.failed ? 'Failed · ' + line.text : line.text);
+        if (line.output) node(log, 'pre', line.output);
+      }
     }
     if (changed && view.messages.length) {
       requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });

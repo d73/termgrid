@@ -17,7 +17,8 @@ from backend.config_fields import (
     ID,
     Bindings,
     Field,
-    check_keys,
+    Settings,
+    check_setting_names,
     make_id,
     require,
     section_members,
@@ -25,7 +26,7 @@ from backend.config_fields import (
 )
 from backend.jsonc import Document
 from backend.pane_workspace import check_workspace_directory, pane_job_title, pane_workspace_paths, workspace_name
-from backend.recipe_validation import RECIPE_FIELDS, check_recipe, executable_candidates
+from backend.recipe_validation import check_recipe, executable_candidates
 
 CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 
@@ -76,10 +77,15 @@ def select_catalog_entries(section, selection, stock, local, bindings):
             overrides = location.members()
             if "template_type" in overrides:
                 raise overrides["template_type"].error("template_type cannot be overridden in extends")
-            check_keys(overrides, RECIPE_FIELDS | {"argsAppend"})
+            check_setting_names(overrides)
             entry = ExtendedRecipe(entry.document, entry.node, overrides, trail=entry.trail)
         selected[name] = local.get(name, entry)
     return selected
+
+
+def expands_variables(key):
+    # Only interpolate typed launch fields. Metadata and shell source stay literal.
+    return key != "startupCommand" and (key in Recipe.__annotations__ or key in ("argsAppend", "template_type"))
 
 
 def resolve_catalog_extends(extends, stock_document, variables, types, recipes, services, root, environ):
@@ -122,7 +128,7 @@ def resolve_catalog_extends(extends, stock_document, variables, types, recipes, 
         for key, location in recipe.members().items():
             if key == "template_type":
                 pending_types.append(inherited_bindings.resolve(location).text())
-            if key != "startupCommand":
+            if expands_variables(key):
                 pending_variables.extend(variable_references(location))
 
     visited_variables = {"APP", "name", "scratch"}
@@ -152,13 +158,8 @@ class Catalog:
         self.path, self.source, self.root, self.environ = document.path, document.source, root, environ
         self.location = Field(document, document.root)
         fields = self.location.members()
-        allowed: set[str] = set(CATALOG_SECTIONS)
+        check_setting_names(fields)
         extends = fields.get("extends")
-        if is_default:
-            allowed.update(("settings", "min_port", "max_port"))
-        else:
-            allowed.add("extends")
-        check_keys(fields, allowed)
         self.variables = section_members(fields, "variables")
         self.types = section_members(fields, "template_types")
         recipes_location = fields.get("pane_templates")
@@ -178,7 +179,7 @@ class Catalog:
             self.bindings.lookup(name, location)
         self._services = resolve_services(self.bindings, services)
         self._types = {name: self.inherit(location, (name,)) for name, location in self.types.items()}
-        self._recipes = {name: self.inherit(location, ()) for name, location in recipes.items()}
+        self._recipes = {name: Settings(self.inherit(location, ()), "recipe") for name, location in recipes.items()}
         previews = {}
         for name, recipe in self._recipes.items():
             require(recipe, "executable", recipes[name])
@@ -186,7 +187,7 @@ class Catalog:
         for recipe in self._types.values():
             self.preview_recipe(recipe)
         self.templates = {
-            name: {key: location.value for key, location in recipe.items()}
+            name: Settings({key: location.value for key, location in recipe.items()}, "recipe")
             for name, recipe in self._recipes.items()
         }
         self.metadata = self.build_metadata(previews)
@@ -194,7 +195,7 @@ class Catalog:
     def build_metadata(self, previews):
         metadata = []
         for name, fields in previews.items():
-            recipe = cast(Recipe, {key: location.value for key, location in fields.items()})
+            recipe = cast(Recipe, Settings({key: location.value for key, location in fields.items()}, "recipe"))
             metadata.append({
                 "id": name,
                 "label": recipe.get("label", name),
@@ -205,7 +206,7 @@ class Catalog:
                 "usesPaneName": any(
                     not {"name", "scratch"}.isdisjoint(variable_references(location))
                     for key, location in self._recipes[name].items()
-                    if key != "startupCommand"
+                    if expands_variables(key)
                 ),
                 "usesJobTitle": self.uses_job_title(self._recipes[name]),
                 "configurable": recipe.get("configurable", False),
@@ -214,7 +215,7 @@ class Catalog:
         return metadata
 
     def uses_job_title(self, recipe):
-        pending = [reference for key, location in recipe.items() if key != "startupCommand"
+        pending = [reference for key, location in recipe.items() if expands_variables(key)
                    for reference in variable_references(location)]
         visited = set()
         while pending:
@@ -247,12 +248,12 @@ class Catalog:
         for key, location in (recipe | overrides).items():
             bindings = override_bindings if override_bindings is not None and key in overrides else self.bindings
             # Shell source is interpreted only by the selected shell.
-            fields[key] = location if key == "startupCommand" else bindings.resolve(
+            fields[key] = location if not expands_variables(key) else bindings.resolve(
                 location, folder if key == "cwd" else name, job_title=job_title, pane_location=pane_location,
                 scratch_name=folder,
             )
         check_recipe(fields, self._services, self.root, self.environ)
-        return fields
+        return Settings(fields, "recipe")
 
     def inherit(self, location, stack):
         """Flatten template inheritance, with child fields overriding the parent."""
@@ -388,6 +389,7 @@ class Catalog:
                 raise source.error("Update aiChat before launching agents")
             pane["managedAgent"] = provider
             pane["mode"] = value("mode", "stream")
+            pane["verbosity"] = value("verbosity", "verbose")
         if job_title is not None:
             pane["job_title"] = job_title.value
         if "shellType" in recipe:
@@ -418,6 +420,8 @@ class Catalog:
 
 
 class Recipe(TypedDict, total=False):
+    verbosity: str
+    workspaceGeneration: str
     mode: str
     managedAgent: str
     executable: str | dict[str, list[str]]
@@ -447,6 +451,7 @@ class Recipe(TypedDict, total=False):
 
 
 class PaneDefinition(TypedDict):
+    verbosity: NotRequired[str]
     mode: NotRequired[str]
     managedAgent: NotRequired[str]
     workspaceGeneration: NotRequired[str]

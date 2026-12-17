@@ -49,6 +49,7 @@
     // ${LOCALAPPDATA}/agy/bin for antigravity), because this file must load without those variables.
     "ai_wrapper": {
       "mode": "stream",
+      "verbosity": "concise", // minimal | concise | verbose
       "executable": "${CHATROOM_DIR}/.venv/Scripts/python.exe",
       "cwd": "${APP}/../Temp/${name}",
       "paneWorkspace": true,

@@ -55,14 +55,15 @@ class CatalogConfigMigrationTests(unittest.TestCase):
                 self.assertTrue(recipes['other']['configurable'])
                 self.assertEqual(fixture / 'config' / 'default.template.jsonc', layout.catalog.path)
 
-    def test_external_catalog_with_the_default_filename_stays_strict(self):
+    def test_external_catalog_does_not_override_shared_defaults(self):
         external = self.root / 'external' / self.defaults.name
         external.parent.mkdir()
         shutil.copyfile(self.defaults, external)
         for selector in (f'../external/{external.name}', str(external)):
             layout = self.layout('layouts/personal.jsonc', template_file=selector)
-            with self.subTest(selector=selector), self.assertRaisesRegex(LayoutConfigError, "unknown field 'min_port'"):
-                load_layout(layout, root=self.root)
+            with self.subTest(selector=selector):
+                external.write_text('{"min_port": 3333, "settings": {"fontSize": 27}, "pane_templates": {}}')
+                self.assertEqual(load_layout(layout, root=self.root).settings["fontSize"], 17)
 
     @unittest.skipUnless(os.name == 'nt', 'Windows directory junction')
     def test_junction_alias_does_not_select_the_builtin_catalog(self):
@@ -160,6 +161,11 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         self.assertTrue(pane['ptyBridge'])
         self.assertEqual(pane['managedAgent'], 'codex')
         self.assertEqual(pane['mode'], 'stream')
+        for level in ("minimal", "concise", "verbose"):
+            resolved = agent.catalog.resolve("fixture-agent", "Unit One", overrides={"verbosity": level})
+            self.assertEqual(resolved["verbosity"], level)
+        with self.assertRaisesRegex(LayoutConfigError, "verbosity must be"):
+            agent.catalog.resolve("fixture-agent", "Unit One", overrides={"verbosity": "invalid"})
         client.unlink()
         with self.assertRaisesRegex(LayoutConfigError, 'Update aiChat'):
             agent.catalog.resolve('fixture-agent', 'Unit One')
@@ -219,13 +225,9 @@ class CatalogConfigMigrationTests(unittest.TestCase):
             load_layout(self.layout(workspaces=[{'workspace': 'Fixture', 'panes': ['missing-recipe']}]), root=self.root)
         self.assertEqual(bad_path, recipe.exception.path)
         self.assertIn('missing-recipe', str(recipe.exception))
-    def test_legacy_templates_selector_is_unknown(self):
-        for fields in ({'templates': 'old.jsonc'}, {'template_file': 'new.jsonc', 'templates': 'old.jsonc'}):
-            with self.subTest(fields=fields):
-                layout = self.layout(**fields)
-                with self.assertRaisesRegex(LayoutConfigError, r":\d+:\d+: templates: unknown field 'templates'") as raised:
-                    load_layout(layout, root=self.root)
-                self.assertEqual(layout, raised.exception.path)
+    def test_unused_templates_setting_cannot_select_a_catalog(self):
+        layout = self.layout(templates="old.jsonc")
+        self.assertEqual(load_layout(layout, root=self.root).catalog.path, self.defaults)
 
     def test_port_range_includes_both_endpoints_and_names_invalid_defaults(self):
         self.write_defaults(min_port=18799, max_port=18799)

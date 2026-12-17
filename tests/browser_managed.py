@@ -143,7 +143,16 @@ def verify_conversation(page, view, peer, state):
             return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
         }""")
 
-    send(state="idle", needsInput=False, requests=[])
+    original = state["messages"]
+    tool = dict(role="tool", sequence=4, text="pytest", output="passed", failed=False)
+    send(messages=[*original, tool])
+    expect(log.get_by_text("passed", exact=True)).to_be_hidden()
+    log.locator("summary").click()
+    expect(log.get_by_text("passed", exact=True)).to_be_visible()
+    send(messages=[*original, tool, dict(tool, sequence=5, text="build", output="build error", failed=True)])
+    expect(log.get_by_text("build error", exact=True)).to_be_visible()
+    expect(log.get_by_text("passed", exact=True)).to_be_visible()
+    send(state="idle", needsInput=False, requests=[], messages=original)
     expect(view.get_by_role("status").first).to_have_text("Idle")
     captures = os.environ.get("TERMGRID_MANAGED_CAPTURES")
     for theme in ("night", "day"):
