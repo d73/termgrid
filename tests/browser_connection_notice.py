@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from tests.browser_fixture import BrowserDiagnostics, route_static_assets, serve_browser_files
+from tests.browser_fixture import BrowserDiagnostics, serve_browser_files
 
 root = Path(__file__).resolve().parent.parent
 with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
@@ -13,7 +13,6 @@ with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
         browser = p.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER') or None)
         page = browser.new_page()
         diagnostics.watch(page, "connection notice")
-        route_static_assets(page, origin, root / "static")
         bootstrap = {'sessionToken': 'test', 'panes': [], 'settings': {
             'theme': 'system', 'fontSize': 14, 'scrollback': 5000,
             'workspaces': [{'id': 'empty', 'name': 'Empty', 'layout': {}}],
@@ -42,7 +41,6 @@ with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
 
         for index, window in enumerate(pages):
             diagnostics.watch(window, f"reload window {index + 1}")
-            route_static_assets(window, origin, root / "static")
             window.route('**/api/bootstrap', lambda route: route.fulfill(json=bootstrap))
             window.route('**/api/heartbeat', heartbeat)
             window.route('**/api/ws-ticket', lambda route: route.fulfill(status=503, json={}))
