@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from backend.agent_runtime.adapters import ACP, Claude, Codex, launch
+from backend.agent_runtime.adapters import ACP, launch
 from backend.agent_runtime.host import Host
 from backend.agent_runtime.quota import ManagedQuota
 from backend.agent_runtime.session import Fake, Session
@@ -227,59 +227,9 @@ class RuntimeTests(unittest.TestCase):
             "codex", ["--no-daemon", "--approve-for-me", "--add-dir", "scratch", "--model", "test"], proxy
         )
         self.assertEqual(opts["model"], "test")
-        self.assertEqual(opts["approvalsReviewer"], "auto_review")
+        self.assertEqual(opts["mode"], "agent")
+        self.assertEqual(opts["additionalDirectories"], ["scratch"])
         self.assertNotIn("--no-daemon", args)
-
-    def test_codex_early_interrupt_waits_for_matching_started_event(self):
-        sent, events = [], []
-        adapter = Codex(sent.append, lambda *args: events.append(args))
-        adapter.start("workspace", "", {})
-        adapter.receive({"id": 1, "result": {}})
-        adapter.receive({"id": 2, "result": {"thread": {"id": "s"}}})
-        adapter.prompt("hello")
-        self.assertTrue(adapter.interrupt())
-        adapter.receive({"id": 3, "result": {"turn": {"id": "t"}}})
-        adapter.notification("turn/started", {"threadId": "s", "turn": {"id": "old"}})
-        self.assertEqual(sent[-1]["method"], "turn/start")
-        adapter.notification("turn/started", {"threadId": "s", "turn": {"id": "t"}})
-        self.assertEqual(sent[-1]["method"], "turn/interrupt")
-        adapter.receive({"id": 4, "error": {"code": -32600}})
-        self.assertEqual(events[-1], ("interrupt_rejected", "t"))
-        self.assertTrue(adapter.active)
-        adapter.interrupt()
-        adapter.notification("turn/completed", {"threadId": "s", "turn": {"id": "t", "status": "interrupted"}})
-        adapter.receive({"id": 5, "error": {"code": -32600}})
-        self.assertEqual(events[-1], ("end", "cancelled"))
-
-    def test_codex_matching_turn_and_quota(self):
-        sent, events = [], []
-        a = Codex(sent.append, lambda *args: events.append(args))
-        a.start("workspace", "", {})
-        a.receive({"id": 1, "result": {}})
-        a.receive({"id": 2, "result": {"thread": {"id": "s"}}})
-        a.prompt("hello")
-        a.receive({"id": 3, "result": {"turn": {"id": "t"}}})
-        a.notification("turn/completed", {"threadId": "other", "turn": {"id": "t", "status": "completed"}})
-        self.assertTrue(a.active)
-        a.receive(
-            {
-                "id": 10,
-                "method": "item/commandExecution/requestApproval",
-                "params": {"threadId": "s", "turnId": "t", "command": "echo test"},
-            }
-        )
-        key = events[-1][1]["id"]
-        self.assertFalse(a.answer(key, "allow forever"))
-        self.assertTrue(a.answer(key, "Deny"))
-        self.assertEqual(sent[-1]["result"], {"decision": "decline"})
-        a.notification(
-            "turn/completed",
-            {
-                "threadId": "s",
-                "turn": {"id": "t", "status": "failed", "error": {"codexErrorInfo": "usageLimitExceeded"}},
-            },
-        )
-        self.assertEqual(events[-2:], [("incident", "quota"), ("end", "failed")])
 
     def test_acp_negotiation_permissions_and_cancel(self):
         sent, events = [], []
@@ -308,56 +258,104 @@ class RuntimeTests(unittest.TestCase):
         a.receive({"id": 3, "result": {"stopReason": "cancelled"}})
         self.assertEqual(events[-1], ("end", "cancelled"))
 
-    def test_claude_confirmed_hold_only(self):
-        events = []
-        adapter = Claude(lambda _: None, lambda *args: events.append(args))
-        adapter.start("workspace", "", {}, "session")
-        adapter.prompt("hello")
-        event = {"type": "rate_limit_event", "session_id": "session"}
-        adapter.receive(event | {"rate_limit_info": {"status": "allowed_warning"}})
-        self.assertFalse(events)
-        adapter.receive(event | {"rate_limit_info": {"status": "rejected"}})
-        self.assertEqual(events, [("incident", "throttle")])
-        adapter.interrupt()
-        adapter.receive({"type": "result", "session_id": "session", "is_error": True})
-        self.assertEqual(events[-1], ("end", "cancelled"))
+    def connect(self, provider, steering=True):
+        self.sent = []
+        a = ACP(self.sent.append, lambda *args: self.session.event(*args), provider)
+        self.session = Session("new", provider, a)
+        proxy = "http://127.0.0.1:1234/mcp"
+        a.start("workspace", proxy, {}, "old")
+        caps = {"mcpCapabilities": {"http": True}, "loadSession": True}
+        a.receive({"id": 1, "result": {"protocolVersion": 1, "agentCapabilities": caps,
+                                       "_meta": {"steering": {"supported": steering}}}})
+        self.assertEqual(self.sent[-1]["method"], "session/load")
+        self.assertEqual(self.sent[-1]["params"]["mcpServers"][0]["url"], proxy)
+        a.receive({"id": 2, "result": {}})
+        self.assertEqual(self.session.command(self.submit(text="start")), "queued")
+        return a
 
-    def test_unsupported_questions_never_become_permission_grants(self):
-        sent, events = [], []
-        adapter = Claude(sent.append, lambda *args: events.append(args))
-        adapter.start("workspace", "", {})
-        adapter.prompt("hello")
-        for questions in ([{"question": "a"}, {"question": "b"}], [{"question": "a", "multiSelect": True}]):
-            adapter.receive({"type": "control_request", "request_id": "q",
-                             "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion",
-                                         "input": {"questions": questions}}})
-            self.assertEqual(sent[-1]["response"]["response"]["behavior"], "deny")
-        self.assertFalse(events)
+    def test_stream_launch_and_settings(self):
+        proxy = "http://127.0.0.1:1234/mcp"
+        for provider, command in (("codex", ["codex-acp"]), ("claude", ["claude-agent-acp"]), ("agy", ["agy", "acp"])):
+            self.assertEqual(launch(provider, [], proxy, "stream"), (command, {}))
+            with self.assertRaises(ValueError):
+                launch(provider, [], proxy, "invalid")
+        options = launch("codex", ["--config", 'model_reasoning_effort="medium"', "--model", "m"], proxy)[1]
+        sent = []
+        a = ACP(sent.append, self.session.event, "codex")
+        a.start("workspace", proxy, options)
+        a.reply("session/new", {"sessionId": "test"})
+        self.assertEqual(sent[-1]["params"]["configId"], "model")
+        a.reply("session/set_config_option", {})
+        self.assertEqual(sent[-1]["params"]["configId"], "reasoning_effort")
 
-    def test_claude_nested_result_and_input(self):
-        sent, events = [], []
-        a = Claude(sent.append, lambda *args: events.append(args))
-        a.start("workspace", "", {})
-        a.receive({"type": "control_response", "response": {"request_id": "init", "subtype": "success"}})
-        a.prompt("hello")
-        a.receive({"type": "system", "subtype": "init", "session_id": "s"})
-        a.receive({"type": "result", "parent_tool_use_id": "nested", "session_id": "s"})
-        self.assertTrue(a.active)
-        a.receive(
-            {
-                "type": "control_request",
-                "request_id": "q",
-                "request": {
-                    "subtype": "can_use_tool",
-                    "tool_name": "AskUserQuestion",
-                    "input": {"questions": [{"question": "which?"}]},
-                },
-            }
-        )
-        self.assertTrue(a.answer(events[-1][1]["id"], "one"))
-        self.assertEqual(sent[-1]["response"]["response"]["updatedInput"]["answers"], {"which?": "one"})
-        a.receive({"type": "result", "session_id": "s", "is_error": False})
-        self.assertEqual(events[-1], ("end", "completed"))
+    def test_acp_extension_steers_and_streams_without_replacing_turn(self):
+        for provider in ("codex", "claude"):
+            a = self.connect(provider)
+            a.receive({"method": "session/update", "params": {"sessionId": "old", "update": {
+                "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "progress"}}}})
+            self.assertEqual(self.session.messages[-1]["text"], "progress")
+            self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
+            self.assertEqual(self.sent[-1]["method"], "_session/steering")
+            self.assertEqual(self.sent[-1]["params"]["_meta"]["steering"]["idleBehavior"], "promptRequired")
+            a.receive({"id": 4, "result": {"outcome": "injected"}})
+            self.assertEqual(a.turn, 3)
+            self.assertFalse(self.session.followups)
+            a.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+            self.assertEqual(self.session.state, "idle")
+
+    def test_tool_display_is_private_and_generic_limit_is_not_quota(self):
+        a = self.connect("claude")
+
+        def update(**data):
+            a.receive({"method": "session/update", "params": {"sessionId": "old", "update": data}})
+
+        update(sessionUpdate="tool_call", kind="execute", toolCallId="t", title="example", rawInput="secret")
+        update(sessionUpdate="tool_call_update", toolCallId="t",
+               content=[{"type": "content", "content": {"type": "text", "text": "example output"}}])
+        self.assertEqual(self.session.messages[-1]["text"], "example output")
+        self.assertNotIn("secret", str(self.session.messages))
+        self.assertNotIn("example", str(self.session.snapshot(public=True)))
+        self.assertEqual(self.session.snapshot(public=True)["activity"], "running_command")
+        update(sessionUpdate="tool_call_update", toolCallId="t", status="completed")
+        self.assertIsNone(self.session.tool)
+        failure = {"severity": "error", "category": "limit"}
+        update(sessionUpdate="session_info_update", _meta={"jetbrains": {"air": {"sessionFailure": failure}}})
+        self.assertEqual(self.session.incident, "throttle")
+        a.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+        self.assertEqual(self.session.outcome, "failed")
+
+    def test_agy_overlap_both_reply_orders(self):
+        for first in (3, 4):
+            a = self.connect("agy", False)
+            self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
+            self.assertEqual(self.sent[-1]["method"], "session/prompt")
+            self.assertEqual(self.sent[-1]["params"]["sessionId"], "old")
+            a.receive({"id": first, "result": {"stopReason": "end_turn"}})
+            self.assertEqual(self.session.state, "working")
+            a.receive({"id": 7 - first, "result": {"stopReason": "end_turn"}})
+            self.assertEqual(self.session.state, "idle")
+
+    def test_rejected_steer_does_not_fail_or_replay(self):
+        a = self.connect("claude", False)
+        self.assertEqual(self.session.command(self.submit("steer", text="change")), "unsupported")
+        a = self.connect("codex")
+        self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
+        a.receive({"id": 4, "result": {"outcome": "promptRequired"}})
+        self.assertTrue(self.session.messages[-1]["rejected"])
+        self.assertEqual(self.session.state, "working")
+        self.assertFalse(self.session.followups)
+
+    def test_steering_blocked_by_questions_permissions_and_interrupt(self):
+        a = self.connect("agy")
+        for method, params in (("elicitation/create", {"message": "name?", "requestedSchema": {
+                "properties": {"name": {"type": "string"}}}}),
+                ("session/request_permission", {"options": [], "toolCall": {"title": "Test"}})):
+            a.receive({"method": method, "id": 100, "params": {"sessionId": "old", **params}})
+            self.assertEqual(self.session.command(self.submit("steer", text="wait")), "busy")
+            req = next(iter(self.session.requests))
+            self.assertEqual(self.session.command(self.submit("answer", request=req, answer="Deny")), "queued")
+        self.assertEqual(self.session.command(self.submit("interrupt")), "queued")
+        self.assertEqual(self.session.command(self.submit("steer", text="wait")), "busy")
 
 
 class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
@@ -410,7 +408,8 @@ class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(host, "run", autospec=True) as run:
                 host.start("http://127.0.0.1:1234/mcp", identity)
                 await asyncio.sleep(0)
-                self.assertEqual("--resume" in run.call_args.args[0], expected)
+                self.assertEqual(host.resume, "previous" if expected else None)
+                self.assertEqual(run.call_args.args[0], ["claude-agent-acp"])
                 host.session.event("ready", "demo")
                 self.assertEqual(host.session.snapshot()["ready"], not expected)
                 await host.close()

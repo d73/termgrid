@@ -39,6 +39,11 @@ export function managedPane(element, send, notify) {
   input.placeholder = 'Message agent';
   input.setAttribute('aria-label', input.placeholder);
   const submit = node(form, 'button', 'Send');
+  const queue = node(form, 'button', 'Queue');
+  queue.type = 'button';
+  queue.onclick = () => {
+    if (input.value.trim()) command('queue', { text: input.value });
+  };
   let state, owner = false, pending = null, lastRequest, lastQueue;
   function queueButton(parent, text, label, handler) {
     const button = node(parent, 'button', text);
@@ -94,7 +99,7 @@ export function managedPane(element, send, notify) {
   form.onsubmit = event => {
     event.preventDefault();
     if (!submit.disabled && input.value.trim()) {
-      command(state.state === 'working' ? 'queue' : 'send', { text: input.value });
+      command(state.state === 'working' ? (state.capabilities?.includes('steer') ? 'steer' : 'queue') : 'send', { text: input.value });
     }
   };
   input.onkeydown = event => {
@@ -113,9 +118,13 @@ export function managedPane(element, send, notify) {
     stop.hidden = state?.state !== 'working';
     stop.disabled = blocked || state?.interrupting;
     input.disabled = blocked;
-    submit.disabled = blocked || (working && count >= 10);
-    submit.textContent = working ? 'Queue' : state?.incident ? 'Retry' : 'Send';
-    input.placeholder = !working ? 'Message agent' : !owner ? 'Take control to queue follow-up'
+    const steering = working && state.capabilities?.includes('steer');
+    queue.hidden = !steering;
+    queue.disabled = blocked || count >= 10;
+    submit.disabled = blocked || (steering ? Boolean(item || state.interrupting || state.incident) : working && count >= 10);
+    submit.textContent = steering ? 'Steer' : working ? 'Queue' : state?.incident ? 'Retry' : 'Send';
+    input.placeholder = !working ? 'Message agent' : !owner ? 'Take control to send a follow-up'
+      : steering ? (item ? 'Answer the request before steering' : 'Steer the current turn…')
       : count >= 10 ? 'Queue full (10 messages)' : count ? 'Queue another follow-up…' : 'Queue follow-up (sends when idle)';
     submit.classList.toggle('queue-submit', working);
     submit.setAttribute('aria-keyshortcuts', 'Control+Enter');
@@ -130,7 +139,7 @@ export function managedPane(element, send, notify) {
       if (item) {
         node(request, 'pre', item.detail);
         const answer = value => command('answer', { request: item.id, answer: value });
-        if (item.kind === 'input') {
+        if (item.kind === 'input' && !item.choices?.length) {
           const field = node(request, 'textarea');
           field.setAttribute('aria-label', 'Answer');
           field.maxLength = 4096;
@@ -153,11 +162,11 @@ export function managedPane(element, send, notify) {
       paint();
     },
     receive(view, result) {
-      const focus = result === 'queued' && pending && (pending.edit !== null || pending.action === 'queue');
+      const focus = result === 'queued' && pending && (pending.edit !== null || ['queue', 'steer'].includes(pending.action));
       if (result) {
         if (result === 'queued' && pending) {
           if (pending.edit !== null) input.value = pending.edit;
-          else if (pending.action === 'send' || pending.action === 'queue') input.value = '';
+          else if (pending.action === 'send' || ['queue', 'steer'].includes(pending.action)) input.value = '';
         }
         if (result !== 'queued') notify('Agent request ' + result + '. Check the current state before retrying.');
         pending = null;
@@ -168,8 +177,8 @@ export function managedPane(element, send, notify) {
         state = view;
         log.replaceChildren();
         for (const line of view.messages) {
-          const sender = line.source === 'aichat' ? 'aiChat' : 'You';
-          node(log, 'b', line.role === 'user' ? sender : view.provider);
+          const sender = line.rejected ? 'You · Steering rejected' : line.steer ? 'You · Steer' : line.source === 'aichat' ? 'aiChat' : 'You';
+          node(log, 'b', line.role === 'user' ? sender : line.role === 'tool' ? 'Tool' : view.provider);
           node(log, 'pre', line.text);
         }
       }

@@ -55,6 +55,7 @@ def verify(page, origin):
     state.update(
         state="working",
         revision=5,
+        capabilities=["steer"],
         needsInput=True,
         messages=[
             {"role": "user", "source": "terminal", "text": "Same prompt"},
@@ -67,6 +68,7 @@ def verify(page, origin):
     )
     peer.send(json.dumps({"managed": state, "managedResult": "queued"}))
     expect(view.locator("strong")).to_have_text("Blocked on You")
+    expect(view.get_by_role("button", name="Steer")).to_be_disabled()
     expect(view.locator("article b")).to_have_text(["You", "aiChat", "claude"])
     expect(view.locator("img")).to_have_count(0)
     peer.send(json.dumps({"inputOwner": False}))
@@ -76,6 +78,15 @@ def verify(page, origin):
     page.wait_for_timeout(100)
     assert any(isinstance(c, dict) and c.get("managed", {}).get("answer") == "Deny" for c in commands)
     assert not any(isinstance(c, bytes) for c in commands)
+    state.update(revision=6, needsInput=False, requests=[])
+    peer.send(json.dumps({"managed": state, "managedResult": "queued"}))
+    expect(view.get_by_role("button", name="Steer")).to_be_enabled()
+    expect(view.get_by_role("button", name="Queue", exact=True)).to_be_enabled()
+    field.fill("change direction")
+    field.press("Control+Enter")
+    expect(field).to_be_disabled()
+    page.wait_for_timeout(100)
+    assert commands[-1]["managed"]["action"] == "steer"
     verify_queue(page, view, peers, commands)
     assert not errors, errors
 

@@ -132,6 +132,11 @@ class Session:
             self._pause("error")
         elif name == "recovered":
             self.incident = None
+        elif name == "steer_rejected":
+            for line in self.messages:
+                if line.get("steer") == value:
+                    line["rejected"] = True
+                    break
         elif self.state != "working":
             return
         elif name == "interrupt_rejected":
@@ -144,6 +149,8 @@ class Session:
             if not self.messages or self.messages[-1]["role"] != "agent":
                 self.messages.append({"role": "agent", "text": ""})
             self.messages[-1]["text"] = (self.messages[-1]["text"] + value)[-8192:]
+        elif name == "activity" and isinstance(value, str):
+            self.messages.append({"role": "tool", "text": value[-8192:]})
         elif name == "tool":
             self.tool = value
         elif name == "request":
@@ -188,11 +195,19 @@ class Session:
         action = data.get("action")
         if worker and action != "send":
             return "denied"
-        if action in ("send", "queue"):
+        if action in ("send", "queue", "steer"):
             text = data.get("text")
             if not isinstance(text, str) or not text.strip() or len(text.encode()) > 65536:
                 return "invalid"
-            if action == "queue":
+            if action == "steer":
+                if self.state != "working" or self.requests or self.interrupting or self.incident:
+                    return "busy"
+                if "steer" not in self.adapter.capabilities:
+                    return "unsupported"
+                if not self.adapter.steer(key, text):
+                    return "busy"
+                self.messages.append({"role": "user", "source": "terminal", "steer": key, "text": text[-8192:]})
+            elif action == "queue":
                 if self.state != "working":
                     return "busy"
                 if len(self.followups) >= 10:

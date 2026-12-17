@@ -9,7 +9,7 @@ from backend.paths import static_root
 
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable", "paneWorkspace"}
-TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand", "managedAgent"}
+TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand", "managedAgent", "mode"}
 RECIPE_FIELDS = BOOLEANS | TEXT | {
     "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
     "instructions", "workspaceGeneration",
@@ -19,6 +19,8 @@ RECIPE_FIELDS = BOOLEANS | TEXT | {
 def check_recipe(fields, services, root, environ):
     check_keys(fields, RECIPE_FIELDS)
     for key, location in fields.items():
+        if key == "mode" and not location.deferred and location.value != "stream":
+            raise location.error("managed agent mode must be stream")
         if key == "managedAgent" and not location.deferred and location.value not in ("codex", "claude", "agy"):
             raise location.error("managedAgent must be codex, claude or agy")
         if key in BOOLEANS and type(location.value) is not bool:

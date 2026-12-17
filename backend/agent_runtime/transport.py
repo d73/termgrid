@@ -15,6 +15,26 @@ MAX_FRAME = 4 * 1024 * 1024
 log = logging.getLogger(__name__)
 
 
+def resolve_adapter(argv, env):
+    """Prefer native adapters. Run npm packages through Node without a command shell."""
+    name = argv[0]
+    if name not in ("codex-acp", "claude-agent-acp"):
+        return argv
+    path = env.get("PATH")
+    native = shutil.which(name + ".exe", path=path)
+    if native:
+        return [native, *argv[1:]]
+    shim = shutil.which(name + ".cmd", path=path)
+    roots = [Path(shim).parent] if shim else []
+    if os.environ.get("APPDATA"):
+        roots.append(Path(os.environ["APPDATA"]) / "npm")
+    for root in roots:
+        entry = root / "node_modules" / "@agentclientprotocol" / name / "dist" / "index.js"
+        if entry.is_absolute() and entry.is_file():
+            return ["node.exe", str(entry), *argv[1:]]
+    raise FileNotFoundError(name)
+
+
 class Pipe:
     def __init__(self, argv, cwd, env):
         from backend.winjob import spawn_gated
@@ -23,6 +43,7 @@ class Pipe:
         self.outbox = queue.Queue(maxsize=16)
         self.dead = threading.Event()
         self.closed = threading.Event()
+        argv = resolve_adapter(argv, env)
         executable = shutil.which(argv[0], path=env.get("PATH"))
         if not executable or not os.path.isabs(executable) or not executable.lower().endswith(".exe"):
             raise FileNotFoundError(argv[0])

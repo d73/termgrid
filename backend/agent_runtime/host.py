@@ -5,7 +5,7 @@ import logging
 import queue
 import time
 
-from backend.agent_runtime.adapters import ADAPTERS, launch
+from backend.agent_runtime.adapters import ACP, launch
 from backend.agent_runtime.quota import ManagedQuota
 from backend.agent_runtime.session import Session
 from backend.agent_runtime.transport import Pipe
@@ -35,7 +35,7 @@ class Host:
             and k.upper() not in ("CLAUDECODE", "QUOTA_PRODUCER_TOKEN")
         }
         args = command[command.index("--") + 1 :] if "--" in command else []
-        argv, opts = launch(provider, args, proxy)
+        argv, opts = launch(provider, args, proxy, self.pane.definition.get("mode", "stream"))
         # Only the same pane object, workspace, launch policy and room registration can resume.
         self.binding = (identity, provider, tuple(command), self.pane.definition["cwd"])
         prior = getattr(self.pane, "managed_checkpoint", None)
@@ -43,9 +43,7 @@ class Host:
         interrupted = False
         if identity and prior and prior[0] == self.binding:
             _, self.resume, interrupted = prior
-        if self.resume and provider == "claude":
-            argv.extend(["--resume", self.resume])
-        adapter = ADAPTERS[provider](self.send, self.emit)
+        adapter = ACP(self.send, self.emit, provider)
         self.session = Session(self.pane.session_generation, provider, adapter)
         if isinstance(identity, str):
             port, _, uid = identity.partition("/")
