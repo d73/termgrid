@@ -59,7 +59,9 @@ def named_entries(field, *, agents=False, archives=False):
 
 def validate_agent(entry):
     fields = entry.members()
-    allowed = {"ai", "model", "effort", "status"}
+    allowed = {"ai", "model", "effort", "status", "runtime"}
+    if "runtime" in fields and fields["runtime"].text() not in ("legacy", "managed"):
+        raise fields["runtime"].error("expected legacy or managed")
     if "originalName" in fields:
         allowed.update({"originalName", "retiredAt", "lastTeam", "lastTitle", "approvedText", "archivedTeam"})
         if "archivedTeam" in fields:

@@ -1,0 +1,115 @@
+"""Bounded JSON lines over private pipes, with Windows process-tree containment."""
+
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import threading
+from contextlib import suppress
+from pathlib import Path
+
+MAX_FRAME = 4 * 1024 * 1024
+
+
+class Pipe:
+    def __init__(self, argv, cwd, env):
+        from backend.winjob import spawn_gated
+
+        self.inbox = queue.Queue(maxsize=256)
+        self.outbox = queue.Queue(maxsize=16)
+        self.dead = threading.Event()
+        self.closed = threading.Event()
+        executable = shutil.which(argv[0], path=env.get("PATH"))
+        if not executable or not os.path.isabs(executable) or not executable.lower().endswith(".exe"):
+            raise FileNotFoundError(argv[0])
+        python = Path(sys.executable)
+        if getattr(sys, "frozen", False):
+            python = python.parent / "_bootstrap" / "python.exe"
+            bootstrap = python.with_name("pane_bootstrap.py")
+        else:
+            bootstrap = Path(__file__).resolve().parents[1] / "pane_bootstrap.py"
+            if python.name.lower() == "pythonw.exe":
+                python = python.with_name("python.exe")
+
+        def spawn(args):
+            return subprocess.Popen(
+                args,
+                cwd=cwd,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+
+        self.process, self.job, gate = spawn_gated(
+            spawn,
+            lambda p: p.kill(),
+            [str(python), "-I", str(bootstrap)],
+            ["--hidden", executable, *argv[1:]],
+            event_prefix="TermGridAgent",
+        )
+        self.gate = gate
+        self.threads = [threading.Thread(target=f, daemon=True) for f in (self._read, self._write)]
+        for thread in self.threads:
+            thread.start()
+
+    def _read(self):
+        try:
+            while not self.closed.is_set():
+                line = self.process.stdout.readline(MAX_FRAME + 1)
+                if not line or len(line) > MAX_FRAME:
+                    break
+                msg = json.loads(line)
+                if not isinstance(msg, dict):
+                    break
+                self.inbox.put_nowait(msg)
+        except (OSError, ValueError, RecursionError, queue.Full):
+            pass
+        finally:
+            self.dead.set()
+
+    def _write(self):
+        try:
+            while not self.closed.is_set():
+                packet = self.outbox.get()
+                if packet is None:
+                    break
+                self.process.stdin.write(packet)
+                self.process.stdin.flush()
+        except (OSError, ValueError):
+            self.dead.set()
+        finally:
+            self.process.stdin.close()
+
+    def send(self, msg):
+        packet = json.dumps(msg, allow_nan=False).encode() + b"\n"
+        if len(packet) > MAX_FRAME or self.dead.is_set() or self.closed.is_set():
+            raise ConnectionError("provider unavailable")
+        self.outbox.put_nowait(packet)
+
+    def read(self, timeout=0.2):
+        try:
+            return self.inbox.get(timeout=timeout)
+        except queue.Empty:
+            if self.dead.is_set():
+                raise EOFError from None
+            return None
+
+    def close(self):
+        self.closed.set()
+        with suppress(queue.Full):
+            self.outbox.put_nowait(None)
+        try:
+            self.process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+        finally:
+            self.job.close()
+            self.gate.close()
+        self.process.wait(timeout=5)
+        for thread in self.threads:
+            thread.join(timeout=1)
+        self.process.stdout.close()

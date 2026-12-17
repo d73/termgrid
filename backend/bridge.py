@@ -8,6 +8,7 @@ import secrets
 import struct
 from collections import OrderedDict
 
+from backend.agent_runtime.host import Host
 from backend.core import token_matches
 
 MAX_FRAME = 1024 * 1024
@@ -57,6 +58,8 @@ async def write_frame(writer, value):
 class PaneBridge:
     def __init__(self, pane):
         self.pane = pane
+        self.host = Host(pane) if getattr(pane, "definition", {}).get("managedAgent") else None
+        self.managed_writer = None
         self.token = secrets.token_urlsafe(32)
         self.server = None
         self.clients = set()
@@ -90,6 +93,24 @@ class PaneBridge:
                     await self.shutdown.wait()
                     await write_frame(writer, {"type": "shutdown"})
                     return
+                if self.host:
+                    if message.get("version") != 1 or self.shutdown.is_set():
+                        return
+                    kind = message.get("type")
+                    if kind == "managed_start":
+                        async with self.pane.input_gate:
+                            self.host.start(message.get("proxy", ""), message.get("identity"))
+                            self.managed_writer = writer
+                    elif writer is not self.managed_writer or kind not in ("managed_snapshot", "managed_send", "managed_answer"):
+                        return
+                    outcome = "ok"
+                    if kind == "managed_send":
+                        outcome = self.host.command(message, worker=True)
+                    elif kind == "managed_answer":
+                        outcome = self.host.command({**message, "action": "answer"})
+                    snapshot = self.host.wrapper_snapshot()
+                    await write_frame(writer, {"type": "managed", "result": outcome, **snapshot})
+                    continue
                 if message.get("type") == "screen":
                     screen = self.pane.screen
                     snapshot = {"type": "screen", "valid": False, "rows": []}
@@ -136,6 +157,8 @@ class PaneBridge:
         except (asyncio.IncompleteReadError, ConnectionError, OSError, ValueError, RuntimeError, TimeoutError):
             pass
         finally:
+            if self.host and self.managed_writer is writer:
+                self.host.stopping = True
             self.clients.discard(writer)
             writer.close()
             with contextlib.suppress(OSError):
@@ -150,6 +173,10 @@ class PaneBridge:
             client.close()
         if self.server:
             await self.server.wait_closed()
+        if self.host:
+            await self.host.close()
 
     def request_shutdown(self):
         self.shutdown.set()
+        if self.host:
+            self.host.stopping = True

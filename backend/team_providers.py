@@ -40,6 +40,8 @@ class AIProvider:
     def recipe(self, agent, template=None):
         stock = template in self.stock_templates
         result = {"template_type": template if stock else self.wrapper + "_wrapper"}
+        if agent.get("runtime") == "managed":
+            result["managedAgent"] = self.cli
         if self.bin_dir:
             result["pathPrepend"] = [self.bin_dir]
         args = []
@@ -57,6 +59,8 @@ class AIProvider:
         if template in self.stock_templates:
             args = args[4:]  # The layout round trip verifies stock flags and scratch directory.
         settings = {"ai": self.cli}
+        if pane.get("managedAgent") == self.cli:
+            settings["runtime"] = "managed"
         if len(args) % 2:
             raise ValueError(f"{pane['title']}: incomplete argsAppend.")
         for i in range(0, len(args), 2):

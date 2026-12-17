@@ -39,7 +39,7 @@ ROLE_STEM = re.compile(r"[A-Za-z][A-Za-z0-9_-]*\Z")
 WORKER_TITLE_ALIAS = re.compile(r"Worker[1-8]\Z")
 BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
 BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable", "paneWorkspace"}
-TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand"}
+TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand", "managedAgent"}
 RECIPE_FIELDS = BOOLEANS | TEXT | {
     "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
     "instructions", "workspaceGeneration",
@@ -410,6 +410,8 @@ class Catalog:
     def check_recipe(self, fields):
         check_keys(fields, RECIPE_FIELDS)
         for key, location in fields.items():
+            if key == "managedAgent" and not location.deferred and location.value not in ("codex", "claude", "agy"):
+                raise location.error("managedAgent must be codex, claude or agy")
             if key in BOOLEANS and type(location.value) is not bool:
                 raise location.error(f"{key} must be a boolean")
             if key == "kind" and not location.deferred and location.value not in ("shell", "pane"):
@@ -583,6 +585,20 @@ class Catalog:
                 "role": value("role", "shell" if kind == "shell" else "custom"),
                 "command": [executable, *items("args")], "cwd": str(cwd), "autoStart": value("autoStart", True),
                 "ptyBridge": value("ptyBridge", False), "env": env, "pathPrepend": path_prepend}
+        if "managedAgent" in recipe:
+            provider = recipe["managedAgent"].value
+            if value("elevated", False):
+                raise recipe["managedAgent"].error("managedAgent cannot use the elevated shell launch path")
+            if provider not in ("codex", "claude", "agy"):
+                raise recipe["managedAgent"].error("managedAgent must be codex, claude or agy")
+            wrapper = "antigravity" if provider == "agy" else provider
+            if (kind != "pane" or not pane["ptyBridge"] or pane["command"][2:3] != [wrapper]
+                    or Path(pane["command"][1]).name != "wrapper.py"):
+                raise recipe["managedAgent"].error("managedAgent requires the matching aiChat wrapper and ptyBridge")
+            client = Path(pane["command"][1]).parent / "aichat" / "wrappers" / "managed.py"
+            if not offline and not client.is_file():
+                raise recipe["managedAgent"].error("Update aiChat before enabling managed sessions")
+            pane["managedAgent"] = provider
         if job_title is not None:
             pane["job_title"] = job_title.value
         if "shellType" in recipe:
@@ -613,6 +629,7 @@ class Catalog:
 
 
 class Recipe(TypedDict, total=False):
+    managedAgent: str
     executable: str | dict[str, list[str]]
     args: list[str]
     cwd: str
@@ -640,6 +657,7 @@ class Recipe(TypedDict, total=False):
 
 
 class PaneDefinition(TypedDict):
+    managedAgent: NotRequired[str]
     workspaceGeneration: NotRequired[str]
     id: str
     title: str

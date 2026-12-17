@@ -1,5 +1,6 @@
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
+import { managedPane } from './managed.js';
 import { formatError, ServerTransport } from './transport.js';
 import { DragBuffer } from './drag-buffer.js';
 import { place, autoRetile, readingOrder } from './grid.js';
@@ -361,18 +362,21 @@ function setupTerminal(pane, element) {
     } else perform();
   };
   element.addEventListener('paste', event => {
+    if (pane.managedAgent) return;
     if (store.state.settings.multilinePasteGuard !== true || !/[\r\n]/.test(event.clipboardData?.getData('text/plain') || '')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     pasteText(event.clipboardData.getData('text/plain'));
   }, true);
   element.addEventListener('mousedown', event => {
+    if (pane.managedAgent) return;
     if (event.button !== 2) return;
     if (term.hasSelection()) return;
     event.stopImmediatePropagation();
     if (store.state.settings.rightClick === 'paste') event.preventDefault();
   }, true);
   element.addEventListener('contextmenu', event => {
+    if (pane.managedAgent) return;
     if (term.hasSelection()) return;
     event.stopImmediatePropagation();
     if (store.state.settings.rightClick !== 'paste') return;
@@ -430,9 +434,12 @@ function setupTerminal(pane, element) {
       }
     });
   };
+  const managed = pane.managedAgent
+    ? managedPane(element, data => entry.socket?.send(JSON.stringify(data)), showNotice) : null;
   const reflectOwnership = owner => {
+    managed?.ownership(owner);
     entry.owner = owner;
-    term.options.disableStdin = !owner;
+    term.options.disableStdin = !owner || Boolean(managed);
     const badge = tiles.get(pane.id)?.querySelector('.read-only');
     if (badge) badge.hidden = owner;
     if (owner) scheduleFit();
@@ -448,6 +455,7 @@ function setupTerminal(pane, element) {
   };
   reflectOwnership(mockMode);
   entry.stop = () => {
+    managed?.disconnect();
     entry.generation += 1;
     entry.socket?.close();
     reflectOwnership(false);
@@ -479,6 +487,7 @@ function setupTerminal(pane, element) {
       if (generation !== entry.generation) return;
       if (!launchStatus.hidden) updateLaunchStatus('disconnected');
       pane.status = 'exited';
+      managed?.disconnect();
       reflectQuotaPause(null);
       updateTabs();
       const status = tiles.get(pane.id)?.querySelector('.tile-status');
@@ -505,6 +514,10 @@ function setupTerminal(pane, element) {
       reflectQuotaPause(state);
     }, () => {
       if (generation === entry.generation && !launchStatus.hidden) updateLaunchStatus('disconnected');
+    }, (view, result) => {
+      if (generation !== entry.generation) return;
+      if (view === null && result === null) managed?.disconnect();
+      else managed?.receive(view, result);
     });
   };
   if (pane.status === 'running' || pane.status === 'exited') entry.reconnect();
@@ -512,10 +525,12 @@ function setupTerminal(pane, element) {
   if (!['starting', 'failed', 'running', 'exited'].includes(pane.status)) {
     term.write('Pane is not running. Use Start in the header.');
   }
-  term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
-  term.onData(data => {
-    if (entry.owner && !entry.replaying) entry.socket.send(new TextEncoder().encode(data));
-  });
+  if (!managed) {
+    term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
+    term.onData(data => {
+      if (entry.owner && !entry.replaying) entry.socket.send(new TextEncoder().encode(data));
+    });
+  }
   terminals.set(pane.id, entry);
   fitObserver.observe(element);
 }

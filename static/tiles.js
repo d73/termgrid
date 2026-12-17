@@ -122,7 +122,8 @@ export function createTileView(grid, {
     }
     head.append(button('Copy output', 'copy', async item => {
       const buffer = terminals.get(pane.id).term.buffer.active;
-      const text = Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index)?.translateToString(true) || '').join('\n');
+      const text = tile.querySelector('.managed-view article')?.innerText
+        ?? Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index)?.translateToString(true) || '').join('\n');
       try {
         await navigator.clipboard.writeText(text);
         item.replaceChildren(svgIcon('check'));

@@ -180,6 +180,8 @@ class Pane:
 
     def snapshot(self):
         result = {key: self.definition[key] for key in ("id", "title", "role")} | {"status": self.status}
+        if "managedAgent" in self.definition:
+            result["managedAgent"] = self.definition["managedAgent"]
         quota_pause = self.quota_pause
         if quota_pause is not None:
             result["quotaPause"] = quota_pause
@@ -306,6 +308,8 @@ class Pane:
                 python = python.with_name("python.exe")
             bootstrap_command = [str(python), str(Path(__file__).with_name("pane_bootstrap.py"))]
         command, environment = self.terminal_launch(generation)
+        if self.definition.get("managedAgent"):
+            command = [*command[:3], "--managed-runtime", *command[3:]]
         environment.update(self.bridge_env)
 
         process, job, gate = spawn_gated_pty(
@@ -327,7 +331,7 @@ class Pane:
         self._attach_session(process, job, gate, generation, elevated=True)
 
     def _attach_session(self, process, job, gate, generation, *, elevated):
-        screen = ScreenModel() if self.definition.get("ptyBridge") is True else None
+        screen = ScreenModel() if self.definition.get("ptyBridge") is True and not self.definition.get("managedAgent") else None
         with self.lock, self._session_lock:
             old_quota_session, self._quota_session = self._quota_session, None
             if old_quota_session is not None:
@@ -345,6 +349,9 @@ class Pane:
         self.session.start(self.loop, self._publish, self._exited, self.parser_diagnostics, session)
 
     def _publish(self, data, process=None):
+        if self.definition.get("managedAgent"):
+            # The wrapper PTY supervises the child. Only protocol snapshots reach the browser.
+            return
         # Session attachment runs on a worker. Publish only to the session we checked.
         with self._session_lock:
             session = self.session
@@ -439,6 +446,8 @@ class Pane:
             await bridge.close()
 
     def write(self, data):
+        if self.definition.get("managedAgent"):
+            raise RuntimeError("Managed panes accept structured commands only")
         with self.lock:
             process = self.process
             if self.status != "running" or process is None:
@@ -482,6 +491,8 @@ class Pane:
         return wait
 
     def inject(self, text):
+        if self.definition.get("managedAgent"):
+            raise RuntimeError("Managed panes cannot inject keystrokes")
         # Untrusted chat text must not contain terminal control characters or
         # terminate bracketed paste early. Flatten line breaks to preserve words.
         text = "".join(" " if ord(c) < 32 or 127 <= ord(c) <= 159 else c for c in text)

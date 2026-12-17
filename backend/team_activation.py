@@ -61,6 +61,9 @@ def validate_profile(root, layout, *, directory=None):
         role = members[member]["jobTitle"]
         args = pane["command"][2:]
         provider = PROVIDERS[agent["ai"]]
+        expected_mode = agent["ai"] if agent.get("runtime") == "managed" else None
+        if pane.get("managedAgent") != expected_mode:
+            raise ValueError(f"Stale runtime for {member!r}. Regenerate the launch profile.")
         prefix = [provider.wrapper, "--name", member, "--role", role, "--inherit-cwd"]
         if pane.get("job_title") != role or args[:len(prefix)] != prefix or args.count("--") > 1:
             raise ValueError(f"Stale provider or role for {member!r}. Regenerate the launch profile.")

@@ -314,6 +314,47 @@ class ServiceSecurityTests(unittest.TestCase):
                 self.fail("A consumed terminal ticket was accepted")
         self.assertEqual(denied.exception.code, 1008)
 
+    def test_managed_two_windows_transfer_without_pty_writes(self):
+        from backend.agent_runtime.host import Host
+        from backend.agent_runtime.session import Fake, Session
+
+        pane = SimpleNamespace(
+            clients=set(), owner=None, buffer=deque(), input_gate=asyncio.Lock(), write=Mock(),
+            status="running", exit_code=None, quota_pause=None, team_stopping=False,
+            session_generation="current", definition={"managedAgent": "claude"},
+        )
+        self.state.panes["test"] = pane
+        self.addCleanup(self.state.panes.pop, "test", None)
+        host = Host(pane)
+        pane.bridge = SimpleNamespace(host=host)
+        host.session = Session("current", "claude", Fake())
+        host.session.event("ready", "agent")
+
+        def connect():
+            ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"paneId": "test"}).json()["ticket"]
+            return self.client.websocket_connect("ws://127.0.0.1:8791/ws/term/test?ticket=" + ticket, headers=self.origin)
+
+        cmd = {"managed": dict(version=1, generation="current", revision=1, action="send", id="a", text="hello")}
+        with connect() as first, connect() as second:
+            for ws, owner in ((first, True), (second, False)):
+                self.assertEqual(ws.receive_json(), {"inputOwner": owner})
+                self.assertEqual(ws.receive_json()["managed"]["state"], "idle")
+                self.assertEqual(ws.receive_json(), {"replayEnd": True})
+            second.send_json(cmd)
+            self.assertEqual(second.receive_json(), {"managedResult": "denied"})
+            first.send_bytes(b"raw keystrokes")
+            second.send_json({"focus": True})
+            self.assertEqual(first.receive_json(), {"inputOwner": False})
+            self.assertEqual(second.receive_json(), {"inputOwner": True})
+            second.send_json(cmd)
+            self.assertEqual(second.receive_json()["managed"]["state"], "working")
+            self.assertEqual(first.receive_json()["managed"]["state"], "working")
+            self.assertEqual(second.receive_json(), {"managedResult": "queued"})
+        with connect() as observer:
+            self.assertEqual(observer.receive_json(), {"inputOwner": True})
+            self.assertEqual(observer.receive_json()["managed"]["command"], "a")
+        pane.write.assert_not_called()
+
     def test_focus_transfer_waits_for_prior_input(self):
         entered, release, transferred = threading.Event(), threading.Event(), threading.Event()
 

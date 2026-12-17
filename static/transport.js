@@ -159,11 +159,11 @@ export class ServerTransport {
   }
 
   connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}, onStarted = () => {},
-    onQuotaPause = () => {}, onUnavailable) {
+    onQuotaPause = () => {}, onUnavailable, onManaged = () => {}) {
     return this.#connectSocket(
       '/ws/term/' + encodeURIComponent(id), { paneId: id },
       'Terminal connection was lost. Restart termgrid, then reload. (E_TERMINAL_CONNECTION)',
-      { onOpen, onUnavailable, onClose: () => onOwnership(false), onMessage: (event, setReconnect) => {
+      { onOpen, onUnavailable, onClose: () => { onOwnership(false); onManaged(null, null); }, onMessage: (event, setReconnect) => {
         if (typeof event.data !== 'string') onData(new Uint8Array(event.data));
         else {
           try {
@@ -173,6 +173,7 @@ export class ServerTransport {
             if (typeof frame.inputOwner === 'boolean') onOwnership(frame.inputOwner);
             if (frame.replayEnd === true) onReplayEnd();
             if (Object.hasOwn(frame, 'quotaPause')) onQuotaPause(frame.quotaPause);
+            if (frame.managed || frame.managedResult) onManaged(frame.managed, frame.managedResult);
           } catch { this.onError('Invalid terminal message. Restart termgrid. (E_TERMINAL_FRAME)'); }
         }
       } },

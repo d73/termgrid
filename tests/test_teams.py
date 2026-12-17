@@ -224,6 +224,21 @@ class TeamTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "model"):
             validate_profile(self.root, profile)
 
+    def test_managed_runtime_is_per_agent_and_reversible(self):
+        self.value["agents"]["Jim"]["runtime"] = "managed"
+        saved = self.store.save(self.value, "new")
+        profile = self.profile("Alpha")
+        with self.assertRaisesRegex(ValueError, "Stale runtime"):
+            validate_profile(self.root, profile)
+        profile.panes[0]["managedAgent"] = "codex"
+        self.assertEqual(validate_profile(self.root, profile), "Alpha")
+        self.assertEqual(validate_profile(self.root, self.profile("Beta")), "Beta")
+        del self.value["agents"]["Jim"]["runtime"]
+        self.store.save(self.value, saved["revision"])
+        with self.assertRaisesRegex(ValueError, "Stale runtime"):
+            validate_profile(self.root, profile)
+        self.assertEqual(validate_profile(self.root, self.profile("Alpha")), "Alpha")
+
     def test_live_session_blocks_next_team_even_after_lock_release(self):
         self.store.save(self.value, "new")
         lease = TeamLease(self.root)

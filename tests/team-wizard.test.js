@@ -25,6 +25,21 @@ function wizard(directory = { teams: {}, agents: {} }) {
   return initialState({ directory, revision: 'v1', efforts }, {}, null, false);
 }
 
+test('runtime changes apply to one member and legacy remains the default', () => {
+  const state = trio();
+  const name = state.rows[0].name;
+  state.rows[0].runtime = 'managed';
+  const directory = candidate(state).directory;
+  assert.equal(directory.agents[name].runtime, 'managed');
+  assert.equal(directory.agents[state.rows[1].name].runtime, undefined);
+  const editor = wizard(directory);
+  openSavedTeam(editor, 'Trio');
+  const member = editor.rows.find(row => row.name === name);
+  assert.equal(member.runtime, 'managed');
+  member.runtime = 'legacy';
+  assert.equal(candidate(editor).directory.agents[name].runtime, undefined);
+});
+
 test('wizard starts on the correct page and preserves draft reporting values', () => {
   const state = wizard();
   assert.equal(state.page, PAGE.MEMBERS);

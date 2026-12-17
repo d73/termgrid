@@ -29,10 +29,12 @@ async def guarded_terminal_write(pane, owner, data, timeout=10):
 
 
 async def run_terminal_session(state, ws, pane):
-    queue = asyncio.Queue(maxsize=512)
+    queue = asyncio.Queue(maxsize=16 if getattr(pane, "definition", {}).get("managedAgent") else 512)
     async with pane.input_gate:
         history = tuple(pane.buffer)
         quota_pause_at_connect = pane.quota_pause
+        host = getattr(getattr(pane, "bridge", None), "host", None)
+        managed = host.session.snapshot() if host and host.session else None
         exited_at_connect = pane.status == "exited"
         exit_code_at_connect = pane.exit_code if exited_at_connect else None
         initial_owner = pane.owner is None and not exited_at_connect
@@ -48,6 +50,8 @@ async def run_terminal_session(state, ws, pane):
             await ws.send_bytes(item)
         if quota_pause_at_connect is not None:
             await ws.send_json({"quotaPause": quota_pause_at_connect})
+        if managed:
+            await ws.send_json({"managed": managed})
         await ws.send_json({"replayEnd": True})
         if exited_at_connect:
             await ws.send_json({"exit": exit_code_at_connect})
@@ -63,6 +67,8 @@ async def run_terminal_session(state, ws, pane):
                 await ws.send_json({"inputOwner": value})
             elif kind == "quota_pause":
                 await ws.send_json({"quotaPause": value})
+            elif kind in ("managed", "managedResult"):
+                await ws.send_json({kind: value})
             elif kind == "started":
                 await ws.send_json({"started": True})
             else:
@@ -76,6 +82,8 @@ async def run_terminal_session(state, ws, pane):
             if message["type"] == "websocket.disconnect":
                 break
             if message.get("bytes") is not None:
+                if getattr(pane, "definition", {}).get("managedAgent"):
+                    continue
                 data = message["bytes"]
                 if len(data) > 65536:
                     await ws.close(code=1009)
@@ -95,7 +103,12 @@ async def run_terminal_session(state, ws, pane):
                     event = json.loads(message["text"])
                     if not isinstance(event, dict):
                         raise ValueError("terminal control frame must be an object")
-                    if event.get("focus") is True:
+                    if "managed" in event:
+                        async with pane.input_gate:
+                            host = getattr(getattr(pane, "bridge", None), "host", None)
+                            result = host.command(event["managed"]) if host and pane.owner is queue else "denied"
+                            enqueue_client(pane.clients, queue, ("managedResult", result))
+                    elif event.get("focus") is True:
                         async with pane.input_gate:
                             if enqueue_client(pane.clients, queue, ("owner", True)):
                                 pane.owner = queue

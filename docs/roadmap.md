@@ -11,7 +11,7 @@ This roadmap outlines the path from TermGrid's current foundation to **Version 1
 
 *Make agent execution predictable before merging the UIs, so background agents do not silently stall or collide.*
 
-1. **Harden the PTY bridge & explicit agent states ([#206](https://github.com/d73/termgrid/issues/206)):** Move past screen-scraping guesswork across Claude, Codex, and Gemini so every agent reports explicit states (`Working`, `Waiting on Review`, `Blocked on You`, `Rate-Limited`, `Offline`).
+1. **Build a protocol-driven Agent Runtime ([#206](https://github.com/d73/termgrid/issues/206)).** Manage Codex, Claude Code and Antigravity through structured commands and events. Keep traditional terminals available and derive agent presence from verified session and Job facts. See the [runtime and presence spec](agent-presence.md).
 2. **Introduce Shared Work Records:** Give each task a durable ID linking the original request, assigned owner, chat thread, code diff, test output, and human decisions—surviving terminal restarts.
 3. **Automate per-agent Git worktrees & guided merge-back ([#207](https://github.com/d73/termgrid/issues/207)):** Ensure parallel agents never overwrite each other's files and give the user a one-click **Review & Merge** flow when work completes.
 

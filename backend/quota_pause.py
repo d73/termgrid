@@ -1,8 +1,7 @@
 """Quota-pause v1 interpretation and reporting for a verified pane session.
 
-The deployed pane has no verified hook ingress. A future isolated bridge must
-normalize provider metadata and establish the source and credential binding
-before calling this module.
+Managed providers use in-memory credentials. Legacy hook reporting retains
+the separate file-based credential path.
 """
 
 import asyncio
@@ -68,10 +67,10 @@ def interpret_claude_hook(event, provider_session):
     return {"state": PAUSED, "reason": reason, "retry_at": _retry_at(event.retry_at)}
 
 
-class QuotaReporter:
-    """Reporting client for an operator-provisioned, isolated credential file."""
+class QuotaEndpoint:
+    """Loopback transport shared by file and in-memory credential owners."""
 
-    def __init__(self, origin, credential_file, *, agent, generation):
+    def __init__(self, origin, *, agent, generation):
         parsed = urlsplit(origin)
         if (
             parsed.scheme not in ("http", "https")
@@ -82,23 +81,14 @@ class QuotaReporter:
             raise ValueError("Quota reports require a numeric loopback room origin")
         self._connection = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
         self._host, self._port = parsed.hostname, parsed.port
-        self._credential_file = credential_file
         self.agent, self.generation = agent, generation
 
-    def send(self, seq, state):
-        try:
-            with self._credential_file.open(encoding="utf-8") as stream:
-                line = stream.read(512)
-        except (OSError, UnicodeError):
-            return "denied"
-        match = re.fullmatch(r"QUOTA_PRODUCER_TOKEN=([A-Za-z0-9_-]+)\n?", line)
-        if not match:
-            return "denied"
+    def _post(self, token, seq, state):
         body = {"version": 1, "agent": self.agent, "session": self.generation, "seq": seq} | state
         connection = self._connection(self._host, self._port, timeout=3)
         try:
             connection.request("POST", REPORT_PATH, json.dumps(body), {
-                "Authorization": "Bearer " + match[1], "Content-Type": "application/json",
+                "Authorization": "Bearer " + token, "Content-Type": "application/json",
             })
             response = connection.getresponse()
             if response.status == 429 or response.status >= 500:
@@ -118,6 +108,25 @@ class QuotaReporter:
             return "invalid"
         finally:
             connection.close()
+
+
+class QuotaReporter(QuotaEndpoint):
+    """Reporting client for an operator-provisioned, isolated credential file."""
+
+    def __init__(self, origin, credential_file, *, agent, generation):
+        super().__init__(origin, agent=agent, generation=generation)
+        self._credential_file = credential_file
+
+    def send(self, seq, state):
+        try:
+            with self._credential_file.open(encoding="utf-8") as stream:
+                line = stream.read(512)
+        except (OSError, UnicodeError):
+            return "denied"
+        match = re.fullmatch(r"QUOTA_PRODUCER_TOKEN=([A-Za-z0-9_-]+)\n?", line)
+        if not match:
+            return "denied"
+        return self._post(match[1], seq, state)
 
 
 class PaneQuotaSession:
