@@ -396,12 +396,23 @@ def verify_turn_action(page, view, peer, commands):
         settings.evaluate("(button) => button.click()")
         dialog.get_by_role("tab", name="Behavior").click()
 
-    def assert_command(action, trigger):
+    def reset_to_default():
+        open_settings()
+        dialog.get_by_role("button", name="Reset to defaults").click()
+        dialog.get_by_role("button", name="Reset", exact=True).click()
+
+    def managed_actions():
+        return [command["managed"]["action"] for command in commands
+                if isinstance(command, dict) and "managed" in command]
+
+    def dispatch(action, trigger):
         commands.clear()
         trigger()
         expect(field).to_be_disabled()
-        assert [command['managed']['action'] for command in commands
-                if isinstance(command, dict) and 'managed' in command] == [action]
+        assert managed_actions() == [action]
+
+    def assert_command(action, trigger):
+        dispatch(action, trigger)
         publish("queued")
         expect(field).to_have_value("")
         expect(field).to_be_focused()
@@ -465,9 +476,7 @@ def verify_turn_action(page, view, peer, commands):
             view.screenshot(path=Path(captures) / f"turn-action-rejected-{theme}-{width}.png")
 
         field.fill("Draft while resetting settings")
-        open_settings()
-        dialog.get_by_role("button", name="Reset to defaults").click()
-        dialog.get_by_role("button", name="Reset", exact=True).click()
+        reset_to_default()
         expect(primary).to_have_text("Queue")
         expect(field).to_have_value("Draft while resetting settings")
         expect(field).to_be_focused()
@@ -490,7 +499,54 @@ def verify_turn_action(page, view, peer, commands):
     expect(dialog.get_by_label("Terminal font size")).to_have_value("14")
     dialog.get_by_role("button", name="Close settings").click()
     expect(primary).to_have_text("Steer")
-    publish(capabilities=[])
+
+    # Rebind the shortcut with a full queue and no incoming managed event.
+    publish(queue=[dict(id=f"full-{index}", text=f"Follow-up {index + 1}") for index in range(10)])
+    expect(queue).to_be_disabled()
+    expect(steer).to_be_enabled()
+    draft = "Keep the draft when the queue is full"
+    field.fill(draft)
+    composer = field.element_handle()
+
+    reset_to_default()
+    expect(primary).to_have_text("Queue")
+    expect(primary).to_be_disabled()
+    expect(field).to_be_focused()
+    commands.clear()
+    field.press("Control+Enter")
+    expect(field).to_have_value(draft)
+    assert managed_actions() == []
+
+    open_settings()
+    choices.get_by_role("button", name="Steer").click()
+    dialog.get_by_role("button", name="Apply").click()
+    expect(primary).to_have_text("Steer")
+    expect(primary).to_be_enabled()
+    expect(field).to_have_value(draft)
+    expect(field).to_be_focused()
+    dispatch("steer", lambda: field.press("Control+Enter"))
+
+    # Reset and import while that steer is still pending. Only its ack clears the draft.
+    reset_to_default()
+    expect(primary).to_have_text("Queue")
+    expect(field).to_be_disabled()
+    expect(field).to_have_value(draft)
+    open_settings()
+    dialog.locator('input[type=file]').set_input_files(dict(
+        name="steer.json", mimeType="application/json",
+        buffer=b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',
+    ))
+    expect(primary).to_have_text("Steer")
+    expect(primary).to_be_disabled()
+    expect(field).to_be_disabled()
+    expect(field).to_have_value(draft)
+    assert field.evaluate("(el, original) => el === original", composer)
+    assert managed_actions() == ["steer"]
+    publish("queued")
+    expect(field).to_have_value("")
+    expect(field).to_be_focused()
+
+    publish(capabilities=[], queue=[])
     expect(primary).to_have_text("Queue")
     expect(steer).to_have_count(0)
     field.fill("Fallback on an unsupported pane")
