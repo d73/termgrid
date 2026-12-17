@@ -1,6 +1,7 @@
 """Read JSON with comments and patch values using their original source ranges."""
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -95,6 +96,10 @@ class Document:
             value, self.pos = self.decoder.raw_decode(self.source, start)
         except json.JSONDecodeError as exc:
             raise self.error(exc.msg, exc.pos) from exc
+        except ValueError as exc:
+            raise self.error("number outside supported range", start) from exc
+        if isinstance(value, float) and not math.isfinite(value):
+            raise self.error("number outside supported range", start)
         return Node(value, start, self.pos)
 
     def read_collection(self, start, *, object_value):
