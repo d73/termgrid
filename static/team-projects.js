@@ -18,7 +18,7 @@ export async function chooseProject(dialog, request, team, esc) {
   }
 
   function list() {
-    const canLaunch = state.activeTeam !== team;
+    const canLaunch = state.activeTeam !== team && !state.allOnLeave;
     const links = [], recent = [];
     state.items.forEach((item, index) => {
       const linked = item.teams.includes(team);
@@ -32,7 +32,7 @@ export async function chooseProject(dialog, request, team, esc) {
     });
     view('Projects for ' + team, `
       <p>Link folders now. Choose one for access when you launch.</p>
-      ${canLaunch ? '' : '<p>Stop this team to change access. Running sessions keep their current access.</p>'}
+      ${state.allOnLeave ? '<p>All members on leave.</p>' : canLaunch ? '' : '<p>Stop this team to change access. Running sessions keep their current access.</p>'}
       <div class="tools top">${button('create','New project')}${button('open','Open existing folder')}</div>
       <h3>Linked to this team</h3>${links.join('') || '<p>No linked projects yet.</p>'}
       ${recent.length ? '<h3>Recent projects from other teams</h3>' + recent.join('') : ''}`,

@@ -23,7 +23,9 @@ export function formatError(headline, ...details) {
 
 // Same-origin transport; the session token stays in memory and never enters a URL.
 export class ServerTransport {
-  constructor(onError) {
+  constructor(onError, onSessionChange) {
+    this.onSessionChange = onSessionChange;
+    this.sessionChanged = false;
     this.token = null;
     this.onError = onError;
   }
@@ -54,10 +56,18 @@ export class ServerTransport {
     return response.json();
   }
 
-  async bootstrap() {
-    const data = await this.request('/api/bootstrap');
+  async bootstrap(options) {
+    const data = await this.request('/api/bootstrap', options);
+    if (!data.sessionToken) throw new Error('Session token missing. Restart termgrid. (E_SESSION)');
+    // Never use a new layout's credentials with the old window's pane IDs.
+    if (this.token && data.sessionToken !== this.token) {
+      if (!this.sessionChanged) {
+        this.sessionChanged = true;
+        this.onSessionChange?.(data.managedTeam, data.notice);
+      }
+      throw new Error('Session changed. Reloading TermGrid. (E_SESSION)');
+    }
     this.token = data.sessionToken;
-    if (!this.token) throw new Error('Session token missing. Restart termgrid. (E_SESSION)');
     delete data.sessionToken;
     return data;
   }
@@ -82,7 +92,14 @@ export class ServerTransport {
   }
 
   async heartbeat(clientId) {
-    return this.request('/api/heartbeat', { method: 'POST', body: JSON.stringify({ clientId }) });
+    try {
+      return await this.request('/api/heartbeat', {
+        method: 'POST', body: JSON.stringify({ clientId }), signal: AbortSignal.timeout(2500),
+      });
+    } catch (error) {
+      if (error.status === 403) await this.bootstrap({ signal: AbortSignal.timeout(2500) });
+      throw error;
+    }
   }
 
   async reportDiagnostics(report) {

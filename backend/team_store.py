@@ -21,10 +21,13 @@ from backend.team_config import (
 def check_availability(root, name, generation=None, *, team=None):
     """Apply leave to manual starts, restarts and autostart, including older layouts."""
     store = TeamStore(root)
-    if not store.path.exists():
+    activation = store.activation()
+    if activation["recoveryRequired"]:
+        raise TeamConflict("Verify the previous team shutdown before starting an agent.")
+    if not store.path.exists() and team is None and generation is None:
         return
     organization = Organization(store.read()[0].root.value)
-    organization.check_available(name, generation, team, store.activation()["activeTeam"])
+    organization.check_available(name, generation, team, activation["activeTeam"])
 
 
 def refresh_rosters(before, value):

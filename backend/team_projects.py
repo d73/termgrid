@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 
+from backend.organization import Organization
 from backend.team_config import project_path
 from backend.team_profiles import offline_layout, profile_files
 from backend.team_providers import PROVIDERS
@@ -30,6 +31,7 @@ def list_projects(store, team):
     if team not in directory["teams"]:
         raise ValueError("Select a saved team.")
     return {"revision": state["revision"], "activeTeam": state["activeTeam"],
+            "allOnLeave": not Organization(directory).team(team).active_members(),
             "items": [item | {"available": available(Path(item["path"]))}
                       for item in directory.get("projects", [])]}
 

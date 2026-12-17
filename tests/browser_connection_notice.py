@@ -32,9 +32,28 @@ try:
         assert notice.is_visible() and 'E_CONNECTION' in notice.inner_text()
         page.wait_for_timeout(5500)
         assert notice.is_visible(), 'connection error must remain visible until dismissed'
-        page.get_by_role('button', name='Dismiss notice').click()
+        page.get_by_role('button', name='Dismiss message').click()
         assert notice.is_hidden()
         print('PASS: connection failure is persistent and dismissible without a global dot')
+        # Both windows must discard their old views when the same port serves a new team.
+        context = browser.new_context()
+        pages = [context.new_page(), context.new_page()]
+        def heartbeat(route):
+            token = route.request.headers.get("x-termgrid-token")
+            route.fulfill(status=200 if token == bootstrap["sessionToken"] else 403, json={})
+
+        for window in pages:
+            window.route('**/api/bootstrap', lambda route: route.fulfill(json=bootstrap))
+            window.route('**/api/heartbeat', heartbeat)
+            window.route('**/api/ws-ticket', lambda route: route.fulfill(status=503, json={}))
+            window.route('**/api/settings', lambda route: route.fulfill(json={'ok': True}))
+            window.goto(page.url, wait_until='networkidle')
+        bootstrap.update(sessionToken="second", managedTeam="Second")
+        for window in pages:
+            window.wait_for_function("performance.getEntriesByType('navigation')[0].type === 'reload'",
+                                     timeout=12000)
+            window.wait_for_load_state("networkidle")
+        print("PASS: both open windows reloaded after session replacement")
         browser.close()
 finally:
     server.shutdown()

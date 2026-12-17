@@ -215,3 +215,11 @@ test('resuming a draft cannot overwrite or delete another window’s newer draft
   assert.equal(resumed.state.page, PAGE.COMPLETE);
   assert.equal(drafts.read().team, 'New draft');
 });
+
+test('teams on leave stay editable without launch controls', () => {
+  const state = wizard(candidate(trio()).directory);
+  for (const agent of Object.values(state.directory.agents)) agent.status = 'on_leave';
+  assert.match(list(state), /All members on leave/);
+  assert.doesNotMatch(list(state), /data-do="launch"/);
+  assert.match(finish({team: 'Trio', rows: Object.values(state.directory.agents)}), /All members on leave/);
+});

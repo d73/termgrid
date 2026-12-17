@@ -214,3 +214,23 @@ test('diagnostic requests use the authenticated transport', async t => {
   assert.deepEqual(JSON.parse(options.body), report);
   assert.ok(options.signal instanceof AbortSignal);
 });
+
+test('idle and polling windows reload once without adopting another session token', async () => {
+  const sessions = [];
+  let current = 'first';
+  for (const path of ['heartbeat', 'poll']) {
+    const transport = new ServerTransport(assert.fail, team => sessions.push(team));
+    transport.request = async url => {
+      if (url === '/api/heartbeat') throw Object.assign(new Error('token expired'), {status: 403});
+      return {sessionToken: current, managedTeam: 'Next'};
+    };
+    current = 'first';
+    await transport.bootstrap();
+    current = 'second';
+    const refresh = () => path === 'heartbeat' ? transport.heartbeat('client') : transport.bootstrap();
+    await assert.rejects(refresh(), /Session changed/);
+    await assert.rejects(refresh(), /Session changed/);
+    assert.equal(transport.token, 'first');
+  }
+  assert.deepEqual(sessions, ['Next', 'Next']);
+});

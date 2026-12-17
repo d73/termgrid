@@ -17,7 +17,10 @@ import { paneChoices } from './pane-options.js';
 import { openTeams } from './teams.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
-const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice);
+const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
+  location.hash = team || notice ? '' : 'teams';
+  location.reload();
+});
 const grid = document.querySelector('.grid');
 const tabs = document.querySelector('.tabs');
 const dialog = document.querySelector('.dialog');
@@ -571,16 +574,17 @@ async function start() {
   const clientId = crypto.randomUUID();
   transport.connectPresence();
   let missedHeartbeats = 0;
-  let heartbeatTimer;
   const heartbeat = () => transport.heartbeat(clientId).then(() => { missedHeartbeats = 0; }).catch(() => {
     missedHeartbeats += 1;
-    if (missedHeartbeats >= 5) {
-      clearInterval(heartbeatTimer);
+    if (missedHeartbeats === 5) {
       showNotice('Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)');
     }
   });
   heartbeat();
-  heartbeatTimer = setInterval(heartbeat, 3000);
+  setInterval(heartbeat, 3000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) heartbeat();
+  });
   if (!mockMode) {
     try {
       store.reportDiagnostics = startBrowserDiagnostics(report => transport.reportDiagnostics(report),
@@ -678,7 +682,7 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('beforeunload', event => {
-  if (!mockMode && confirmExitNeeded(store.state?.settings, store.state?.panes)) {
+  if (!mockMode && !transport.sessionChanged && confirmExitNeeded(store.state?.settings, store.state?.panes)) {
     // Browsers use their own wording and may show this for reload as well as close.
     event.preventDefault();
     event.returnValue = '';

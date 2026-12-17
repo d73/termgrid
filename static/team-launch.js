@@ -64,16 +64,18 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
   return result ? { ...payload, confirm: result } : null;
 }
 
-function launchControls(name, index, activeTeam) {
+function launchControls(name, index, activeTeam, allOnLeave) {
   const running = activeTeam === name;
   if (running) return '<span class="tag">Running here</span>' + button('stop', 'Stop team');
+  if (allOnLeave) return '<small>All members on leave</small>';
   return button('launch', activeTeam ? 'Switch team' : 'Launch', '', `data-index="${index}"`);
 }
 
-export function list({ draft, saved, directory, activeTeam }) {
+export function list({ draft, saved, directory, activeTeam, recoveryRequired }) {
   function teamRow(name, index) {
     const { members } = directory.teams[name];
     const count = Object.keys(members).length;
+    const allOnLeave = Object.keys(members).every(agent => directory.agents[agent].status === 'on_leave');
     const label = esc(name);
     const projects = button(
       'projects',
@@ -84,12 +86,13 @@ export function list({ draft, saved, directory, activeTeam }) {
     const edit = button('edit', 'Edit', '', `data-index="${index}" aria-label="Edit ${label}"`);
     return `<div class="row summary">
       <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
-      <div class="tools">${projects}${edit}${launchControls(name, index, activeTeam)}</div>
+      <div class="tools">${projects}${edit}${launchControls(name, index, activeTeam, allOnLeave)}</div>
     </div>`;
   }
   const actions =
     button('agents', 'Agents') + button('import', 'Import layout') + button('new', 'New team', 'primary');
   return `<div class="row"><h2>Saved teams</h2><div class="tools">${actions}</div></div>
+      ${recoveryRequired ? '<p role="alert">Previous team shutdown unverified. Check its sessions before launching agents or editing teams.</p>' : ''}
       ${draft ? button('resume', 'Resume draft') : ''}
       ${saved.map(teamRow).join('')}`;
 }
@@ -99,6 +102,9 @@ export function finish({ preview, imported, team, rows, activeTeam, path }) {
     return `<div class="center"><h2>${esc(team)} saved</h2>
       <p>Stop this team, then launch it again to apply changes.</p>
       <div class="tools">${button('stop', 'Stop team', 'primary')}</div></div>`;
+  }
+  if (rows.every(row => row.status === 'on_leave')) {
+    return `<div class="center"><h2>${esc(team)} saved</h2><p>All members on leave. Return a member before launching.</p></div>`;
   }
   const count = new Set([
     ...preview.map((p) => p.workspace),
@@ -136,7 +142,6 @@ export async function launchAction(state, ui, action, i) {
   if (name === activeTeam) return dialog.close();
   const payload = await reviewStop(ui, activeTeam, name, project);
   if (!payload) return;
-  const previousToken = transport.token;
   await post('/transition', payload);
   dialog.inert = true;
   try {
@@ -145,13 +150,9 @@ export async function launchAction(state, ui, action, i) {
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 300));
       try {
-        const data = await transport.request('/api/bootstrap', { signal: AbortSignal.timeout(2500) });
-        if (data.sessionToken && data.sessionToken !== previousToken && (data.managedTeam === name || data.notice)) {
-          location.hash = data.managedTeam || data.notice ? '' : 'teams';
-          location.reload();
-          return;
-        }
+        await transport.bootstrap({ signal: AbortSignal.timeout(2500) });
       } catch {
+        if (transport.sessionChanged) return;
         // Shutdown temporarily interrupts requests.
       }
     }

@@ -17,7 +17,7 @@ from backend import service
 from backend.app_factory import create_app
 from backend.pane_instructions import sync_instructions
 from backend.team_activation import TeamLease, validate_profile
-from backend.team_store import TeamConflict, TeamStore
+from backend.team_store import TeamConflict, TeamStore, check_availability
 from tests._test_paths import ROOT, TEMP
 
 
@@ -233,6 +233,8 @@ class TeamTests(unittest.TestCase):
         with self.assertRaises(TeamConflict):
             lease.release([pane])
         self.assertTrue(self.store.snapshot()["recoveryRequired"])
+        with self.assertRaisesRegex(TeamConflict, "previous team shutdown"):
+            check_availability(self.root, "Jim")
         with self.assertRaisesRegex(TeamConflict, "Verify"):
             TeamLease(self.root).acquire(self.profile("Beta"))
 
