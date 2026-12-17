@@ -55,6 +55,12 @@ The team should be able to report **patch reviewed, release on hold**. A green t
 
 A quiet terminal could mean an agent is waiting for a decision, has finished, or has lost its connection. Rather than forcing you to guess from raw terminal output, the unified workspace should give agents an explicit way to report state and link their work.
 
+## Packaging, isolation, and setup
+
+- **Single `.exe` install with bundled runtimes:** The unified Windows product installs from an `.exe` with prerequisites (such as Python and Node) bundled inside the app's own isolated environment—no manual developer toolchain setup required.
+- **Guided CLI onboarding (BYO AI):** Users bring their existing AI subscriptions (Claude, Codex, Gemini, and others), and the setup flow walks them through installing and signing into those provider CLIs.
+- **Per-agent workspace isolation:** TermGrid enforces separate workspaces per AI type and per agent, each with its own instruction file (`AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`), Git worktree, and scratch/temp space so parallel agents do not overwrite each other's work.
+
 ## Roadmap: from today to the unified product
 
 1. **Today (Workstation & hiring foundation):** TermGrid provides the local terminal grid, [Team Directory & onboarding wizard](team-directory.md), reporting lines, instruction sync, and project access controls. `aiChat` runs separately, and terminal-based prompt injection / screen parsing act as interim bridges.
