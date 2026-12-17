@@ -141,14 +141,15 @@ class ServiceStartupEvents:
         if writer is not None:
             self.queue = Queue(maxsize=4)
             try:
-                Thread(target=self._write, args=(writer,), daemon=True).start()
+                Thread(target=self._write, args=(writer, self.queue), daemon=True).start()
             except RuntimeError:
                 os.close(writer)
                 self.queue = None
 
-    def _write(self, writer):
+    @staticmethod
+    def _write(writer, queue):
         try:
-            while record := self.queue.get():
+            while record := queue.get():
                 os.write(writer, record)
         except OSError:
             pass  # Progress reporting must never determine whether startup succeeds.

@@ -4,6 +4,25 @@ import threading
 from collections import deque
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
+from typing import Protocol
+
+from backend.screen_model import ScreenModel
+
+
+class TerminalProcess(Protocol):
+    """Operations shared by the local PTY and elevated helper."""
+
+    def isalive(self) -> bool: ...
+    def sendintr(self) -> None: ...
+    def wait(self) -> int | None: ...
+    def read(self, size: int, /) -> str: ...
+    def write(self, text: str, /) -> int | None: ...
+    def setwinsize(self, rows: int, cols: int, /) -> None: ...
+    def close(self, force: bool = False) -> None: ...
+
+
+class Closeable(Protocol):
+    def close(self) -> None: ...
 
 
 def close_terminal_process(process):
@@ -41,22 +60,30 @@ class TerminalBuffer:
 
 @dataclass
 class PaneSession:
-    process: object = None
-    job: object = None
-    gate: object = None
+    process: TerminalProcess | None = None
+    job: Closeable | None = None
+    gate: Closeable | None = None
     generation: str | None = None
-    screen: object = None
+    screen: ScreenModel | None = None
     buffer: TerminalBuffer = field(default_factory=TerminalBuffer, init=False)
     reader: threading.Thread | None = field(default=None, init=False)
     monitor: threading.Thread | None = field(default=None, init=False)
 
+    def _resources(self):
+        if self.process is None or self.job is None or self.gate is None:
+            raise RuntimeError("A running pane requires a process, job and launch gate")
+        return self.process, self.job, self.gate
+
     def start(self, loop, publish, exited, diagnostics, parser):
+        self._resources()
         self.reader = threading.Thread(target=self.read, args=(loop, publish, exited, diagnostics, parser), daemon=True)
         self.monitor = threading.Thread(target=self._monitor, daemon=True)
         self.reader.start()
         self.monitor.start()
 
     def interrupt(self, grace):
+        if self.process is None:
+            return
         with suppress(OSError, EOFError):
             self.process.sendintr()
         timer = threading.Timer(grace, self._terminate)
@@ -69,7 +96,7 @@ class PaneSession:
                 self.job.close()
 
     def _monitor(self):
-        process, job = self.process, self.job
+        process, job, _ = self._resources()
         try:
             process.wait()
         finally:
@@ -77,7 +104,8 @@ class PaneSession:
             job.close()
 
     def read(self, loop, publish, exited, diagnostics=None, session=None):
-        process, job, gate, screen = self.process, self.job, self.gate, self.screen
+        process, job, gate = self._resources()
+        screen = self.screen
         try:
             while True:
                 text = process.read(4096)
@@ -100,7 +128,7 @@ class PaneSession:
                 cleanup.callback(close_terminal_process, process)
                 cleanup.callback(gate.close)
                 cleanup.callback(job.close)
-                if session is not None:
+                if session is not None and diagnostics is not None:
                     diagnostics.finish_session(session)
 
     def _notify_exit(self, loop, exited):

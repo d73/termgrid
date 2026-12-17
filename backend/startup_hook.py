@@ -6,6 +6,7 @@ import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryFile
+from typing import Protocol
 
 HOOK_TIMEOUT = 30
 HOOK_ACTIVE = "TERMGRID_STARTUP_HOOK_ACTIVE"
@@ -17,9 +18,18 @@ def reject_recursive_launch():
         raise RuntimeError("startup_cmd cannot start or restart TermGrid from inside a startup hook")
 
 
-def run_command(argv, root, env, output, *, cwd=None, stdin=subprocess.DEVNULL,
+class FileDescriptor(Protocol):
+    def fileno(self) -> int: ...
+
+
+def run_command(argv, root, env, output, *, cwd=None, stdin: int | FileDescriptor = subprocess.DEVNULL,
                 stderr=subprocess.STDOUT, timeout=None, cancel=None):
-    options = dict(cwd=cwd or root, env=env, shell=False, stdin=stdin, stdout=output, stderr=stderr)
+    input_fd = stdin if isinstance(stdin, int) else stdin.fileno()
+
+    def launch(command, *, startupinfo=None, flags=0):
+        return subprocess.Popen(command, cwd=cwd or root, env=env, shell=False, stdin=input_fd, stdout=output,
+                                stderr=stderr, startupinfo=startupinfo, creationflags=flags)
+
     limit = HOOK_TIMEOUT if timeout is None else timeout
 
     def wait(process):
@@ -34,7 +44,7 @@ def run_command(argv, root, env, output, *, cwd=None, stdin=subprocess.DEVNULL,
         return process.returncode
 
     if os.name != "nt":
-        with subprocess.Popen(argv, **options) as process:
+        with launch(argv) as process:
             try:
                 return wait(process)
             finally:
@@ -48,15 +58,13 @@ def run_command(argv, root, env, output, *, cwd=None, stdin=subprocess.DEVNULL,
         script = root / "_bootstrap" / "pane_bootstrap.py"
     else:
         # Avoid a venv redirector spawning the bootstrap outside the Job Object.
-        python = Path(sys._base_executable).with_name("python.exe")
+        python = Path(getattr(sys, "_base_executable", sys.executable)).with_name("python.exe")
         script = Path(__file__).with_name("pane_bootstrap.py")
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
     process, job, gate = spawn_gated(
-        lambda command: subprocess.Popen(
-            command, startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW, **options,
-        ),
+        lambda command: launch(command, startupinfo=startup, flags=subprocess.CREATE_NO_WINDOW),
         lambda child: child.kill(),
         [str(python), "-I", str(script)], ["--hidden", *argv], event_prefix="termgrid-startup-",
     )

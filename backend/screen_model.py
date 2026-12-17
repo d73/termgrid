@@ -94,7 +94,7 @@ class ScreenModel:
 
     def feed(self, data):
         with self.lock:
-            if self.stream is None:
+            if self.stream is None or self.screen is None:
                 return
             try:
                 text = self.decoder.decode(data)

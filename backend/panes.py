@@ -225,7 +225,7 @@ class Pane:
         session = self._quota_session
         if (self.status != "running" or session is None
                 or session.reporter.generation != self.session_generation
-                or not session.observe(source, event)):
+                or not session.observe(source, event) or session.state is None):
             return False
         for queue in tuple(self.clients):
             enqueue_client(self.clients, queue, ("quota_pause", session.state.copy()))
@@ -385,7 +385,7 @@ class Pane:
         """
         process, job, bridge = self.process, self.job, self.bridge
         verified = still_current is not None
-        if verified:
+        if still_current is not None:
             if process is None:
                 raise PaneError("Pane session changed or could not be verified")
             if not process_running(process):
@@ -410,6 +410,7 @@ class Pane:
             if not still_current() or self.process is not process:
                 raise PaneError("Pane session changed during stop")
             if process_running(process):
+                assert job is not None  # Verified before the bridge wait.
                 await asyncio.wait_for(asyncio.to_thread(job.close), timeout=5)
                 if not await wait_for_process_exit(process, grace):
                     raise PaneShutdownTimeout("Pane process exit could not be confirmed")
@@ -439,10 +440,11 @@ class Pane:
 
     def write(self, data):
         with self.lock:
-            if self.status != "running":
+            process = self.process
+            if self.status != "running" or process is None:
                 raise RuntimeError("pane is not running")
             try:
-                self.process.write(data)
+                process.write(data)
             finally:
                 # Automatic terminal answers are not typing. A failed or partial
                 # write may still have reached the program, so it counts.
@@ -450,11 +452,12 @@ class Pane:
                     self.last_input = time.monotonic()
 
     def resize(self, cols, rows):
-        if self.status == "running":
-            with self.lock:
-                self.process.setwinsize(rows, cols)
-                if self.screen is not None:
-                    self.screen.resize(cols, rows)
+        with self.lock:
+            process, screen = self.process, self.screen
+            if self.status == "running" and process is not None:
+                process.setwinsize(rows, cols)
+                if screen is not None:
+                    screen.resize(cols, rows)
 
     @staticmethod
     def _send_whole(process, data):

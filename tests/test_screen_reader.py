@@ -7,6 +7,22 @@ from backend.panes import Pane
 
 
 class ReaderThreadTests(unittest.TestCase):
+    def test_incomplete_session_cannot_start_background_threads(self):
+        for resources in ((None, Mock(), Mock()), (Mock(), None, Mock()), (Mock(), Mock(), None)):
+            session = PaneSession(*resources)
+            with self.assertRaisesRegex(RuntimeError, "process, job and launch gate"):
+                session.start(Mock(), Mock(), Mock(), None, None)
+            self.assertIsNone(session.reader)
+            self.assertIsNone(session.monitor)
+
+    def test_missing_process_rejects_writes_and_ignores_resize(self):
+        pane = Pane({"id": "test"}, Mock())
+        pane.status = "running"
+        with self.assertRaisesRegex(RuntimeError, "not running"):
+            pane.write("input")
+        pane.resize(80, 24)
+        self.assertIsNone(pane.last_input)
+
     def test_failed_process_and_socket_close_still_release_server_and_notify_exit(self):
         process, loop, exited = Mock(), Mock(), Mock()
         process.read.side_effect = EOFError()
