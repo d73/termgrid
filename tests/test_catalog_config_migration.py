@@ -89,6 +89,9 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         wrapper = self.root / 'fixture-agent'
         wrapper.mkdir()
         (wrapper / 'wrapper.py').touch()
+        client = wrapper / 'aichat/wrappers/managed.py'
+        client.parent.mkdir(parents=True)
+        client.touch()
         self.layout(
             personal.relative_to(self.root), template_file='../private-templates.jsonc',
         )
@@ -104,7 +107,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
                 'fixture-agent': {
                     'template_type': 'wrapper', 'label': 'Fixture Agent', 'icon': 'codex',
                     'badge': {'colors': ['#10a37f'], 'iconFile': 'assets/badges/codex.svg'},
-                    'args': ['${FIXTURE_AGENT}/wrapper.py', 'fixture', '--name', '${name}'],
+                    'args': ['${FIXTURE_AGENT}/wrapper.py', 'codex', '--name', '${name}'],
                 },
             },
         }), encoding='utf-8')
@@ -151,10 +154,15 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         pane = agent.catalog.resolve('fixture-agent', 'Unit One')
         self.assertEqual(Path(sys.executable).resolve(), Path(pane['command'][0]).resolve())
         self.assertEqual(wrapper / 'wrapper.py', Path(pane['command'][1]).resolve())
-        self.assertEqual(['fixture', '--name', 'Unit One'], pane['command'][2:])
+        self.assertEqual(['codex', '--name', 'Unit One'], pane['command'][2:])
         self.assertEqual(str(wrapper), pane['cwd'])
         self.assertTrue(pane['autoStart'])
         self.assertTrue(pane['ptyBridge'])
+        self.assertEqual(pane['managedAgent'], 'codex')
+        client.unlink()
+        with self.assertRaisesRegex(LayoutConfigError, 'Update aiChat'):
+            agent.catalog.resolve('fixture-agent', 'Unit One')
+        client.touch()
         self.assertEqual('Fixture Agent', metadata['fixture-agent']['label'])
         self.assertEqual('codex', metadata['fixture-agent']['icon'])
         self.assertEqual(

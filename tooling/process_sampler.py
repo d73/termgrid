@@ -37,7 +37,7 @@ GROUPS = ("server", "bootstrap", "wrapper", "agent", "console", "chrome", "other
 CONSOLES = {"conhost.exe", "openconsole.exe", "winpty-agent.exe"}
 PYTHONS = {"python.exe", "pythonw.exe"}
 AGENTS = {"codex.exe", "claude.exe", "agy.exe", "antigravity.exe", "gemini.exe", "qwen.exe", "kilo.exe"}
-WRAPPERS = {"wrapper.py", "wrapper_pty.py", "pty_bridge.py"}
+WRAPPERS = {"wrapper.py", "managed.py", "pty_bridge.py"}
 TOKEN = re.compile(rb'window\.__SESSION_TOKEN__="([0-9a-f]{64})"')
 
 

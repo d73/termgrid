@@ -290,7 +290,7 @@ class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(host.session.snapshot()["ready"], not expected)
                 await host.close()
 
-    async def test_authenticated_runtime_never_calls_legacy_paths(self):
+    async def test_authenticated_runtime_rejects_terminal_frames(self):
         pane = SimpleNamespace(
             definition={"managedAgent": "claude", "cwd": "."},
             status="running",

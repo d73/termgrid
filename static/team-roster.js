@@ -6,7 +6,7 @@ export function roster({ editingName, team, activeTeam, rows, receipt, imported,
   return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
       <label>Team name<input data-field="team" ${editingName ? 'disabled' : ''} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
       ${editingName ? `<p class="hint">${editingName === activeTeam ? 'Stop this team before changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
-      <div class="scroll"><table class="${editingName ? 'edit-roster' : ''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName ? '<th>Availability</th>' : ''}<th>Runtime</th><th></th></tr></thead><tbody>
+      <div class="scroll"><table class="${editingName ? 'edit-roster' : ''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName ? '<th>Availability</th>' : ''}<th></th></tr></thead><tbody>
       ${rows
         .map((r, i) => {
           const field = (key, text) =>
@@ -30,12 +30,9 @@ export function roster({ editingName, team, activeTeam, rows, receipt, imported,
                 }</td>`
               : ''
           }
-          <td><select ${field('runtime', 'Runtime')} ${editingName && activeTeam === editingName ? 'disabled' : ''}>
-          ${option('legacy', 'Legacy', r.runtime || 'legacy')}${option('managed', 'Managed', r.runtime)}</select></td>
           <td>${imported ? '' : button('copy', '⧉', 'quiet', `title="Duplicate settings" aria-label="Duplicate member ${i + 1}"`) + button('remove', '×', 'quiet', `aria-label="Remove member ${i + 1}"`)}</td></tr>`;
         })
         .join('')}</tbody></table></div>
-      <p class="hint">Managed uses structured agent sessions and requires a compatible aiChat wrapper. Legacy keeps the native terminal. Stop the team before switching.</p>
       <datalist id="team-titles">${[...new Set([...Object.values(directory.teams).flatMap((t) => Object.values(t.members).map((m) => m.jobTitle)), ...rows.map((r) => r.title).filter(Boolean)])].map((t) => `<option value="${esc(t)}"></option>`).join('')}</datalist>
       ${
         imported && rows.length
@@ -72,8 +69,8 @@ export function append(state, row) {
   state.dirty = true;
 }
 
-export function duplicate({ ai, title, model, effort, runtime }) {
-  return { ...blank('', ai, title), model, effort, ...(runtime ? { runtime } : {}) };
+export function duplicate({ ai, title, model, effort }) {
+  return { ...blank('', ai, title), model, effort };
 }
 
 export function pasteRows(state, index, text) {

@@ -16,6 +16,7 @@ from mcp.server.fastmcp import FastMCP
 
 from backend.agent_runtime.host import Host
 from backend.agent_runtime.transport import Pipe
+from backend.pane_connections import PaneConnections
 
 
 def marker_request(provider, message):
@@ -41,7 +42,7 @@ async def exercise(provider, cwd, server):
         status="running",
         terminal_launch=lambda generation: (args, env),
         session_generation=secrets.token_hex(16),
-        clients=set(),
+        connections=PaneConnections(),
         team_stopping=False,
     )
     host = Host(pane)

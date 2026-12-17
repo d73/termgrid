@@ -21,7 +21,6 @@ class ReaderThreadTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "not running"):
             pane.write("input")
         pane.resize(80, 24)
-        self.assertIsNone(pane.last_input)
 
     def test_failed_process_and_socket_close_still_release_server_and_notify_exit(self):
         process, loop, exited = Mock(), Mock(), Mock()

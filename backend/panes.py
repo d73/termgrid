@@ -2,11 +2,9 @@
 
 import asyncio
 import os
-import re
 import secrets
 import sys
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,18 +14,6 @@ from backend.pane_lifecycle import PaneLifecycle
 from backend.pane_session import PaneSession
 from backend.quota_pause import PAUSED, PaneQuotaSession
 from backend.screen_model import ScreenModel
-
-DEFAULT_INJECTION_BASE = 2
-# Codex is injected like any other agent, only with a shorter pause before Enter
-# and a minimum process age, because its TUI drops input while it starts up.
-CODEX_INJECTION_BASE = 1
-CODEX_MIN_UPTIME = 5
-# Chat text waits for the user to stop typing, but not forever.
-INPUT_QUIET_SECONDS = 1
-INPUT_HOLD_LIMIT = 30
-
-# Cursor-position and device-attribute answers that the terminal sends by itself.
-TERMINAL_REPLIES = re.compile(r"(?:\x1b\[(?:\d+;\d+R|[?>][\d;]+c))+")
 
 SESSION_ENV = {"TERMGRID_INSTANCE_ID", "TERMGRID_PANE_ID", "TERMGRID_SESSION_GENERATION"}
 
@@ -66,36 +52,6 @@ async def wait_for_process_exit(process, timeout):
     return True
 
 
-def injection_delay(base, characters):
-    """Allow more paste-processing time for longer prompts, with a bounded wait."""
-    return base + min(8, characters / 1000)
-
-
-def pty_write_size(data):
-    """The count pywinpty returns for a complete write: UTF-8 bytes.
-
-    pywinpty 3.1.2 calls winpty-rs 1.0.8, whose PTYProcess::write (src/pty/base.rs,
-    ~lines 1008-1170) converts the text to UTF-8 with WideCharToMultiByte(CP_UTF8) and
-    returns the WriteFile byte total. Lone surrogates become U+FFFD (3 bytes),
-    which "surrogatepass" also measures as 3.
-    """
-    return len(data.encode("utf-8", "surrogatepass"))
-
-
-def launches_codex(command):
-    if not command:
-        return False
-    executable = Path(command[0]).stem.lower()
-    if executable == "codex":
-        return True
-    return (
-        executable in {"python", "pythonw"}
-        and len(command) >= 3
-        and Path(command[1]).name.lower() == "wrapper.py"
-        and command[2] == "codex"
-    )
-
-
 def starts_automatically(definition):
     return definition.get("autoStart") is True and definition.get("elevated") is not True
 
@@ -112,8 +68,6 @@ class Pane:
         self.parser_diagnostics = parser_diagnostics
         self.session = PaneSession()
         self._quota_session = None
-        self.started_at = None
-        self.last_input = None
         self.connections = PaneConnections()
         self.lock = threading.Lock()
         self._session_lock = threading.Lock()
@@ -351,8 +305,6 @@ class Pane:
                 self.loop.call_soon_threadsafe(old_quota_session.close)
             self.session = PaneSession(process, job, gate, generation, screen)
             self.running_elevated = elevated
-            self.started_at = time.monotonic()
-            self.last_input = None
             self.lifecycle.running()
         session = (
             self.parser_diagnostics.start_session(self.definition["id"], generation)
@@ -460,13 +412,7 @@ class Pane:
             process = self.process
             if self.status != "running" or process is None:
                 raise RuntimeError("pane is not running")
-            try:
-                process.write(data)
-            finally:
-                # Automatic terminal answers are not typing. A failed or partial
-                # write may still have reached the program, so it counts.
-                if not TERMINAL_REPLIES.fullmatch(data):
-                    self.last_input = time.monotonic()
+            process.write(data)
 
     def resize(self, cols, rows):
         with self.lock:
@@ -475,60 +421,3 @@ class Pane:
                 process.setwinsize(rows, cols)
                 if screen is not None:
                     screen.resize(cols, rows)
-
-    @staticmethod
-    def _send_whole(process, data):
-        """Write once and fail unless the adapter reports the whole text as written.
-
-        pywinpty reports UTF-8 bytes. An adapter that reports no count (the
-        elevated-shell adapter returns None, and never receives injections)
-        cannot be checked, so only a reported count is validated.
-        """
-        count = process.write(data)
-        if isinstance(count, int) and count != pty_write_size(data):
-            raise RuntimeError("pane write was incomplete")
-
-    def _injection_wait(self, codex):
-        """Seconds to hold off before pasting; zero when it is safe to paste."""
-        now = time.monotonic()
-        wait = 0
-        if codex and self.started_at is not None:
-            wait = CODEX_MIN_UPTIME - (now - self.started_at)
-        if self.last_input is not None:
-            wait = max(wait, INPUT_QUIET_SECONDS - (now - self.last_input))
-        return wait
-
-    def inject(self, text):
-        if self.definition.get("managedAgent"):
-            raise RuntimeError("Managed panes cannot inject keystrokes")
-        # Untrusted chat text must not contain terminal control characters or
-        # terminate bracketed paste early. Flatten line breaks to preserve words.
-        text = "".join(" " if ord(c) < 32 or 127 <= ord(c) <= 159 else c for c in text)
-        paste = "\x1b[200~" + text + "\x1b[201~"
-        codex = launches_codex(self.definition.get("command"))
-        base = self.definition.get("injectDelay", CODEX_INJECTION_BASE if codex else DEFAULT_INJECTION_BASE)
-        deadline = time.monotonic() + INPUT_HOLD_LIMIT
-        target = None
-        while True:
-            # Paste, pause and Enter share one lock hold, so typing cannot
-            # land between them and merge with the chat text.
-            with self.lock:
-                process = self.process
-                if self.status != "running" or process is None:
-                    raise RuntimeError("pane is not running")
-                # A restart while this message waits must not send it to the new session.
-                if target is None:
-                    target = process
-                elif process is not target:
-                    raise RuntimeError("pane stopped during injection")
-                wait = self._injection_wait(codex)
-                if wait <= 0:
-                    self._send_whole(process, paste)
-                    time.sleep(injection_delay(base, len(text)))
-                    if self.process is not process or self.status != "running":
-                        raise RuntimeError("pane stopped during injection")
-                    self._send_whole(process, "\r")
-                    return
-            if time.monotonic() + wait > deadline:
-                raise RuntimeError("interactive input cancelled the injection")
-            time.sleep(wait)

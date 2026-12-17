@@ -162,8 +162,8 @@ class SessionTests(unittest.TestCase):
             preflight_team(self.store, "Alpha")
 
     def test_loopback_shutdown_verifies_real_service_release(self):
-        for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/wrapper_pty.py",
-                     "aichat/common/pty_bridge.py", "aichat/wrappers/pty_activity.py"):
+        for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/managed.py",
+                     "aichat/common/pty_bridge.py"):
             path = self.store.root.parent / "aiChat" / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.touch()

@@ -91,7 +91,6 @@ function agentSettings(row, existing) {
   }
   if (row.model.trim()) settings.model = row.model.trim();
   if (row.effort) settings.effort = row.effort;
-  if (row.runtime === 'managed') settings.runtime = 'managed';
   return settings;
 }
 
@@ -184,7 +183,6 @@ export function openSavedTeam(state, team) {
       status: agent.status || 'active',
       model: agent.model || '',
       effort: agent.effort || '',
-      runtime: agent.runtime || 'legacy',
       manager: m.reportsTo == null ? HUMAN_MANAGER : names.indexOf(m.reportsTo),
       instructions:
         m.instructionSource === 'generated'
