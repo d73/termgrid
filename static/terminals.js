@@ -166,7 +166,7 @@ export function createTerminals(grid, {
       });
     };
     const managed = pane.managedAgent
-      ? managedPane(element, data => entry.socket?.send(JSON.stringify(data)), showNotice) : null;
+      ? managedPane(element, data => entry.socket?.send(JSON.stringify(data)), showNotice, () => pane.title) : null;
     const reflectOwnership = owner => {
       managed?.ownership(owner);
       entry.owner = owner;

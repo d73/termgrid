@@ -11,11 +11,13 @@ from playwright.sync_api import expect, sync_playwright
 
 from backend.agent_runtime.session import Fake, Session
 
+CREATED = "2026-01-01T12:07:32+00:00"
+
 
 def verify(page, origin):
     peers, commands, errors = [], [], []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    pane = dict(id="test", title="Test", role="agent", status="running", managedAgent="claude")
+    pane = dict(id="test", title="Zeus", role="agent", status="running", managedAgent="claude")
     layout = {"test": {"x": 0, "y": 0, "w": 12, "h": 12}}
     bootstrap = dict(
         sessionToken="test",
@@ -57,9 +59,9 @@ def verify(page, origin):
         revision=5,
         needsInput=True,
         messages=[
-            {"role": "user", "source": "terminal", "text": "Same prompt"},
-            {"role": "user", "source": "aichat", "text": "Same prompt"},
-            {"role": "agent", "text": "<img src=x onerror=alert(1)>"},
+            dict(role="user", source="terminal", text="Check TermGrid main.", sequence=1, createdAt=CREATED),
+            dict(role="user", source="aichat", text="Please confirm the timestamps.", sequence=2, createdAt=CREATED),
+            dict(role="agent", text="Clean at a517daa.\n<img src=x onerror=alert(1)>", sequence=3, createdAt=CREATED),
         ],
         requests=[
             {"id": "req", "kind": "approval", "detail": "Read synthetic fixture", "choices": ["Allow once", "Deny"]}
@@ -67,7 +69,8 @@ def verify(page, origin):
     )
     peer.send(json.dumps({"managed": state, "managedResult": "queued"}))
     expect(view.locator("strong")).to_have_text("Blocked on You")
-    expect(view.locator("article b")).to_have_text(["You", "aiChat", "claude"])
+    expect(view.locator("article b")).to_have_text(["You", "aiChat", "Zeus"])
+    expect(view.locator("article time")).to_have_text(["04:07:32"] * 3)
     expect(view.locator("img")).to_have_count(0)
     peer.send(json.dumps({"inputOwner": False}))
     expect(view.get_by_text("Deny")).to_be_disabled()
@@ -76,8 +79,145 @@ def verify(page, origin):
     page.wait_for_timeout(100)
     assert any(isinstance(c, dict) and c.get("managed", {}).get("answer") == "Deny" for c in commands)
     assert not any(isinstance(c, bytes) for c in commands)
+    verify_conversation(page, view, peer, state)
     verify_queue(page, view, peers, commands)
+    verify_long_title(page)
     assert not errors, errors
+
+
+def verify_long_title(page):
+    title = "Very Long Custom Pane Name <img src=x>"
+    page.evaluate("""async ({title, createdAt}) => {
+        const {managedPane} = await import('/static/managed.js');
+        const host = document.createElement('div');
+        host.id = 'title-fixture';
+        host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:292px;height:320px;z-index:999';
+        document.body.append(host);
+        document.documentElement.dataset.theme = 'night';
+        let caption = ' ';
+        const pane = managedPane(host, () => {}, () => {}, () => caption);
+        pane.ownership(true);
+        const messages = [
+            {role: 'agent', sequence: 1, createdAt, text: 'Long names wrap at narrow widths.'},
+            {role: 'user', sequence: 2, createdAt: 'invalid', text: 'Legacy message'},
+        ];
+        const view = {generation: 'title-fixture', state: 'idle', provider: 'codex', messages};
+        pane.receive({...view, revision: 1});
+        window.changeFixtureTitle = () => {
+            caption = title;
+            pane.receive({...view, revision: 2});
+        };
+    }""", {"title": title, "createdAt": CREATED})
+    host = page.locator("#title-fixture")
+    expect(host.locator(".managed-sender")).to_have_text(["codex", "You"])
+    expect(host.locator(".managed-stamp")).to_have_count(1)
+    page.evaluate("window.changeFixtureTitle()")
+    expect(host.locator(".managed-sender")).to_have_text([title, "You"])
+    expect(host.locator("img")).to_have_count(0)
+    assert host.locator(".managed-message-meta").first.evaluate("""(row) => {
+        const sender = row.querySelector('.managed-sender');
+        const stamp = row.querySelector('.managed-stamp');
+        return row.scrollWidth <= row.clientWidth && stamp.getBoundingClientRect().top >= sender.getBoundingClientRect().bottom;
+    }""")
+    if captures := os.environ.get("TERMGRID_MANAGED_CAPTURES"):
+        host.screenshot(path=Path(captures) / "managed-night-292-long-title.png")
+    host.evaluate("(el) => el.remove()")
+
+
+def verify_conversation(page, view, peer, state):
+    log = view.get_by_role("article", name="Conversation")
+    field = view.get_by_label("Message agent")
+    expect(log).to_have_attribute("tabindex", "0")
+    assert log.get_attribute("aria-live") is None
+    expect(log.locator("time").first).to_have_attribute("datetime", CREATED)
+    assert log.locator("time").first.get_attribute("title")
+    expect(log.locator(".managed-sep").first).to_have_attribute("aria-hidden", "true")
+
+    def send(**changes):
+        state.update(dict(revision=state["revision"] + 1, **changes))
+        peer.send(json.dumps({"managed": state, "managedResult": "queued"}))
+
+    def expect_bottom():
+        page.wait_for_function("""() => {
+            const el = document.querySelector('.managed-view article');
+            return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+        }""")
+
+    send(state="idle", needsInput=False, requests=[])
+    expect(view.get_by_role("status").first).to_have_text("Idle")
+    captures = os.environ.get("TERMGRID_MANAGED_CAPTURES")
+    for theme in ("night", "day"):
+        page.evaluate("(theme) => document.documentElement.dataset.theme = theme", theme)
+        for width in (292, 472):
+            view.evaluate("(el, width) => el.style.width = width + 'px'", width)
+            assert view.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+            assert log.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+            assert log.evaluate(r"""(log) => {
+                const row = log.querySelector('.managed-message-meta');
+                const sender = row.querySelector('b');
+                const stamp = row.querySelector('time');
+                if (Math.abs(sender.offsetTop - stamp.offsetTop) > 4) return false;
+                const luminance = color => color.match(/\d+/g).slice(0, 3).map(v => {
+                    const c = Number(v) / 255;
+                    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+                }).reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0);
+                const surface = luminance(getComputedStyle(log.closest('.managed-view')).backgroundColor);
+                return [sender, stamp, log.querySelector('pre')].every(node => {
+                    const color = luminance(getComputedStyle(node).color);
+                    return (Math.max(color, surface) + .05) / (Math.min(color, surface) + .05) >= 4.5;
+                });
+            }""")
+            if captures:
+                view.screenshot(path=Path(captures) / f"managed-{theme}-{width}.png")
+    view.evaluate("(el) => el.style.width = ''")
+
+    lines = [dict(role="agent", sequence=i, createdAt=CREATED, text="Same reply\nSame reply") for i in range(1, 41)]
+    send(state="working", messages=lines)
+    expect(log.locator("pre")).to_have_count(40)
+    expect_bottom()
+
+    def scroll_up():
+        log.evaluate("(el) => el.scrollTop = 60")
+
+    field.focus()
+    scroll_up()
+    send(tool="Reading")
+    expect(view.get_by_role("status").first).to_have_text("Working · Reading")
+    peer.send(json.dumps({"managed": state}))
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert log.evaluate("(el) => el.scrollTop") == 60
+    expect(field).to_be_focused()
+    assert field.evaluate("(el) => getComputedStyle(el).outlineWidth") == "2px"
+
+    peer.send(json.dumps({"inputOwner": False}))
+    expect(field).to_be_disabled()
+    assert log.evaluate("(el) => el.scrollTop") == 60
+    peer.send(json.dumps({"inputOwner": True}))
+    expect(field).to_be_enabled()
+    send(queue=[dict(id="follow-up", text="Queued follow-up")])
+    expect(view.locator(".queue-box li")).to_have_count(1)
+    assert log.evaluate("(el) => el.scrollTop") == 60
+    send(queue=[])
+    expect(view.locator(".queue-box")).to_be_hidden()
+    assert log.evaluate("(el) => el.scrollTop") == 60
+    field.focus()
+
+    lines = lines[1:] + [dict(lines[-1], sequence=41)]
+    send(messages=lines)
+    expect_bottom()
+    expect(field).to_be_focused()
+
+    lines = lines[:-1] + [dict(lines[-1], text="A" * 8192)]
+    send(messages=lines)
+    expect_bottom()
+    log.focus()
+    page.keyboard.press("ArrowUp")
+    assert log.evaluate("(el) => getComputedStyle(el).outlineWidth") == "2px"
+    scroll_up()
+    send(messages=lines[:-1] + [dict(lines[-1], text="A" * 8191 + "B")])
+    expect(log.locator("pre").last).to_have_text("A" * 8191 + "B")
+    expect_bottom()
+    expect(log).to_be_focused()
 
 
 def wait_for_peer(page, peers, index):
@@ -114,6 +254,9 @@ def verify_queue(page, view, peers, commands):
 
     refresh("queued")
     field = view.get_by_label("Message agent")
+    stamps = view.locator("article time")
+    expect(stamps).to_have_count(2)
+    created = stamps.evaluate_all("(nodes) => nodes.map(node => node.dateTime)")
     expect(button("Queue")).to_be_enabled()
     field.fill("Run node tests next.")
     field.press("Control+Enter")
@@ -129,6 +272,7 @@ def verify_queue(page, view, peers, commands):
     peer = wait_for_peer(page, peers, previous)
     refresh()
     expect(view.locator(".queue-box li")).to_have_count(2)
+    assert stamps.evaluate_all("(nodes) => nodes.map(node => node.dateTime)") == created
     expect(button("Edit follow-up 1")).to_be_disabled()
     expect(button("Clear all")).to_be_disabled()
     expect(field).to_be_disabled()
@@ -194,7 +338,7 @@ if __name__ == "__main__":
                 browser = playwright.chromium.launch(
                     headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
                 )
-                page = browser.new_page(viewport={"width": 850, "height": 530})
+                page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
                 page.route(
                     "**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/"))
                 )

@@ -5,6 +5,7 @@ import json
 import secrets
 import time
 from collections import deque
+from datetime import UTC, datetime
 
 # Only fixed values cross the public boundary. Some providers supply tool names
 # from plugins, so even a short name can contain private data.
@@ -41,6 +42,7 @@ class Session:
         self.incident = None
         self.requests = {}
         self.messages = deque(maxlen=40)
+        self.message_sequence = 0
         self.followups: list[dict[str, str]] = []
         self.paused: str | None = None
         self.commands = {}
@@ -93,6 +95,16 @@ class Session:
         if self.followups:
             self.paused = reason
 
+    def _append_message(self, role, text, **fields):
+        self.message_sequence += 1
+        self.messages.append(dict(
+            role=role,
+            text=text,
+            sequence=self.message_sequence,
+            createdAt=datetime.now(UTC).isoformat(),
+            **fields,
+        ))
+
     def _start(self, key, text, *, worker=False):
         self.adapter.prompt(text)
         self.state = "working"
@@ -100,7 +112,7 @@ class Session:
         self.command_id = key
         self.turn = None
         source = "aichat" if worker else "terminal"
-        self.messages.append({"role": "user", "source": source, "text": text[-8192:]})
+        self._append_message("user", text[-8192:], source=source)
 
     def _next(self):
         item = self.followups[0]
@@ -142,7 +154,7 @@ class Session:
             self.outcome = "accepted"
         elif name == "text":
             if not self.messages or self.messages[-1]["role"] != "agent":
-                self.messages.append({"role": "agent", "text": ""})
+                self._append_message("agent", "")
             self.messages[-1]["text"] = (self.messages[-1]["text"] + value)[-8192:]
         elif name == "tool":
             self.tool = value

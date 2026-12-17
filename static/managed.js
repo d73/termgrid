@@ -11,7 +11,7 @@ export function runtimeLabel(view) {
   return 'Idle';
 }
 
-export function managedPane(element, send, notify) {
+export function managedPane(element, send, notify, paneTitle) {
   function node(parent, type, text) {
     const child = document.createElement(type);
     if (text) child.textContent = text;
@@ -40,6 +40,44 @@ export function managedPane(element, send, notify) {
   input.setAttribute('aria-label', input.placeholder);
   const submit = node(form, 'button', 'Send');
   let state, owner = false, pending = null, lastRequest, lastQueue;
+  let lastConversation, lastSender;
+  function paintConversation(view) {
+    const sender = paneTitle()?.trim() || view.provider;
+    const conversation = JSON.stringify([view.generation, view.messages]);
+    const changed = conversation !== lastConversation;
+    if (!changed && sender === lastSender) return;
+
+    lastConversation = conversation;
+    lastSender = sender;
+    const scrollTop = log.scrollTop;
+    log.replaceChildren();
+    for (const line of view.messages) {
+      const meta = node(log, 'div');
+      meta.className = 'managed-message-meta';
+      const label = node(meta, 'b', line.source === 'aichat' ? 'aiChat' : line.role === 'user' ? 'You' : sender);
+      label.className = 'managed-sender';
+      const stamp = new Date(typeof line.createdAt === 'string' ? line.createdAt : NaN);
+      if (Number.isFinite(stamp.getTime())) {
+        const group = node(meta, 'span');
+        group.className = 'managed-stamp';
+        const separator = node(group, 'span', '·');
+        separator.className = 'managed-sep';
+        separator.setAttribute('aria-hidden', 'true');
+        const clock = [stamp.getHours(), stamp.getMinutes(), stamp.getSeconds()]
+          .map(value => String(value).padStart(2, '0')).join(':');
+        const time = node(group, 'time', clock);
+        time.className = 'managed-time';
+        time.dateTime = line.createdAt;
+        time.title = stamp.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' });
+      }
+      node(log, 'pre', line.text);
+    }
+    if (changed && view.messages.length) {
+      requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+    } else {
+      log.scrollTop = scrollTop;
+    }
+  }
   function queueButton(parent, text, label, handler) {
     const button = node(parent, 'button', text);
     button.setAttribute('aria-label', label);
@@ -162,19 +200,12 @@ export function managedPane(element, send, notify) {
         if (result !== 'queued') notify('Agent request ' + result + '. Check the current state before retrying.');
         pending = null;
       }
-      const follow = view && log.scrollHeight - log.scrollTop - log.clientHeight < 50;
       if (view) {
         if (state?.generation === view.generation && state.revision > view.revision) return;
         state = view;
-        log.replaceChildren();
-        for (const line of view.messages) {
-          const sender = line.source === 'aichat' ? 'aiChat' : 'You';
-          node(log, 'b', line.role === 'user' ? sender : view.provider);
-          node(log, 'pre', line.text);
-        }
+        paintConversation(view);
       }
       paint();
-      if (follow) log.scrollTop = log.scrollHeight;
       if (focus && !input.disabled) input.focus();
     },
   };
