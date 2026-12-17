@@ -128,7 +128,9 @@ def validate_import(field, ids):
     require(fields, "activeWorkspace", field).text()
     for space in require(fields, "workspaces", field).elements():
         props = space.members()
-        check_keys(props, {"workspace", "id", "maximized", "layoutStyle", "minColumnWidthPx", "minRowHeightPx"})
+        check_keys(props, {"workspace", "id", "type", "maximized", "layoutStyle", "minColumnWidthPx", "minRowHeightPx"})
+        if "type" in props and props["type"].text() != "aiChat":
+            raise props["type"].error("unsupported imported workspace type")
         validate_id(require(props, "id", space))
         require(props, "workspace", space).text()
     for key, pane in require(fields, "panes", field).members().items():

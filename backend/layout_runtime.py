@@ -161,7 +161,7 @@ class LayoutRuntime:
         before = self.settings()
         original = self.raw_workspaces()
         by_id = {space['id']: space for space in before['workspaces']}
-        original_panes = [group for space in original.values() for group in self.pane_entries(space['panes'])]
+        original_panes = [group for space in original.values() for group in self.pane_entries(space.get('panes', []))]
         groups = {pane_id: (entry, members) for entry, members in original_panes for pane_id in members}
         declarations = {pane['id']: pane for pane in self.config.panes}
         raw['workspaces'] = []
@@ -169,6 +169,10 @@ class LayoutRuntime:
             workspace_id, name, layout = space['id'], space['name'], space['layout']
             old = original.get(workspace_id)
             previous = by_id.get(workspace_id)
+            if space.get('type') != (previous or {}).get('type'):
+                raise ValueError('Configure workspace types in the layout file')
+            if space.get('type') == 'aiChat' and layout:
+                raise ValueError('An aiChat workspace cannot contain terminal panes')
             edited = deepcopy(old) if old is not None else {'workspace': name, 'id': workspace_id, 'panes': []}
             if (previous is None or name != previous['name']):
                 edited.update(workspace=name, id=workspace_id)
@@ -261,6 +265,8 @@ class LayoutRuntime:
         workspaces = self.raw_workspaces()
         if workspace_id in workspaces:
             index = list(workspaces).index(workspace_id)
+            if self.config.workspaces[index].get('type') == 'aiChat':
+                raise ValueError('An aiChat workspace cannot contain terminal panes')
             edited = raw['workspaces'][index]
             layout = self.config.workspaces[index]['layout']
         else:
@@ -296,6 +302,8 @@ class LayoutRuntime:
                 if target in dependencies:
                     edits[item['id']] = {'readyAfter': [self.pane_reference(dep) for dep in dependencies]}
         for space in raw['workspaces']:
+            if 'panes' not in space:
+                continue
             entries = []
             for entry, members in self.pane_entries(space['panes']):
                 if edits.keys().isdisjoint(members):

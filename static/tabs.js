@@ -2,7 +2,7 @@ import { button, el } from './dom.js';
 import { store, workspace, addPaneToWorkspace, removePaneFromWorkspace } from './workspace-store.js';
 
 export function createTabBar(tabs, {
-  confirmAction, dismissNotice, render, scheduleSave, showNotice, showTerminals, chatActive,
+  confirmAction, dismissNotice, render, scheduleSave, showNotice,
 }) {
   function selectWorkspace(index) {
     store.revealedWorkspaceId = null;
@@ -28,12 +28,10 @@ export function createTabBar(tabs, {
       dot.setAttribute('aria-hidden', 'true');
       const label = el('span', { className: 'tab-label', text: space.name });
       tab.append(dot, label);
-      tab.setAttribute('aria-selected', String(index === store.selected && !chatActive()));
+      const chat = space.type === 'aiChat';
+      if (chat) tab.dataset.chat = 'true';
+      tab.setAttribute('aria-selected', String(index === store.selected));
       const activate = () => {
-        if (showTerminals() && store.selected === index) {
-          tabs.children[index]?.focus();
-          return;
-        }
         if (store.selected !== index) {
           selectWorkspace(index);
           return;
@@ -47,9 +45,9 @@ export function createTabBar(tabs, {
       if (store.revealedWorkspaceId === space.id) {
         tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
         const close = button('Close tab', 'close', () => closeWorkspace(space), true);
-        if (store.state.settings.workspaces.length <= 1) {
+        if (chat || store.state.settings.workspaces.length <= 1) {
           close.disabled = true;
-          close.dataset.tooltip = 'Cannot close the last workspace';
+          close.dataset.tooltip = chat ? 'Remove aiChat in the layout file' : 'Cannot close the last workspace';
           close.setAttribute('aria-label', close.dataset.tooltip);
         }
         tab.append(close);
@@ -62,7 +60,6 @@ export function createTabBar(tabs, {
         if (event.target !== tab) return;
         if (event.key === 'F2') {
           event.preventDefault();
-          showTerminals();
           beginTabRename(space);
           return;
         }
@@ -84,6 +81,7 @@ export function createTabBar(tabs, {
         tabs.children[target].focus();
       });
       tab.addEventListener('dragover', event => {
+        if (chat && !event.dataTransfer.types.includes('application/x-termgrid-tab')) return;
         event.preventDefault();
         tab.classList.add('drop-target');
       });
@@ -104,7 +102,7 @@ export function createTabBar(tabs, {
           return;
         }
         const id = event.dataTransfer.getData('text/plain');
-        if (!id || !workspace().layout[id] || index === store.selected) return;
+        if (chat || !id || !workspace().layout[id] || index === store.selected) return;
         removePaneFromWorkspace(workspace(), id);
         addPaneToWorkspace(space, id);
         scheduleSave();

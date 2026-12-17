@@ -21,10 +21,18 @@ class ChatWorkspaceTests(unittest.TestCase):
         app = create_app()
         state = app.state.termgrid
         state.port = 8791
-        state.layout = SimpleNamespace(root=directory, config=SimpleNamespace(catalog=catalog))
+        self.config = SimpleNamespace(catalog=catalog, workspaces=[{"type": "aiChat"}])
+        state.layout = SimpleNamespace(root=directory, config=self.config)
         self.client = TestClient(app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 4321))
         self.addCleanup(self.client.close)
         self.probe = self.enterContext(patch("backend.chat_workspace.read_ready_json", new_callable=AsyncMock))
+
+    def test_default_layout_does_not_discover_or_probe_a_running_room(self):
+        self.config.workspaces = [{"name": "aiChat", "layout": {}}]
+        self.record.write_text('{"port":8888}')
+        self.assertNotIn("frame-src", self.client.get("/").headers["Content-Security-Policy"])
+        self.assertEqual(self.client.get("/api/chat-workspace").status_code, 503)
+        self.probe.assert_not_called()
 
     def test_only_room_frame_allowed_and_only_after_ready(self):
         self.record.write_text(json.dumps({"port": 8777, "host": "example.invalid"}))

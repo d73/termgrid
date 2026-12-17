@@ -104,6 +104,7 @@ def rebuild_layout(config, updated_raw, *, path=None, allow_missing_workspaces=F
 
 class Workspace(TypedDict):
     id: str
+    type: NotRequired[str]
     name: str
     layout: dict[str, dict[str, int]]
     maximized: str | None
@@ -217,6 +218,22 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
             raise title.error(f"duplicate workspace name or ID: {title.describe(repr(name))}")
         space_names.add(name.casefold())
         space_ids.add(space_id.casefold())
+        if "type" in fields:
+            kind = bindings.resolve(fields["type"]).text()
+            if kind.casefold() != "aichat":
+                raise fields["type"].error("unsupported workspace type; use aiChat or omit type for terminals")
+            if any(space.get("type") == "aiChat" for space in workspaces):
+                raise fields["type"].error("only one aiChat workspace is supported")
+            if "panes" in fields and fields["panes"].value != []:
+                raise fields["panes"].error("an aiChat workspace cannot contain terminal panes")
+            if "layout" in fields and fields["layout"].value != {}:
+                raise fields["layout"].error("aiChat requires an empty layout")
+            if "maximized" in fields and fields["maximized"].value is not None:
+                raise fields["maximized"].error("aiChat has no panes to maximize")
+            if fields.keys() - {"workspace", "id", "type", "panes", "layout", "maximized"}:
+                raise workspace.error("unsupported aiChat workspace field")
+            workspaces.append({"id": space_id, "name": name, "type": "aiChat", "layout": {}, "maximized": None})
+            continue
         ordered = []
         for entry in require(fields, "panes", workspace).elements():
             template, names, explicit_id, overrides, reference, job_title = pane_entries(entry, bindings)

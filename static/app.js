@@ -129,10 +129,7 @@ const dialogs = createDialogs(dialog, {
   renderPositions, scheduleFit, scheduleSave, showNotice, terminals,
   updateTabs: () => tabBar.updateTabs(), writePaneLayout,
 });
-let leaveChat;
 const tabBar = createTabBar(tabs, {
-  chatActive: () => grid.hidden,
-  showTerminals: () => leaveChat?.(),
   confirmAction: dialogs.confirmAction, dismissNotice,
   render: () => tileView.render(), scheduleSave, showNotice,
 });
@@ -140,7 +137,12 @@ const pointer = createPointerInteractions(grid, {
   changeRect, flush, render: () => tileView.render(), renderPositions,
   scheduleFit, scheduleSave, showNotice,
 });
+let showChat;
 const tileView = createTileView(grid, {
+  selectChat(active) {
+    if (active) showChat ??= setupChatWorkspace(grid);
+    showChat?.(active);
+  },
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace: tabBar.closeWorkspace, updateTabs: tabBar.updateTabs,
@@ -324,6 +326,14 @@ async function start() {
   store.state = await transport.bootstrap();
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
   store.selected = Math.max(0, savedIndex);
+  if (location.hash === '#aichat') {
+    const chat = store.state.settings.workspaces.findIndex(space => space.type === 'aiChat');
+    if (chat >= 0) {
+      store.selected = chat;
+      store.state.settings.activeWorkspaceId = workspace().id;
+    }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   store.savedSettings = structuredClone(store.state.settings);
   const mode = store.state.settings.theme || 'system';
   applyTheme(mode);
@@ -415,10 +425,7 @@ document.addEventListener('keydown', event => {
   }
 }, true);
 
-document.querySelector('[data-action="add-workspace"]').addEventListener('click', () => {
-  leaveChat?.();
-  dialogs.openNewWorkspace();
-});
+document.querySelector('[data-action="add-workspace"]').addEventListener('click', dialogs.openNewWorkspace);
 document.querySelector('[data-action="theme"]').addEventListener('click', () => {
   applyTheme(({ system: 'light', light: 'dark', dark: 'system' })[store.state.settings.theme] || 'system');
   scheduleSave();
@@ -443,7 +450,6 @@ window.addEventListener('beforeunload', event => {
   }
 });
 start().then(()=>{
-  if (!mockMode) leaveChat = setupChatWorkspace({ grid, scheduleFit, updateTabs });
   if(location.hash==='#teams')showTeams(false);
 }).catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
 

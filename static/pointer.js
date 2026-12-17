@@ -115,7 +115,7 @@ export function createPointerInteractions(grid, {
       pill.style.top = `${e.clientY + 12}px`;
       const under = document.elementFromPoint(e.clientX, e.clientY);
       const tab = under?.closest('.tab[data-workspace-index]');
-      if (tab && Number(tab.dataset.workspaceIndex) !== store.selected) {
+      if (tab && !tab.dataset.chat && Number(tab.dataset.workspaceIndex) !== store.selected) {
         tab.classList.add('drop-target');
         target = { type: 'tab', index: Number(tab.dataset.workspaceIndex) };
         return;

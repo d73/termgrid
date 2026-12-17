@@ -60,6 +60,21 @@ class LayoutConfigTests(unittest.TestCase):
         return self.load({"template_file": path.name,
                           "workspaces": [{"workspace": "Tools", "panes": []}]}).catalog
 
+    def test_chat_workspace_requires_explicit_type_and_preserves_order(self):
+        normal = {"workspace": "aiChat", "panes": []}
+        room = {"workspace": "Room", "id": "chat", "type": "aiChat"}
+        for entry in (room, room | {"panes": []}):
+            layout = self.load({"workspaces": [normal, entry], "activeWorkspace": "chat"})
+            self.assertNotIn("type", layout.workspaces[0])
+            self.assertEqual(layout.workspaces[1]["type"], "aiChat")
+            self.assertEqual(layout.settings["activeWorkspaceId"], "chat")
+            self.assertEqual(layout.panes, [])
+        for invalid in ({"panes": ["fixture"]}, {"type": "web"}, {"url": "https://example.org"}):
+            with self.assertRaises(LayoutConfigError):
+                self.load({"workspaces": [room | invalid]})
+        with self.assertRaisesRegex(LayoutConfigError, "only one aiChat"):
+            self.load({"workspaces": [room, {"workspace": "Second", "type": "aiChat"}]})
+
     def test_catalog_factory_loads_shared_defaults(self):
         document = load_defaults_document(self.root)
         loaded = Catalog.load(self.catalog, self.root, self.environ, defaults_document=document)

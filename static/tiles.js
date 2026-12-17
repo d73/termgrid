@@ -31,7 +31,7 @@ function renderQuotaBadge(badge, state) {
 export function createTileView(grid, {
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
-  closeWorkspace, updateTabs,
+  closeWorkspace, updateTabs, selectChat,
 }) {
   const { confirmAction, confirmRestart, paneSettingsDialog, shellDialog } = dialogs;
   const { pointerDrag, pointerResize } = pointer;
@@ -194,6 +194,9 @@ export function createTileView(grid, {
   function render() {
     grid.replaceChildren();
     updateTabs();
+    const chat = workspace().type === 'aiChat';
+    selectChat(chat);
+    if (chat) return;
     for (const pane of store.state.panes) {
       if (!workspace().layout[pane.id]) continue;
       if (tiles.has(pane.id)) grid.append(tiles.get(pane.id));

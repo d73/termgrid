@@ -1,6 +1,6 @@
 // Keep one frame mounted so switching workspaces preserves the room and draft.
-export function setupChatWorkspace({ grid, scheduleFit, updateTabs }) {
-  const tab = document.querySelector('.chat-tab');
+export function setupChatWorkspace(grid) {
+  grid.after(document.querySelector('#chat-workspace-template').content.cloneNode(true));
   const view = document.querySelector('#chat-workspace');
   const frame = view.querySelector('iframe');
   const state = view.querySelector('.chat-state');
@@ -53,23 +53,9 @@ export function setupChatWorkspace({ grid, scheduleFit, updateTabs }) {
     }
   }
   retry.addEventListener('click', connect);
-  function select(active) {
+  return active => {
     view.hidden = !active;
     grid.hidden = active;
-    tab.setAttribute('aria-pressed', String(active));
-    updateTabs();
     if (active) connect();
-    else scheduleFit();
-  }
-  tab.hidden = false;
-  tab.addEventListener('click', () => select(view.hidden));
-  if (location.hash === '#aichat') {
-    history.replaceState(null, '', location.pathname + location.search);
-    select(true);
-  }
-  return () => {
-    if (view.hidden) return false;
-    select(false);
-    return true;
   };
 }

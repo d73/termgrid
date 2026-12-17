@@ -9,7 +9,7 @@ from backend.service_readiness import REQUEST_TIMEOUT, read_ready_json
 
 
 def room_origin(runtime, own_port):
-    if runtime is None:
+    if runtime is None or not any(space.get("type") == "aiChat" for space in runtime.config.workspaces):
         return None
     catalog = runtime.config.catalog
     directory = catalog.bindings.values.get("CHATROOM_DIR")

@@ -22,9 +22,28 @@ wizard, team directory, and terminal workstations while `aiChat` runs separately
 The long-term roadmap brings them together into one app (Windows first, then
 macOS and Linux).
 
-Select **aiChat** beside the workspace tabs to open the running room. Switch
-back to a terminal tab without losing an unsent chat draft. Click the chat
-composer to type. TermGrid reads the Windows controller's
+### Optional aiChat workspace
+
+By default, open aiChat in its own browser window. To also open the running
+room in TermGrid, add an entry with `"type": "aiChat"` to the existing
+`workspaces` array in your layout (for example, `start.jsonc`).
+
+```jsonc
+{
+  "workspaces": [
+    { "workspace": "Workspace", "panes": [] },
+    { "workspace": "aiChat", "type": "aiChat" }
+  ]
+}
+```
+
+Keep your existing terminal entries. The workspace name is a label you
+can change. The type opts in to a single dedicated chat workspace without
+terminal panes. Remove that entry to return to browser-only use. The
+standalone browser remains available in either case.
+
+Select the chat tab and click the composer to type. Switching back to a
+terminal tab preserves your unsent chat draft. TermGrid reads the Windows controller's
 `data/web-port-runtime.json` under the catalog's `CHATROOM_DIR` (default
 `../aiChat`) and checks the local room before opening it. If aiChat is
 offline, start it and select **Retry**. After a port change, reload TermGrid
