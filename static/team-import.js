@@ -1,3 +1,5 @@
+import { showPanel } from './dialogs/modal.js';
+
 // Inspection is local. Return the reviewed copy to the wizard without saving.
 export async function pickLayout(dialog, request, directory, esc) {
   const sources=await request('/layouts');
@@ -91,9 +93,6 @@ ${esc(JSON.stringify(settings,null,2))}</pre></details>
     result={rows,team:existing.includes(key(name))?name+' copy':name,imported:team.imported,receipt:{source,revision}};
     panel.close();
   };
-  dialog.append(panel);
-  panel.showModal();
-  await new Promise(resolve=>panel.onclose=resolve);
-  panel.remove();
+  await showPanel(dialog, panel);
   return result;
 }

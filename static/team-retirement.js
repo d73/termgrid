@@ -1,10 +1,11 @@
+import { bindPanelActions, showPanel } from './dialogs/modal.js';
+
 // Retirement is separate from editing a roster. Never accept a user-supplied archive name or path.
 export async function showAgents(dialog, request, snapshot, owners, esc) {
   const panel = document.createElement('dialog');
   panel.className = 'writing retirement';
   panel.setAttribute('aria-labelledby', 'agent-heading');
-  dialog.append(panel);
-  let busy = false, changed = false, review;
+  let changed = false, review;
   const {directory, revision, activeTeam} = snapshot;
   const entries = Object.entries(directory.agents);
   const names = entries.filter(([,a]) => a.status !== 'retired');
@@ -47,17 +48,10 @@ export async function showAgents(dialog, request, snapshot, owners, esc) {
     input.focus();
   }
 
-  panel.onkeydown = event => event.stopPropagation();
-  panel.oncancel = event => { if (busy) event.preventDefault(); };
-  panel.onclick = async event => {
-    event.stopPropagation();
-    const button = event.target.closest('button');
-    if (!button || busy) return;
+  bindPanelActions(panel, (button, run) => {
     if (button.hasAttribute('data-close')) return panel.close();
     if (button.hasAttribute('data-back')) return roster();
-    busy = true;
-    panel.inert = true;
-    try {
+    return run(async () => {
       if (button.hasAttribute('data-index')) {
         review = await request('/retire', {name: names[button.dataset.index][0], revision});
         panel.inert = false;
@@ -71,16 +65,9 @@ export async function showAgents(dialog, request, snapshot, owners, esc) {
         <p>Saved in retirement history as <code>${esc(result.archive)}</code>.</p>
         ${result.cleanup.map(f => `<p>${esc(f.path)} — ${esc(f.deleted ? 'Deleted' : f.keep)}</p>`).join('') || '<p>Local folders left in place.</p>'}
         <div class="tools"><div class="grow"></div><button data-close>Back to teams</button></div>`;
-    } catch (error) {
-      find('[role=alert]').textContent = error.message;
-    } finally {
-      busy = false;
-      panel.inert = false;
-    }
-  };
+    });
+  });
   roster();
-  panel.showModal();
-  await new Promise(resolve => { panel.onclose = resolve; });
-  panel.remove();
+  await showPanel(dialog, panel);
   return changed;
 }

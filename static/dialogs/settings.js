@@ -4,6 +4,27 @@ import { formatError } from '../transport.js';
 import { store, workspace, terminalFonts, paneName } from '../workspace-store.js';
 import { showModal, closeModal } from './modal.js';
 
+function choiceGroup(container, choices, initial) {
+  let selected = choices.some(([value]) => value === initial) ? initial : choices[0][0];
+  const buttons = new Map();
+  function select(value) {
+    selected = value;
+    for (const [key, button] of buttons) button.setAttribute('aria-pressed', String(key === value));
+  }
+  for (const [value, content, label] of choices) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.append(content);
+    control.setAttribute('aria-label', label);
+    control.dataset.tooltip = label;
+    control.addEventListener('click', () => select(value));
+    buttons.set(value, control);
+    container.append(control);
+  }
+  select(selected);
+  return () => selected;
+}
+
 export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSave, terminals, updateTabs }) {
   function openSettings() {
     dialog.querySelector('.dialog-title').textContent = 'Settings';
@@ -13,7 +34,6 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     body.classList.add('settings-fields');
     dialog.classList.add('settings-dialog');
     const target = workspace();
-    let selectedTheme = store.state.settings.theme || 'system';
     const close = button('Close settings', 'close', () => closeModal(dialog, 'cancel'));
     close.classList.add('settings-close');
     dialog.querySelector('.dialog-title').after(close);
@@ -144,22 +164,9 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     palette.value = ['dark-slate', 'match-app', 'high-contrast', 'light'].includes(store.state.settings.terminalPalette) ? store.state.settings.terminalPalette : 'dark-slate';
     const blink = body.querySelector('#settings-blink');
     blink.checked = store.state.settings.cursorBlink !== false;
-    let cursorStyle = ['block', 'bar', 'underline'].includes(store.state.settings.cursorStyle) ? store.state.settings.cursorStyle : 'block';
-    const cursors = body.querySelector('.settings-cursors');
-    for (const [value, glyph] of [['block', '▮'], ['bar', '│'], ['underline', '▁']]) {
-      const control = document.createElement('button');
-      control.type = 'button';
-      control.textContent = glyph;
-      control.setAttribute('aria-label', `${value} cursor`);
-      control.dataset.tooltip = `${value} cursor`;
-      control.addEventListener('click', () => {
-        cursorStyle = value;
-        updateCursors();
-      });
-      cursors.append(control);
-    }
-    function updateCursors() { [...cursors.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['block', 'bar', 'underline'][i] === cursorStyle))); }
-    updateCursors();
+    const cursorStyle = choiceGroup(body.querySelector('.settings-cursors'), [
+      ['block', '▮', 'block cursor'], ['bar', '│', 'bar cursor'], ['underline', '▁', 'underline cursor'],
+    ], store.state.settings.cursorStyle);
     const scrollback = body.querySelector('#settings-scrollback');
     scrollback.value = store.state.settings.scrollback || 5000;
     const copyOnSelection = body.querySelector('#settings-copy');
@@ -168,22 +175,9 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     pasteGuard.checked = store.state.settings.multilinePasteGuard === true;
     const rightClick = body.querySelector('#settings-right-click');
     rightClick.value = store.state.settings.rightClick === 'paste' ? 'paste' : 'menu';
-    let attention = ['mute', 'visual', 'bell'].includes(store.state.settings.attentionAlert) ? store.state.settings.attentionAlert : 'mute';
-    const alerts = body.querySelector('.settings-alerts');
-    for (const value of ['mute', 'visual', 'bell']) {
-      const control = document.createElement('button');
-      control.type = 'button';
-      control.append(svgIcon(value));
-      control.setAttribute('aria-label', `${value} attention alert`);
-      control.dataset.tooltip = `${value} attention alert`;
-      control.addEventListener('click', () => {
-        attention = value;
-        updateAlerts();
-      });
-      alerts.append(control);
-    }
-    function updateAlerts() { [...alerts.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['mute', 'visual', 'bell'][i] === attention))); }
-    updateAlerts();
+    const attention = choiceGroup(body.querySelector('.settings-alerts'),
+      ['mute', 'visual', 'bell'].map(value => [value, svgIcon(value), `${value} attention alert`]),
+      store.state.settings.attentionAlert);
     const exitConfirm = body.querySelector('#settings-exit');
     exitConfirm.checked = store.state.settings.confirmExit !== false;
     const preview = body.querySelector('.settings-preview');
@@ -201,21 +195,9 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       font.value = next;
       updatePreview();
     });
-    const themes = body.querySelector('.settings-themes');
-    for (const [mode, icon, label] of [['system', '◐', 'System'], ['light', '☀', 'Day'], ['dark', '☾', 'Night']]) {
-      const control = document.createElement('button');
-      control.type = 'button';
-      control.textContent = icon;
-      control.setAttribute('aria-label', `${label} theme`);
-      control.dataset.tooltip = `${label} theme`;
-      control.addEventListener('click', () => {
-        selectedTheme = mode;
-        updateThemes();
-      });
-      themes.append(control);
-    }
-    function updateThemes() { [...themes.children].forEach((control, i) => control.setAttribute('aria-pressed', String(['system', 'light', 'dark'][i] === selectedTheme))); }
-    updateThemes();
+    const selectedTheme = choiceGroup(body.querySelector('.settings-themes'), [
+      ['system', '◐', 'System theme'], ['light', '☀', 'Day theme'], ['dark', '☾', 'Night theme'],
+    ], store.state.settings.theme);
     const presets = body.querySelector('.settings-presets');
     const scrollbackPresets = [2000, 5000, 10000, 25000];
     const custom = body.querySelector('.settings-custom');
@@ -271,15 +253,15 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       store.state.settings.scrollback = Number(scrollback.value);
       store.state.settings.fontFamily = family.value;
       store.state.settings.terminalPalette = palette.value;
-      store.state.settings.cursorStyle = cursorStyle;
+      store.state.settings.cursorStyle = cursorStyle();
       store.state.settings.cursorBlink = blink.checked;
       store.state.settings.confirmExit = exitConfirm.checked;
       store.state.settings.copyOnSelection = copyOnSelection.checked;
       store.state.settings.multilinePasteGuard = pasteGuard.checked;
       store.state.settings.rightClick = rightClick.value;
-      store.state.settings.attentionAlert = attention;
+      store.state.settings.attentionAlert = attention();
       for (const entry of terminals.values()) entry.term.options.scrollback = store.state.settings.scrollback;
-      applyTheme(selectedTheme);
+      applyTheme(selectedTheme());
       scheduleSave();
       updateTabs();
       scheduleFit();

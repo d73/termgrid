@@ -27,3 +27,37 @@ export function showModal(dialog, onClose, focus) {
 export function closeModal(dialog, result) {
   dialog.close(result);
 }
+
+// Nested team dialogs own their markup and are discarded after closing.
+export async function showPanel(parent, panel) {
+  parent.append(panel);
+  try {
+    const closed = new Promise(resolve => panel.addEventListener('close', resolve, {once: true}));
+    panel.showModal();
+    await closed;
+  } finally {
+    panel.remove();
+  }
+}
+
+export function bindPanelActions(panel, onButton) {
+  let busy = false;
+  panel.onkeydown = event => event.stopPropagation();
+  panel.oncancel = event => { if (busy) event.preventDefault(); };
+  panel.onclick = event => {
+    event.stopPropagation();
+    const button = event.target.closest('button');
+    if (button && !busy) return onButton(button, run);
+  };
+
+  async function run(action) {
+    busy = panel.inert = true;
+    try {
+      await action();
+    } catch (error) {
+      panel.querySelector('[role=alert]').textContent = error.message;
+    } finally {
+      busy = panel.inert = false;
+    }
+  }
+}

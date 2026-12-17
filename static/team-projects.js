@@ -1,10 +1,12 @@
+import { bindPanelActions, showPanel } from './dialogs/modal.js';
+
 // A link is remembered. Directory access is selected again for each launch.
 export async function chooseProject(dialog, request, team, esc) {
   const panel = document.createElement('dialog');
   panel.className = 'writing projects';
   panel.setAttribute('aria-labelledby', 'project-heading');
   const refresh = () => request('/projects?team=' + encodeURIComponent(team));
-  let state = await refresh(), busy = false, changed = false, launch = false, project = null;
+  let state = await refresh(), changed = false, launch = false, project = null;
   let form, selected;
   const find = selector => panel.querySelector(selector);
   const button = (action, text, index = '', primary = false) =>
@@ -71,12 +73,7 @@ export async function chooseProject(dialog, request, team, esc) {
       button('launch', state.activeTeam ? 'Review switch' : 'Launch with project', '', true));
   }
 
-  panel.onkeydown = event => event.stopPropagation();
-  panel.oncancel = event => { if (busy) event.preventDefault(); };
-  panel.onclick = async event => {
-    event.stopPropagation();
-    const control = event.target.closest('button');
-    if (!control || busy) return;
+  bindPanelActions(panel, (control, run) => {
     const {action, index} = control.dataset;
     const item = state.items[index];
     if (action === 'close') return panel.close();
@@ -87,9 +84,7 @@ export async function chooseProject(dialog, request, team, esc) {
       if (action === 'skip') project = null;
       return panel.close();
     }
-    busy = true;
-    panel.inert = true;
-    try {
+    return run(async () => {
       if (action === 'save') {
         const path = find('[name=path]').value.trim();
         if (!path) throw new Error('Enter the full folder path.');
@@ -112,17 +107,9 @@ export async function chooseProject(dialog, request, team, esc) {
         project = await request('/project-review', {team, path:item.path});
         access();
       }
-    } catch (error) {
-      find('[role=alert]').textContent = error.message;
-    } finally {
-      busy = false;
-      panel.inert = false;
-    }
-  };
-  dialog.append(panel);
+    });
+  });
   list();
-  panel.showModal();
-  await new Promise(resolve => { panel.onclose = resolve; });
-  panel.remove();
+  await showPanel(dialog, panel);
   return {changed, launch, project};
 }

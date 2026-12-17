@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { showModal, closeModal } from '../static/dialogs/modal.js';
+import { bindPanelActions, showModal, closeModal } from '../static/dialogs/modal.js';
 
 test('reset the shared form before a close handler opens the next modal', () => {
   const nodes = new Map();
@@ -42,4 +42,30 @@ test('reset the shared form before a close handler opens the next modal', () => 
   closeModal(dialog, 'confirm');
   assert.ok(focused && dialog.open);
   assert.equal(dialog.returnValue, '');
+});
+
+test('pending panel actions block cancellation and repeated clicks, then recover on failure', async () => {
+  const alert = {};
+  const panel = { querySelector: () => alert };
+  const click = { stopPropagation() {}, target: { closest: () => ({}) } };
+  let calls = 0;
+  let reject;
+  bindPanelActions(panel, (_, run) => run(() => {
+    calls++;
+    return new Promise((_, fail) => { reject = fail; });
+  }));
+  const pending = panel.onclick(click);
+  panel.onclick(click);
+  assert.equal(calls, 1);
+  assert.equal(panel.inert, true);
+  const cancel = new Event('cancel', {cancelable: true});
+  panel.oncancel(cancel);
+  assert.equal(cancel.defaultPrevented, true);
+  reject(new Error('Save failed'));
+  await pending;
+  assert.equal(alert.textContent, 'Save failed');
+  assert.equal(panel.inert, false);
+  const retry = new Event('cancel', {cancelable: true});
+  panel.oncancel(retry);
+  assert.equal(retry.defaultPrevented, false);
 });
