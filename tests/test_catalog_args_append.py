@@ -88,7 +88,7 @@ class ArgsAppendTests(unittest.TestCase):
         for path in paths:
             with self.subTest(profile=path.parent.name):
                 catalog = Catalog.load(path, ROOT, environ)
-                for name, recipe in catalog._recipes.items():
+                for recipe in catalog._recipes.values():
                     catalog.resolved_recipe(recipe, 'Ada', job_title='Builder')
 
 

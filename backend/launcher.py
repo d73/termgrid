@@ -1,8 +1,8 @@
 """Start the local server and open an isolated standalone browser window."""
 
-import os
 import ctypes
 import json
+import os
 import re
 import secrets
 import subprocess

@@ -18,8 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from backend.elevated_process import ElevatedProcess
 from backend.elevated_helper import require_elevation
+from backend.elevated_process import ElevatedProcess
 
 
 def plain_terminal(text):

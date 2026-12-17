@@ -1,20 +1,20 @@
 import asyncio
 import os
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
 
+from backend import service
 from backend.api.dependencies import layout_runtime
 from backend.api.pane_routes import create_pane, update_pane
 from backend.api.settings_routes import bootstrap
 from backend.app_factory import lifespan
-from backend.pane_start import start_pane
-from backend import service
 from backend.layout_config import load_layout
+from backend.pane_start import start_pane
 from backend.panes import Pane
 from tests._test_paths import TEMP
 from tests.layout_fixture import write_layout

@@ -1,11 +1,13 @@
 """Headless mock test. Set TERMGRID_TEST_BROWSER to use an installed Chromium browser."""
 
+import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-import os
+
 from playwright.sync_api import sync_playwright
+
 
 class BrowserTestServer(ThreadingHTTPServer):
     request_queue_size = 32

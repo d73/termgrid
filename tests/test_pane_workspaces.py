@@ -47,7 +47,7 @@ class PaneWorkspaceTests(unittest.TestCase):
         return launch_entry.main(["--config", str(self.layout), "--prepare-workspaces"])
 
     def test_session_add_and_rename_prepare_only_the_new_workspace_after_validation(self):
-        from backend.layout_runtime import LayoutRuntime, LayoutConflict
+        from backend.layout_runtime import LayoutConflict, LayoutRuntime
 
         self.assertEqual(0, self.prepare())
         runtime = LayoutRuntime(self.layout, self.root)

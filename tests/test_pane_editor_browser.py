@@ -1,11 +1,11 @@
 """Exercise the pane editor and notice stack in headless Chromium."""
 
+import os
+import unittest
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import os
 from pathlib import Path
 from threading import Thread
-import unittest
 
 from tests._test_paths import ROOT
 

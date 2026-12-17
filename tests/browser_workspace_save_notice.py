@@ -7,9 +7,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from playwright.sync_api import expect, sync_playwright
-
 from browser_layout_revision import QuietHandler
+from playwright.sync_api import expect, sync_playwright
 
 
 def check_switching(browser, url):

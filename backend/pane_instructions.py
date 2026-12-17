@@ -12,7 +12,6 @@ from backend.layout_config import load_layout
 from backend.pane_catalog import check_workspace_directory, pane_workspace_paths
 from backend.state_io import write_bytes
 
-
 STAMP = re.compile(rb"<!-- TermGrid instructions: master=(?:[0-9a-f]{7,40}(?:-modified)?|unversioned) "
                    rb"sha256=([0-9a-f]{64}) -->")
 NAME_REFERENCE = re.compile(r"(?<!\$)\$\{(?:name|scratch|job_title\.([A-Za-z][A-Za-z0-9_-]*))\}")

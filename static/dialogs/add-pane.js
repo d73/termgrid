@@ -59,6 +59,7 @@ export function createOpenAddPane(dialog, { addCatalogPane, showNotice, addJobTi
       if (jobTitle.select.value) description.push(jobTitle.select.value);
       preview.textContent = description.join(' · ');
       confirm.textContent = starts ? 'Create & start' : 'Create';
+      // eslint-disable-next-line no-control-regex -- pane names must reject control characters
       const message = !value ? 'Enter a name.' : /[\x00-\x1f]/.test(name.value) ? 'Use a single line for the name.'
         : /\s/.test(name.value) ? 'Pane names cannot contain spaces.'
         : existing.has(value.toLowerCase()) ? 'That name is unavailable.' : '';

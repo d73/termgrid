@@ -1,19 +1,18 @@
 """Verify read-only layouts and session edits through a headless browser and isolated service."""
 
-from contextlib import contextmanager
 import json
 import os
-from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
+from pathlib import Path
 from urllib.request import Request, urlopen
-
-from playwright.sync_api import expect, sync_playwright
 
 from _test_paths import TEMP
 from layout_fixture import RetryTemporaryDirectory, isolated_app
+from playwright.sync_api import expect, sync_playwright
 
 
 @contextmanager

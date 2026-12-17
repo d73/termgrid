@@ -1,12 +1,12 @@
 """Local, process-bound named-pipe transport for elevated terminals."""
-import ctypes
+import _winapi
 import contextlib
+import ctypes
 import json
 import secrets
 import time
 from ctypes import wintypes
 from multiprocessing.connection import Client, PipeConnection, PipeListener
-import _winapi
 
 MAX_FRAME = 2 * 1024 * 1024
 _k = ctypes.WinDLL('kernel32', use_last_error=True)

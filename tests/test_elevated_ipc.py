@@ -1,13 +1,13 @@
-import os
-import subprocess
-import sys
-import unittest
 import _winapi
 import importlib.util
+import os
 import queue
 import re
 import shutil
+import subprocess
+import sys
 import threading
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -114,7 +114,7 @@ class ElevatedIpcTests(unittest.TestCase):
                 try:
                     return next(self.lines)
                 except StopIteration:
-                    raise EOFError
+                    raise EOFError from None
             def close(self, force=False):
                 pass
             def isalive(self):
@@ -130,8 +130,8 @@ class ElevatedIpcTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec('winpty'), 'pywinpty is required for the ConPTY round-trip')
     def test_helper_pty_roundtrip_without_uac(self):
-        from backend.elevated_process import ElevatedProcess
         from backend.elevated_helper import require_elevation
+        from backend.elevated_process import ElevatedProcess
         try:
             require_elevation()
         except PermissionError:

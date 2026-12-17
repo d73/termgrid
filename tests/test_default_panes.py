@@ -1,23 +1,20 @@
 import asyncio
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 
+from backend import app_factory, service
+from backend.api import pane_routes, startup
 from backend.api.pane_routes import pane_action
 from backend.api.startup import start_automatic
 from backend.app_factory import lifespan
 from backend.app_state import AppState
-from backend.bridge import PaneBridge
+from backend.bridge import PaneBridge, read_frame, write_frame
 from backend.panes import Pane, wait_for_process_exit
-from backend.api import startup
-from backend.api import pane_routes
-from backend import app_factory
-from backend import service
-from backend.bridge import read_frame, write_frame
 from tests._test_paths import TEMP
 from tests.layout_fixture import write_pane_layout
 

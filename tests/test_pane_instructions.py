@@ -199,7 +199,7 @@ class PaneInstructionTests(unittest.TestCase):
                 f"# Second\nAsk {tech}.\n\n{shared}",
                 f"# {tech}\nPair with Second.\n\n{shared}",
             ]
-            for path, body in zip(paths, expected):
+            for path, body in zip(paths, expected, strict=True):
                 header, _, actual = path.read_bytes().partition(b"\n")
                 self.assertEqual(body.encode(), actual)
                 self.assertTrue(pane_instructions.generated(header + b"\n" + actual))

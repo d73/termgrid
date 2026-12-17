@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from backend.app_factory import lifespan
 from backend import app_factory, service
+from backend.app_factory import lifespan
 from backend.layout_config import load_layout
 from backend.pane_instructions import sync_instructions
 from backend.team_activation import TeamLease

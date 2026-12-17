@@ -7,13 +7,20 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from queue import Full, Queue
 from threading import Thread
-from pathlib import Path
 
 from backend.error_report import format_error
 from backend.instance import Profile
-from backend.instance_lock import InstanceBusy, InstanceLock, check_service_available, lock_owner, locked, service_lock_path
+from backend.instance_lock import (
+    InstanceBusy,
+    InstanceLock,
+    check_service_available,
+    lock_owner,
+    locked,
+    service_lock_path,
+)
 from backend.paths import APP_NAME, DATA_LOCK_NAME, app_root, open_runtime_log, runtime_log_path, select_layout
 from backend.startup_hook import reject_recursive_launch
 

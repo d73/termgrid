@@ -2,17 +2,16 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import stat
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 from backend.layout_config import load_layout
 from backend.paths import select_layout
 from tests._test_paths import ROOT, TEMP
-
 
 MANIFEST = json.loads((ROOT / "docs/config-migration-manifest.json").read_text(encoding="utf-8"))
 PERSONAL = MANIFEST["personal"]

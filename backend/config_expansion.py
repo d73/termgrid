@@ -3,7 +3,6 @@
 import os
 import re
 
-
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 TOKEN_START = re.compile(r"\$\$?\{")
 DEFER_PANE_VALUE = object()

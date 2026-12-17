@@ -13,9 +13,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from backend import app_factory, control, jsonc, launch_entry, service, startup_hook
 from backend.app_factory import lifespan
-from backend import app_factory
-from backend import control, jsonc, launch_entry, service, startup_hook
 from backend.instance import START_TIMEOUT
 from backend.jsonc import Document
 from backend.layout_config import load_layout, rebuild_layout, serialize_layout

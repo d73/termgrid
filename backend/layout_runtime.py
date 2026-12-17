@@ -1,10 +1,10 @@
 """Load a layout at startup and keep browser edits in the running session."""
 
+import json
+import secrets
 from copy import deepcopy
 from hashlib import sha256
-import json
 from pathlib import Path
-import secrets
 
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, rebuild_layout
 from backend.pane_catalog import check_workspace_directory, pane_workspace_paths
@@ -23,7 +23,7 @@ class LayoutConflict(ValueError):
 
 
 class LayoutRuntime:
-    def __init__(self, path, root, *, allow_missing_workspaces=False, session_dir=None, restore=True):
+    def __init__(self, path, root, *, allow_missing_workspaces: bool | None = False, session_dir=None, restore=True):
         self.root = Path(root).resolve()
         self.project = None
         self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)

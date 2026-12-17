@@ -104,7 +104,7 @@ async def layout_session(state):
                 if pane.reader:
                     await asyncio.to_thread(pane.reader.join, 2)
         finally:
-            if parser is not None:
+            if parser is not None and parser_task is not None:
                 parser.close()
                 await parser_task
             state.parser_diagnostics = None

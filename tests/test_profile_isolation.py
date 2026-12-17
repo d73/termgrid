@@ -1,5 +1,5 @@
-import os
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -155,7 +155,7 @@ class ProfileIsolationTests(unittest.TestCase):
             try:
                 ports = [free_port(), free_port()]
                 while ports[1] == ports[0]: ports[1] = free_port()
-                for profile, port in zip(('ai', 'generic'), ports):
+                for profile, port in zip(('ai', 'generic'), ports, strict=True):
                     data = Path(tmp) / profile
                     data.mkdir()
                     layout = write_pane_layout(data, profile=profile, port=port)

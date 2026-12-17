@@ -4,8 +4,8 @@ import sys
 import threading
 from ctypes import wintypes
 
-from backend.pane_session import close_terminal_process
 from backend.elevated_ipc import connect_to_parent, receive, send
+from backend.pane_session import close_terminal_process
 
 
 def require_elevation():
@@ -34,6 +34,7 @@ def run(address, parent_pid, bootstrap_exe, bootstrap_script, package_path=''):
     if package_path:
         sys.path.append(package_path)
     from winpty import PtyProcess
+
     from backend.winjob import spawn_gated_pty
 
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)

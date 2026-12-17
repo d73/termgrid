@@ -7,9 +7,9 @@ import tempfile
 import time
 import unittest
 import urllib.request
+from pathlib import Path
 
 from tests.layout_fixture import isolated_app
-from pathlib import Path
 
 if __package__:
     from ._test_paths import TEMP

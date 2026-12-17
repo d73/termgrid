@@ -1,9 +1,9 @@
 """Bootstrap a private environment without activating a console window."""
 import os
-from pathlib import Path
 import subprocess
 import sys
 import traceback
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
@@ -41,7 +41,7 @@ def main():
         log_path = runtime_log_path(ROOT, 'setup.log')
         with open_runtime_log(log_path, encoding='utf-8', buffering=1) as log:
             try:
-                if sys.version_info < (3, 12):
+                if sys.version_info < (3, 12):  # noqa: UP036 - bootstrap runs before version validation
                     raise RuntimeError('Setup requires Python 3.12 or newer.')
                 target = VENV / 'Scripts' / 'python.exe'
                 target_windowless = target.with_name('pythonw.exe')

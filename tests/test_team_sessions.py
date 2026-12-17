@@ -15,9 +15,9 @@ from urllib.request import Request, urlopen
 
 from fastapi import HTTPException
 
-from backend.app_state import AppState
 from backend import service
 from backend.api.control_routes import control_stop, session_review
+from backend.app_state import AppState
 from backend.instance_lock import InstanceLock, locked, service_lock_path
 from backend.panes import Pane, PaneError
 from backend.team_edits import edit_team

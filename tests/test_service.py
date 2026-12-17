@@ -13,10 +13,10 @@ from unittest.mock import AsyncMock, Mock, call, patch
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from backend import service
+from backend.api import startup
 from backend.app_factory import presence_watch
 from backend.panes import Pane, PaneError
-from backend.api import startup
-from backend import service
 from backend.quota_pause import ClaudeHookEvent
 
 if __package__:
@@ -241,7 +241,7 @@ class ServiceSecurityTests(unittest.TestCase):
             with self.subTest(changed=changed):
                 pane.bridge = bridge = Mock(close=AsyncMock())
 
-                async def replace_session(*_):
+                async def replace_session(*_, changed=changed):
                     setattr(pane, changed, Mock())
                     return False
 

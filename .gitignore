@@ -12,3 +12,4 @@ data/
 /config/*
 /dchatroom.jsonc
 /start-ai-dchatroom.bat
+/tooling/checks/node_modules/

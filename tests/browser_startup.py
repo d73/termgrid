@@ -9,7 +9,6 @@ from playwright.sync_api import expect, sync_playwright
 
 from backend.launcher import StartupWindow
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOTS = os.environ.get('TERMGRID_TEST_STARTUP_SCREENSHOTS')
 

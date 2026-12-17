@@ -9,8 +9,13 @@ from unittest.mock import patch
 
 from backend.instance import Profile
 from backend.paths import (
-    layouts_dir, logs_dir, personal_default_layout, profile_data_dir, runtime_log_path,
-    select_layout, shipped_default_layout,
+    layouts_dir,
+    logs_dir,
+    personal_default_layout,
+    profile_data_dir,
+    runtime_log_path,
+    select_layout,
+    shipped_default_layout,
 )
 from tests._test_paths import TEMP
 

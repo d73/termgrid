@@ -1,11 +1,11 @@
 import json
-import unittest
 import tempfile
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from unittest.mock import MagicMock, patch
 
 from backend import launcher
 from tests._test_paths import TEMP

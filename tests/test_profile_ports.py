@@ -15,7 +15,6 @@ from backend.instance_lock import lock_owner, locked, service_lock_path
 from tests._test_paths import TEMP
 from tests.layout_fixture import RetryTemporaryDirectory, isolated_app
 
-
 OPENER = build_opener(ProxyHandler({}))
 
 

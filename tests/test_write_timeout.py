@@ -5,11 +5,11 @@ import threading
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from backend.api import ws_routes
 from backend.api.pane_routes import pane_action
 from backend.api.ws_routes import terminal_socket
 from backend.app_state import AppState
 from backend.pane_start import cleanup_completed_start, start_pane
-from backend.api import ws_routes
 from backend.panes import Pane
 from backend.terminal_session import guarded_terminal_write
 

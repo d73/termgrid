@@ -2,10 +2,10 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch, Mock
+from unittest.mock import Mock, patch
 
 from backend import control
-from backend.control import startup_log_details, startup_failure
+from backend.control import startup_failure, startup_log_details
 from backend.instance import Profile
 from backend.instance_lock import InstanceLock
 from tests._test_paths import TEMP
@@ -22,7 +22,7 @@ class StartupDetailsTests(unittest.TestCase):
                 path.write_text('previous run\n')
                 child = Mock()
                 child.poll.return_value = 1 if exited else None
-                def launch(*args, **kwargs):
+                def launch(*args, path=path, child=child, **kwargs):
                     with path.open('ab') as stream:
                         stream.write(b'new failure\n')
                     return child
@@ -31,10 +31,9 @@ class StartupDetailsTests(unittest.TestCase):
                       patch.object(Profile, 'find', return_value=None),
                       patch.object(control.Path, 'is_file', return_value=True),
                       patch.object(control.subprocess, 'Popen', side_effect=launch),
-                      patch.object(control.time, 'monotonic', side_effect=lambda: next(ticks)),
-                      patch.object(control.time, 'sleep')):
-                    with self.assertRaises(RuntimeError) as raised:
-                        control.start_instance(profile)
+                      patch.object(control.time, 'monotonic', side_effect=ticks),
+                      patch.object(control.time, 'sleep'), self.assertRaises(RuntimeError) as raised):
+                    control.start_instance(profile)
                 self.assertIn('new failure', str(raised.exception))
                 self.assertNotIn('previous run', str(raised.exception))
                 if exited:
