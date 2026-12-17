@@ -56,7 +56,6 @@ config/default.jsonc (no template_file) ──▶ config/default.template.jsonc
 | `min_port` / `max_port` | `config/default.template.jsonc`, always. A layout cannot set these. |
 | `port` | Layout `port` if given, else the first free port in `min_port..max_port`. |
 | `settings` | `config/default.template.jsonc` `settings`, then layout `settings` override them key by key (shallow merge). |
-| `saveLayoutOnEdit` | Layout settings, else `config/default.template.jsonc` settings, else `true`. |
 | `pane_templates`, `template_types`, `variables`, `services` | Layout **without** `template_file`: `config/default.template.jsonc`. Layout **with** `template_file`: that file, plus any stock entries it names in `extends`. |
 | `${APP}` | The application root folder (where `start.bat` lives). |
 | Data directory | `<APP>/data/<profile>`. Not configurable. |
@@ -75,8 +74,7 @@ config/default.jsonc (no template_file) ──▶ config/default.template.jsonc
 "settings": { "rightClick": "paste", "copyOnSelection": true }
 
 // effective
-{ "theme": "system", "fontSize": 14, "rightClick": "paste", "copyOnSelection": true,
-  /* ...every other default... */ "saveLayoutOnEdit": true }
+{ "theme": "system", "fontSize": 14, "rightClick": "paste", "copyOnSelection": true /* ...every other default... */ }
 ```
 
 **Path resolution**
@@ -201,7 +199,7 @@ An element of a workspace's `panes`. Three forms:
 
 ### 4c. Settings
 
-Used in layout `settings` and `config/default.template.jsonc` `settings`. The allowed values below are the ones the Settings dialog and settings import accept. Only `saveLayoutOnEdit` is checked when a layout loads, so keep the others within these values by hand.
+Used in layout `settings` and `config/default.template.jsonc` `settings`. The allowed values below are the ones the Settings dialog and settings import accept. Browser edits apply to the running session. To change startup defaults, edit the layout or the shared settings file.
 
 | Key | Allowed values | Default | Description |
 |---|---|---|---|
@@ -217,7 +215,6 @@ Used in layout `settings` and `config/default.template.jsonc` `settings`. The al
 | `scrollback` | integer 100–100000 | `5000` | Lines kept per terminal. |
 | `confirmExit` | boolean | `true` | Confirm before closing or reloading the browser while panes are placed. |
 | `copyOnSelection` | boolean | `false` | Copy selected terminal text automatically. |
-| `saveLayoutOnEdit` | boolean | `true` | `true`: edits made in the browser (panes, workspaces, layout, settings) are written back into the layout file. `false`: only `settings` is written; workspace and pane edits last until restart. |
 
 ## 5. Shared defaults reference (`config/default.template.jsonc`)
 
@@ -489,7 +486,7 @@ A sample pane entry in a personal layout that selects its own catalog:
 
 ## 13. Selecting and validating a layout
 
-Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/default.jsonc` on first run. If an older copy of the shipped layout remains at `config/layouts/default.jsonc`, the new shipped path takes precedence. You can still select the older copy by passing its path to `--config`. The first persistent browser edit to the shipped layout creates the local copy. TermGrid validates that copy on startup and reports its path if it cannot load it.
+Start with no argument to use `config/layouts/default.local.jsonc` when it exists, or the empty shipped `config/default.jsonc` on first run. If an older copy of the shipped layout remains at `config/layouts/default.jsonc`, the new shipped path takes precedence. You can still select the older copy by passing its path to `--config`. To create a personal default, save your own layout at `config/layouts/default.local.jsonc`. TermGrid validates that file on startup. Browser edits leave layout files unchanged.
 
 When only `TERMGRID_PROFILE` is set to a non-default name, TermGrid selects `config/layouts/<name>.jsonc`. An explicit `--config` chooses that layout directly. Relative command-line paths are based on the caller's working directory. Use `--config config/default.jsonc` from the application folder to select the shipped layout. Supply the same explicit argument to stop or restart an instance.
 

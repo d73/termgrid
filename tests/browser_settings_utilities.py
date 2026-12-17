@@ -30,7 +30,7 @@ try:
         assert 'saveLayoutOnEdit' not in exported['preferences']
         page.locator('input[type=file]').set_input_files({'name': 'bad.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"workspaces":[]}}'})
         assert page.get_by_text('Settings file contains an unknown or invalid value.').is_visible()
-        page.locator('input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light","saveLayoutOnEdit":false}}'})
+        page.locator('input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light"}}'})
         page.wait_for_timeout(500)
         page.get_by_role('button', name='Settings', exact=True).click()
         assert page.get_by_label('Terminal font size').input_value() == '20'

@@ -453,9 +453,9 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
                             if defaults_document is not None else catalog.bindings)
         default_settings = default_bindings.resolve(stock_fields).value
     settings = default_settings | {key: item.value for key, item in raw_settings.items()}
-    settings.setdefault("saveLayoutOnEdit", True)
-    if type(settings["saveLayoutOnEdit"]) is not bool:
-        raise raw_settings.get("saveLayoutOnEdit", location).error("saveLayoutOnEdit must be a boolean")
+    if "saveLayoutOnEdit" in settings:
+        raise raw_settings.get("saveLayoutOnEdit", location).error(
+            "Remove saveLayoutOnEdit. Browser edits apply only to the running session.")
     settings.update(version=1, workspaces=workspaces, activeWorkspaceId=active)
     if prepare_workspaces:
         for paths, cwd_location in workspace_setup:

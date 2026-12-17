@@ -449,7 +449,7 @@ class LayoutConfigTests(unittest.TestCase):
         self.assertIsNone(cfg.port)
         self.assertEqual(self.root / 'data' / 'generic', cfg.data_dir)
         self.assertTrue(cfg.keep_running_without_browser)
-        self.assertTrue(cfg.settings["saveLayoutOnEdit"])
+        self.assertNotIn("saveLayoutOnEdit", cfg.settings)
         self.assertEqual({"fontSize": 18, "theme": "system"},
                          {key: cfg.settings[key] for key in ("fontSize", "theme")})
         self.assertEqual(["fixture", "Big Bird 1", "Unit 2"], [pane["title"] for pane in cfg.panes])
@@ -474,7 +474,7 @@ class LayoutConfigTests(unittest.TestCase):
             ('{\n  "workspaces": [],\n  "workspaces": []\n}', 3, "duplicate property"),
             ('{\n  "workspaces" []\n}', 2, "expected ':'"),
             (('{\n  "workspaces": [{"workspace":"Empty","panes":[]}],\n'
-              '  "settings": {"saveLayoutOnEdit": "no"}\n}'), 3, "saveLayoutOnEdit must be a boolean"),
+              '  "settings": {"saveLayoutOnEdit": "no"}\n}'), 3, "Remove saveLayoutOnEdit"),
         )
         for source, line, problem in checks:
             with self.subTest(problem=problem), self.assertRaisesRegex(LayoutConfigError, problem) as raised:

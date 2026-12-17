@@ -194,18 +194,18 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(updated['settings']['workspaces'][0]['name'], 'Notes')
         self.assertNotIn('activeWorkspace', self.persisted().raw)
 
-    async def test_legacy_settings_changes_are_session_only(self):
+    async def test_settings_changes_are_session_only(self):
         before = (self.layout.read_bytes(), self.layout.stat().st_mtime_ns)
         async with lifespan(self.app):
             boot = await bootstrap(self.state)
-            enabled = await put_settings(self.state, {'settings': boot['settings'] | {'saveLayoutOnEdit': True},
+            enabled = await put_settings(self.state, {'settings': boot['settings'],
                                                   'revision': boot['revision']})
             self.assertEqual(enabled['revision'], boot['revision'])
             draft = await create_pane(self.state, {'workspaceId': enabled['settings']['activeWorkspaceId'],
                                                'template': 'terminal', 'name': 'Sessiondraft',
                                                'revision': enabled['revision']})
             result = await put_settings(self.state, {'settings': draft['settings'] | {
-                'theme': 'dark', 'saveLayoutOnEdit': False,
+                'theme': 'dark',
             }, 'revision': draft['revision']})
             self.assertEqual(result['settings']['theme'], 'dark')
             self.assertNotIn('saveLayoutOnEdit', result['settings'])
@@ -339,7 +339,7 @@ class PersonalLayoutTests(unittest.TestCase):
         original = (self.shipped.read_bytes(), self.shipped.stat().st_mtime_ns)
         startup_font = runtime.settings()['fontSize']
 
-        self.save(runtime, activeWorkspaceId=selected, fontSize=18, saveLayoutOnEdit=True)
+        self.save(runtime, activeWorkspaceId=selected, fontSize=18)
         self.assertEqual(runtime.settings()['fontSize'], 18)
         restarted = LayoutRuntime(select_layout(self.root), self.root)
         self.assertEqual(restarted.settings()['activeWorkspaceId'], selected)
@@ -363,7 +363,7 @@ class PersonalLayoutTests(unittest.TestCase):
         self.assertIsNone(runtime.settings()['workspaces'][0]['maximized'])
         self.assertEqual(LayoutRuntime(layout, self.root).settings(), runtime.settings())
 
-        self.save(runtime, activeWorkspaceId=first['id'], workspaces=[first, second], saveLayoutOnEdit=False)
+        self.save(runtime, activeWorkspaceId=first['id'], workspaces=[first, second])
         restarted = LayoutRuntime(layout, self.root)
         self.assertEqual(restarted.settings()['activeWorkspaceId'], first['id'])
         self.assertEqual(restarted.settings()['workspaces'][0]['maximized'], 'Alpha')

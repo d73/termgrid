@@ -17,7 +17,7 @@ class ConfigDefaultsTests(unittest.TestCase):
             'attentionAlert': 'mute', 'scrollback': 5000, 'confirmExit': True, 'copyOnSelection': False,
         }, config_defaults.load_defaults(ROOT)['settings'])
         default = load_layout(paths.shipped_default_layout(ROOT), root=ROOT)
-        self.assertIs(default.settings['saveLayoutOnEdit'], True)
+        self.assertNotIn('saveLayoutOnEdit', default.settings)
 
     def test_shipped_config_profiles_have_distinct_data_paths(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:

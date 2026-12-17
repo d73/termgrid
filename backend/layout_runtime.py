@@ -60,9 +60,7 @@ class LayoutRuntime:
             raise LayoutConflict('The layout changed in another tab. Reload the latest layout and retry.')
 
     def settings(self):
-        settings = deepcopy(self.config.settings)
-        settings.pop('saveLayoutOnEdit', None)
-        return settings
+        return deepcopy(self.config.settings)
 
     @staticmethod
     def selection(config):
@@ -218,7 +216,7 @@ class LayoutRuntime:
                 'activeWorkspace' not in raw and active != first_workspace.get('id')):
             raw['activeWorkspace'] = self.workspace_reference(active)
         for key, value in settings.items():
-            if key not in {'workspaces', 'activeWorkspaceId', 'version', 'saveLayoutOnEdit'} and value != before.get(key):
+            if key not in {'workspaces', 'activeWorkspaceId', 'version'} and value != before.get(key):
                 authored = raw.setdefault('settings', {})
                 authored[key] = self.keep_authored(authored.get(key), before.get(key), value)
         return raw

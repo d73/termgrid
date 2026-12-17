@@ -6,7 +6,10 @@ test('exports preferences without workspace or unknown data', () => {
   assert.deepEqual(preferences({ theme: 'dark', workspaces: [{ id: 'private' }], preset: 'stack', fontSize: 14 }), { theme: 'dark', fontSize: 14 });
 });
 test('accepts valid values and rejects unknown or malformed settings', () => {
-  assert.deepEqual(validatePreferences({ version: 1, preferences: { theme: 'light', fontSize: 15, multilinePasteGuard: true, preset: 'stack' } }), { theme: 'light', fontSize: 15, multilinePasteGuard: true });
+  assert.deepEqual(validatePreferences({ version: 1, preferences: { theme: 'light', fontSize: 15, multilinePasteGuard: true } }), { theme: 'light', fontSize: 15, multilinePasteGuard: true });
+  for (const key of ['saveLayoutOnEdit', 'preset']) {
+    assert.throws(() => validatePreferences({ version: 1, preferences: {theme: 'dark', [key]: true} }));
+  }
   for (const value of [null, {}, { version: 1, preferences: {} }, { version: 1, preferences: { fontSize: 999 } }, { version: 1, preferences: { workspaces: [] } }, { version: 1, preferences: { cursorBlink: 'false' } }]) {
     assert.throws(() => validatePreferences(value));
   }

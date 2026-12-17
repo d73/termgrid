@@ -102,8 +102,8 @@ def verify(browser, app, selected, personal, port, *, external_edit):
         assert layout_edit.value.ok
 
         bootstrap = current.request.get(base + '/api/bootstrap').json()
-        for legacy in (True, False):
-            settings = bootstrap['settings'] | {'fontSize': 20 if legacy else 21, 'saveLayoutOnEdit': legacy}
+        for size in (20, 21):
+            settings = bootstrap['settings'] | {'fontSize': size}
             saved = current.request.put(base + '/api/settings',
                                         headers={'Origin': base, 'X-Termgrid-Token': bootstrap['sessionToken']},
                                         data={'settings': settings, 'revision': bootstrap['revision']})
@@ -145,9 +145,8 @@ if __name__ == '__main__':
                 selected.parent.mkdir(exist_ok=True)
                 selected.write_text('// Disposable layout\n' + json.dumps({
                     'profile': 'default', 'port': port, 'keep_running_without_browser': True,
-                    'settings': {'saveLayoutOnEdit': True},
                     'workspaces': [{'workspace': 'Workspace', 'panes': []}],
                 }), encoding='utf-8')
                 verify(browser, app, selected, personal, port, external_edit=mode == 'external edit')
-                print(f'PASS: {mode} kept config bytes and mtime through edits, legacy API calls, exit and restart')
+                print(f'PASS: {mode} kept config bytes and mtime through edits, settings changes, exit and restart')
         browser.close()

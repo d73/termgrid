@@ -19,8 +19,7 @@ export function preferences(settings) {
 
 export function validatePreferences(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 || !value.preferences || typeof value.preferences !== 'object' || Array.isArray(value.preferences)) throw new Error('Invalid settings file.');
-  // Older exports included a layout preference. Import their remaining settings.
-  const entries = Object.entries(value.preferences).filter(([key]) => key !== 'preset' && key !== 'saveLayoutOnEdit');
+  const entries = Object.entries(value.preferences);
   if (!entries.length || entries.some(([key, item]) => !Object.hasOwn(allowed, key) || !allowed[key](item))) throw new Error('Settings file contains an unknown or invalid value.');
   return Object.fromEntries(entries);
 }
