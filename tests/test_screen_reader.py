@@ -7,6 +7,18 @@ from backend.panes import Pane
 
 
 class ReaderThreadTests(unittest.TestCase):
+    def test_failed_process_and_socket_close_still_release_server_and_notify_exit(self):
+        process, loop, exited = Mock(), Mock(), Mock()
+        process.read.side_effect = EOFError()
+        process.close.side_effect = OSError()
+        process.fileobj.close.side_effect = OSError()
+        session = PaneSession(process, Mock(), Mock())
+        session.read(loop, Mock(), exited)
+        process.close.assert_called_once_with(force=True)
+        process.fileobj.close.assert_called_once()
+        process._server.close.assert_called_once()
+        loop.call_soon_threadsafe.assert_called_once_with(exited, process)
+
     def test_replay_is_bounded_and_isolated_per_launch(self):
         history = TerminalBuffer(limit=4)
         history.append(b"ab")

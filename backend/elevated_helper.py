@@ -4,6 +4,7 @@ import sys
 import threading
 from ctypes import wintypes
 
+from backend.pane_session import close_terminal_process
 from backend.elevated_ipc import connect_to_parent, receive, send
 
 
@@ -111,10 +112,7 @@ def run(address, parent_pid, bootstrap_exe, bootstrap_script, package_path=''):
         if gate:
             gate.close()
         if process:
-            try:
-                process.close(force=True)
-            except (OSError, EOFError, RuntimeError):
-                pass
+            close_terminal_process(process)
         conn.close()
         kernel.CloseHandle(parent)
 

@@ -6,6 +6,8 @@ import secrets
 import threading
 from ctypes import wintypes
 
+from backend.pane_session import close_terminal_process
+
 k = ctypes.WinDLL("kernel32", use_last_error=True)
 
 
@@ -135,6 +137,6 @@ def spawn_gated(spawn, stop, bootstrap, command, *, event_prefix):
 def spawn_gated_pty(spawn, bootstrap, command, *, cwd, env, event_prefix):
     return spawn_gated(
         lambda argv: spawn(argv, cwd=cwd, dimensions=(30, 100), env=env),
-        lambda process: process.close(force=True),
+        close_terminal_process,
         bootstrap, command, event_prefix=event_prefix,
     )

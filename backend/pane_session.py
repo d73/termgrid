@@ -2,8 +2,20 @@
 
 import threading
 from collections import deque
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
+
+
+def close_terminal_process(process):
+    """Release a PTY even if pywinpty already marked it closed in isalive()."""
+    with suppress(OSError, EOFError, RuntimeError):
+        process.close(force=True)
+    # pywinpty 3.1 can leave both reader sockets open after process exit.
+    for name in ("fileobj", "_server"):
+        stream = getattr(process, name, None)
+        if stream is not None:
+            with suppress(OSError, EOFError, RuntimeError, ValueError):
+                stream.close()
 
 
 class TerminalBuffer:
@@ -82,22 +94,15 @@ class PaneSession:
         except (EOFError, OSError, RuntimeError):
             pass
         finally:
-            if session is not None:
-                diagnostics.finish_session(session)
-            job.close()
-            gate.close()
-            try:
-                process.close(force=True)
-            except (OSError, EOFError, RuntimeError):
-                pass
-            finally:
-                # pywinpty 3.1 marks itself closed in isalive() without closing
-                # its reader sockets, so close those even after process exit.
-                for name in ("fileobj", "_server"):
-                    stream = getattr(process, name, None)
-                    if stream:
-                        stream.close()
-            try:  # noqa: SIM105 -- event loop shutdown is an expected lifecycle race
-                loop.call_soon_threadsafe(exited, process)
-            except RuntimeError:
-                pass  # event loop is already closed during shutdown
+            # Unwind in reverse order, even when an earlier cleanup fails.
+            with ExitStack() as cleanup:
+                cleanup.callback(self._notify_exit, loop, exited)
+                cleanup.callback(close_terminal_process, process)
+                cleanup.callback(gate.close)
+                cleanup.callback(job.close)
+                if session is not None:
+                    diagnostics.finish_session(session)
+
+    def _notify_exit(self, loop, exited):
+        with suppress(RuntimeError):  # Event loop already closed during shutdown.
+            loop.call_soon_threadsafe(exited, self.process)
