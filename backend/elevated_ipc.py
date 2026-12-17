@@ -6,7 +6,20 @@ import json
 import secrets
 import time
 from ctypes import wintypes
-from multiprocessing.connection import Client, PipeConnection, PipeListener
+from multiprocessing.connection import Client, PipeConnection
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    # CPython's Windows-only base is absent from typeshed. accept_helper also
+    # checks its private queue at runtime before taking ownership of a handle.
+    class PipeListener:
+        _address: str
+        _handle_queue: list[int]
+
+        def __init__(self, address: str, backlog: int | None = None) -> None: ...
+        def close(self) -> None: ...
+else:
+    from multiprocessing.connection import PipeListener
 
 MAX_FRAME = 2 * 1024 * 1024
 _k = ctypes.WinDLL('kernel32', use_last_error=True)

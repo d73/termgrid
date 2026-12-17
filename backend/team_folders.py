@@ -4,10 +4,20 @@ import _winapi
 import json
 from hashlib import sha256
 from stat import FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISREG
+from typing import NotRequired, TypedDict
 
 from backend.pane_catalog import check_workspace_directory, workspace_name
 from backend.pane_instructions import regular_file_bytes
 from backend.state_io import write_bytes
+
+
+class FolderReview(TypedDict):
+    path: str
+    keep: NotRequired[str]
+    fingerprint: NotRequired[str]
+    files: NotRequired[int]
+    deleted: NotRequired[bool]
+
 
 MARKER = ".termgrid-agent.json"
 DELETE_ACCESS = 0x10000
@@ -65,7 +75,7 @@ def folder_review(root, name, generation, *, delete=None, projects=()):
     review = []
     for parent in (temp, temp / "Scratch"):
         path = parent / folder
-        item = {"path": str(path)}
+        item: FolderReview = {"path": str(path)}
         removed = 0
         review.append(item)
         try:

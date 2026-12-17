@@ -9,7 +9,7 @@ npm ci --prefix tooling/checks --ignore-scripts
 python tooling/checks/check.py
 ```
 
-The command runs Ruff, Pyright on the modules listed in pyrightconfig.json, ESLint on first-party browser code, Node tests and Python discovery. Use `--static-only` for a quick check. Add `--report` to see the remaining style rules and all backend type diagnostics. These additional reports are advisory. Review the skipped test count separately.
+The command runs Ruff, Pyright on every Python module under `backend/`, ESLint on first-party browser code, Node tests and Python discovery. Use `--static-only` for a quick check. Pyright errors fail the check. Add `--report` to see the advisory Ruff style findings. Review the skipped test count separately.
 
 The Windows workflow runs on pushes and pull requests. It also tests fresh setup on an isolated desktop, Windows terminal integration, browser draft recovery, the 100-switch soak and dependency advisories. The vendor audit lock records the xterm versions in THIRD_PARTY.md. Update it whenever those assets change.
 

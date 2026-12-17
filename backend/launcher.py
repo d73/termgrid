@@ -28,7 +28,7 @@ def chrome_path():
     for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         try:
             with winreg.OpenKey(root, key) as registered:
-                executable, _ = winreg.QueryValueEx(registered, None)
+                executable, _ = winreg.QueryValueEx(registered, "")
             if Path(executable).is_file():
                 return executable
         except OSError:

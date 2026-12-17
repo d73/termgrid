@@ -119,16 +119,17 @@ class Instance:
 
 
 def control_files(data):
-    return sorted(path for path in data.glob(".termgrid-control-*.json") if CONTROL_FILE.fullmatch(path.name))
+    """Map each recognized control record to the port encoded in its filename."""
+    return {path: int(match[1]) for path in sorted(data.glob(".termgrid-control-*.json"))
+            if (match := CONTROL_FILE.fullmatch(path.name))}
 
 
 def live_records(data, deadline):
-    for path in control_files(data):
+    for path, port in control_files(data).items():
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return
         try:
-            port = int(CONTROL_FILE.fullmatch(path.name)[1])
             if port > 65535:
                 continue
             with path.open("rb") as stream:

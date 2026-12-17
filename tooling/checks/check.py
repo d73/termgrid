@@ -16,14 +16,14 @@ def run(*args, required=True):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--static-only", action="store_true")
-    parser.add_argument("--report", action="store_true", help="Also display outstanding style and full type findings")
+    parser.add_argument("--report", action="store_true", help="Also display outstanding style findings")
     args = parser.parse_args()
     lint = ["ruff", "check", "--config", "tooling/python/pyproject.toml", "backend", "tests",
             "scripts/setup/setup-termgrid.pyw", "scripts/portable/build_portable.py", "tooling/checks"]
-    types = [BIN / "pyright.cmd", "--pythonpath", sys.executable]
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    types = [BIN / "pyright.cmd", "--pythonpath", sys.executable, "--pythonversion", version]
     if args.report:
         run(*lint, "--statistics", required=False)
-        run(*types, "backend", required=False)
     results = [
         run(*lint, "--extend-ignore", "E402,E501,E701,E702,SIM105,SIM112,SIM117"),
         run(*types),

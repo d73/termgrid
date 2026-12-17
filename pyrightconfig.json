@@ -1,9 +1,4 @@
 {
   "pythonVersion": "3.12",
-  "include": [
-    "backend/api", "backend/app_factory.py", "backend/state_io.py",
-    "backend/instance_lock.py", "backend/team_store.py", "backend/team_edits.py",
-    "backend/team_retirement.py", "backend/team_sessions.py", "backend/tickets.py",
-    "backend/lifecycle.py", "backend/terminal_session.py", "backend/bridge.py"
-  ]
+  "include": ["backend"]
 }

@@ -141,7 +141,7 @@ class Organization:
         removed = before["teams"].keys() - after["teams"].keys()
         if removed:
             owner = self.owner(retirement[0]) if retirement else None
-            if (removed != {owner} or len(self.teams[owner]["members"]) != 1
+            if (retirement is None or owner is None or removed != {owner} or len(self.teams[owner]["members"]) != 1
                     or after["agents"].get(retirement[1], {}).get("archivedTeam") != self.teams[owner]):
                 raise TeamConflict("Only retiring the last agent can archive a team.")
         if not projects and not removed and before.get("projects", []) != after.get("projects", []):
