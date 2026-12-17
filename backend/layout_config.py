@@ -24,20 +24,17 @@ from backend.config_fields import (
     variable_references,
 )
 from backend.jsonc import Document, LayoutConfigError, identity, patch
-from backend.pane_catalog import (
-    RECIPE_FIELDS,
-    Catalog,
-    PaneDefinition,
-    check_workspace_directory,
-    pane_job_title,
-)
+from backend.pane_catalog import Catalog, PaneDefinition
+from backend.pane_workspace import check_workspace_directory, pane_job_title
 from backend.paths import (
     app_root,
     layout_catalog_path,
+    managed_team,
     profile_data_dir,
     resolve_catalog_path,
     shared_defaults_path,
 )
+from backend.recipe_validation import RECIPE_FIELDS
 
 LAYOUT_SELECTORS = {"template_file", "config_file"}
 LAYOUT_FIELDS = LAYOUT_SELECTORS | {
@@ -229,12 +226,12 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
                     raise member.error(f"duplicate pane name or ID: {member.describe(repr(title))}")
                 if len(panes) >= 32:
                     raise member.error("a layout can contain at most 32 panes")
-                pane = catalog._resolve(template, title, overrides, pane_id, reference, workspace_setup,
-                                        job_title=job_title, override_bindings=bindings, offline=offline)
+                pane = catalog.resolve_pane(template, title, overrides, pane_id, reference, workspace_setup,
+                                            job_title=job_title, override_bindings=bindings, offline=offline)
                 instruction_sources[pane_id] = job_title or reference
                 pane_names.add(title.casefold())
                 pane_ids.add(pane_id.casefold())
-                locations[pane_id] = overrides.get("readyAfter", catalog._recipes[template].get("readyAfter", entry))
+                locations[pane_id] = catalog.readiness_location(template, overrides, entry)
                 sources[pane_id] = (entry.value, index)
                 ordered.append(pane_id)
                 panes.append(pane)
@@ -447,7 +444,6 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
             raise command.error("startup_cmd must contain an executable")
         startup_cmd = tuple(arg.text(allow_empty=index > 0) for index, arg in enumerate(argv))
     if allow_missing_workspaces is None:
-        from backend.team_activation import managed_team
         allow_missing_workspaces = bool(startup_cmd) or managed_team(root, path) is not None
     workspace_setup = [] if prepare_workspaces or allow_missing_workspaces else None
     panes, workspaces, pane_sources, instruction_sources = resolve_workspaces(

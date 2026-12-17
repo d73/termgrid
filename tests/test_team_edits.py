@@ -10,8 +10,8 @@ from threading import Event
 from unittest.mock import patch
 
 from backend.team_drafts import draft, review
-from backend.team_edits import edit_team
-from backend.team_profiles import create_team, preview, verify_files
+from backend.team_operations import create_team, edit_team
+from backend.team_profiles import preview, verify_files
 from backend.team_store import TeamConflict, TeamStore
 from tests._test_paths import ROOT, TEMP
 

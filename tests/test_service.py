@@ -16,6 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 from backend import service
 from backend.api import startup
 from backend.app_factory import presence_watch
+from backend.pane_connections import PaneConnections
 from backend.panes import Pane, PaneError
 from backend.quota_pause import ClaudeHookEvent
 
@@ -123,7 +124,7 @@ class ServiceSecurityTests(unittest.TestCase):
             wrong_instance = {"instanceId": first_status["instanceId"], "sessionGeneration": "fixture"}
             self.assertEqual(peer.post("/api/control/panes/peer-pane/stop", headers=peer_control,
                                        json=wrong_instance).json(), {"detail": "TermGrid instance changed"})
-            peer_state.panes["peer-pane"].status = "running"
+            peer_state.panes["peer-pane"].lifecycle.running()
             self.assertEqual(peer.post("/api/control/stop", headers=peer_control).status_code, 409)
             peer_state.shutdown.assert_not_called()
             self.assertEqual(peer.post("/api/control/stop?force=true", headers=peer_control).json(), {"ok": True})
@@ -301,7 +302,7 @@ class ServiceSecurityTests(unittest.TestCase):
 
     def test_terminal_ticket_is_single_use(self):
         self.state.panes["test"] = SimpleNamespace(
-            clients=set(), owner=None, buffer=deque(), input_gate=asyncio.Lock(),
+            connections=PaneConnections(), buffer=deque(), input_gate=asyncio.Lock(),
             status="running", exit_code=None, quota_pause=None,
         )
         self.addCleanup(self.state.panes.pop, "test", None)
@@ -319,7 +320,7 @@ class ServiceSecurityTests(unittest.TestCase):
         from backend.agent_runtime.session import Fake, Session
 
         pane = SimpleNamespace(
-            clients=set(), owner=None, buffer=deque(), input_gate=asyncio.Lock(), write=Mock(),
+            connections=PaneConnections(), buffer=deque(), input_gate=asyncio.Lock(), write=Mock(),
             status="running", exit_code=None, quota_pause=None, team_stopping=False,
             session_generation="current", definition={"managedAgent": "claude"},
         )
@@ -359,8 +360,7 @@ class ServiceSecurityTests(unittest.TestCase):
         entered, release, transferred = threading.Event(), threading.Event(), threading.Event()
 
         class Pane:
-            clients = set()
-            owner = None
+            connections = PaneConnections()
             buffer = deque()
             input_gate = asyncio.Lock()
             status = "running"
@@ -416,7 +416,7 @@ class ServiceSecurityTests(unittest.TestCase):
 
         async def register():
             pane = Pane(definition, asyncio.get_running_loop())
-            pane.status = "running"
+            pane.lifecycle.running()
             pane.session_generation = reporter.generation
             self.assertTrue(pane.bind_quota_source(source, "bound-provider", reporter))
             self.assertTrue(pane.observe_quota_hook(source, ClaudeHookEvent(
@@ -447,8 +447,7 @@ class ServiceSecurityTests(unittest.TestCase):
 
     def test_reconnect_replays_output_then_reports_prior_exit(self):
         class ExitedPane:
-            clients = set()
-            owner = None
+            connections = PaneConnections()
             buffer = deque([b"last output"])
             input_gate = asyncio.Lock()
             status = "exited"

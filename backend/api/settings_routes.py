@@ -23,7 +23,7 @@ from backend.layout_config import (
     WORKSPACE_LAYOUT_OPTIONS,
     workspace_layout_option_error,
 )
-from backend.team_activation import managed_team
+from backend.paths import managed_team
 
 router = APIRouter()
 

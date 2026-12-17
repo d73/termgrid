@@ -17,7 +17,7 @@ class ReaderThreadTests(unittest.TestCase):
 
     def test_missing_process_rejects_writes_and_ignores_resize(self):
         pane = Pane({"id": "test"}, Mock())
-        pane.status = "running"
+        pane.lifecycle.running()
         with self.assertRaisesRegex(RuntimeError, "not running"):
             pane.write("input")
         pane.resize(80, 24)

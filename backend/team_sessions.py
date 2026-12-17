@@ -4,8 +4,8 @@ import asyncio
 
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase, session_review
-from backend.team_activation import managed_team
-from backend.team_profiles import preflight_team
+from backend.paths import managed_team
+from backend.team_operations import preflight_team
 from backend.team_store import TeamConflict
 
 

@@ -9,7 +9,7 @@ from backend.error_report import format_error
 from backend.layout_runtime import LayoutConflict
 from backend.pane_start import close_pane_bridge
 from backend.panes import Pane
-from backend.team_activation import managed_team
+from backend.paths import managed_team
 
 
 def pane_job_titles(runtime):

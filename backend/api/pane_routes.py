@@ -13,8 +13,8 @@ from backend.panes import (
     process_running,
     wait_for_process_exit,
 )
+from backend.paths import managed_team
 from backend.service_readiness import ServiceUnavailable
-from backend.team_activation import managed_team
 
 router = APIRouter()
 

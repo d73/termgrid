@@ -21,7 +21,7 @@ class InjectionTests(unittest.TestCase):
         for definition, delay in (({}, 2.005), ({"injectDelay": 1.25}, 1.255)):
             pane = Pane({"id": "x", "title": "X", "role": "cmd"} | definition, None)
             pane.process = Mock()
-            pane.status = "running"
+            pane.lifecycle.running()
 
             def inspect_delay(seconds, delay=delay, pane=pane):
                 self.assertEqual(seconds, delay)
@@ -34,7 +34,7 @@ class InjectionTests(unittest.TestCase):
     def test_untrusted_control_characters_cannot_escape_paste(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, None)
         pane.process = Mock()
-        pane.status = "running"
+        pane.lifecycle.running()
         with patch("backend.panes.time.sleep"):
             pane.inject("hello\x1b[201~\r\x03\x04\x9b\n\tworld")
         first = pane.process.write.call_args_list[0].args[0]
@@ -44,15 +44,15 @@ class InjectionTests(unittest.TestCase):
     def test_stopping_during_paste_never_sends_enter(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, None)
         pane.process = Mock()
-        pane.status = "running"
-        with patch("backend.panes.time.sleep", side_effect=lambda _: setattr(pane, "status", "stopped")):  # noqa: SIM117
+        pane.lifecycle.running()
+        with patch("backend.panes.time.sleep", side_effect=lambda _: pane.lifecycle.stopped()):  # noqa: SIM117
             with self.assertRaises(RuntimeError):
                 pane.inject("hello")
         self.assertEqual(pane.process.write.call_count, 1)
 
     def make_codex_pane(self, command=None, **definition):
         pane = Pane({"id": "x", "command": command or ["codex"]} | definition, None)
-        pane.status = "running"
+        pane.lifecycle.running()
         pane.process = Mock()
         pane.started_at = 1000.0
         return pane

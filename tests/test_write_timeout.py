@@ -17,7 +17,7 @@ from backend.terminal_session import guarded_terminal_write
 class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
     async def test_output_while_connect_waits_is_replayed_after_owner_frame(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
-        pane.status = "running"
+        pane.lifecycle.running()
         state = AppState(panes={"x": pane})
         received = asyncio.Event()
         frames = []
@@ -58,7 +58,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
             self.assertFalse(cleanup.done())
             pane.process, pane.bridge = new_process, new_bridge
-            pane.status = "running"
+            pane.lifecycle.running()
             pane.input_gate.release()
             await cleanup
             self.assertEqual(pane.status, "running")
@@ -96,10 +96,10 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(input_gate_held)
             entered.set()
             finish.wait(3)
-            pane.status = "running"
+            pane.lifecycle.running()
 
         pane.start = start
-        pane.stop = lambda: setattr(pane, "status", "stopped")
+        pane.stop = pane.lifecycle.stopped
         task = asyncio.create_task(start_pane(pane))
         try:
             self.assertTrue(await asyncio.to_thread(entered.wait, 1))
@@ -120,7 +120,7 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_start_waits_for_a_short_write(self):
         pane = Pane({"id": "x", "title": "X", "role": "cmd", "command": ["test"]}, asyncio.get_running_loop())
-        pane.start = lambda **kwargs: setattr(pane, "status", "running")
+        pane.start = lambda **kwargs: pane.lifecycle.running()
         state = AppState(panes={"x": pane})
         await pane.input_gate.acquire()
         task = asyncio.create_task(pane_action(state, "x", "start"))
@@ -150,8 +150,10 @@ class WriteTimeoutTests(unittest.IsolatedAsyncioTestCase):
                 closed.set()
 
         pane = Pane({"id": "x", "title": "X", "role": "cmd"}, asyncio.get_running_loop())
-        pane.status, pane.process, pane.job = "running", Process(), Job()
-        owner = pane.owner = object()
+        pane.lifecycle.running()
+        pane.process, pane.job = Process(), Job()
+        owner = asyncio.Queue()
+        pane.connections.attach(owner)
         task = asyncio.create_task(guarded_terminal_write(pane, owner, "x", timeout=0.05))
         try:
             self.assertTrue(await asyncio.to_thread(started.wait, 1))

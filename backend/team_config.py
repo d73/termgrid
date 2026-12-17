@@ -9,7 +9,7 @@ from unicodedata import normalize
 
 from backend.config_fields import Field, check_keys, require, validate_id
 from backend.jsonc import Document
-from backend.pane_catalog import pane_job_title, pane_workspace_paths, reserved_windows_name
+from backend.pane_workspace import pane_job_title, pane_workspace_paths, reserved_windows_name
 from backend.team_providers import PROVIDERS, TEMPLATES
 
 EMPTY_DIRECTORY = '{"version": 1, "agents": {}, "teams": {}}\n'

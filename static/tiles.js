@@ -121,7 +121,7 @@ export function createTileView(grid, {
       }));
     }
     head.append(button('Copy output', 'copy', async item => {
-      const buffer = terminals.get(pane.id).term.buffer.active;
+      const buffer = terminals.activeBuffer(pane.id);
       const text = tile.querySelector('.managed-view article')?.innerText
         ?? Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index)?.translateToString(true) || '').join('\n');
       try {

@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
 from backend.team_drafts import draft, review
-from backend.team_edits import edit_team
 from backend.team_import import inspect_source, sources
 from backend.team_instructions import InstructionGenerator
-from backend.team_profiles import create_team, preview, providers
+from backend.team_operations import create_team, edit_team
+from backend.team_profiles import preview, providers
 from backend.team_projects import change_project, list_projects, project_review
 from backend.team_providers import EFFORTS
 from backend.team_retirement import retire_agent

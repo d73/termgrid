@@ -133,7 +133,8 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             pane = self.state.panes['Alpha']
             process = Mock()
             process.isalive.return_value = True
-            pane.process, pane.status = process, 'running'
+            pane.process = process
+            pane.lifecycle.running()
             try:
                 updated = await update_pane(self.state, 'Alpha', {'name': 'BigBird1', 'revision': boot['revision']})
                 self.assertEqual(updated['pane']['id'], 'Alpha')
@@ -285,7 +286,8 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             pane = self.state.panes['Alpha']
             process = Mock()
             process.isalive.return_value = True
-            pane.process, pane.status = process, 'running'
+            pane.process = process
+            pane.lifecycle.running()
             try:
                 notes = boot['settings']['workspaces'][-1]
                 updated = boot['settings'] | {'workspaces': [notes], 'activeWorkspaceId': notes['id']}

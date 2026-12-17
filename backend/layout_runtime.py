@@ -7,7 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from backend.layout_config import WORKSPACE_LAYOUT_OPTIONS, auto_tile, load_layout, rebuild_layout
-from backend.pane_catalog import check_workspace_directory, pane_workspace_paths
+from backend.pane_workspace import check_workspace_directory, pane_workspace_paths
 from backend.paths import (
     PERSONAL_DEFAULT_LAYOUT,
     layout_catalog_path,

@@ -168,3 +168,10 @@ def resolve_catalog_path(root: Path, requested: Path) -> Path:
 
 def layout_catalog_path(root: Path, layout: Path, selector: str) -> Path:
     return resolve_catalog_path(root, layout.parent / selector)
+
+
+def managed_team(root, path):
+    base = root / "config" / "teams"
+    if path.parent.parent != base or path.name.casefold() != "start.jsonc":
+        return None
+    return path.parent.name

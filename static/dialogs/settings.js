@@ -102,7 +102,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     actions.prepend(utilities);
     function applyPreferences(values) {
       Object.assign(store.state.settings, values);
-      for (const entry of terminals.values()) { entry.term.options.scrollback = store.state.settings.scrollback || 5000; }
+      terminals.setScrollback(store.state.settings.scrollback || 5000);
       applyTheme(store.state.settings.theme || 'system');
       scheduleSave();
       updateTabs();
@@ -260,7 +260,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       store.state.settings.multilinePasteGuard = pasteGuard.checked;
       store.state.settings.rightClick = rightClick.value;
       store.state.settings.attentionAlert = attention();
-      for (const entry of terminals.values()) entry.term.options.scrollback = store.state.settings.scrollback;
+      terminals.setScrollback(store.state.settings.scrollback);
       applyTheme(selectedTheme());
       scheduleSave();
       updateTabs();

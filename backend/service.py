@@ -13,11 +13,11 @@ from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceLock, service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
-from backend.paths import open_runtime_log, runtime_log_path, select_layout
+from backend.paths import managed_team, open_runtime_log, runtime_log_path, select_layout
 from backend.ports import claim_port
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
-from backend.team_activation import TeamLease, managed_team
+from backend.team_activation import TeamLease
 from backend.team_sessions import empty_layout
 
 

@@ -108,7 +108,7 @@ class ShellExecutionTests(unittest.IsolatedAsyncioTestCase):
                     definition = load_layout(config, root=service.ROOT).panes[0]
                     pane = Pane(definition, asyncio.get_running_loop())
                     output = asyncio.Queue(maxsize=512)
-                    pane.clients.add(output)
+                    pane.connections.subscribe(output)
                     try:
                         with patch.dict(os.environ, {'TERMGRID_GENERIC_TEST_VALUE': 'TERMGRID_EXPANDED_PROBE'}):
                             await start_pane(pane)

@@ -6,8 +6,8 @@ from hashlib import sha256
 from stat import FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISREG
 from typing import NotRequired, TypedDict
 
-from backend.pane_catalog import check_workspace_directory, workspace_name
 from backend.pane_instructions import regular_file_bytes
+from backend.pane_workspace import check_workspace_directory, workspace_name
 from backend.state_io import write_bytes
 
 

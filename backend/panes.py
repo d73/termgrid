@@ -11,6 +11,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV
+from backend.pane_connections import PaneConnections
+from backend.pane_lifecycle import PaneLifecycle
 from backend.pane_session import PaneSession
 from backend.quota_pause import PAUSED, PaneQuotaSession
 from backend.screen_model import ScreenModel
@@ -98,26 +100,13 @@ def starts_automatically(definition):
     return definition.get("autoStart") is True and definition.get("elevated") is not True
 
 
-def enqueue_client(clients, queue, item):
-    """Disconnect a slow client when it cannot receive a complete stream."""
-    try:
-        queue.put_nowait(item)
-        return True
-    except asyncio.QueueFull:
-        clients.discard(queue)
-        while not queue.empty():
-            queue.get_nowait()
-        queue.put_nowait(("close", None))
-        return False
-
-
 class Pane:
     def __init__(self, definition, loop, spawn=None, *, instance_id=None, parser_diagnostics=None, team_root=None):
         self.definition, self.loop = definition, loop
         self.team_root = team_root
         self.managed_team = None
         self.project = None
-        self.team_stopping = False
+        self.lifecycle = PaneLifecycle()
         self.spawn = spawn
         self.instance_id = instance_id
         self.parser_diagnostics = parser_diagnostics
@@ -125,11 +114,7 @@ class Pane:
         self._quota_session = None
         self.started_at = None
         self.last_input = None
-        self.status = "stopped"
-        self.exit_code = None
-        self.start_error = None
-        self.clients = set()
-        self.owner = None
+        self.connections = PaneConnections()
         self.lock = threading.Lock()
         self._session_lock = threading.Lock()
         self.input_gate = asyncio.Lock()
@@ -137,6 +122,35 @@ class Pane:
         self.bridge = None
         self.bridge_env = {}
         self.running_elevated = False
+
+    @property
+    def status(self):
+        return self.lifecycle.status
+
+    @property
+    def start_error(self):
+        return self.lifecycle.start_error
+
+    @property
+    def exit_code(self):
+        return self.lifecycle.exit_code
+
+    @property
+    def team_stopping(self):
+        return self.lifecycle.team_stopping
+
+    def abort_write(self):
+        self.lifecycle.stopped()
+        if self.job:
+            self.job.close()
+
+    async def open_bridge(self, bridge):
+        self.bridge = bridge
+        self.bridge_env = await bridge.start()
+
+    def detach_bridge(self):
+        self.bridge = None
+        self.bridge_env = {}
 
     @property
     def process(self):
@@ -229,8 +243,7 @@ class Pane:
                 or session.reporter.generation != self.session_generation
                 or not session.observe(source, event) or session.state is None):
             return False
-        for queue in tuple(self.clients):
-            enqueue_client(self.clients, queue, ("quota_pause", session.state.copy()))
+        self.connections.broadcast("quota_pause", session.state.copy())
         return True
 
     def terminal_launch(self, generation=None):
@@ -340,8 +353,7 @@ class Pane:
             self.running_elevated = elevated
             self.started_at = time.monotonic()
             self.last_input = None
-            self.status = "running"
-        self.exit_code = None
+            self.lifecycle.running()
         session = (
             self.parser_diagnostics.start_session(self.definition["id"], generation)
             if self.screen is not None and self.parser_diagnostics is not None else None
@@ -358,8 +370,7 @@ class Pane:
             if process is not None and process is not session.process:
                 return
             data = session.buffer.append(data)
-            for queue in tuple(self.clients):
-                enqueue_client(self.clients, queue, ("bytes", data))
+            self.connections.broadcast("bytes", data)
 
     def _exited(self, process):
         with self._session_lock:
@@ -372,17 +383,15 @@ class Pane:
         if self._quota_session is not None:
             self._quota_session.close()
             self._quota_session = None
-        self.status = "exited" if self.status == "running" else "stopped"
         code = process.exitstatus
-        self.exit_code = code
-        for queue in tuple(self.clients):
-            enqueue_client(self.clients, queue, ("exit", code))
+        self.lifecycle.exited(code)
+        self.connections.broadcast("exit", code)
 
     def stop(self, grace=5):
         session = self.session
         if session.process and self.status == "running":
             session.interrupt(grace)
-        self.status = "stopped"
+        self.lifecycle.stopped()
 
     async def shutdown(self, grace=5, *, still_current: Callable[[], bool] | None = None):
         """Stop under the action gate, optionally requiring the same owned session.
@@ -421,7 +430,7 @@ class Pane:
                 await asyncio.wait_for(asyncio.to_thread(job.close), timeout=5)
                 if not await wait_for_process_exit(process, grace):
                     raise PaneShutdownTimeout("Pane process exit could not be confirmed")
-            self.status = "stopped"
+            self.lifecycle.stopped()
             await self._close_shutdown_bridge(bridge, verified=True)
         except TimeoutError as exc:
             if not verified:
@@ -440,8 +449,7 @@ class Pane:
             return
         if verified:
             await asyncio.wait_for(bridge.close(), timeout=2)
-        self.bridge = None
-        self.bridge_env = {}
+        self.detach_bridge()
         if not verified:
             await bridge.close()
 

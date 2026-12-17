@@ -5,21 +5,17 @@ import json
 
 from fastapi import WebSocketDisconnect
 
-from backend.panes import enqueue_client
-
 
 async def guarded_terminal_write(pane, owner, data, timeout=10):
     """Keep ownership locked until the actual write thread has finished."""
     async with pane.input_gate:
-        if pane.owner is not owner:
+        if pane.connections.owner is not owner:
             return
         worker = asyncio.create_task(asyncio.to_thread(pane.write, data))
         try:
             await asyncio.wait_for(asyncio.shield(worker), timeout)
         except TimeoutError:
-            pane.status = "stopped"
-            if pane.job:
-                pane.job.close()
+            pane.abort_write()
             try:  # noqa: SIM105 -- retain the pywinpty diagnostic context
                 await worker
             except Exception:
@@ -37,11 +33,7 @@ async def run_terminal_session(state, ws, pane):
         managed = host.session.snapshot() if host and host.session else None
         exited_at_connect = pane.status == "exited"
         exit_code_at_connect = pane.exit_code if exited_at_connect else None
-        initial_owner = pane.owner is None and not exited_at_connect
-        if initial_owner:
-            pane.owner = queue
-        queue.put_nowait(("owner", initial_owner))
-        pane.clients.add(queue)
+        pane.connections.attach(queue, exited=exited_at_connect)
 
     async def sender():
         _, owner = await queue.get()
@@ -106,19 +98,16 @@ async def run_terminal_session(state, ws, pane):
                     if "managed" in event:
                         async with pane.input_gate:
                             host = getattr(getattr(pane, "bridge", None), "host", None)
-                            result = host.command(event["managed"]) if host and pane.owner is queue else "denied"
-                            enqueue_client(pane.clients, queue, ("managedResult", result))
+                            result = host.command(event["managed"]) if host and pane.connections.owner is queue else "denied"
+                            pane.connections.send(queue, ("managedResult", result))
                     elif event.get("focus") is True:
                         async with pane.input_gate:
-                            if enqueue_client(pane.clients, queue, ("owner", True)):
-                                pane.owner = queue
-                                for peer in tuple(pane.clients - {queue}):
-                                    enqueue_client(pane.clients, peer, ("owner", False))
+                            pane.connections.focus(queue)
                     elif "resize" in event:
                         cols, rows = event["resize"]
                         if type(cols) is int and type(rows) is int and 2 <= cols <= 500 and 1 <= rows <= 300:
                             async with pane.input_gate:
-                                if pane.owner is queue:
+                                if pane.connections.owner is queue:
                                     await asyncio.to_thread(pane.resize, cols, rows)
                 except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                     await ws.close(code=1003)
@@ -127,8 +116,6 @@ async def run_terminal_session(state, ws, pane):
         pass
     finally:
         async with pane.input_gate:
-            if pane.owner is queue:
-                pane.owner = None
-        pane.clients.discard(queue)
+            pane.connections.detach(queue)
         state.presence.disconnected(ws)
         task.cancel()

@@ -1,20 +1,16 @@
+import { createTerminals } from './terminals.js';
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
-import { managedPane } from './managed.js';
 import { formatError, ServerTransport } from './transport.js';
-import { DragBuffer } from './drag-buffer.js';
 import { place, autoRetile, readingOrder } from './grid.js';
-import { confirmExitNeeded, paneExitMessage } from './exit-confirm.js';
-import { installSelectionCopy } from './selection-copy.js';
-import { pasteFromClipboard } from './clipboard-paste.js';
+import { confirmExitNeeded } from './exit-confirm.js';
 import { startBrowserDiagnostics } from './browser-diagnostics.js';
 import { button, el } from './dom.js';
-import { store, workspace, layoutStyle, layoutStyles, workspaceMinimums, removePaneFromWorkspace, terminalFonts } from './workspace-store.js';
+import { store, workspace, layoutStyle, layoutStyles, workspaceMinimums, removePaneFromWorkspace } from './workspace-store.js';
 import { createDialogs } from './dialogs.js';
 import { createTabBar } from './tabs.js';
 import { createPointerInteractions } from './pointer.js';
 import { createTileView } from './tiles.js';
-import { paneChoices } from './pane-options.js';
 import { checkpointTeam, openTeams } from './teams.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
@@ -32,7 +28,6 @@ const noticeList = noticeStack.querySelector('.notice-list');
 const noticeTemplate = document.querySelector('#notice-template');
 const noticeState = new WeakMap();
 let editorFocus;
-const terminals = new Map();
 const tiles = new Map();
 
 function updateNoticeLayer() {
@@ -120,6 +115,13 @@ function selectLayoutStyle(style) {
   showNotice(`${space.name} layout set to ${layoutStyles[style][0]}`);
 }
 
+const terminals = createTerminals(grid, {
+  transport, mockMode, tiles, dialog, showNotice, showTooltip, hideTooltip,
+  confirmAction: (...args) => dialogs.confirmAction(...args),
+  updateQuotaBadge: pane => tileView.updateQuotaBadge(pane),
+  updateTabs: () => tabBar.updateTabs(),
+});
+const { setupTerminal, scheduleFit, flush, refreshAppearance } = terminals;
 const dialogs = createDialogs(dialog, {
   transport, addCatalogPane, applySavedSettings, applyTheme, paneAction,
   refreshPaneTitle: pane => tileView.refreshPaneTitle(pane),
@@ -139,7 +141,7 @@ const tileView = createTileView(grid, {
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace: tabBar.closeWorkspace, updateTabs: tabBar.updateTabs,
 });
-const { render, tileFor, positionTiles, updateQuotaBadge } = tileView;
+const { render, tileFor, positionTiles } = tileView;
 const { updateTabs } = tabBar;
 
 const styleButtons = Object.entries(layoutStyles).map(([style, [label, description]]) => {
@@ -182,7 +184,7 @@ function applySavedSettings(settings, workspaceId = settings.activeWorkspaceId) 
   store.revealedWorkspaceId = null;
   store.editingWorkspaceId = null;
   applyTheme(store.state.settings.theme || 'system');
-  for (const entry of terminals.values()) entry.term.options.scrollback = store.state.settings.scrollback || 5000;
+  terminals.setScrollback(store.state.settings.scrollback || 5000);
   render();
 }
 
@@ -248,27 +250,7 @@ function applyTheme(mode) {
   const control = document.querySelector('[data-action="theme"]');
   control.dataset.tooltip = `Theme: ${names[mode]}; switch to ${names[next[mode]]}`;
   control.setAttribute('aria-label', control.dataset.tooltip);
-  for (const entry of terminals.values()) applyTerminalAppearance(entry.term);
-}
-
-const terminalPalettes = {
-  'dark-slate': { background: '#111622', foreground: '#e2e8f0', cursor: '#e2e8f0' },
-  'high-contrast': { background: '#000000', foreground: '#ffffff', cursor: '#ffffff' },
-  light: { background: '#ffffff', foreground: '#172033', cursor: '#172033' },
-};
-function terminalTheme() {
-  const palette = store.state.settings.terminalPalette;
-  const key = palette === 'match-app' ? (document.documentElement.dataset.theme === 'day' ? 'light' : 'dark-slate') : palette;
-  return Object.hasOwn(terminalPalettes, key) ? terminalPalettes[key] : terminalPalettes['dark-slate'];
-}
-function applyTerminalAppearance(term) {
-  const theme = terminalTheme();
-  term.options.theme = theme;
-  term.options.fontFamily = `${terminalFonts.includes(store.state.settings.fontFamily) ? store.state.settings.fontFamily : 'Consolas'}, monospace`;
-  term.options.fontSize = store.state.settings.fontSize || 14;
-  term.options.cursorStyle = ['block', 'bar', 'underline'].includes(store.state.settings.cursorStyle) ? store.state.settings.cursorStyle : 'block';
-  term.options.cursorBlink = store.state.settings.cursorBlink !== false;
-  term.element?.parentElement?.style.setProperty('--terminal-background', theme.background);
+  refreshAppearance();
 }
 
 function renderPositions() {
@@ -300,252 +282,6 @@ function renderPositions() {
   positionTiles(space, style, slots);
 }
 
-function scheduleFit() {
-  if (store.fitFramePending) return;
-  store.fitFramePending = true;
-  requestAnimationFrame(() => {
-    store.fitFramePending = false;
-    fitAll();
-  });
-}
-
-function fitAll() {
-  if (store.dragging || document.hidden || !grid.clientWidth || !grid.clientHeight) return;
-  for (const [id, entry] of terminals) {
-    if (!workspace().layout[id] || !entry.element.clientWidth || !entry.element.clientHeight) continue;
-    try {
-      entry.fit.fit();
-      if (!entry.owner) continue;
-      const { cols, rows } = entry.term;
-      if (entry.lastResize?.[0] === cols && entry.lastResize[1] === rows) continue;
-      const resize = [cols, rows];
-      if (entry.socket.send(JSON.stringify({ resize }))) entry.lastResize = resize;
-    } catch { /* The terminal or socket may not be ready. */ }
-  }
-}
-
-function setupTerminal(pane, element) {
-  const term = new Terminal({ scrollback: store.state.settings.scrollback || 5000 });
-  applyTerminalAppearance(term);
-  const fit = new FitAddon.FitAddon();
-  term.loadAddon(fit);
-  term.open(element);
-  const launchStatus = el('div', { className: 'pane-launch-status', attrs: { role: 'status', hidden: '' } });
-  element.append(launchStatus);
-  const updateLaunchStatus = state => {
-    const program = paneChoices(store.state).find(choice => choice.id === pane.template)?.label || pane.title;
-    const messages = {
-      starting: 'Starting ' + program + '…',
-      attaching: 'Started ' + program + ' — attaching terminal…',
-      failed: pane.title + ' could not start.',
-      disconnected: 'Could not attach the terminal for ' + pane.title + '.',
-    };
-    launchStatus.setAttribute('role', ['failed', 'disconnected'].includes(state) ? 'alert' : 'status');
-    launchStatus.textContent = messages[state] || '';
-    launchStatus.hidden = !messages[state];
-  };
-  updateLaunchStatus(pane.status === 'running' ? 'attaching' : pane.status);
-  applyTerminalAppearance(term);
-  const pasteText = text => {
-    if (term.options.disableStdin || !text) return;
-    const generation = entry.generation;
-    const perform = () => { if (!term.options.disableStdin && entry.generation === generation) {
-      term.focus();
-      term.paste(text);
-    } };
-    if (store.state.settings.multilinePasteGuard === true && /[\r\n]/.test(text)) {
-      if (dialog.open) {
-        showNotice('Close the open dialog before pasting multiple lines.', { kind: 'warning' });
-        return;
-      }
-      dialogs.confirmAction('Paste multiple lines?', 'This will send multiple lines to the terminal.', perform);
-    } else perform();
-  };
-  element.addEventListener('paste', event => {
-    if (pane.managedAgent) return;
-    if (store.state.settings.multilinePasteGuard !== true || !/[\r\n]/.test(event.clipboardData?.getData('text/plain') || '')) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    pasteText(event.clipboardData.getData('text/plain'));
-  }, true);
-  element.addEventListener('mousedown', event => {
-    if (pane.managedAgent) return;
-    if (event.button !== 2) return;
-    if (term.hasSelection()) return;
-    event.stopImmediatePropagation();
-    if (store.state.settings.rightClick === 'paste') event.preventDefault();
-  }, true);
-  element.addEventListener('contextmenu', event => {
-    if (pane.managedAgent) return;
-    if (term.hasSelection()) return;
-    event.stopImmediatePropagation();
-    if (store.state.settings.rightClick !== 'paste') return;
-    event.preventDefault();
-    if (term.options.disableStdin) return;
-    const generation = entry.generation;
-    pasteFromClipboard(term, text => {
-      if (entry.generation === generation) pasteText(text);
-    }, showNotice);
-  }, true);
-  installSelectionCopy(term, element, () => store.state.settings.copyOnSelection === true, showNotice);
-  let renderer = 'dom';
-  try {
-    const webgl = new WebglAddon.WebglAddon();
-    webgl.onContextLoss(() => {
-      store.reportDiagnostics?.('webgl_context_lost');
-      webgl.dispose();
-      store.reportDiagnostics?.('renderer_fallback', { renderer: 'dom' });
-    });
-    term.loadAddon(webgl);
-    renderer = 'webgl';
-  } catch {
-    store.reportDiagnostics?.('renderer_fallback', { renderer: 'dom' });
-  }
-  store.reportDiagnostics?.('renderer_selected', { renderer });
-  const entry = { term, fit, element, socket: null, lastResize: null, pending: new DragBuffer(), owner: mockMode, generation: 0, replaying: false, replayEpoch: 0 };
-  term.onBell(() => {
-    if (entry.replaying) return;
-    if (store.state.settings.attentionAlert === 'visual') {
-      element.classList.remove('terminal-attention');
-      void element.offsetWidth;
-      element.classList.add('terminal-attention');
-    } else if (store.state.settings.attentionAlert === 'bell') {
-      try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        const audio = new AudioContext(), oscillator = audio.createOscillator(), gain = audio.createGain();
-        oscillator.frequency.value = 880;
-        gain.gain.value = 0.04;
-        oscillator.connect(gain);
-        gain.connect(audio.destination);
-        oscillator.start();
-        oscillator.stop(audio.currentTime + 0.1);
-        oscillator.onended = () => audio.close();
-      } catch { /* audio may be unavailable or blocked by the browser */ }
-    }
-  });
-  // Keep replies muted until xterm has parsed the last historical write.
-  entry.endReplay = epoch => {
-    const generation = entry.generation;
-    term.write('', () => {
-      if (entry.generation === generation && entry.replayEpoch === epoch) {
-        entry.replaying = false;
-        if (pane.status === 'running') updateLaunchStatus('attached');
-      }
-    });
-  };
-  const managed = pane.managedAgent
-    ? managedPane(element, data => entry.socket?.send(JSON.stringify(data)), showNotice) : null;
-  const reflectOwnership = owner => {
-    managed?.ownership(owner);
-    entry.owner = owner;
-    term.options.disableStdin = !owner || Boolean(managed);
-    const badge = tiles.get(pane.id)?.querySelector('.read-only');
-    if (badge) badge.hidden = owner;
-    if (owner) scheduleFit();
-    else entry.lastResize = null;
-  };
-  const reflectQuotaPause = state => {
-    pane.quotaPause = state;
-    const badge = updateQuotaBadge(pane);
-    if (badge && store.tooltipTarget === badge) {
-      if (badge.hidden) hideTooltip();
-      else showTooltip(badge);
-    }
-  };
-  reflectOwnership(mockMode);
-  entry.stop = () => {
-    managed?.disconnect();
-    entry.generation += 1;
-    entry.socket?.close();
-    reflectOwnership(false);
-  };
-  entry.dispose = () => {
-    fitObserver.unobserve(element);
-    entry.stop();
-    term.dispose();
-  };
-  entry.reconnect = () => {
-    const generation = ++entry.generation;
-    entry.lastResize = null;
-    entry.socket = transport.connect(pane.id, data => {
-      if (generation !== entry.generation) return;
-      if (store.dragging === pane.id) {
-        if (!entry.pending.push(data)) entry.stop();
-      } else term.write(data);
-    }, () => {
-      if (generation !== entry.generation) return;
-      entry.lastResize = null;
-      term.reset();
-      entry.quotaStateReceived = false;
-      entry.replayEpoch += 1;
-      entry.replaying = store.state.replayBoundary === true;
-      reflectOwnership(mockMode);
-      if (document.activeElement === term.textarea) entry.socket.send(JSON.stringify({ focus: true }));
-      scheduleFit();
-    }, code => {
-      if (generation !== entry.generation) return;
-      if (!launchStatus.hidden) updateLaunchStatus('disconnected');
-      pane.status = 'exited';
-      managed?.disconnect();
-      reflectQuotaPause(null);
-      updateTabs();
-      const status = tiles.get(pane.id)?.querySelector('.tile-status');
-      if (status) {
-        status.dataset.status = 'exited';
-        status.setAttribute('aria-label', 'exited');
-        status.dataset.tooltip = 'exited';
-      }
-      term.write(paneExitMessage(code));
-    }, owner => { if (generation === entry.generation) reflectOwnership(owner); }, () => {
-      if (generation !== entry.generation) return;
-      if (!entry.quotaStateReceived) reflectQuotaPause(null);
-      if (store.dragging === pane.id) {
-        if (!entry.pending.markReplayEnd(entry.replayEpoch)) entry.stop();
-      } else entry.endReplay(entry.replayEpoch);
-    }, () => {
-      if (generation !== entry.generation) return;
-      entry.lastResize = null;
-      reflectQuotaPause(null);
-      scheduleFit();
-    }, state => {
-      if (generation !== entry.generation) return;
-      entry.quotaStateReceived = true;
-      reflectQuotaPause(state);
-    }, () => {
-      if (generation === entry.generation && !launchStatus.hidden) updateLaunchStatus('disconnected');
-    }, (view, result) => {
-      if (generation !== entry.generation) return;
-      if (view === null && result === null) managed?.disconnect();
-      else managed?.receive(view, result);
-    });
-  };
-  if (pane.status === 'running' || pane.status === 'exited') entry.reconnect();
-  else entry.socket = { send() {}, close() {} };
-  if (!['starting', 'failed', 'running', 'exited'].includes(pane.status)) {
-    term.write('Pane is not running. Use Start in the header.');
-  }
-  if (!managed) {
-    term.textarea.addEventListener('focus', () => entry.socket.send(JSON.stringify({ focus: true })));
-    term.onData(data => {
-      if (entry.owner && !entry.replaying) entry.socket.send(new TextEncoder().encode(data));
-    });
-  }
-  terminals.set(pane.id, entry);
-  fitObserver.observe(element);
-}
-
-function flush(id) {
-  const entry = terminals.get(id);
-  if (!entry) return;
-  const pending = entry.pending.take();
-  if (pending.overflow) entry.reconnect();
-  else for (const frame of pending.frames) {
-    if (!(frame instanceof Uint8Array)) entry.endReplay(frame.replayEnd);
-    else entry.term.write(frame);
-  }
-}
-
 function changeRect(id, next) {
   workspace().layout = place(workspace().layout, id, next);
   renderPositions();
@@ -563,8 +299,7 @@ function toggleMaximize(id) {
 }
 
 function disposePaneView(id) {
-  terminals.get(id)?.dispose();
-  terminals.delete(id);
+  terminals.dispose(id);
   tiles.get(id)?.remove();
   tiles.delete(id);
 }
@@ -635,12 +370,6 @@ async function pollStartingPanes() {
   } catch { /* Retry while startup is in progress; heartbeat reports disconnection. */ }
   if (store.state.panes.some(pane => pane.status === 'starting')) setTimeout(pollStartingPanes, 500);
 }
-
-const fitObserver = new ResizeObserver(scheduleFit);
-fitObserver.observe(grid);
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) scheduleFit();
-});
 
 function retile() {
   if (!store.state) return;

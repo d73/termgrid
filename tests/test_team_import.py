@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from backend.team_activation import validate_profile
-from backend.team_edits import edit_team
 from backend.team_import import inspect_source, read_source, sources
-from backend.team_profiles import create_team, instruction_plan, offline_layout, profile_files
+from backend.team_operations import create_team, edit_team
+from backend.team_profiles import instruction_plan, offline_layout, profile_files
 from backend.team_retirement import retire_agent
 from backend.team_store import TeamConflict, TeamStore
 from tests._test_paths import ROOT, TEMP

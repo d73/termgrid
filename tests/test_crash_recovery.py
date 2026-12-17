@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from backend.state_io import write_bytes
-from backend.team_profiles import create_team, profile_files, verify_files
+from backend.team_operations import create_team
+from backend.team_profiles import profile_files, verify_files
 from backend.team_retirement import retire_agent
 from backend.team_store import TeamConflict, TeamRepository, TeamStore
 from tests._test_paths import ROOT, TEMP

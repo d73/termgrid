@@ -6,12 +6,12 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from backend.organization import TeamConflict
 from backend.pane_instructions import digest, regular_file_bytes
 from backend.paths import _checked_layout_exists
 from backend.state_io import write_bytes
 from backend.team_config import affected_teams
 from backend.team_profiles import offline_layout, preview, profile_files, stage_profile, verify_files
-from backend.team_store import TeamConflict, TeamService
 
 
 def _hash(content):
@@ -94,31 +94,6 @@ def recover_edit(store):
     for name in archived:
         _remove_empty_profile(store, name)
     store.journal.unlink()
-
-
-def edit_team(store, directory, name, revision, *, confirm=None):
-    store.preview(directory)
-    doc, current = store.read()
-    if current != revision:
-        raise TeamConflict("Directory changed. Reopen the team before editing.")
-    old = doc.root.value
-    if not isinstance(name, str) or name not in old["teams"] or name not in directory["teams"]:
-        raise ValueError("Select a saved team to edit.")
-    team = directory["teams"][name]
-    if team.get("imported") != old["teams"][name].get("imported"):
-        raise TeamConflict("Keep the imported pane mappings and console definitions intact.")
-    if directory["teams"] != (old["teams"] | {name: team}):
-        raise ValueError("Edit one team at a time.")
-    for agent, settings in directory["agents"].items():
-        previous = old["agents"].get(agent, {})
-        if agent not in team["members"] and previous != settings:
-            raise ValueError("Only edit members of this team.")
-        if not previous and settings.get("status", "active") != "active":
-            raise ValueError("Only saved members can take leave or return to work.")
-    if confirm is None:
-        return review_profile(store, old, directory, name)
-    result = TeamService(store).edit(directory, revision, reviewed=(name, confirm))
-    return result | {"path": str(store.profile_folder(name) / "start.jsonc")}
 
 
 @dataclass(frozen=True)

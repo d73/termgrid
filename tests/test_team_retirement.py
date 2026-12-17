@@ -6,7 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from backend.team_profiles import create_team, offline_layout, profile_files, publish_instructions
+from backend.team_operations import create_team
+from backend.team_profiles import offline_layout, profile_files, publish_instructions
 from backend.team_retirement import retire_agent
 from backend.team_store import TeamConflict, TeamStore, check_availability
 from tests._test_paths import ROOT, TEMP

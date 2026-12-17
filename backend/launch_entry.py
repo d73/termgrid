@@ -51,7 +51,7 @@ def main(argv=None):
     try:
         config = select_layout(root, selected, base=base)
         if instruction_mode:
-            from backend.pane_instructions import sync_instructions
+            from backend.instruction_sync import sync_instructions
 
             return sync_instructions(config, root, check=args.check_instructions)
         if args.prepare_workspaces:

@@ -22,9 +22,9 @@ from backend.panes import starts_automatically
 from backend.paths import (
     PARSER_DIAGNOSTICS_LOG,
     configured_layout_path,
+    managed_team,
     runtime_log_path,
 )
-from backend.team_activation import managed_team
 
 
 async def presence_watch(state: AppState):
@@ -66,7 +66,7 @@ async def layout_session(state):
     for definition in state.layout.config.panes:
         pane = create_runtime_pane(state, state.layout, definition)
         if starts_automatically(definition):
-            pane.status = "starting"
+            pane.lifecycle.starting()
         state.panes[definition["id"]] = pane
     task = None
     automatic = None

@@ -6,6 +6,7 @@ from time import monotonic
 
 from backend.instance_lock import InstanceBusy, InstanceLock
 from backend.organization import Organization
+from backend.paths import managed_team
 from backend.state_io import write_bytes
 from backend.team_config import generation_for, name_key
 from backend.team_providers import PROVIDERS
@@ -29,13 +30,6 @@ def check_sessions(store, names):
             for pane in sessions:
                 if name_key(pane["name"]) in wanted and pane["status"] not in {"stopped", "exited"}:
                     raise TeamConflict(f"Stop the running {pane['name']} pane before continuing.")
-
-
-def managed_team(root, path):
-    base = root / "config" / "teams"
-    if path.parent.parent != base or path.name.casefold() != "start.jsonc":
-        return None
-    return path.parent.name
 
 
 def validate_profile(root, layout, *, directory=None):

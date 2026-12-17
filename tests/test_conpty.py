@@ -79,11 +79,11 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
             asyncio.get_running_loop(),
         )
         pane.start()
-        pane.owner = object()
+        pane.connections.attach(asyncio.Queue())
         try:
             # The child never reads stdin; a payload exceeding pipe buffers should block.
             with self.assertRaisesRegex(RuntimeError, "timed out"):
-                await asyncio.wait_for(guarded_terminal_write(pane, pane.owner, "x" * (16 * 1024 * 1024), 0.5), 10)
+                await asyncio.wait_for(guarded_terminal_write(pane, pane.connections.owner, "x" * (16 * 1024 * 1024), 0.5), 10)
             self.assertEqual(pane.status, "stopped")
             self.assertFalse(pane.input_gate.locked())
         finally:
@@ -106,7 +106,7 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
             "command": [sys.executable, "-c", script], "cwd": os.environ["TEMP"],
         }, asyncio.get_running_loop())
         queue = asyncio.Queue(maxsize=512)
-        pane.clients.add(queue)
+        pane.connections.subscribe(queue)
         try:
             pane.start()
             output = b""
@@ -143,7 +143,7 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
             asyncio.get_running_loop(),
         )
         queue = asyncio.Queue(maxsize=512)
-        pane.clients.add(queue)
+        pane.connections.subscribe(queue)
         try:
             pane.start()
 
@@ -178,7 +178,7 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
             asyncio.get_running_loop(),
         )
         queue = asyncio.Queue(maxsize=512)
-        pane.clients.add(queue)
+        pane.connections.subscribe(queue)
         try:
             pane.start()
             pane.resize(90, 25)
@@ -219,7 +219,7 @@ class ConPTYTest(unittest.IsolatedAsyncioTestCase):
                 asyncio.get_running_loop(),
             )
             queue = asyncio.Queue(maxsize=512)
-            pane.clients.add(queue)
+            pane.connections.subscribe(queue)
             try:
                 pane.start()
 

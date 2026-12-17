@@ -5,14 +5,13 @@ from contextlib import suppress
 from pathlib import Path
 
 from backend.bridge import PaneBridge
-from backend.panes import PaneError, enqueue_client, process_running
+from backend.panes import PaneError, process_running
 
 
 async def close_pane_bridge(pane):
     if pane.bridge is not None:
         await pane.bridge.close()
-        pane.bridge = None
-        pane.bridge_env = {}
+        pane.detach_bridge()
 
 
 async def _rollback_start(pane):
@@ -47,14 +46,12 @@ async def _launch_locked(pane, cancelled):
         await close_pane_bridge(pane)
         pane.screen = None
         if pane.definition.get("ptyBridge") is True:
-            pane.bridge = PaneBridge(pane)
-            pane.bridge_env = await pane.bridge.start()
+            await pane.open_bridge(PaneBridge(pane))
         if cancelled.is_set():
             return None
         await asyncio.to_thread(pane.start, input_gate_held=True)
         if pane.status == "running":
-            for queue in tuple(pane.clients):
-                enqueue_client(pane.clients, queue, ("started", None))
+            pane.connections.broadcast("started", None)
         started = pane.process, pane.bridge
         return started
     finally:

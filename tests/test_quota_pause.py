@@ -111,7 +111,7 @@ class PaneQuotaTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def active_pane(generation):
         pane = Pane({"id": "fixture", "title": "Fixture", "role": "agent"}, asyncio.get_running_loop())
-        pane.status = "running"
+        pane.lifecycle.running()
         pane.session_generation = generation
         pane.process = Mock(exitstatus=0)
         return pane
@@ -134,7 +134,7 @@ class PaneQuotaTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(pane.quota_pause)
         self.assertEqual(self.requests, [])
         queue = asyncio.Queue()
-        pane.clients.add(queue)
+        pane.connections.subscribe(queue)
         self.assertTrue(pane.observe_quota_hook(source, ACTIVE_HOOK))
         self.assertEqual(pane.snapshot()["quotaPause"], PAUSE)
         self.assertEqual(queue.get_nowait(), ("quota_pause", PAUSE))
@@ -219,7 +219,7 @@ class PaneQuotaTests(unittest.IsolatedAsyncioTestCase):
         await self.requests_until(1)
         pane._exited(pane.process)
         self.assertIsNone(pane.quota_pause)
-        pane.status = "running"
+        pane.lifecycle.running()
         pane.session_generation = "generation-b"
         self.assertFalse(pane.bind_quota_source(source, PROVIDER_SESSION, self.reporter()))
         self.assertTrue(pane.bind_quota_source(object(), PROVIDER_SESSION, self.reporter("generation-b")))

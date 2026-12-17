@@ -157,7 +157,7 @@ class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
         error = "Service agentchattr did not become ready. Start agentchattr and retry."
 
         async def start(pane):
-            pane.status = "running"
+            pane.lifecycle.running()
 
         state = AppState(panes={"wrapper": wrapper})
         with (patch.object(startup, "wait_for_service", side_effect=[error, error, None]) as probe,

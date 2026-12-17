@@ -10,6 +10,7 @@ from backend.agent_runtime.host import Host
 from backend.agent_runtime.quota import ManagedQuota
 from backend.agent_runtime.session import Fake, Session
 from backend.bridge import PaneBridge, read_frame, write_frame
+from backend.pane_connections import PaneConnections
 
 
 class RuntimeTests(unittest.TestCase):
@@ -237,7 +238,8 @@ class RuntimeTests(unittest.TestCase):
 class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_retired_host_cannot_publish_into_replacement_pane(self):
         client = asyncio.Queue()
-        host = Host(SimpleNamespace(session_generation="new", clients={client}))
+        host = Host(SimpleNamespace(session_generation="new", connections=PaneConnections()))
+        host.pane.connections.subscribe(client)
         host.session = Session("old", "mock", Fake())
         host.quota = Mock()
         host.emit("incident", "quota")
@@ -271,7 +273,7 @@ class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
         pane = SimpleNamespace(
             definition={"managedAgent": "claude", "cwd": "A"},
             status="running",
-            clients=set(),
+            connections=PaneConnections(),
             session_generation="second",
             team_stopping=False,
             terminal_launch=lambda _: ([], {}),
@@ -292,7 +294,7 @@ class ManagedBridgeTests(unittest.IsolatedAsyncioTestCase):
         pane = SimpleNamespace(
             definition={"managedAgent": "claude", "cwd": "."},
             status="running",
-            clients=set(),
+            connections=PaneConnections(),
             session_generation="current",
             input_gate=asyncio.Lock(),
             team_stopping=False,

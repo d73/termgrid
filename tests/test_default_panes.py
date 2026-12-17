@@ -2,7 +2,6 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
@@ -22,7 +21,7 @@ from tests.layout_fixture import write_pane_layout
 class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_restart_lets_client_exit_before_closing_bridge(self):
         pane = Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
-        pane.status = "running"
+        pane.lifecycle.running()
         pane.process = Mock(exitstatus=0)
         pane.process.isalive.return_value = True
         bridge = pane.bridge = PaneBridge(pane)
@@ -63,7 +62,7 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_falls_back_when_client_stays_alive(self):
         pane = Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
-        pane.status = "running"
+        pane.lifecycle.running()
         pane.process = Mock()
         pane.process.isalive.return_value = True
         bridge = pane.bridge = PaneBridge(pane)
@@ -80,7 +79,7 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_without_bridge_keeps_full_interrupt_grace(self):
         pane = Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
-        pane.status = "running"
+        pane.lifecycle.running()
         pane.process = Mock()
         state = AppState(panes={"coordinator": pane})
         with (patch.object(pane, "stop") as stop,
@@ -141,20 +140,23 @@ class AutoStartTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(cancelled.is_set())
 
     async def test_failed_pane_does_not_prevent_later_panes_from_starting(self):
-        panes = [SimpleNamespace(definition={'id': name, 'autoStart': True}, status='starting') for name in ('first', 'second')]
+        panes = [Pane({"id": name, "autoStart": True}, asyncio.get_running_loop()) for name in ("first", "second")]
+        for pane in panes:
+            pane.lifecycle.starting()
+
         async def start(pane):
             if pane.definition['id'] == 'first':
                 raise RuntimeError('failed')
-            pane.status = 'running'
+            pane.lifecycle.running()
         with patch.object(startup, 'start_pane', side_effect=start), patch('asyncio.sleep', new_callable=AsyncMock):
             await start_automatic(panes)
         self.assertEqual([pane.status for pane in panes], ['failed', 'running'])
 
     async def test_only_true_starts_in_order(self):
         panes = [
-            SimpleNamespace(definition={"id": "first", "autoStart": True}),
-            SimpleNamespace(definition={"id": "disabled", "autoStart": False}),
-            SimpleNamespace(definition={"id": "last", "autoStart": True}),
+            Pane({"id": "first", "autoStart": True}, asyncio.get_running_loop()),
+            Pane({"id": "disabled", "autoStart": False}, asyncio.get_running_loop()),
+            Pane({"id": "last", "autoStart": True}, asyncio.get_running_loop()),
         ]
         with (
             patch.object(startup, "start_pane", new_callable=AsyncMock) as start,

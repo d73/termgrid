@@ -9,7 +9,6 @@ from backend.agent_runtime.adapters import ADAPTERS, launch
 from backend.agent_runtime.quota import ManagedQuota
 from backend.agent_runtime.session import Session
 from backend.agent_runtime.transport import Pipe
-from backend.panes import enqueue_client
 
 log = logging.getLogger(__name__)
 
@@ -88,8 +87,7 @@ class Host:
             return
         self.revision = self.session.revision
         data = self.session.snapshot()
-        for client in tuple(self.pane.clients):
-            enqueue_client(self.pane.clients, client, ("managed", data))
+        self.pane.connections.broadcast("managed", data)
 
     def command(self, data, *, worker=False):
         if (

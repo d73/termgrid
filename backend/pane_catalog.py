@@ -1,23 +1,17 @@
 """Load pane templates and resolve launch recipes, workspaces and service requirements."""
 
 import json
-import ntpath
 import os
-import re
 import shutil
 from dataclasses import dataclass, replace
-from ipaddress import ip_address
-from pathlib import Path, PureWindowsPath
-from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR, S_ISLNK
-from sys import float_info
+from pathlib import Path
 from typing import NotRequired, TypedDict, cast
-from urllib.parse import urlsplit
 
+from backend.catalog_services import resolve_services
 from backend.config_defaults import load_defaults_document
 from backend.config_expansion import (
     DEFER_PANE_VALUE,
     IDENTIFIER,
-    EnvironmentText,
 )
 from backend.config_fields import (
     ID,
@@ -26,24 +20,13 @@ from backend.config_fields import (
     check_keys,
     make_id,
     require,
-    scratch_directory,
     section_members,
     variable_references,
 )
 from backend.jsonc import Document
-from backend.paths import (
-    static_root,
-)
+from backend.pane_workspace import check_workspace_directory, pane_job_title, pane_workspace_paths, workspace_name
+from backend.recipe_validation import RECIPE_FIELDS, check_recipe, executable_candidates
 
-ROLE_STEM = re.compile(r"[A-Za-z][A-Za-z0-9_-]*\Z")
-WORKER_TITLE_ALIAS = re.compile(r"Worker[1-8]\Z")
-BADGE_ICON_FILE = re.compile(r"assets/badges/[A-Za-z0-9_-]+\.svg")
-BOOLEANS = {"autoStart", "ptyBridge", "elevated", "other", "configuredShell", "configurable", "paneWorkspace"}
-TEXT = {"cwd", "role", "kind", "label", "icon", "shellType", "startupCommand", "managedAgent"}
-RECIPE_FIELDS = BOOLEANS | TEXT | {
-    "executable", "args", "pathPrepend", "env", "readyAfter", "readyTimeout", "requires", "requiresServices", "badge",
-    "instructions", "workspaceGeneration",
-}
 CATALOG_SECTIONS = ("variables", "template_types", "pane_templates", "services")
 
 
@@ -67,82 +50,6 @@ def join_arrays(head, tail):
 def resolve_path(value, base):
     path = Path(value)
     return (base / path).resolve()
-
-
-def reserved_windows_name(name):
-    is_reserved = getattr(ntpath, "isreserved", None)
-    return is_reserved(name) if is_reserved else PureWindowsPath(name).is_reserved()
-
-
-def valid_role_stem(stem):
-    return (ROLE_STEM.fullmatch(stem) is not None and stem.casefold() != "rules"
-            and not reserved_windows_name(f"{stem}.md"))
-
-
-def pane_job_title(location):
-    if location is None:
-        return None
-    value = location.text()
-    if not valid_role_stem(value) or WORKER_TITLE_ALIAS.fullmatch(value):
-        raise location.error("job_title must be a safe role Markdown stem outside the reserved Worker1–Worker8 aliases")
-    return location
-
-
-def workspace_name(name, generation, location):
-    if generation is None:
-        return name
-    if not isinstance(generation, str) or not re.fullmatch("[a-f0-9]{24}", generation):
-        raise location.error("invalid workspace generation")
-    return f"{name}.generation-{generation}"
-
-
-def pane_workspace_paths(root, name, cwd, location, generation=None):
-    if (reserved_windows_name(name) or name in {".", ".."} or name.endswith((" ", "."))
-            or any(char in name for char in '<>:"/\\|?*')
-            or name.casefold() == "scratch" or ".generation-" in name.casefold() or "\x7f" in name):
-        shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else repr(name)
-        raise location.error(f"invalid pane workspace folder name: {shown}")
-    temp_root = root.parent / "Temp"
-    name = workspace_name(name, generation, location)
-    workspace = temp_root / name
-    if cwd != workspace:
-        shown = "(expanded environment value)" if isinstance(name, EnvironmentText) else workspace
-        raise location.error(f"pane workspace must use {shown}")
-    scratch_root = temp_root / "Scratch"
-    return temp_root, workspace, scratch_root, scratch_directory(root, name)
-
-
-def check_workspace_directory(path, location, *, create=False):
-    if create:
-        try:
-            path.mkdir(exist_ok=True)
-        except OSError as exc:
-            raise location.error(f"could not create pane workspace directory {path}: {exc}") from exc
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return False
-    if S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
-        raise location.error(f"pane workspace directory cannot be a symlink or junction: {path}")
-    if not S_ISDIR(info.st_mode):
-        raise location.error(f"working directory is not a directory: {path}")
-    if path.resolve() != path:
-        raise location.error(f"pane workspace directory cannot use a filesystem alias: {path}")
-    return True
-
-
-def validate_service_url(url, location):
-    if re.search(r"[^\x21-\x7e]|[\\#]", url):
-        raise location.error("service check URL contains an invalid character or fragment")
-    try:
-        parts = urlsplit(url)
-        loopback = ip_address(parts.hostname or "").is_loopback
-        port = parts.port
-    except ValueError as error:
-        raise location.error("service check URL must use a numeric loopback address and a valid port") from error
-    if (parts.scheme != "http" or not loopback or port == 0
-            or not re.fullmatch(r"(?:\[[0-9a-fA-F:.]+\]|[0-9.]+)(?::[0-9]+)?", parts.netloc)):
-        raise location.error("service check URL must use HTTP and a numeric loopback address without credentials")
 
 
 def select_catalog_entries(section, selection, stock, local, bindings):
@@ -269,7 +176,7 @@ class Catalog:
             if name in {"APP", "name", "scratch"} or not IDENTIFIER.fullmatch(name):
                 raise location.error(f"invalid or reserved variable name {name!r}")
             self.bindings.lookup(name, location)
-        self._services = self.resolve_services(services)
+        self._services = resolve_services(self.bindings, services)
         self._types = {name: self.inherit(location, (name,)) for name, location in self.types.items()}
         self._recipes = {name: self.inherit(location, ()) for name, location in recipes.items()}
         previews = {}
@@ -344,7 +251,7 @@ class Catalog:
                 location, folder if key == "cwd" else name, job_title=job_title, pane_location=pane_location,
                 scratch_name=folder,
             )
-        self.check_recipe(fields)
+        check_recipe(fields, self._services, self.root, self.environ)
         return fields
 
     def inherit(self, location, stack):
@@ -370,128 +277,6 @@ class Catalog:
             fields["args"] = join_arrays(inherited["args"], append)
         return fields
 
-    def resolve_services(self, entries):
-        services = {}
-        for name, service in entries.items():
-            if not ID.fullmatch(name):
-                raise service.error(f"invalid service name {name!r}")
-            fields = self.bindings.resolve(service).members()
-            check_keys(fields, {"check", "timeoutSeconds", "intervalSeconds"})
-            check_location = require(fields, "check", service)
-            check = check_location.members()
-            check_keys(check, {"type", "url", "expect"})
-            check_type = require(check, "type", check_location)
-            if check_type.value != "httpJson":
-                raise check_type.error("service check type must be 'httpJson'")
-            url_location = require(check, "url", check_location)
-            url = url_location.text()
-            validate_service_url(url, url_location)
-            expect = require(check, "expect", check_location)
-            if not expect.members():
-                raise expect.error("service check expect must contain at least one JSON property")
-            try:
-                json.dumps(expect.value, allow_nan=False)
-            except ValueError as error:
-                raise expect.error("service check expect must contain only finite JSON numbers") from error
-            timings = {}
-            for key in ("timeoutSeconds", "intervalSeconds"):
-                timing = require(fields, key, service)
-                seconds = timing.value
-                if (type(seconds) is not float and type(seconds) is not int) or not 0 < seconds <= float_info.max:
-                    raise timing.error(f"{key} must be a finite positive number of seconds")
-                timings[key] = seconds
-            services[name] = {
-                "name": name,
-                "check": {"type": check_type.value, "url": url, "expect": expect.value},
-                **timings,
-            }
-        return services
-
-    def check_recipe(self, fields):
-        check_keys(fields, RECIPE_FIELDS)
-        for key, location in fields.items():
-            if key == "managedAgent" and not location.deferred and location.value not in ("codex", "claude", "agy"):
-                raise location.error("managedAgent must be codex, claude or agy")
-            if key in BOOLEANS and type(location.value) is not bool:
-                raise location.error(f"{key} must be a boolean")
-            if key == "kind" and not location.deferred and location.value not in ("shell", "pane"):
-                raise location.error("kind must be 'shell' or 'pane'")
-            if key == "readyTimeout" and (type(location.value) is not int or location.value < 1):
-                raise location.error("readyTimeout must be a positive number of seconds")
-            if key in TEXT:
-                command = key == "startupCommand"
-                location.text(allow_empty=command, multiline=command)
-            elif key in {"args", "pathPrepend", "readyAfter", "requires"}:
-                entries = [location] if key == "readyAfter" and isinstance(location.value, str) else location.elements()
-                for entry in entries:
-                    entry.text(allow_empty=key == "args", multiline=key == "args")
-            elif key == "requiresServices":
-                for entry in location.elements():
-                    name = entry.text()
-                    if not entry.deferred and name not in self._services:
-                        raise entry.error(f"unknown service {entry.describe(repr(name))}")
-            elif key == "env":
-                for name, entry in location.members().items():
-                    if not name or "=" in name or "\0" in name:
-                        raise entry.error("invalid environment variable name")
-                    entry.text(allow_empty=True, multiline=True)
-            elif key == "executable":
-                self.executable_candidates(location)
-            elif key == "instructions":
-                instruction = location.members()
-                check_keys(instruction, {"master", "destination"})
-                master = require(instruction, "master", location)
-                stem, suffix = ntpath.splitext(master.text())
-                if not master.deferred and (suffix != ".md" or not valid_role_stem(stem)):
-                    raise master.error("instruction master must be a role Markdown basename beside the catalog")
-                destination = require(instruction, "destination", location)
-                if destination.text() not in {"AGENTS.md", "CLAUDE.md", "GEMINI.md"} and not destination.deferred:
-                    raise destination.error("instruction destination must be AGENTS.md, CLAUDE.md or GEMINI.md")
-            elif key == "badge":
-                badge = location.members()
-                check_keys(badge, {"colors", "fillPath", "strokePath", "iconFile"})
-                colors = require(badge, "colors", location).elements()
-                if not 1 <= len(colors) <= 2:
-                    raise location.error("badge colors must contain one or two six-digit hex colors")
-                for color in colors:
-                    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color.text()) and not color.deferred:
-                        raise color.error("badge colors must contain one or two six-digit hex colors")
-                inline_paths = badge.keys() & {"fillPath", "strokePath"}
-                if "iconFile" in badge:
-                    icon = badge["iconFile"]
-                    if inline_paths:
-                        raise icon.error("badge iconFile cannot be combined with fillPath or strokePath")
-                    self.check_badge_icon_file(icon)
-                elif not inline_paths:
-                    raise location.error("badge requires an iconFile, fillPath, or strokePath")
-                for path in inline_paths:
-                    badge[path].text()
-
-    def check_badge_icon_file(self, location):
-        value = location.text()
-        if location.deferred:
-            return
-        if not BADGE_ICON_FILE.fullmatch(value):
-            raise location.error("badge iconFile must use assets/badges/<name>.svg")
-        try:
-            static = static_root(self.root, self.environ).resolve()
-            resolved = (static / value).resolve()
-        except (OSError, RuntimeError) as error:
-            raise location.error("could not resolve badge iconFile") from error
-        if not resolved.is_relative_to(static / "assets" / "badges"):
-            raise location.error("badge iconFile resolves outside static/assets/badges")
-
-    def executable_candidates(self, location):
-        value = location.value
-        if isinstance(value, str):
-            return [location.text()]
-        fields = location.members()
-        check_keys(fields, {"findOnPath"})
-        candidates = require(fields, "findOnPath", location).elements()
-        if not candidates:
-            raise location.error("findOnPath needs at least one executable")
-        return [item.text() for item in candidates]
-
     def instruction_fields(self, pane):
         recipe = self._recipes[pane["template"]]
         if "instructions" not in recipe:
@@ -504,10 +289,14 @@ class Catalog:
         synthetic = Document(self.path, json.dumps({} if overrides is None else overrides, ensure_ascii=False))
         fields = Field(synthetic, synthetic.root).members()
         title = pane_job_title(fields.pop("job_title", None))
-        return self._resolve(template, name, fields, pane_id, location, job_title=title)
+        return self.resolve_pane(template, name, fields, pane_id, location, job_title=title)
 
-    def _resolve(self, template, name, overrides, pane_id, location, workspace_setup=None, *,
-                 job_title=None, override_bindings=None, offline=False):
+    def readiness_location(self, template, overrides, fallback):
+        return overrides.get("readyAfter", self._recipes[template].get("readyAfter", fallback))
+
+    def resolve_pane(self, template, name, overrides, pane_id, location, workspace_setup=None, *,
+                      job_title=None, override_bindings=None, offline=False):
+        """Resolve source-located fields for a layout entry or an Add Pane request."""
         if not isinstance(template, str) or template not in self._recipes:
             raise location.error(f"unknown pane template {location.describe(repr(template))} in catalog. "
                                  "Check the template name or select a catalog with 'template_file'.")
@@ -564,7 +353,7 @@ class Catalog:
         env_path = next((value for key, value in env.items() if key.upper() == "PATH"), self.environ.get("PATH", ""))
         search = os.pathsep.join([*path_prepend, *env_path.split(os.pathsep)])
         executable_field = recipe["executable"]
-        candidates = self.executable_candidates(executable_field)
+        candidates = executable_candidates(executable_field)
         executable = None
         for candidate in candidates:
             if Path(candidate).is_absolute() or "/" in candidate or "\\" in candidate:

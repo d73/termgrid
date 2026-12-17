@@ -11,10 +11,11 @@ from unittest.mock import patch
 
 from backend import app_factory, service
 from backend.app_factory import lifespan
+from backend.instruction_sync import sync_instructions
 from backend.layout_config import load_layout
-from backend.pane_instructions import sync_instructions
 from backend.team_activation import TeamLease
-from backend.team_profiles import create_team, preflight_team, preview
+from backend.team_operations import create_team, preflight_team
+from backend.team_profiles import preview
 from backend.team_store import TeamConflict, TeamStore
 from tests._test_paths import ROOT, TEMP
 

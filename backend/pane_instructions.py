@@ -8,8 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISREG
 
-from backend.layout_config import load_layout
-from backend.pane_catalog import check_workspace_directory, pane_workspace_paths
+from backend.pane_workspace import check_workspace_directory, pane_workspace_paths
 from backend.state_io import write_bytes
 
 STAMP = re.compile(rb"<!-- TermGrid instructions: master=(?:[0-9a-f]{7,40}(?:-modified)?|unversioned) "
@@ -248,42 +247,3 @@ def update(item, location):
             raise ValueError(f"Instruction file changed during sync: {item.destination}")
 
     write_bytes(item.destination, item.desired, before_replace=verify_destination, replace=item.previous is not None)
-
-
-def sync_instructions(path, root, *, check=False):
-    from backend.team_activation import managed_team
-
-    layout = load_layout(path, root=root, allow_missing_workspaces=True)
-    if managed_team(Path(root).resolve(), layout.path) is not None:
-        if not check:
-            raise ValueError("Managed team instructions can only be published during activation.")
-        from backend.team_activation import validate_profile
-        from backend.team_profiles import instruction_plan
-        from backend.team_store import TeamStore
-        items = instruction_plan(TeamStore(root), layout, validate_profile(Path(root).resolve(), layout))
-    else:
-        items = plan(layout)
-    if check:
-        drift = False
-        for item in items:
-            if item.backup:
-                print(f"Protected instruction differs: {item.destination}\nBackup on sync: {item.backup}")
-            elif item.previous != item.desired:
-                state = "Missing" if item.previous is None else "Outdated"
-                print(f"{state} instruction: {item.destination}")
-            elif not item.paths[-1].is_dir():
-                print(f"Missing scratch directory: {item.paths[-1]}")
-            else:
-                continue
-            drift = True
-        return 3 if drift else 0
-
-    protected = [item for item in items if item.backup]
-    if protected:
-        for item in protected:
-            save_backup(item, layout.catalog.location)
-        return 1
-
-    for item in items:
-        update(item, layout.catalog.location)
-    return 0

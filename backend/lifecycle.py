@@ -34,7 +34,7 @@ class ApplicationLifecycle:
     def freeze(self, state):
         self.phase = Phase.DISCONNECTING
         for pane in state.panes.values():
-            pane.team_stopping = True
+            pane.lifecycle.begin_team_shutdown()
 
     def verify_exit(self, panes):
         if self.phase is not Phase.DISCONNECTING or any(process_running(p.process) for p in panes):

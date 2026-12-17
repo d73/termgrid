@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from backend.panes import Pane, PaneError
 from backend.team_activation import TeamLease
-from backend.team_profiles import create_team, offline_layout, profile_files, publish_instructions
+from backend.team_operations import create_team
+from backend.team_profiles import offline_layout, profile_files, publish_instructions
 from backend.team_projects import change_project, list_projects, project_review, verify_project
 from backend.team_retirement import retire_agent
 from backend.team_store import TeamConflict, TeamService, TeamStore

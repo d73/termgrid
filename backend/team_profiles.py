@@ -9,14 +9,15 @@ from typing import NotRequired, TypedDict
 
 from backend.config_expansion import environment
 from backend.layout_config import auto_tile, load_layout
-from backend.pane_catalog import Catalog, check_workspace_directory, pane_workspace_paths
+from backend.organization import TeamConflict
+from backend.pane_catalog import Catalog
 from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
+from backend.pane_workspace import check_workspace_directory, pane_workspace_paths
 from backend.paths import _checked_layout_exists
 from backend.team_config import directory_document, generation_for
 from backend.team_folders import prepare_folders
 from backend.team_instructions import InstructionGenerator
 from backend.team_providers import PROVIDERS
-from backend.team_store import TeamConflict, TeamService
 
 
 def providers():
@@ -223,50 +224,6 @@ def stage_profile(store, folder, files):
             if set(p.name for p in folder.iterdir()) == set(files):
                 folder.rename(staged)
             raise
-
-
-def create_team(store, directory, name, revision, *, receipt=None):
-    from backend.team_import import verify_import
-
-    folder, files, members = preview(store, directory, name)
-    before, current = store.read()
-    if current != revision:
-        raise TeamConflict("Directory changed. Reload before creating this team.")
-    old = before.root.value
-    if name in old["teams"] or directory["teams"] != (old["teams"] | {name: directory["teams"][name]}):
-        raise TeamConflict("Create one new team without changing other teams.")
-    if any(directory["agents"].get(n) != a for n, a in old["agents"].items()):
-        raise TeamConflict("Creating a team cannot change existing agents.")
-
-    def publish(candidate):
-        verify_import(store, candidate.root.value, name, receipt)
-        return stage_profile(store, folder, files)
-
-    result = TeamService(store).create(directory, revision, publish)
-    return result | {"path": str(folder / "start.jsonc"), "members": members}
-
-
-def preflight_team(store, name, *, switching=False):
-    from backend.team_activation import check_sessions, validate_profile
-
-    directory = store.read()[0].root.value
-    profile = CompiledTeamProfile(directory, name)
-    folder = store.profile_folder(name)
-    active = profile.generator.team.launch_roster()
-    # A switch disconnects the local sessions before TeamLease checks again.
-    if not switching:
-        check_sessions(store, active)
-    profile.verify(store, folder)
-    available = providers()
-    required = {directory["agents"][member]["ai"] for member in active}
-    missing = sorted(required - {k for k, v in available.items() if v})
-    if missing:
-        raise ValueError("Install or add these CLIs to PATH before launching: " + ", ".join(missing))
-    layout = load_layout(folder / "start.jsonc", root=store.root)
-    validate_profile(store.root, layout, directory=directory)
-    # Recheck disk contents after loading the layout, using the same compiled bytes.
-    profile.instruction_plan(store, layout)
-    return layout
 
 
 def instruction_plan(store, layout, name):

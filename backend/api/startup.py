@@ -9,12 +9,11 @@ from backend.service_readiness import ServiceUnavailable, wait_for_service
 
 
 def record_start_failure(pane, exc):
-    pane.status = "failed"
     pane_id = pane.definition["id"]
     cwd = pane.definition.get("cwd", "not specified")
     reason = "".join(c if c.isprintable() else " " for c in str(exc))
     context = "".join(c if c.isprintable() else " " for c in f"Pane {pane_id}. Working directory: {cwd}")
-    pane.start_error = format_error("Startup failed:", reason, context)
+    pane.lifecycle.failed(format_error("Startup failed:", reason, context))
 
 
 async def wait_for_pane_bridge(pane):
@@ -60,7 +59,7 @@ async def start_automatic(panes):
                             continue
                         waited.add(prerequisite)
                         await wait_for_pane_bridge(automatic[prerequisite])
-                    pane.start_error = None
+                    pane.lifecycle.clear_start_error()
                     await start_pane(pane)
                 except Exception as exc:
                     record_start_failure(pane, exc)
@@ -75,7 +74,7 @@ async def start_automatic(panes):
 
 
 async def start_with_requirements(pane):
-    pane.start_error = None
+    pane.lifecycle.clear_start_error()
     requirements = pane.definition.get("requiresServices", [])
     if requirements:
         results = await asyncio.gather(*(wait_for_service(item) for item in requirements))
