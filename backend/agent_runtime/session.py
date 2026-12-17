@@ -6,7 +6,6 @@ import secrets
 import time
 from collections import deque
 
-
 # Only fixed values cross the public boundary. Some providers supply tool names
 # from plugins, so even a short name can contain private data.
 _ACTIVITY_CATEGORIES = {
@@ -71,9 +70,12 @@ class Session:
             if self.state == "working" and not (self.incident or self.interrupting):
                 if any(request.get("kind") == "approval" for request in self.requests.values()):
                     result["activity"] = "waiting_for_approval"
-                elif not self.requests and isinstance(self.tool, str):
-                    if activity := _ACTIVITY_CATEGORIES.get(self.tool):
-                        result["activity"] = activity
+                elif (
+                    not self.requests
+                    and isinstance(self.tool, str)
+                    and (activity := _ACTIVITY_CATEGORIES.get(self.tool))
+                ):
+                    result["activity"] = activity
         else:
             result.update(
                 messages=[dict(line) for line in self.messages],
