@@ -30,35 +30,96 @@ export function managedPane(element, send, notify) {
   log.tabIndex = 0;
   log.setAttribute('aria-label', 'Conversation');
   const request = node(root, 'aside');
+  const box = node(root, 'section');
+  box.className = 'queue-box';
+  box.setAttribute('aria-label', 'Follow-up queue');
   const form = node(root, 'form');
   const input = node(form, 'textarea');
   input.rows = 2;
   input.placeholder = 'Message agent';
   input.setAttribute('aria-label', input.placeholder);
   const submit = node(form, 'button', 'Send');
-  let state, owner = false, pending = null, lastRequest;
-  function command(action, fields = {}) {
+  let state, owner = false, pending = null, lastRequest, lastQueue;
+  function queueButton(parent, text, label, handler) {
+    const button = node(parent, 'button', text);
+    button.setAttribute('aria-label', label);
+    button.onclick = handler;
+    return button;
+  }
+  function paintQueue(blocked) {
+    const items = state?.queue || [];
+    const paused = state?.queuePaused;
+    const signature = JSON.stringify([state?.generation, paused, items.map(item => item.id)]);
+    if (signature !== lastQueue) {
+      lastQueue = signature;
+      box.replaceChildren();
+      box.hidden = !items.length;
+      box.classList.toggle('paused', Boolean(paused));
+      if (!items.length) return;
+      const header = node(box, 'header');
+      const heading = paused ? (paused === 'interrupt' ? 'Paused after interrupt' : 'Paused after error') : 'Queued';
+      node(header, 'span', heading + ' (' + items.length + ')').setAttribute('role', 'status');
+      if (paused) {
+        queueButton(header, 'Send next', 'Send next', () => command('send_next')).className = 'send-next';
+      }
+      const clear = paused ? 'Discard all' : 'Clear all';
+      queueButton(header, clear, clear, () => command('queue_clear'));
+      const list = node(box, 'ol');
+      items.forEach((entry, index) => {
+        const row = node(list, 'li');
+        const number = index + 1;
+        node(row, 'span', number + '.').setAttribute('aria-hidden', 'true');
+        const text = node(row, 'span', entry.text);
+        text.title = entry.text;
+        queueButton(row, 'Edit', 'Edit follow-up ' + number, () => {
+          if (input.value && !confirm('Replace your draft with this queued message?')) return;
+          command('queue_remove', { item: entry.id }, entry.text);
+        });
+        queueButton(row, '×', 'Remove follow-up ' + number, () => command('queue_remove', { item: entry.id }));
+      });
+    }
+    for (const button of box.querySelectorAll('button')) {
+      button.disabled = blocked || (button.classList.contains('send-next') && state.state !== 'idle');
+    }
+  }
+  function command(action, fields = {}, edit = null) {
     if (!owner || !state || pending) return;
     const payload = { version: 1, generation: state.generation, revision: state.revision,
       id: crypto.randomUUID(), action, ...fields };
-    if (send({ managed: payload })) pending = action;
+    if (send({ managed: payload })) pending = { action, edit };
     else notify('Disconnected. Check the conversation before sending again.');
     paint();
   }
   stop.onclick = () => command('interrupt');
   form.onsubmit = event => {
     event.preventDefault();
-    if (!submit.disabled && input.value.trim()) command('send', { text: input.value });
+    if (!submit.disabled && input.value.trim()) {
+      command(state.state === 'working' ? 'queue' : 'send', { text: input.value });
+    }
+  };
+  input.onkeydown = event => {
+    if (event.ctrlKey && event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      if (!event.repeat) form.requestSubmit();
+    }
   };
   function paint() {
     const item = state?.requests?.[0];
     const idle = state?.state === 'idle';
-    const blocked = !owner || Boolean(pending);
+    const working = state?.state === 'working';
+    const blocked = !owner || Boolean(pending) || (!idle && !working);
+    const count = state?.queue?.length || 0;
     claim.hidden = owner || !state;
     stop.hidden = state?.state !== 'working';
     stop.disabled = blocked || state?.interrupting;
-    input.disabled = submit.disabled = blocked || !idle;
-    submit.textContent = state?.incident ? 'Retry' : 'Send';
+    input.disabled = blocked;
+    submit.disabled = blocked || (working && count >= 10);
+    submit.textContent = working ? 'Queue' : state?.incident ? 'Retry' : 'Send';
+    input.placeholder = !working ? 'Message agent' : !owner ? 'Take control to queue follow-up'
+      : count >= 10 ? 'Queue full (10 messages)' : count ? 'Queue another follow-up…' : 'Queue follow-up (sends when idle)';
+    submit.classList.toggle('queue-submit', working);
+    submit.setAttribute('aria-keyshortcuts', 'Control+Enter');
+    paintQueue(blocked);
     const outcome = { failed: 'Turn failed', cancelled: 'Cancelled', delivery_unknown: 'Delivery unknown',
       interrupt_rejected: 'Interrupt rejected. Try again.' }[state?.outcome];
     status.textContent = [runtimeLabel(state), outcome].filter(Boolean).join(' · ');
@@ -88,18 +149,22 @@ export function managedPane(element, send, notify) {
       if (pending) notify('Delivery unknown. Check the conversation before sending again.');
       pending = null;
       owner = false;
-      state = { state: 'offline' };
+      state = { ...state, state: 'offline' };
       paint();
     },
     receive(view, result) {
+      const focus = result === 'queued' && pending && (pending.edit !== null || pending.action === 'queue');
       if (result) {
-        if (result === 'queued' && pending === 'send') input.value = '';
+        if (result === 'queued' && pending) {
+          if (pending.edit !== null) input.value = pending.edit;
+          else if (pending.action === 'send' || pending.action === 'queue') input.value = '';
+        }
         if (result !== 'queued') notify('Agent request ' + result + '. Check the current state before retrying.');
         pending = null;
       }
+      const follow = view && log.scrollHeight - log.scrollTop - log.clientHeight < 50;
       if (view) {
         if (state?.generation === view.generation && state.revision > view.revision) return;
-        const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 50;
         state = view;
         log.replaceChildren();
         for (const line of view.messages) {
@@ -107,9 +172,10 @@ export function managedPane(element, send, notify) {
           node(log, 'b', line.role === 'user' ? sender : view.provider);
           node(log, 'pre', line.text);
         }
-        if (follow) log.scrollTop = log.scrollHeight;
       }
       paint();
+      if (follow) log.scrollTop = log.scrollHeight;
+      if (focus && !input.disabled) input.focus();
     },
   };
 }

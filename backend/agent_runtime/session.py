@@ -22,6 +22,8 @@ class Session:
         self.incident = None
         self.requests = {}
         self.messages = deque(maxlen=40)
+        self.followups: list[dict[str, str]] = []
+        self.paused: str | None = None
         self.commands = {}
         self.tool = None
         self.interrupting = False
@@ -42,12 +44,14 @@ class Session:
             incident=self.incident,
             needsInput=bool(self.requests) and not self.interrupting,
             busy=self.state == "working",
-            ready=self.state == "idle" and not self.incident,
+            ready=self.state == "idle" and not self.incident and not self.followups,
             interrupting=self.interrupting,
         )
         if not public:
             result.update(
                 messages=[dict(line) for line in self.messages],
+                queue=[dict(item) for item in self.followups],
+                queuePaused=self.paused,
                 requests=[] if self.interrupting else list(self.requests.values()),
                 command=self.command_id,
                 turn=self.turn,
@@ -55,6 +59,31 @@ class Session:
                 capabilities=self.adapter.capabilities,
             )
         return result
+
+    def _pause(self, reason):
+        if self.followups:
+            self.paused = reason
+
+    def _start(self, key, text, *, worker=False):
+        self.adapter.prompt(text)
+        self.state = "working"
+        self.outcome = "queued"
+        self.command_id = key
+        self.turn = None
+        source = "aichat" if worker else "terminal"
+        self.messages.append({"role": "user", "source": source, "text": text[-8192:]})
+
+    def _next(self):
+        item = self.followups[0]
+        self._start(item["id"], item["text"])
+        self.followups.pop(0)
+        self.paused = None
+
+    def advance(self):
+        """Called after the host records recovery for a completed turn."""
+        if self.followups and self.state == "idle" and self.outcome == "completed" and not self.paused:
+            self._next()
+            self.change()
 
     def event(self, name, value=None):
         if self.state == "offline":
@@ -65,11 +94,13 @@ class Session:
         elif name == "disconnect":
             if self.state == "working":
                 self.outcome = "delivery_unknown"
+            self._pause("error")
             self.state = "offline"
             self.requests.clear()
             self.tool = None
         elif name == "incident" and value in ("quota", "auth", "throttle", "spend_limit"):
             self.incident = value
+            self._pause("error")
         elif name == "recovered":
             self.incident = None
         elif self.state != "working":
@@ -93,6 +124,10 @@ class Session:
         elif name == "withdraw":
             self.requests.pop(value, None)
         elif name == "end" and value in ("completed", "cancelled", "failed"):
+            if self.interrupting or value == "cancelled":
+                self._pause("interrupt")
+            elif value == "failed":
+                self._pause("error")
             self.state = "idle"
             self.outcome = value
             self.tool = None
@@ -124,23 +159,43 @@ class Session:
         action = data.get("action")
         if worker and action != "send":
             return "denied"
-        if action == "send":
+        if action in ("send", "queue"):
             text = data.get("text")
             if not isinstance(text, str) or not text.strip() or len(text.encode()) > 65536:
                 return "invalid"
-            if self.state != "idle" or self.incident and worker:
+            if action == "queue":
+                if self.state != "working":
+                    return "busy"
+                if len(self.followups) >= 10:
+                    return "full"
+                self.followups.append({"id": key, "text": text})
+                if self.interrupting:
+                    self._pause("interrupt")
+                elif self.incident:
+                    self._pause("error")
+            else:
+                if self.state != "idle" or worker and (self.incident or self.followups):
+                    return "busy"
+                self._start(key, text, worker=worker)
+        elif action == "queue_remove":
+            remaining = [item for item in self.followups if item["id"] != data.get("item")]
+            if len(remaining) == len(self.followups):
+                return "stale"
+            self.followups = remaining
+            if not remaining:
+                self.paused = None
+        elif action == "queue_clear":
+            self.followups.clear()
+            self.paused = None
+        elif action == "send_next":
+            if self.state != "idle" or not self.followups or not self.paused:
                 return "busy"
-            self.adapter.prompt(text)
-            self.state = "working"
-            self.outcome = "queued"
-            self.command_id = key
-            self.turn = None
-            source = "aichat" if worker else "terminal"
-            self.messages.append({"role": "user", "source": source, "text": text[-8192:]})
+            self._next()
         elif action == "interrupt" and self.state == "working" and not self.interrupting:
             if not self.adapter.interrupt():
                 return "unsupported"
             self.interrupting = True
+            self._pause("interrupt")
         elif action == "answer" and not self.interrupting:
             req = data.get("request")
             answer = data.get("answer")

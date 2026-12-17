@@ -58,6 +58,21 @@ The implementation invokes installed CLIs. It does not redistribute binaries,
 switch accounts, buy credits or provide a third-party login service.
 Commercial distribution and minimum version support remain unverified.
 
+### Follow-up messages
+
+While an agent works, use **Queue** or **Ctrl+Enter** to add up to ten
+follow-ups of 65,536 UTF-8 bytes each. A successful turn starts the next
+message in order. Interrupts, errors and provider incidents pause the queue.
+**Send next** resumes it. **Edit** removes an item and returns it to the
+composer. Queue it again to append it at the end.
+
+The managed session keeps these messages in memory. Connected pane viewers
+see the same queue, and only the input owner can change it. Reloading the
+browser or taking control preserves the queue. The aiChat wrapper cannot
+read or change queued text and waits until the queue clears before sending.
+A provider disconnect stops dispatch. Ending or replacing the session
+discards its queue. No follow-ups are saved to disk or replayed on restart.
+
 ### Session ownership
 
 One host owns the provider pipes. Multiple TermGrid windows can observe the
