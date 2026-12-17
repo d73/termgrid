@@ -6,6 +6,25 @@ import secrets
 import time
 from collections import deque
 
+# Only fixed values cross the public boundary. Some providers supply tool names
+# from plugins, so even a short name can contain private data.
+_ACTIVITY_CATEGORIES = {
+    "Bash": "running_command",
+    "commandExecution": "running_command",
+    "execute": "running_command",
+    "Read": "reading_files",
+    "read": "reading_files",
+    "Edit": "editing_files",
+    "Write": "editing_files",
+    "fileChange": "editing_files",
+    "edit": "editing_files",
+    "Grep": "searching",
+    "Glob": "searching",
+    "search": "searching",
+    "webSearch": "searching",
+    "RunTests": "running_tests",
+}
+
 
 class Session:
     def __init__(self, generation, provider, adapter):
@@ -47,7 +66,17 @@ class Session:
             ready=self.state == "idle" and not self.incident and not self.followups,
             interrupting=self.interrupting,
         )
-        if not public:
+        if public:
+            if self.state == "working" and not (self.incident or self.interrupting):
+                if any(request.get("kind") == "approval" for request in self.requests.values()):
+                    result["activity"] = "waiting_for_approval"
+                elif (
+                    not self.requests
+                    and isinstance(self.tool, str)
+                    and (activity := _ACTIVITY_CATEGORIES.get(self.tool))
+                ):
+                    result["activity"] = activity
+        else:
             result.update(
                 messages=[dict(line) for line in self.messages],
                 queue=[dict(item) for item in self.followups],

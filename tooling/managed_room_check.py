@@ -130,7 +130,7 @@ async def exercise(pane, prior_answer=None):
                 while not checker.pending():
                     await asyncio.sleep(0.05)
                 item = checker.pending()
-                assert checker.label() == "Blocked on You"
+                assert checker.label() == "Waiting for approval"
                 IdentityHandlers.update_runtime_request(room, agent, item)
                 request = SimpleNamespace(json=AsyncMock(return_value={"item": item, "answer": "Deny"}))
                 response = await IdentityHandlers.runtime_action(room, "test", request)
