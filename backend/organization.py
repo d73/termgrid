@@ -114,6 +114,8 @@ class Organization:
     def check_available(self, name, generation, team, active):
         if team is not None and (not active or name_key(team) != name_key(active)):
             raise TeamConflict("This team is no longer active.")
+        if team is not None and name not in self.teams.get(active, {}).get("members", {}):
+            raise TeamConflict("This agent is no longer a member of the active team.")
         if active and team is None:
             members = self.teams.get(active, {}).get("members", {})
             if any(name_key(member) == name_key(name) for member in members):

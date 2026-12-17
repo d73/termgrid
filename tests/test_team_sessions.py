@@ -55,6 +55,21 @@ class SessionTests(unittest.TestCase):
     def switch(self, incoming=None, confirm=None):
         return asyncio.run(transition(self.state, self.store, "Alpha", incoming, confirm=confirm))
 
+    def test_two_windows_confirming_one_review_only_disconnect_once(self):
+        self.active()
+        review = self.switch()
+
+        async def race():
+            return await asyncio.gather(
+                *(transition(self.state, self.store, "Alpha", None, confirm=review) for _ in range(2)),
+                return_exceptions=True,
+            )
+
+        results = asyncio.run(race())
+        self.assertEqual(results.count({"disconnecting": True}), 1, results)
+        self.assertEqual(sum(isinstance(result, TeamConflict) for result in results), 1, results)
+        self.state.shutdown.assert_called_once()
+
     def test_preflight_and_review_before_shutdown(self):
         self.active()
         review = self.switch()
@@ -135,6 +150,8 @@ class SessionTests(unittest.TestCase):
             pane.start()
         check_availability(self.store.root, "Ada", team="Alpha")
         check_availability(self.store.root, "Unrelated")
+        with self.assertRaisesRegex(TeamConflict, "member"):
+            check_availability(self.store.root, "Unrelated", team="Alpha")
 
     def test_all_on_leave_fails_before_launch(self):
         for agent in self.value["agents"].values():
