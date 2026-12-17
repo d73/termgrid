@@ -97,7 +97,8 @@ class FreshSetupTests(unittest.TestCase):
                 assert_started("Workspace")
                 batch("stop.bat", "--force")
 
-                personal = config.with_name("default.local.jsonc")
+                personal = config.parent / "layouts" / "default.local.jsonc"
+                personal.parent.mkdir(exist_ok=True)
                 personal.write_text(config.read_text(encoding="utf-8").replace('"Workspace"', '"Personal"'),
                                     encoding="utf-8")
                 batch("start.bat")
@@ -106,13 +107,13 @@ class FreshSetupTests(unittest.TestCase):
                 assert_started("Personal")
                 batch("stop.bat", "--force")
 
-                batch("start.bat", "--config", "default.jsonc")
+                batch("start.bat", "--config", "config/default.jsonc")
                 assert_started("Workspace")
-                batch("restart.bat", "--config", "default.jsonc", "--force")
+                batch("restart.bat", "--config", "config/default.jsonc", "--force")
                 assert_started("Workspace")
-                batch("stop.bat", "--config", "default.jsonc", "--force")
+                batch("stop.bat", "--config", "config/default.jsonc", "--force")
                 self.assertFalse(list((app / "backend").rglob("__pycache__")))
                 self.assertFalse(list((app / "scripts").rglob("__pycache__")))
             finally:
                 batch("stop.bat", "--force", check=False)
-                batch("stop.bat", "--config", "default.jsonc", "--force", check=False)
+                batch("stop.bat", "--config", "config/default.jsonc", "--force", check=False)

@@ -47,13 +47,23 @@ try:
             window.route('**/api/heartbeat', heartbeat)
             window.route('**/api/ws-ticket', lambda route: route.fulfill(status=503, json={}))
             window.route('**/api/settings', lambda route: route.fulfill(json={'ok': True}))
+            window.route('**/api/teams', lambda route: route.fulfill(json={
+                "directory": {"version": 1, "teams": {}, "agents": {}}, "revision": "new",
+                "efforts": {"codex": [], "claude": [], "agy": []},
+            }))
+            window.route('**/api/teams/providers', lambda route: route.fulfill(json={}))
             window.goto(page.url, wait_until='networkidle')
+            window.get_by_role('button', name='Build a team', exact=True).click(timeout=5000)
+            window.get_by_label('Name 1', exact=True).fill(f"Draft{pages.index(window)}", timeout=5000)
         bootstrap.update(sessionToken="second", managedTeam="Second")
         for window in pages:
             window.wait_for_function("performance.getEntriesByType('navigation')[0].type === 'reload'",
                                      timeout=12000)
             window.wait_for_load_state("networkidle")
-        print("PASS: both open windows reloaded after session replacement")
+            field = window.get_by_label('Name 1', exact=True)
+            field.wait_for(timeout=5000)
+            assert field.input_value() == f"Draft{pages.index(window)}"
+        print("PASS: both windows reloaded with their own unsaved changes")
         browser.close()
 finally:
     server.shutdown()

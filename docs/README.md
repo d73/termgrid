@@ -15,6 +15,8 @@
 
 ## Operations and internals
 
+- [Windows quality checks](quality-checks.md) — Static checks, failure recovery, endurance, release gates and local support reports.
+
 - [Operations, runtime, and internals](operations.md) — Service locking, instruction sync, diagnostics, recovery API, UAC panes, PTY bridge, and running tests.
 - [Error codes](ERRORS.md) — Client error codes and next steps.
 - [Third-party components](THIRD_PARTY.md) — Bundled and optional dependency licenses.

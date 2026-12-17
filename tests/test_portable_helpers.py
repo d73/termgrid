@@ -60,6 +60,35 @@ class PortableHelpersTest(unittest.TestCase):
                 example = load_layout(bundle / "config/example.config.jsonc", root=bundle)
                 self.assertEqual(example.profile, "example")
 
+    def test_release_checks_reject_private_or_untracked_files(self):
+        build_portable.write_portable_helpers(self.bundle)
+        public = {"static/app.js"}
+        script = self.bundle / "_internal/static/app.js"
+        script.parent.mkdir(parents=True)
+        with self.assertRaisesRegex(RuntimeError, "Missing frontend"):
+            build_portable.check_contents(self.bundle, public)
+        script.touch()
+        build_portable.check_contents(self.bundle, public)
+        for name in ("config/teams.jsonc", "data/settings.json", "_internal/server.log",
+                     "_internal/static/local.js", "_internal/.env"):
+            with self.subTest(name=name):
+                path = self.bundle / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                with self.assertRaises(RuntimeError):
+                    build_portable.check_contents(self.bundle, public)
+                path.unlink()
+
+    def test_both_programs_are_signed_and_verified_before_publication(self):
+        with patch.object(build_portable.subprocess, "run") as run:
+            build_portable.sign_programs(self.bundle, "fixture", "https://example.invalid")
+        calls = run.call_args_list
+        self.assertEqual([call.args[0][1] for call in calls], ["sign", "verify"] * 2)
+        self.assertTrue(all(call.kwargs["check"] for call in calls))
+        for index, name in enumerate(("termgrid.exe", "termgrid-service.exe")):
+            for call in calls[2 * index:2 * index + 2]:
+                self.assertEqual(call.args[0][-1], self.bundle / name)
+
     def test_shared_scripts_use_the_selected_config_and_delegate_restart(self):
         bundle = self.bundle
         build_portable.write_portable_helpers(bundle)

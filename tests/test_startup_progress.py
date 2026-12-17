@@ -173,7 +173,8 @@ asyncio.run(main())
             source = service.read_text(encoding='utf-8')
             entry = 'if __name__ == "__main__":\n'
             self.assertEqual(source.count(entry), 1)
-            probe = f"    Path({str(service_receipt)!r}).write_text(str({key!r} in os.environ), encoding='utf-8')\n"
+            probe = "    from pathlib import Path\n"
+            probe += f"    Path({str(service_receipt)!r}).write_text(str({key!r} in os.environ), encoding='utf-8')\n"
             service.write_text(source.replace(entry, entry + probe), encoding='utf-8')
 
             pane = parent / 'pane_probe.py'

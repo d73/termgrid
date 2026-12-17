@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--report", action="store_true", help="Also display outstanding style and full type findings")
     args = parser.parse_args()
     lint = ["ruff", "check", "--config", "tooling/python/pyproject.toml", "backend", "tests",
-            "scripts/setup/setup-termgrid.pyw", "tooling/checks"]
+            "scripts/setup/setup-termgrid.pyw", "scripts/portable/build_portable.py", "tooling/checks"]
     types = [BIN / "pyright.cmd", "--pythonpath", sys.executable]
     if args.report:
         run(*lint, "--statistics", required=False)

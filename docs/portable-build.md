@@ -25,6 +25,10 @@ Invoke-WebRequest "https://www.python.org/ftp/python/3.13.13/$embedName" -OutFil
 
 ## Build and verify the ZIP
 
+Use a clean Git checkout. The builder checks the frontend inventory against Git, checks the public configuration and program sources for edits, and copies license files from the pinned Python distributions. It rejects unexpected application files, links and private log formats before publishing the ZIP.
+
+The example below produces an unsigned development ZIP. For a signed Windows release, put the Windows SDK SignTool on PATH and append `--certificate <certificate-thumbprint> --timestamp-url <RFC3161-service-url>` to the builder command before the pipe. The certificate must be available to the build account. The builder signs both TermGrid executables and verifies each signature before creating the archive. See [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool).
+
 ```powershell
 $out = Join-Path $build 'out'
 $zip = & $python .\scripts\portable\build_portable.py --python-embed $embed --output $out |
