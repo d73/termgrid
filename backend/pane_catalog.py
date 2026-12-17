@@ -70,7 +70,8 @@ def resolve_path(value, base):
 
 
 def reserved_windows_name(name):
-    return ntpath.isreserved(name) if hasattr(ntpath, "isreserved") else PureWindowsPath(name).is_reserved()
+    is_reserved = getattr(ntpath, "isreserved", None)
+    return is_reserved(name) if is_reserved else PureWindowsPath(name).is_reserved()
 
 
 def valid_role_stem(stem):
@@ -236,52 +237,52 @@ class Catalog:
     @classmethod
     def load(cls, path, root, environ, *, defaults_document=None, stock_document=None, source=None):
         """Load and validate a catalog and prepare its pane previews."""
-        catalog = cls()
         document = defaults_document if defaults_document is not None else Document(path, source)
-        catalog.path, catalog.source, catalog.root, catalog.environ = document.path, document.source, root, environ
-        catalog.location = Field(document, document.root)
-        fields = catalog.location.members()
-        allowed = set(CATALOG_SECTIONS)
+        return cls(document, root, environ, is_default=defaults_document is not None, stock_document=stock_document)
+
+    def __init__(self, document: Document, root: Path, environ: dict[str, str], *, is_default: bool,
+                 stock_document: Document | None):
+        self.path, self.source, self.root, self.environ = document.path, document.source, root, environ
+        self.location = Field(document, document.root)
+        fields = self.location.members()
+        allowed: set[str] = set(CATALOG_SECTIONS)
         extends = fields.get("extends")
-        if defaults_document is not None:
+        if is_default:
             allowed.update(("settings", "min_port", "max_port"))
         else:
             allowed.add("extends")
         check_keys(fields, allowed)
-        catalog.variables = section_members(fields, "variables")
-        catalog.types = section_members(fields, "template_types")
+        self.variables = section_members(fields, "variables")
+        self.types = section_members(fields, "template_types")
         recipes_location = fields.get("pane_templates")
-        if recipes_location is None and defaults_document is None and extends is None:
-            raise catalog.location.error("missing required field 'pane_templates'")
+        if recipes_location is None and not is_default and extends is None:
+            raise self.location.error("missing required field 'pane_templates'")
         recipes = section_members(fields, "pane_templates")
+        services = section_members(fields, "services")
         if extends is not None:
-            services = section_members(fields, "services")
-            catalog.variables, catalog.types, recipes, services = resolve_catalog_extends(
+            self.variables, self.types, recipes, services = resolve_catalog_extends(
                 extends, stock_document or load_defaults_document(root),
-                catalog.variables, catalog.types, recipes, services, root, environ,
+                self.variables, self.types, recipes, services, root, environ,
             )
-        catalog.bindings = Bindings(root, environ, catalog.variables)
-        for name, location in catalog.variables.items():
+        self.bindings = Bindings(root, environ, self.variables)
+        for name, location in self.variables.items():
             if name in {"APP", "name", "scratch"} or not IDENTIFIER.fullmatch(name):
                 raise location.error(f"invalid or reserved variable name {name!r}")
-            catalog.bindings.lookup(name, location)
-        if extends is None:
-            services = section_members(fields, "services")
-        catalog._services = catalog.resolve_services(services)
-        catalog._types = {name: catalog.inherit(location, (name,)) for name, location in catalog.types.items()}
-        catalog._recipes = {name: catalog.inherit(location, ()) for name, location in recipes.items()}
+            self.bindings.lookup(name, location)
+        self._services = self.resolve_services(services)
+        self._types = {name: self.inherit(location, (name,)) for name, location in self.types.items()}
+        self._recipes = {name: self.inherit(location, ()) for name, location in recipes.items()}
         previews = {}
-        for name, recipe in catalog._recipes.items():
+        for name, recipe in self._recipes.items():
             require(recipe, "executable", recipes[name])
-            previews[name] = catalog.preview_recipe(recipe)
-        for recipe in catalog._types.values():
-            catalog.preview_recipe(recipe)
-        catalog.templates = {
+            previews[name] = self.preview_recipe(recipe)
+        for recipe in self._types.values():
+            self.preview_recipe(recipe)
+        self.templates = {
             name: {key: location.value for key, location in recipe.items()}
-            for name, recipe in catalog._recipes.items()
+            for name, recipe in self._recipes.items()
         }
-        catalog.metadata = catalog.build_metadata(previews)
-        return catalog
+        self.metadata = self.build_metadata(previews)
 
     def build_metadata(self, previews):
         metadata = []
@@ -395,9 +396,10 @@ class Catalog:
             timings = {}
             for key in ("timeoutSeconds", "intervalSeconds"):
                 timing = require(fields, key, service)
-                if type(timing.value) not in (float, int) or not 0 < timing.value <= float_info.max:
+                seconds = timing.value
+                if (type(seconds) is not float and type(seconds) is not int) or not 0 < seconds <= float_info.max:
                     raise timing.error(f"{key} must be a finite positive number of seconds")
-                timings[key] = timing.value
+                timings[key] = seconds
             services[name] = {
                 "name": name,
                 "check": {"type": check_type.value, "url": url, "expect": expect.value},
@@ -583,12 +585,24 @@ class Catalog:
                 "ptyBridge": value("ptyBridge", False), "env": env, "pathPrepend": path_prepend}
         if job_title is not None:
             pane["job_title"] = job_title.value
-        for key in (
-            "shellType", "startupCommand", "configuredShell", "configurable", "elevated", "other",
-            "readyTimeout", "label", "workspaceGeneration",
-        ):
-            if key in recipe:
-                pane[key] = value(key, None)
+        if "shellType" in recipe:
+            pane["shellType"] = recipe["shellType"].value
+        if "startupCommand" in recipe:
+            pane["startupCommand"] = recipe["startupCommand"].value
+        if "configuredShell" in recipe:
+            pane["configuredShell"] = recipe["configuredShell"].value
+        if "configurable" in recipe:
+            pane["configurable"] = recipe["configurable"].value
+        if "elevated" in recipe:
+            pane["elevated"] = recipe["elevated"].value
+        if "other" in recipe:
+            pane["other"] = recipe["other"].value
+        if "readyTimeout" in recipe:
+            pane["readyTimeout"] = recipe["readyTimeout"].value
+        if "label" in recipe:
+            pane["label"] = recipe["label"].value
+        if "workspaceGeneration" in recipe:
+            pane["workspaceGeneration"] = recipe["workspaceGeneration"].value
         if "readyAfter" in recipe:
             pane["readyAfter"] = items("readyAfter")
         if "requiresServices" in recipe:

@@ -201,7 +201,7 @@ class LayoutRuntime:
                     edited[key] = space[key]
             maximized = space.get('maximized')
             if maximized != (previous or {}).get('maximized'):
-                edited['maximized'] = self.pane_reference(maximized)
+                edited['maximized'] = self.pane_reference(maximized) if maximized is not None else None
             raw['workspaces'].append(edited)
         first_workspace = next(iter(settings['workspaces']), {})
         if 'activeWorkspaceId' in settings:
@@ -237,8 +237,6 @@ class LayoutRuntime:
         return self.raw_workspaces().get(workspace_id, {}).get('id', workspace_id)
 
     def pane_reference(self, pane_id):
-        if pane_id is None:
-            return None
         source, index = self.config.pane_sources[pane_id]
         pane = next(pane for pane in self.config.panes if pane['id'] == pane_id)
         if isinstance(source, str):

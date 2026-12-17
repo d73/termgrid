@@ -72,6 +72,8 @@ def check_conversion(original, converted):
 def inspect_source(store, source):
     layout = read_source(store, source)
     catalog = layout.catalog.location.value
+    if not isinstance(catalog, dict) or layout._defaults_document is None:
+        raise ValueError("Import requires a catalog and shared defaults.")
     for key in catalog.keys() - {"extends", "pane_templates"}:
         raise ValueError(f"{layout.catalog.path}: unsupported catalog field {key!r}.")
     spaces = {key: space for space in layout.workspaces for key in space["layout"]}
@@ -96,7 +98,7 @@ def inspect_source(store, source):
         kind = recipe.get("template_type")
         agents[name] = agent_settings(pane, kind)
         slot = f"member-{len(agents)}"
-        team["members"][name] = {"jobTitle": pane["job_title"], "reportsTo": None}
+        team["members"][name] = {"jobTitle": pane.get("job_title"), "reportsTo": None}
         team["paneIds"][name] = slot
         team["positions"][name] = position
         imported["panes"][slot] = dict(id=key, type=kind, readyAfter=pane.get("readyAfter", []))
