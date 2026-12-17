@@ -104,8 +104,9 @@ class ACP:
             return
         if key in self.steers:
             command = self.steers.pop(key)
-            result = msg.get("result", {})
+            result = msg.get("result")
             if ("error" in msg
+                    or not isinstance(result, dict)
                     or (method == "_session/steering" and result.get("outcome") != "injected")
                     or (method == "session/prompt" and result.get("stopReason") != "end_turn")):
                 self.emit("steer_rejected", command)

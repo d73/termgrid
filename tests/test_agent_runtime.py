@@ -372,24 +372,31 @@ class RuntimeTests(unittest.TestCase):
             a.receive({"id": 7 - first, "result": {"stopReason": "end_turn"}})
             self.assertEqual(self.session.state, "idle")
 
-    def test_agy_cancelled_steer_is_rejected_in_either_reply_order(self):
+    def test_agy_rejected_steer_preserves_primary_completion_and_queue(self):
         primary = {"id": 3, "result": {"stopReason": "end_turn"}}
-        cancelled_steer = {"id": 4, "result": {"stopReason": "cancelled"}}
-        for replies in ((primary, cancelled_steer), (cancelled_steer, primary)):
-            adapter = self.connect("agy", False)
-            adapter.emit = Mock(wraps=self.session.event)
-            self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
-            self.assertEqual(self.session.command(self.submit("queue", text="next")), "queued")
-            for reply in replies:
-                adapter.receive(reply)
-            terminal = [call.args for call in adapter.emit.call_args_list if call.args[0] == "end"]
-            self.assertEqual(terminal, [("end", "completed")])
-            self.assertTrue(self.session.messages[-1]["rejected"])
-            self.assertEqual(self.session.messages[-1]["sequence"], 2)
-            self.assertEqual(datetime.fromisoformat(self.session.messages[-1]["createdAt"]).utcoffset(), timedelta(0))
-            self.session.advance()
-            self.assertEqual(self.sent[-1]["params"]["prompt"][0]["text"], "next")
-            self.assertEqual(self.session.state, "working")
+        for result in ({"stopReason": "cancelled"}, None, []):
+            steer = {"id": 4, "result": result}
+            for replies in ((primary, steer), (steer, primary)):
+                with self.subTest(result=result, first=replies[0]["id"]):
+                    adapter = self.connect("agy", False)
+                    adapter.emit = Mock(wraps=self.session.event)
+                    self.assertEqual(self.session.command(self.submit("steer", text="change")), "queued")
+                    self.assertEqual(self.session.command(self.submit("queue", text="next")), "queued")
+                    for reply in replies:
+                        adapter.receive(reply)
+                    self.assertEqual([call.args[0] for call in adapter.emit.call_args_list], ["steer_rejected", "end"])
+                    adapter.emit.assert_called_with("end", "completed")
+                    self.assertEqual(self.session.state, "idle")
+                    line = self.session.messages[-1]
+                    self.assertTrue(line["rejected"])
+                    self.assertEqual(line["sequence"], 2)
+                    self.assertEqual(datetime.fromisoformat(line["createdAt"]).utcoffset(), timedelta(0))
+                    sent_count = len(self.sent)
+                    self.session.advance()
+                    self.session.advance()
+                    self.assertEqual(len(self.sent), sent_count + 1)
+                    self.assertEqual(self.sent[-1]["params"]["prompt"][0]["text"], "next")
+                    self.assertEqual(self.session.state, "working")
 
     def test_agy_lost_steer_reply_does_not_replay_after_disconnect(self):
         adapter = self.connect("agy", False)
