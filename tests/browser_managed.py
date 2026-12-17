@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -526,17 +527,27 @@ def verify_turn_action(page, view, peer, commands):
     dispatch("steer", lambda: field.press("Control+Enter"))
 
     # Reset and import while that steer is still pending. Only its ack clears the draft.
-    reset_to_default()
-    expect(primary).to_have_text("Queue")
-    expect(field).to_be_disabled()
-    expect(field).to_have_value(draft)
-    open_settings()
-    verify_pending_import(dialog, primary)
-    expect(primary).to_be_disabled()
-    expect(field).to_be_disabled()
-    expect(field).to_have_value(draft)
-    assert field.evaluate("(el, original) => el === original", composer)
-    assert managed_actions() == ["steer"]
+    with pending_import_trace(page) as trace:
+        reset_to_default()
+        expect(primary).to_have_text("Queue")
+        expect(field).to_be_disabled()
+        expect(field).to_have_value(draft)
+        open_settings()
+        trace.evaluate("trace => trace.startImport()")
+        dialog.locator('input[type=file]').set_input_files({
+            "name": "steer.json",
+            "mimeType": "application/json",
+            "buffer": b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',
+        })
+        expect(primary).to_have_text("Steer")
+        response = page.wait_for_function("trace => trace.importResponse()", arg=trace, timeout=10000).json_value()
+        assert response["status"] and 200 <= response["status"] < 300, response
+        expect(primary).to_have_text("Steer")
+        expect(primary).to_be_disabled()
+        expect(field).to_be_disabled()
+        expect(field).to_have_value(draft)
+        assert field.evaluate("(el, original) => el === original", composer)
+        assert managed_actions() == ["steer"]
     publish("queued")
     expect(field).to_have_value("")
     expect(field).to_be_focused()
@@ -548,64 +559,108 @@ def verify_turn_action(page, view, peer, commands):
     assert_command("queue", lambda: field.press("Control+Enter"))
 
 
-def verify_pending_import(dialog, primary):
-    file_input = dialog.locator('input[type=file]')
-    trace = file_input.evaluate_handle("""input => {
-        const dialog = input.closest('dialog');
-        const status = dialog.querySelector('.settings-utility-status');
+@contextmanager
+def pending_import_trace(page):
+    """Track the pending reset/import without delaying either settings write."""
+    trace = page.evaluate_handle("""() => {
         const events = [];
-        const record = event => {
+        const inputs = new WeakMap();
+        let inputSequence = 0;
+        let requestSequence = 0;
+        const dialog = document.querySelector('dialog');
+        const readState = () => {
+            const input = dialog.querySelector('input[type=file]');
+            if (input && !inputs.has(input)) inputs.set(input, ++inputSequence);
             const primary = document.querySelector('.managed-view form button[type=submit]');
-            events.push({
-                event, ms: Math.round(performance.now()), open: dialog.open,
-                sameInput: dialog.querySelector('input[type=file]') === input,
-                status: status.textContent, primary: primary?.textContent,
-                disabled: primary?.disabled,
-            });
+            return {
+                open: dialog.open, input: inputs.get(input) ?? null,
+                status: dialog.querySelector('.settings-utility-status')?.textContent ?? '',
+                primary: primary?.textContent, disabled: primary?.disabled,
+                saveError: Array.from(document.querySelectorAll('.notice'))
+                    .some(notice => notice.textContent.includes('E_SETTINGS_SAVE')),
+            };
         };
-        const changed = () => {
+        let previous = readState();
+        const record = (event, details = {}) => {
+            events.push({ event, ms: performance.now(), ...readState(), ...details });
+        };
+        const observer = new MutationObserver(() => {
+            const current = readState();
+            if (current.open !== previous.open || current.input !== previous.input) record('dialog changed');
+            if (current.status !== previous.status) record('utility status changed');
+            if (current.primary !== previous.primary) record('primary label changed');
+            if (current.saveError && !previous.saveError) record('E_SETTINGS_SAVE');
+            previous = current;
+        });
+        observer.observe(document.body, {
+            subtree: true, childList: true, characterData: true, attributes: true,
+            attributeFilter: ['open', 'disabled'],
+        });
+        const changed = event => {
+            if (!event.target.matches('input[type=file]')) return;
             record('change');
-            const file = input.files[0];
+            const file = event.target.files[0];
             if (!file) return;
             const read = file.text.bind(file);
             file.text = () => {
                 record('read started');
                 const result = read();
                 result.then(
-                    contents => record('read resolved (' + contents.length + ' characters)'),
-                    error => record('read rejected: ' + error.name),
+                    contents => record('read resolved', { length: contents.length }),
+                    error => record('read rejected', { error: error.name }),
                 );
                 return result;
             };
         };
         const closed = () => record('close');
-        const observer = new MutationObserver(records => {
-            const changedOpen = records.some(record => record.attributeName === 'open');
-            record(changedOpen ? 'dialog open state changed' : 'utility status changed');
-        });
-        observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
-        observer.observe(status, { childList: true, characterData: true, subtree: true });
-        input.addEventListener('change', changed, { capture: true, once: true });
-        dialog.addEventListener('close', closed, { once: true });
-        record('open before upload');
+        dialog.addEventListener('change', changed, true);
+        dialog.addEventListener('close', closed);
+        const fetch = window.fetch;
+        const requests = [];
+        let importing = false;
+        window.fetch = function (path, options) {
+            if (path !== '/api/settings' || options?.method !== 'PUT') return fetch.call(this, path, options);
+            const value = JSON.parse(options.body).settings.managedTurnAction;
+            const action = ['queue', 'steer'].includes(value) ? value : null;
+            const request = { id: ++requestSequence, action, importing, status: null, failure: null };
+            requests.push(request);
+            record('settings PUT', { id: request.id, action });
+            const response = fetch.call(this, path, options);
+            response.then(result => {
+                request.status = result.status;
+                record('settings response', { id: request.id, action, status: result.status });
+            }, error => {
+                request.failure = error.name;
+                record('settings request failed', { id: request.id, action, failure: error.name });
+            });
+            return response;
+        };
+        record('before pending reset');
         return {
+            startImport() {
+                importing = true;
+                record('before import');
+            },
+            importResponse() {
+                const request = requests.find(item => item.importing && item.action === 'steer');
+                if (!request) return null;
+                if (request.status >= 200 && request.status < 300) return request;
+                if ((request.status !== null || request.failure) && readState().saveError) return request;
+                return null;
+            },
             finish() {
                 record('assertion settled');
                 observer.disconnect();
-                input.removeEventListener('change', changed, true);
+                dialog.removeEventListener('change', changed, true);
                 dialog.removeEventListener('close', closed);
+                window.fetch = fetch;
                 return events;
             },
         };
     }""")
     failed = True
     try:
-        file_input.set_input_files({
-            "name": "steer.json",
-            "mimeType": "application/json",
-            "buffer": b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',
-        })
-        expect(primary).to_have_text("Steer")
+        yield trace
         failed = False
     finally:
         try:
@@ -617,6 +672,7 @@ def verify_pending_import(dialog, primary):
             if not failed:
                 raise
             print(f"Pending steer import trace unavailable: {diagnostic_error}", file=sys.stderr)
+
 
 
 if __name__ == "__main__":
