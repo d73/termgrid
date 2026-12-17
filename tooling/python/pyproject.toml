@@ -9,14 +9,6 @@ dependencies = [
 [dependency-groups]
 dev = ["httpx2==2.18.1"]
 
-[tool.ruff]
-target-version = "py312"
-line-length = 120
-cache-dir = "logs/.ruff_cache"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM"]
-
 [project.optional-dependencies]
 activity = ["pyte==0.8.2"]
 process-sampler = ["psutil>=6"]

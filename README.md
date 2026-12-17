@@ -120,5 +120,5 @@ variable substitution (`${name}`, `${APP}`), precedence, and service readiness c
 Run from the repository root:
 
 - **JS unit tests:** `npm --prefix tests test`
-- **Python lint:** `ruff check --config tooling/python/pyproject.toml .`
+- **Python lint:** `ruff check .`
 - **Python unit tests & isolated ConPTY suite:** See [Running tests and lint](docs/operations.md#running-tests-and-lint).

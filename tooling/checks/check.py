@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--static-only", action="store_true")
     parser.add_argument("--report", action="store_true", help="Also display outstanding style findings")
     args = parser.parse_args()
-    lint = ["ruff", "check", "--config", "tooling/python/pyproject.toml", "backend", "tests",
+    lint = ["ruff", "check", "backend", "tests",
             "scripts/setup/setup-termgrid.pyw", "scripts/portable/build_portable.py", "tooling/checks"]
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     types = [BIN / "pyright.cmd", "--project", "tooling/python/pyrightconfig.json", "--pythonpath", sys.executable, "--pythonversion", version]

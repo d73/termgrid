@@ -1,0 +1,11 @@
+# Keep tool settings at the checkout root for automatic discovery.
+[tool.pytest.ini_options]
+cache_dir = "logs/.pytest_cache"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+cache-dir = "logs/.ruff_cache"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

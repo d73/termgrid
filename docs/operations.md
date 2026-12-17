@@ -92,7 +92,7 @@ See [THIRD_PARTY.md](THIRD_PARTY.md) for license details and [ERRORS.md](ERRORS.
 Run these commands from the repository root:
 
 - **Browser JS unit tests:** `npm --prefix tests test`
-- **Python lint:** `ruff check --config tooling/python/pyproject.toml .` (cache stored in ignored `logs/.ruff_cache`)
+- **Python tool caches** — Run `ruff check .` or `python -m pytest` from the checkout. The root `pyproject.toml` puts their caches in `logs/.ruff_cache/` and `logs/.pytest_cache/`. The dependency manifest stays in `tooling/python/`.
 - **Python unit tests (PowerShell, 64-bit Python 3.13):**
 
 ```powershell
