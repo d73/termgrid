@@ -223,7 +223,12 @@ export function draftData({
   imported = null,
   receipt = null,
 }) {
-  return { revision, rows, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
+  // Old drafts can contain retired controls. Save and restore only editable member data and stable IDs.
+  const fields = new Set([
+    'id', 'name', 'ai', 'title', 'model', 'effort', 'existing', 'status', 'manager', 'instructions', 'position',
+  ]);
+  const members = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => fields.has(key))));
+  return { revision, rows: members, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
 }
 
 export function resumeDraft(state) {

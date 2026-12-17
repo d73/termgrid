@@ -29,6 +29,8 @@ test('rosters omit the runtime selector and discard obsolete draft fields', () =
   const state = trio();
   state.rows[0].runtime = 'managed';
   assert.ok(!('runtime' in duplicate(state.rows[0])));
+  assert.ok(!('runtime' in draftData(state).rows[0]));
+  assert.equal(state.rows[0].runtime, 'managed');
   const directory = candidate(state).directory;
   for (const agent of Object.values(directory.agents)) assert.ok(!('runtime' in agent));
   const editor = wizard(directory);

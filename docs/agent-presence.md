@@ -12,9 +12,7 @@ alone never changes an agent's state. Opening a terminal is optional.
 
 ## Architecture
 
-TermGrid should own the lifecycle of managed agent sessions. Today aiChat's wrappers poll terminal snapshots, match patterns for activity and input, and inject wake prompts. Those estimates can affect Job assignments. A provider UI change, quoted prompt or quiet tool call can therefore change routing.
-
-Give TermGrid and aiChat a shared, bidirectional Agent Runtime. Each managed session has one command owner. Multiple windows can observe it. Closing a view leaves the session running.
+TermGrid owns provider sessions. The authenticated aiChat wrapper exchanges structured status and commands. Each managed session has one command owner. Multiple windows can observe it. Closing a view leaves the session running.
 
 ```mermaid
 flowchart TD
@@ -40,7 +38,7 @@ flowchart TD
 - **Identity** — Bind a versioned event to room, team, agent registration, provider session, generation, sequence and observation time. Correlate command, turn, Job and request IDs where applicable. Only an authorized actor may resolve a current request once.
 - **Delivery** — Distinguish queued, accepted and terminal outcomes. If delivery becomes uncertain, reconcile before retrying. Never blindly replay a turn or fall back to keystrokes. Deduplicate events, reject retired generations and refresh from a snapshot after sequence gaps.
 - **Isolation** — Authenticate local clients, enforce workspace scope, bound buffers and keep control credentials outside worker processes. Persist only required recovery metadata and audit facts. Exclude raw transcripts, secrets and provider errors from presence records.
-- **Compatibility** — Managed panes render structured activity. Native terminal attachment requires verified same-session support and one writer. Traditional PTYs remain available. Never use guessed screen state to authorize dispatch, approvals or handoff.
+- **Compatibility** — Managed panes render structured activity. Shell panes retain terminal access. Never use guessed screen state to authorize dispatch, approvals or handoff.
 
 ## Delivery order
 
@@ -142,7 +140,7 @@ Audit the actor, reason and outcome in the Job history.
 Today [TermGrid's quota interpreter](../backend/quota_pause.py) supports
 normalized Claude events and [pane binding](../backend/panes.py) checks the
 generation. Managed panes use [direct runtime reporting](managed-agents.md#local-trust-model).
-Legacy panes have no verified event bridge. The
+The
 [browser presence socket](../backend/api/ws_routes.py) tracks UI clients.
 Neither it nor ConPTY output establishes provider activity.
 
@@ -213,7 +211,7 @@ Verify the following with isolated registrations, Jobs and a controllable clock.
 | Auth or temporary suspension | No quota timer starts. Acknowledgement keeps work paused. Verified recovery releases only still-owned work, once. |
 | Manual handoff races the timer | At most one effective transfer. Recovery before automatic acceptance cancels that offer. Later recovery cannot reclaim transferred work. Unauthorized and ineligible attempts change nothing. |
 | Restart or team switch | Reconnect restores current facts without duplicate cards. A late report from the previous generation cannot clear a new incident. Closing a browser leaves agent presence intact. |
-| Mixed versions and accessibility | Legacy quota badges still work. Unsupported adapters never guess. Keyboard and screen-reader users can identify the cause, deadline and available actions. |
+| Mixed versions and accessibility | Quota badges still work. Unsupported adapters never guess. Keyboard and screen-reader users can identify the cause, deadline and available actions. |
 
 For each provider, record which signals passed end to end from a verified
 source through the roster, Job card and pane. Run the end-to-end suite with screen polling and input injection disabled. Synthetic tests alone do not

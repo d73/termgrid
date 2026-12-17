@@ -71,12 +71,16 @@ TermGrid exports `TERMGRID_INSTANCE_ID`, `TERMGRID_PANE_ID`, and `TERMGRID_SESSI
 
 The pane stays in the layout. Outcome is `stopped` or `already_exited`. A mismatched target returns HTTP 409; a timeout returns HTTP 504 (allow at least 15 seconds). Keep the control token private.
 
-## Prompt injection and experimental PTY bridge
+## Agent communication
 
-These mechanisms serve as interim bridges while `TermGrid` and `aiChat` remain loosely coupled:
+TermGrid owns the provider process. The aiChat wrapper authenticates to the
+loopback bridge and exchanges versioned status and commands. Only the active
+writer can send commands. The host removes bridge credentials from the
+provider environment. Agent panes reject terminal input and screen requests.
 
-- **Bracketed-paste prompt injection:** Sends `ESC[200~` … `ESC[201~`, pauses (`2s` base, or `1s` for Codex panes, plus `1s` per 1,000 characters capped at `+8s`; configurable via `injectDelay` from `0.5` to `10` seconds; Codex panes also wait 5s after process start), then sends Enter as a separate write. User typing holds the paste until 1s after the last keystroke (up to 30s). If a terminal write remains blocked even after its process stops, its input gate stays held until the write returns.
-- **Experimental PTY bridge (`"ptyBridge": true`):** Passes bridge secrets to a compatible wrapper in its environment and strips them before the agent CLI starts. With the optional `activity` dependency (`pyte`, LGPL-3.0) installed, the server reconstructs bounded visible screen rows in memory (keeping primary and alternate screens separate for modes `47`, `1047`, and `1049`) and serves them over an authenticated bridge connection. Unknown/inconsistent transitions report activity as unknown rather than idle, and screen contents are never persisted. Note: end-to-end activity classification across all agent CLIs remains partially unverified; the existing console path remains the default.
+Install compatible versions of both applications before starting the team.
+If the bridge cannot connect, check the saved profile and registration before
+retrying a prompt. See [managed agents](managed-agents.md) for recovery.
 
 See [THIRD_PARTY.md](THIRD_PARTY.md) for license details and [ERRORS.md](ERRORS.md) for current client error codes.
 
