@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 from backend.agent_runtime.session import Fake, Session
-from tests.browser_fixture import BrowserDiagnostics, serve_browser_files
+from tests.browser_fixture import BrowserDiagnostics, route_static_assets, serve_browser_files
 
 CREATED = "2026-01-01T12:07:32+00:00"
 
@@ -677,13 +677,13 @@ def pending_import_trace(page):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    with serve_browser_files(root / "static") as origin, BrowserDiagnostics() as diagnostics:
+    with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 headless=True, executable_path=os.environ.get("TERMGRID_TEST_BROWSER")
             )
             page = browser.new_page(viewport={"width": 850, "height": 530}, timezone_id="America/Los_Angeles")
             diagnostics.watch(page, "managed")
-            page.route("**/static/**", lambda route: route.continue_(url=route.request.url.replace("/static/", "/")))
+            route_static_assets(page, origin, root / "static")
             verify(page, origin)
             browser.close()
