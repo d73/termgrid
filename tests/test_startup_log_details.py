@@ -62,11 +62,21 @@ class StartupDetailsTests(unittest.TestCase):
             self.assertIn('Could not read', startup_log_details(path, 0))
             path.write_bytes(b'abc')
             self.assertIn('No new log output', startup_log_details(path, 3))
-            path.write_bytes(b'x' * 13000 + b' end')
+            path.write_bytes(b'x' * 13000 + b' secret-fragment\nlog end')
             text = startup_log_details(path, 0)
             self.assertIn('[Earlier output omitted]', text)
             self.assertTrue(text.endswith(' end'))
+            self.assertNotIn('secret-fragment', text)
             self.assertLess(len(text), 12100)
+
+    def test_sensitive_startup_fields_are_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'termgrid.log'
+            path.write_text('Authorization: Bearer sentinel\nTERMGRID_BRIDGE_TOKEN=sentinel\n'
+                            'X-Control-Token: sentinel\nCookie: session=sentinel\nOPENAI_API_KEY=sentinel')
+            result = startup_log_details(path, 0)
+            self.assertNotIn('sentinel', result)
+            self.assertEqual(result.count('[redacted]'), 5)
 
     def test_conflicting_lock_reports_advisory_pid(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -8,6 +8,8 @@ class SecurityTests(unittest.TestCase):
         self.assertTrue(local_headers("127.0.0.1:8791", "http://127.0.0.1:8791", 8791))
         for host, origin in [
             ("evil:8791", None),
+            ("localhost:8791", "http://["),
+            ("localhost:8791", "http://localhost:8791?"),
             ("localhost:8791", "http://evil:8791"),
             ("localhost:8791", "http://localhost:8791/path"),
             ("localhost:80", None),
@@ -15,6 +17,7 @@ class SecurityTests(unittest.TestCase):
             self.assertFalse(local_headers(host, origin, 8791))
         self.assertTrue(token_matches("abc", "abc"))
         self.assertFalse(token_matches("", "abc"))
+        self.assertFalse(token_matches("á", "abc"))
 
     def test_socket_prevents_minimized_window_shutdown(self):
         now = [0]

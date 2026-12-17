@@ -2,12 +2,13 @@
 
 import asyncio
 import contextlib
-import hmac
 import json
 import logging
 import secrets
 import struct
 from collections import OrderedDict
+
+from backend.core import token_matches
 
 MAX_FRAME = 1024 * 1024
 # The delivery client retries the same ID for up to 60 seconds.
@@ -79,7 +80,7 @@ class PaneBridge:
                 return
             hello = await asyncio.wait_for(read_frame(reader), 5)
             token = hello.get("token")
-            if hello.get("type") != "hello" or not isinstance(token, str) or not hmac.compare_digest(token, self.token):
+            if hello.get("type") != "hello" or not isinstance(token, str) or not token_matches(token, self.token):
                 return
             await write_frame(writer, {"type": "ready"})
             self.startup_finished.set()

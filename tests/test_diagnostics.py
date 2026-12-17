@@ -231,3 +231,18 @@ class ParserDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
             append_record(directory, ROOT, {"oversized": "x" * BODY_LIMIT}, name=PARSER_LOG_NAME)
             self.assertEqual(current.read_bytes(), first_line)
             self.assertFalse((directory / LOG_NAME).exists())
+
+class SupportTests(unittest.TestCase):
+    def test_only_known_event_counts_leave_the_log(self):
+        from backend.support import summary
+
+        with tempfile.TemporaryDirectory(dir=TEMP) as scratch:
+            root = Path(scratch).resolve()
+            log = root / "data/logs/private-team" / LOG_NAME
+            log.parent.mkdir(parents=True)
+            log.write_bytes(b'{"event":"renderer_selected","secret":"sentinel"}\n'
+                            b'{"event":"sentinel"}\ninvalid sentinel')
+            result = summary(root)
+            self.assertEqual(result["events"], {"renderer_selected": 1})
+            self.assertNotIn("sentinel", json.dumps(result))
+            self.assertNotIn("private-team", json.dumps(result))

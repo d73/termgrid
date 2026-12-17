@@ -53,6 +53,11 @@ class ServiceSecurityTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 403)
                     self.assertEqual(response.json(), {"error": "invalid host or origin"})
 
+    def test_invalid_ticket_fields_are_rejected(self):
+        for invalid in ([], {}, None, False):
+            response = self.client.post("/api/ws-ticket", headers=self.auth, json={"paneId": invalid})
+            self.assertEqual(response.status_code, 404)
+
     def test_writes_need_origin_and_token(self):
         self.assertEqual(self.client.post("/api/ws-ticket", json={"purpose": "presence"}).status_code, 403)
         self.assertEqual(

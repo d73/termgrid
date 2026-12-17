@@ -38,6 +38,14 @@ def startup_log_details(path: Path, offset: int) -> str:
             output = stream.read(end - start).decode('utf-8', errors='replace').strip()
     except OSError as exc:
         return f'Could not read log output: {exc}'
+    # Never display a partial first line that could begin in the middle of a credential.
+    if start > offset:
+        output = output.partition("\n")[2]
+    output = re.sub(
+        r"(?im)\b(authorization|cookie|set-cookie|x-control-token|x-termgrid-token|"
+        r"termgrid_bridge_token|[\w-]+_api_key)([ \t]*[:=][ \t]*)[^\r\n]*",
+        r"\1\2[redacted]", output,
+    )
     # WebSocket access logs may contain short-lived credentials in query strings.
     output = re.sub(r'([?&](?:ticket|token|key)=)[^\s&"\']+', r'\1[redacted]', output, flags=re.I)
     return ('[Earlier output omitted]\n' if start > offset else '') + (output or 'No new log output was available for this attempt.')

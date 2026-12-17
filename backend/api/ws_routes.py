@@ -15,7 +15,7 @@ async def ticket(state: ServiceState, body: dict):
         scope = "presence"
     else:
         pane_id = body.get("paneId")
-        if pane_id not in state.panes:
+        if not isinstance(pane_id, str) or pane_id not in state.panes:
             raise HTTPException(404, "Unknown pane")
         scope = "pane:" + pane_id
     return {"ticket": state.tickets.issue(scope)}

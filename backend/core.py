@@ -2,7 +2,6 @@
 
 import hmac
 import time
-from urllib.parse import urlsplit
 
 
 def local_headers(host, origin, port):
@@ -12,18 +11,11 @@ def local_headers(host, origin, port):
         return False
     if origin is None:
         return True
-    parsed = urlsplit(origin)
-    return (
-        parsed.scheme == "http"
-        and parsed.netloc.lower() == host.lower()
-        and not parsed.path
-        and not parsed.query
-        and not parsed.fragment
-    )
+    return origin.isascii() and origin.lower() == f"http://{host.lower()}"
 
 
 def token_matches(given, expected):
-    return bool(expected and given) and hmac.compare_digest(given, expected)
+    return bool(expected and given) and given.isascii() and hmac.compare_digest(given, expected)
 
 
 class Presence:
