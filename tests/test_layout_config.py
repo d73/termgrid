@@ -563,13 +563,13 @@ class LayoutConfigTests(unittest.TestCase):
 
     def service_catalog(self):
         return {
-            "variables": {"AGENTCHATTR_PORT": "9830"},
+            "variables": {"AICHAT_PORT": "9830"},
             "services": {
-                "agentchattr": {
+                "aichat": {
                     "check": {
                         "type": "httpJson",
-                        "url": "http://127.0.0.1:${AGENTCHATTR_PORT}/api/ready",
-                        "expect": {"service": "agentchattr", "ready": True},
+                        "url": "http://127.0.0.1:${AICHAT_PORT}/api/ready",
+                        "expect": {"service": "aichat", "ready": True},
                     },
                     "timeoutSeconds": 30,
                     "intervalSeconds": 0.5,
@@ -580,7 +580,7 @@ class LayoutConfigTests(unittest.TestCase):
                     "intervalSeconds": 1,
                 },
             },
-            "template_types": {"wrapper": {"requiresServices": ["another", "agentchattr", "another"]}},
+            "template_types": {"wrapper": {"requiresServices": ["another", "aichat", "another"]}},
             "pane_templates": {
                 "agent": {"template_type": "wrapper", "executable": str(self.python), "cwd": "${APP}"},
                 "console": {"executable": str(self.python), "cwd": "${APP}"},
@@ -602,7 +602,7 @@ class LayoutConfigTests(unittest.TestCase):
         ])
         expected = [
             {"name": "another", **catalog["services"]["another"]},
-            {"name": "agentchattr", **catalog["services"]["agentchattr"]},
+            {"name": "aichat", **catalog["services"]["aichat"]},
         ]
         expected[1]["check"]["url"] = "http://127.0.0.1:9830/api/ready"
         self.assertEqual(expected, config.panes[0]["requiresServices"])
@@ -630,7 +630,7 @@ class LayoutConfigTests(unittest.TestCase):
         ):
             with self.subTest(key=key, value=value):
                 catalog = self.service_catalog()
-                service = catalog["services"]["agentchattr"]
+                service = catalog["services"]["aichat"]
                 target = service["check"] if key in service["check"] else service
                 target[key] = value
                 with self.assertRaisesRegex(LayoutConfigError, message) as raised:
@@ -639,7 +639,7 @@ class LayoutConfigTests(unittest.TestCase):
                 self.assertGreater(raised.exception.line, 1)
 
         catalog = self.service_catalog()
-        catalog["services"]["invalid name"] = catalog["services"]["agentchattr"]
+        catalog["services"]["invalid name"] = catalog["services"]["aichat"]
         with self.assertRaisesRegex(LayoutConfigError, "invalid service name"):
             self.load_service_catalog(catalog, ["console"])
         catalog["services"].pop("invalid name")
@@ -647,7 +647,7 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(LayoutConfigError, "unknown service 'missing'") as raised:
             self.load_service_catalog(catalog, [unknown])
         self.assertEqual(self.layout, raised.exception.path)
-        catalog["template_types"]["wrapper"]["requiresServices"] = "agentchattr"
+        catalog["template_types"]["wrapper"]["requiresServices"] = "aichat"
         with self.assertRaisesRegex(LayoutConfigError, "expected an array"):
             self.load_service_catalog(catalog, ["console"])
 

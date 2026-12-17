@@ -116,7 +116,7 @@ RunLauncherTests(root, headless) {
     }
 
     adversarial := "z & ^ %PATH% !PATH! (one)"
-    for name in ["dChatroom - 4 Leaders", adversarial, "dChatroom"] {
+    for name in ["Team - 4 Leaders", adversarial, "Team"] {
         DirCreate configDir "\" name
         FileAppend "{}", configDir "\" name "\start.jsonc", "UTF-8"
         FileAppend "rules for " name, configDir "\" name "\" rulesName, "UTF-8"
@@ -125,7 +125,7 @@ RunLauncherTests(root, headless) {
     FileAppend "{}", configDir "\Ignored\Nested\start.jsonc"
     DirCreate configDir "\FolderOnly\start.jsonc"
 
-    expected := ["Default", "dChatroom", "dChatroom - 4 Leaders", adversarial]
+    expected := ["Default", "Team", "Team - 4 Leaders", adversarial]
     if !headless {
         picker := newPicker()
         list := picker["Profiles"]
@@ -139,7 +139,7 @@ RunLauncherTests(root, headless) {
         Check(picker["Hint"].Text = "1–9, ↑/↓ select · Enter launch · Esc cancel", "Number-key hint")
         Check(picker["Target"].Text = "Target: " configDir "\default.jsonc", "Default target preview")
         ControlSend "{Down}", list.Hwnd
-        Await(() => picker["Target"].Text = "Target: " configDir "\dChatroom\start.jsonc", "Selection preview")
+        Await(() => picker["Target"].Text = "Target: " configDir "\Team\start.jsonc", "Selection preview")
         ClickButton(picker["Cancel"])
         Await(() => cancelled.Length = 2, "Cancel button")
         Check(launched.Length = 0 && !FileExist(trace), "Cancel button ran nothing")
@@ -291,7 +291,7 @@ RunLauncherTests(root, headless) {
     DirDelete invalidRules
 
     FileDelete profile.Path
-    FileAppend '{"dchatroom_rules_file": "old.txt"}', profile.Path, "UTF-8"
+    FileAppend '{"legacy_rules_file": "old.txt"}', profile.Path, "UTF-8"
     Check(!LaunchProfile(profile, restart, start, fakeBrowser, expectedFailure, lookup), "Legacy field failed")
     Check(errors[9][1] = "TermGrid rules-file lookup failed" && InStr(errors[9][2], "Place rules.txt beside the layout")
         && !FileExist(trace) && !FileExist(argv), "Legacy field stopped the launcher before restart")

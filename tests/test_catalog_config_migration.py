@@ -84,7 +84,7 @@ class CatalogConfigMigrationTests(unittest.TestCase):
         personal = app / 'config' / 'layouts' / 'private.jsonc'
         catalog = app / 'config' / 'private-templates.jsonc'
         for path in (personal, catalog, app / 'config/layouts/derek.jsonc',
-                     app / 'config/agentchattr.config.jsonc', app / 'config/agentchattr.jsonc'):
+                     app / 'config/aichat.config.jsonc', app / 'config/aichat.jsonc'):
             self.assertFalse(path.exists())
 
         wrapper = self.root / 'fixture-agent'

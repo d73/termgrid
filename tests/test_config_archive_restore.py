@@ -67,11 +67,11 @@ class ArchiveRestoreTests(unittest.TestCase):
                   '"workspaces": [{"workspace": "Empty", "panes": []}]}\r\n')
         catalog = b'{"pane_templates": {}}\n'
         return {
-            "config/layouts/dchatroom.jsonc": (layout % ("pilot-chat", "../dChatroom/config.jsonc")).encode(),
-            "config/layouts/derek.jsonc": (layout % ("pilot-agent", "../agentchattr.config.jsonc")).encode(),
-            "config/dChatroom/config.jsonc": catalog,
-            "config/agentchattr.config.jsonc": catalog,
-            "config/launchers/start-ai-dchatroom.bat": b"@rem synthetic launcher, never executed\r\n",
+            "config/layouts/team.jsonc": (layout % ("pilot-chat", "../Team/config.jsonc")).encode(),
+            "config/layouts/derek.jsonc": (layout % ("pilot-agent", "../aichat.config.jsonc")).encode(),
+            "config/Team/config.jsonc": catalog,
+            "config/aichat.config.jsonc": catalog,
+            "config/launchers/start-ai-team.bat": b"@rem synthetic launcher, never executed\r\n",
         }
 
     def archive_commit(self, outputs):
@@ -160,7 +160,7 @@ class ArchiveRestoreTests(unittest.TestCase):
         self.restore_verified_blobs(blobs)
         self.restore_verified_blobs(blobs)  # A repeat restore needs no additional archive commit.
         self.assertEqual(self.git(self.archive, "rev-list", "--count", "HEAD"), b"2\n")
-        for name, profile in (("dchatroom", "pilot-chat"), ("derek", "pilot-agent")):
+        for name, profile in (("team", "pilot-chat"), ("derek", "pilot-agent")):
             path = self.restore / f"config/layouts/{name}.jsonc"
             self.assertEqual(load_layout(path, root=self.restore).profile, profile)
             self.assertEqual(path.read_bytes(), approved[path.relative_to(self.restore).as_posix()])
@@ -185,12 +185,12 @@ class ArchiveRestoreTests(unittest.TestCase):
         for row in PERSONAL:
             installed = blobs[row["live"]] if row["source"] == row["live"] else None
             self.move_original_to_rollback(row["source"], b"original\n", installed)
-        for name, profile in (("dchatroom", "pilot-chat"), ("derek", "pilot-agent")):
+        for name, profile in (("team", "pilot-chat"), ("derek", "pilot-agent")):
             final = self.source / f"config/layouts/{name}.jsonc"
             self.assertEqual(select_layout(self.source, final), final)
             self.assertEqual(load_layout(final, root=self.source).profile, profile)
-        self.assertFalse((self.source / "dchatroom.jsonc").exists())
-        self.assertEqual((self.root / "rollback/dchatroom.jsonc").read_bytes(), b"original\n")
+        self.assertFalse((self.source / "team.jsonc").exists())
+        self.assertEqual((self.root / "rollback/team.jsonc").read_bytes(), b"original\n")
 
     def test_interrupted_rollback_retry_preserves_operator_edit(self):
         first, second = (row["source"] for row in PERSONAL[:2])

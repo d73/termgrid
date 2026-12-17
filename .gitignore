@@ -11,6 +11,6 @@ __pycache__/
 
 # Personal TermGrid configuration. The legacy root paths remain local during migration.
 /config/*
-/dchatroom.jsonc
-/start-ai-dchatroom.bat
+/*.jsonc
+/start-ai-*.bat
 /tooling/checks/node_modules/

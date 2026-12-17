@@ -1,10 +1,10 @@
 {
   "personal": [
-    {"source": "dchatroom.jsonc", "live": "config/layouts/dchatroom.jsonc", "archive": "termgrid/config/layouts/dchatroom.jsonc"},
+    {"source": "team.jsonc", "live": "config/layouts/team.jsonc", "archive": "termgrid/config/layouts/team.jsonc"},
     {"source": "config/layouts/derek.jsonc", "live": "config/layouts/derek.jsonc", "archive": "termgrid/config/layouts/derek.jsonc"},
-    {"source": "config/dChatroom/config.jsonc", "live": "config/dChatroom/config.jsonc", "archive": "termgrid/config/dChatroom/config.jsonc"},
-    {"source": "config/agentchattr.config.jsonc", "live": "config/agentchattr.config.jsonc", "archive": "termgrid/config/agentchattr.config.jsonc"},
-    {"source": "start-ai-dchatroom.bat", "live": "config/launchers/start-ai-dchatroom.bat", "archive": "termgrid/config/launchers/start-ai-dchatroom.bat"}
+    {"source": "config/Team/config.jsonc", "live": "config/Team/config.jsonc", "archive": "termgrid/config/Team/config.jsonc"},
+    {"source": "config/aichat.config.jsonc", "live": "config/aichat.config.jsonc", "archive": "termgrid/config/aichat.config.jsonc"},
+    {"source": "start-ai-team.bat", "live": "config/launchers/start-ai-team.bat", "archive": "termgrid/config/launchers/start-ai-team.bat"}
   ],
   "archiveIgnore": ["**/secrets/", "*.env", ".env.*", "*.local.*"]
 }

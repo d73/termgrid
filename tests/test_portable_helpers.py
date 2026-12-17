@@ -37,10 +37,10 @@ class PortableHelpersTest(unittest.TestCase):
 
     def test_copies_only_public_configs_with_or_without_personal_files(self):
         personal_files = (
-            "config/dChatroom/Claude.md", "config/dChatroom/GEMINI.md", "config/dChatroom/Prime.md",
-            "config/dChatroom/worker.md", "config/dChatroom/rules.md", "config/custom.template.jsonc",
+            "config/Team/Claude.md", "config/Team/GEMINI.md", "config/Team/Prime.md",
+            "config/Team/worker.md", "config/Team/rules.md", "config/custom.template.jsonc",
             "config/layouts/default.jsonc", "derek.jsonc", "templates.jsonc", "ai.jsonc",
-            "start-ai-dchatroom.bat", "stop-ai.bat", "restart-ai.bat", "data/settings.json",
+            "start-ai-team.bat", "stop-ai.bat", "restart-ai.bat", "data/settings.json",
         )
         expected_files = {*self.public_configs, *self.control_files, "start.bat", "stop.bat"}
         for personal_files_present in (False, True):

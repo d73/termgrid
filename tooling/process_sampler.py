@@ -3,7 +3,7 @@
 In the checkout, use the TermGrid Python interpreter to install the optional extra:
   python -m pip install "./tooling/python[process-sampler]"
 Then run:
-  python -m tooling.process_sampler --app-root PATH --profile NAME --agentchattr-port PORT
+  python -m tooling.process_sampler --app-root PATH --profile NAME --aichat-port PORT
   python -m tooling.process_sampler --app-root PATH --profile NAME --synthetic
 The synthetic mode also needs the existing benchmark's Playwright dependencies.
 Each run writes a CSV and checkpointed JSON summary under logs/runtime/NAME/process-samples.
@@ -48,9 +48,10 @@ def read_url(port, path, headers=None):
 
 
 def activity(port, names):
-    """Use the same local session handshake as the AgentChattr web UI."""
+    """Use the same local session handshake as the aiChat web UI."""
     try:
-        if json.loads(read_url(port, "/api/ready")) != {"service": "agentchattr", "ready": True}:
+        ready = json.loads(read_url(port, "/api/ready"))
+        if ready.get("service") != "aichat" or ready.get("ready") is not True:
             return None
         token = TOKEN.search(read_url(port, "/"))
         if token is None or not names:
@@ -374,7 +375,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--app-root", type=Path, required=True, help="TermGrid install containing the profile data")
     parser.add_argument("--profile", required=True)
-    parser.add_argument("--agentchattr-port", type=int)
+    parser.add_argument("--aichat-port", type=int)
     parser.add_argument("--expected-agents", type=int, default=11)
     parser.add_argument("--expected-panes", type=int, default=13)
     parser.add_argument("--seconds", type=float, default=600, help="Target for each live activity condition")
@@ -387,9 +388,9 @@ def main():
     durations = (args.seconds,) if args.interval is None else (args.seconds, args.interval)
     if os.name != "nt" or not all(math.isfinite(duration) and duration > 0 for duration in durations):
         parser.error("Windows and positive sample durations are required")
-    if not args.synthetic and (args.agentchattr_port is None or not 0 < args.agentchattr_port < 65536
+    if not args.synthetic and (args.aichat_port is None or not 0 < args.aichat_port < 65536
                                or not 3 <= args.expected_agents <= args.expected_panes):
-        parser.error("Live mode requires the AgentChattr port and at least three expected agent panes")
+        parser.error("Live mode requires the aiChat port and at least three expected agent panes")
     data = profile_data_dir(args.app_root.resolve(), args.profile)
     if not data.is_dir():
         parser.error("The selected TermGrid profile data directory does not exist")
@@ -402,7 +403,7 @@ def main():
         if args.synthetic:
             state = synthetic(recording, args.browser, args.interval or 1)
         else:
-            state = live(recording, data, args.agentchattr_port, args.interval or 5,
+            state = live(recording, data, args.aichat_port, args.interval or 5,
                          args.seconds, args.expected_agents, args.expected_panes)
     except KeyboardInterrupt:
         state = "partial-interrupted"

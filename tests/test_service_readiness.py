@@ -13,12 +13,12 @@ from backend.app_state import AppState
 from backend.panes import Pane
 from backend.service_readiness import MAX_RESPONSE_BYTES, read_ready_json, wait_for_service
 
-READY = {"service": "agentchattr", "ready": True}
+READY = {"service": "aichat", "ready": True}
 
 
 def readiness(url, *, timeout=0.15):
     return {
-        "name": "agentchattr",
+        "name": "aichat",
         "check": {"type": "httpJson", "url": url, "expect": READY},
         "timeoutSeconds": timeout,
         "intervalSeconds": 0.01,
@@ -76,7 +76,7 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
         self.status = 503
         error = await wait_for_service(readiness(self.url))
         self.assertIn("HTTP 503", error)
-        self.assertIn("Start agentchattr and retry", error)
+        self.assertIn("Start aichat and retry", error)
 
     async def test_missing_listener_times_out(self):
         with socket.socket() as unopened:
@@ -154,7 +154,7 @@ class StartupReadinessTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_startup_and_manual_start_allow_fresh_retry(self):
         requirement = readiness("http://127.0.0.1:8300/api/ready")
         wrapper = self.pane("wrapper", requiresServices=[requirement])
-        error = "Service agentchattr did not become ready. Start agentchattr and retry."
+        error = "Service aichat did not become ready. Start aichat and retry."
 
         async def start(pane):
             pane.lifecycle.running()

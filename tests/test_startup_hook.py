@@ -141,7 +141,7 @@ class StartupHookTests(unittest.TestCase):
         migrated = jsonc.patch(document, updated, array_identity=lambda index, _: index)
         sample.write_bytes(migrated.encode("utf-8"))
 
-        self.assertEqual(original.replace("../dChatroom/", "../aiChat/"), Document(sample).source)
+        self.assertEqual(original.replace(document.root.value["startup_cmd"][0], migrated_command[0], 1), Document(sample).source)
         self.assertEqual(updated, Document(sample).root.value)
 
         windows = self.parent / "aiChat" / "windows"

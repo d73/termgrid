@@ -97,7 +97,7 @@ class LaunchConfigTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("\tselected by 'template_file' field at ") for line in lines))
 
     def test_invalid_explicit_path_reports_only_selected_layout(self):
-        old = self.root / "dchatroom.jsonc"
+        old = self.root / "team.jsonc"
         current = paths.layouts_dir(self.root) / old.name
         current.parent.mkdir()
         old.touch()
@@ -245,7 +245,7 @@ class LayoutVariableValidationTests(unittest.TestCase):
         return result
 
     def test_both_profile_folders_select_their_adjacent_catalog_and_exact_hook_arguments(self):
-        for name in ("dChatroom", "dChatroom - 4 Leaders"):
+        for name in ("Team", "Team - 4 Leaders"):
             with self.subTest(name=name):
                 path, catalog, hook, raw = self.profile_fixture(name)
                 raw.update(profile_name="profile-fixture", profile="${profile_name}")
@@ -262,7 +262,7 @@ class LayoutVariableValidationTests(unittest.TestCase):
                     self.assertEqual(load_layout_identity(path), (path, "profile-fixture"))
 
     def test_invalid_layout_variables_fail_with_a_source_location_and_no_writes(self):
-        path, catalog, _, raw = self.profile_fixture("dChatroom - 4 Leaders")
+        path, catalog, _, raw = self.profile_fixture("Team - 4 Leaders")
         cases = (
             ({"startup cmd": ["ignored"]}, "invalid setting name"),
             ({"assets_dir": 42}, "assets_dir: expected nonempty text"),
