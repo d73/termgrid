@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from backend.bridge import PaneBridge
+from backend.pane_connections import PaneConnections
 
 
 class Fixture:
@@ -59,7 +60,7 @@ async def check():
         session_generation="synthetic",
         input_gate=asyncio.Lock(),
         terminal_launch=lambda _: ([], dict(os.environ)),
-        clients=set(),
+        connections=PaneConnections(),
         team_stopping=False,
     )
     answer = await exercise(pane)

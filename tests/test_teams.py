@@ -180,7 +180,7 @@ class TeamTests(unittest.TestCase):
         for member, membership in self.value["teams"][name]["members"].items():
             role = membership["jobTitle"]
             ai = self.value["agents"][member]["ai"]
-            panes.append({"title": member, "kind": "pane", "job_title": role,
+            panes.append({"managedAgent": ai, "title": member, "kind": "pane", "job_title": role,
                           "command": ["python", "wrapper.py", ai, "--name", member,
                                       "--role", role, "--inherit-cwd"]})
         return SimpleNamespace(path=self.root / "config/teams" / name / "start.jsonc", panes=panes)
@@ -224,20 +224,17 @@ class TeamTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "model"):
             validate_profile(self.root, profile)
 
-    def test_managed_runtime_is_per_agent_and_reversible(self):
-        self.value["agents"]["Jim"]["runtime"] = "managed"
-        saved = self.store.save(self.value, "new")
-        profile = self.profile("Alpha")
-        with self.assertRaisesRegex(ValueError, "Stale runtime"):
-            validate_profile(self.root, profile)
-        profile.panes[0]["managedAgent"] = "codex"
-        self.assertEqual(validate_profile(self.root, profile), "Alpha")
-        self.assertEqual(validate_profile(self.root, self.profile("Beta")), "Beta")
-        del self.value["agents"]["Jim"]["runtime"]
-        self.store.save(self.value, saved["revision"])
-        with self.assertRaisesRegex(ValueError, "Stale runtime"):
-            validate_profile(self.root, profile)
-        self.assertEqual(validate_profile(self.root, self.profile("Alpha")), "Alpha")
+    def test_every_team_agent_requires_the_matching_provider(self):
+        self.store.save(self.value, "new")
+        for name in ("Alpha", "Beta"):
+            profile = self.profile(name)
+            self.assertEqual(validate_profile(self.root, profile), name)
+            del profile.panes[0]["managedAgent"]
+            with self.assertRaisesRegex(ValueError, "Stale runtime"):
+                validate_profile(self.root, profile)
+            profile.panes[0]["managedAgent"] = "unexpected"
+            with self.assertRaisesRegex(ValueError, "Stale runtime"):
+                validate_profile(self.root, profile)
 
     def test_live_session_blocks_next_team_even_after_lock_release(self):
         self.store.save(self.value, "new")
@@ -268,9 +265,12 @@ class TeamTests(unittest.TestCase):
         self.store.save(self.value, "new")
         directory_path = self.root / "config/teams/Alpha"
         self.assertTrue(directory_path.is_dir())
+        client = self.root / "aichat/wrappers/managed.py"
+        client.parent.mkdir(parents=True)
+        client.touch()
         catalog = {"pane_templates": {"codex": {
-            "executable": sys.executable,
-            "args": ["wrapper.py", "codex", "--name", "${name}", "--role", "${job_title}", "--inherit-cwd"],
+            "executable": sys.executable, "ptyBridge": True,
+            "args": [str(self.root / "wrapper.py"), "codex", "--name", "${name}", "--role", "${job_title}", "--inherit-cwd"],
         }}}
         layout = {"profile": "Alpha", "config_file": "config.jsonc", "startup_cmd": ["./fixture-only.exe"],
                   "workspaces": [{"workspace": "AI", "panes": [

@@ -39,8 +39,8 @@ class TeamProfileTests(unittest.TestCase):
         }}}}
 
     def install_stubs(self):
-        for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/wrapper_pty.py",
-                     "aichat/common/pty_bridge.py", "aichat/wrappers/pty_activity.py"):
+        for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/managed.py",
+                     "aichat/common/pty_bridge.py"):
             path = self.root.parent / "aiChat" / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.touch()
@@ -70,6 +70,7 @@ class TeamProfileTests(unittest.TestCase):
             self.install_stubs()
             layout = load_layout(result["path"], root=self.root)
             self.assertEqual(["Codex", "Claude", "Agy"], [p["title"] for p in layout.panes])
+            self.assertEqual(["codex", "claude", "agy"], [p["managedAgent"] for p in layout.panes])
             self.assertEqual([1, 1, 0], [p["command"].count("--") for p in layout.panes])
             self.assertIn('model_reasoning_effort="medium"', layout.panes[0]["command"])
             self.assertEqual([p["rect"] for p in members], list(layout.workspaces[0]["layout"].values()))

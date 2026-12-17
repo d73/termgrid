@@ -2,7 +2,7 @@
 
 Implementation and verification notes for [#206](https://github.com/d73/termgrid/issues/206).
 The [architecture proposal](agent-presence.md) describes the full target.
-Managed mode is opt-in. Existing profiles retain their native CLI.
+Every TermGrid agent runs through the managed protocol. Shell panes keep their PTYs.
 
 ## Rollout and rollback
 
@@ -20,26 +20,17 @@ must still check current ownership before acting.
    `aichat/wrappers/managed.py`. Restart the aiChat server after updating it
    so the roster and operator routes are available. Use an isolated room for
    acceptance testing.
-2. Finish or interrupt outstanding work, inspect any partial changes, then
-   stop the team. In the Team Directory edit one member's **Runtime** to
-   **Managed**. Save and regenerate the launch profile. Leave the other
-   members on **Legacy** during the first trial.
-3. Start the team and check the member's status in both applications. Send a
-   short message from the pane, then a mention from the room. Confirm the
-   expected registration, workspace, model, MCP tool access and approval
-   policy before assigning real work.
-4. For rollback, stop the team and confirm the previous processes exited.
-   Change the member to **Legacy**, save and regenerate. Confirm ownership
-   and the last completed operation before sending more work. Changing mode
-   does not replay a prompt or transfer an assignment.
-
-A hand-edited agent entry in the team JSONC can use
-`{"ai":"claude","runtime":"managed"}`. Omitting `runtime` selects legacy.
-A standalone wrapper recipe uses `"managedAgent": "claude"`, `"codex"` or
-`"agy"` with the matching aiChat wrapper and `ptyBridge` enabled. The bridge
-carries structured control messages. Ordinary shells keep their PTYs.
-Unsupported custom wrapper arguments and environment stripping require
-legacy mode. A mismatched generated profile fails validation.
+2. Stop the team after outstanding work finishes. Back up the team directory
+   and profiles together. Remove the per-agent runtime field from existing
+   directory entries. Use the provider alone, for example `{"ai":"claude"}`.
+   Regenerate profiles with the updated templates. The catalog derives the
+   provider from the wrapper command and rejects incompatible bridges.
+3. Start the team, confirm identities and workspace permissions, then check
+   a pane message and a room mention. A failed connection must never result
+   in a second provider process or a replay of an outstanding prompt.
+4. To recover, stop the team and check for remaining processes. Restore the
+   matching application versions and saved profiles together. The operator
+   owns the backup and can remove it after verifying the upgrade.
 
 ## What was verified
 
@@ -67,14 +58,10 @@ The implementation invokes installed CLIs. It does not redistribute binaries,
 switch accounts, buy credits or provide a third-party login service.
 Commercial distribution and minimum version support remain unverified.
 
-### Native terminal coexistence
+### Session ownership
 
-Managed mode gives one runtime exclusive ownership of the provider pipes.
-Multiple TermGrid windows can observe the same session. **Take control**
-moves the interactive writer. A second native CLI attached to that same session
-is disabled for all three providers. Codex documents a separate remote TUI
-transport. Concurrent native writers and approval ownership have not been
-validated on that transport. Choose Legacy when native interaction is required.
+One host owns the provider pipes. Multiple TermGrid windows can observe the
+same session. **Take control** moves the interactive writer.
 
 ### Screen independence and recovery
 

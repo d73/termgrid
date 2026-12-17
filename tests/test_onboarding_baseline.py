@@ -23,8 +23,8 @@ class OnboardingBaselineTests(unittest.TestCase):
 
         # Satisfy the real catalog's file checks without installing or invoking anything.
         for relative in ("pwsh.exe", "cmd.exe", "aiChat/.venv/Scripts/python.exe",
-                         "aiChat/wrapper.py", "aiChat/aichat/wrappers/wrapper_pty.py",
-                         "aiChat/aichat/common/pty_bridge.py", "aiChat/aichat/wrappers/pty_activity.py"):
+                         "aiChat/wrapper.py", "aiChat/aichat/wrappers/managed.py",
+                         "aiChat/aichat/common/pty_bridge.py"):
             path = parent / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch(mode=0o755)

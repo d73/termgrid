@@ -2,13 +2,13 @@
 
 Review of the combined TermGrid and aiChat working trees before the production pilot, December 16, 2026. Locations refer to the reviewed files after edits. Paths starting with `aiChat/` refer to the adjacent repository. Other paths start at the TermGrid root.
 
-**Recommendation** Keep the rollout opt-in. The notification race was fixed after review. The current Job record determines ownership. Old notifications do not block rollout.
+**Recommendation** Use the managed protocol for every agent. The notification race was fixed after review. The current Job record determines ownership. Old notifications do not block rollout.
 
 ## 1. Layout and architecture
 
 | Severity | File and line | Failure scenario | Fix or disposition |
 |---|---|---|---|
-| Important | `backend/panes.py:351`, `static/app.js:528` | Managed wrappers still populated terminal scrollback and sent PTY bytes behind the conversation. Hidden terminal input and focus callbacks could compete with the visible controls. | Fixed. Suppress wrapper output at publication and register terminal input handlers only for legacy panes. Keep the PTY for process supervision. |
+| Important | `backend/panes.py:351`, `static/app.js:528` | Managed wrappers still populated terminal scrollback and sent PTY bytes behind the conversation. Hidden terminal input and focus callbacks could compete with the visible controls. | Fixed. Suppress wrapper output at publication and register terminal input handlers only for ordinary terminals. Keep the PTY for process supervision. |
 | Important | `backend/bridge.py:111`, `backend/agent_runtime/host.py:74` | A second serializer in the bridge could expose an obsolete request during an interrupt or send browser conversation data to the wrapper. | Fixed. The host builds the wrapper projection from the public snapshot, with at most one actionable request and a quota digest. |
 | Nit | `backend/agent_runtime/host.py:12` | Importing the runtime host pulls in pane code for one queue helper. A future top-level import of the host from panes would close the dependency loop. | No active import cycle found. Move the helper to the existing session infrastructure when another consumer needs it. |
 
@@ -40,17 +40,17 @@ Review of the combined TermGrid and aiChat working trees before the production p
 |---|---|---|---|
 | Important | `tooling/managed_smoke.py:21` | Matching two words in an approval description could approve an unrelated command containing those words during a paid test. | Fixed. Match the exact Claude tool and empty input or the exact ACP server, tool and empty argument object. Refuse other shapes. Verified with live tool calls. |
 | Important | `backend/agent_runtime/adapters.py:370` | A Claude question with multiple answers could fall through to a generic permission grant. | Fixed. Deny unsupported question shapes and multi-select requests. The supported single question has a dedicated input route. |
-| Important | `aiChat/aichat/wrappers/wrapper.py:798` | Following a registration conflict, a running agent could gain a fresh MCP identity while retaining its previous conversation. | Fixed. Invalidate the managed identity on conflict and exit the managed loop. Legacy refresh remains available. |
+| Important | `aiChat/aichat/wrappers/wrapper.py:798` | Following a registration conflict, a running agent could gain a fresh MCP identity while retaining its previous conversation. | Fixed. Invalidate the managed identity on conflict and exit the managed loop. Standalone aiChat retains its own registration handling. |
 | Important | `aiChat/aichat/wrappers/managed.py:15` | After a response timeout, the next caller could consume a late acknowledgement on the same socket. | Fixed. Retire the connection under its exchange lock, invalidate freshness and refuse further sends. See `aiChat/tests/test_managed_runtime.py:78`. |
 | Important | `aiChat/aichat/server/web_routes/identity.py:72` | Losing the HTTP response carrying an operator answer left the claim locked with no answer to deliver. | Fixed. Retain the answer while the identical request is advertised. The runtime consumes its ID once. A changed request, registration or expiry invalidates the claim. |
 | Important | `aiChat/aichat/server/agents.py:121`, `aiChat/aichat/server/agents.py:351` | A normal assignment invitation could remain queued after a manual reassignment and prompt the former worker. | Fixed. Invitations carry assignment ID and Job version. Check pending state, identity, channel and version at dequeue and managed dispatch. Job commits use the same lock. Reviewer mentions retain their own queue key. |
-| Important | `backend/pane_catalog.py:591` | An elevated managed recipe could enter a shell launch path that does not establish the managed bridge. | Fixed. Reject the combination and validate the resolved provider before launch. Existing team JSONC defaults to legacy when runtime is absent. |
+| Important | `backend/pane_catalog.py:591` | An elevated managed recipe could enter a shell launch path that does not establish the managed bridge. | Fixed. Reject the combination and validate the resolved provider before launch. All wrapper recipes now resolve to managed sessions. |
 | Pre-existing | `aiChat/aichat/wrappers/wrapper.py:479`, `aiChat/aichat/wrappers/wrapper.py:945` | An exception in the outer polling loops can look like inactivity. | Add rate-limited diagnostics containing the operation and exception class only. Preserve uncertainty after partial delivery. Avoid printing prompts, headers and tokens. |
 | Nit | `backend/agent_runtime/transport.py:23`, `backend/agent_runtime/transport.py:101` | A provider installed only as a shell shim cannot launch through the Windows executable gate. | Keep the absolute executable check and Job Object cleanup. Add a preflight diagnostic for shim-only installations. Do not route through a command shell. |
 
 Provider text uses DOM text nodes in `static/managed.js:17` and `aiChat/static/presence-ui.js:195`. The dialog removes itself on close. Managed controls are scoped to the pane and the socket callbacks check the connection generation. No new recurring browser timer was found. Same-user Windows process access remains an accepted trust assumption. A digest and lease cannot protect against deliberate tampering by unrestricted code running under that account.
 
-## 6. Bugs, legacy paths, tests and dependencies
+## 6. Bugs, tests and dependencies
 
 | Severity | File and line | Failure scenario | Fix or disposition |
 |---|---|---|---|
@@ -63,7 +63,7 @@ Provider text uses DOM text nodes in `static/managed.js:17` and `aiChat/static/p
 | Pre-existing | `aiChat/aichat/server/app.py:196`, `aiChat/aichat/server/mcp_bridge.py:364` | Optional application dependencies and implicit control-flow assumptions prevent a clean broad Pyright run. | **Open.** Separate initialization from ready-state dependencies and narrow optional values at their use sites. This spans unrelated services. Keep the errors visible and avoid broad suppressions. |
 | Nit | `aiChat/requirements.txt:1`, `.github/workflows/windows.yml:71` | Fresh environments can resolve different transitive versions and audit tooling. | Generate a tested deployment lock for aiChat and pin the audit tool separately. The review found no new unused runtime package. |
 
-The legacy terminal path is still required for ordinary shells and rollback. The file-based quota producer also has existing callers and tests. The architecture proposal describes a separate presence endpoint, while the implemented runtime uses authenticated heartbeat snapshots. See [managed rollout limits](managed-agents.md).
+Ordinary shells still use terminals. The file-based quota producer also has existing callers and tests. The architecture proposal describes a separate presence endpoint, while the implemented runtime uses authenticated heartbeat snapshots. See [managed rollout limits](managed-agents.md).
 
 ## 7. Prioritized hardening list
 

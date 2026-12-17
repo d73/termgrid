@@ -91,7 +91,6 @@ function agentSettings(row, existing) {
   }
   if (row.model.trim()) settings.model = row.model.trim();
   if (row.effort) settings.effort = row.effort;
-  if (row.runtime === 'managed') settings.runtime = 'managed';
   return settings;
 }
 
@@ -184,7 +183,6 @@ export function openSavedTeam(state, team) {
       status: agent.status || 'active',
       model: agent.model || '',
       effort: agent.effort || '',
-      runtime: agent.runtime || 'legacy',
       manager: m.reportsTo == null ? HUMAN_MANAGER : names.indexOf(m.reportsTo),
       instructions:
         m.instructionSource === 'generated'
@@ -225,7 +223,12 @@ export function draftData({
   imported = null,
   receipt = null,
 }) {
-  return { revision, rows, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
+  // Old drafts can contain retired controls. Save and restore only editable member data and stable IDs.
+  const fields = new Set([
+    'id', 'name', 'ai', 'title', 'model', 'effort', 'existing', 'status', 'manager', 'instructions', 'position',
+  ]);
+  const members = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => fields.has(key))));
+  return { revision, rows: members, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
 }
 
 export function resumeDraft(state) {

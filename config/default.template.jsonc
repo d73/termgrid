@@ -55,9 +55,8 @@
       "ptyBridge": true,
       "requires": [
         "${CHATROOM_DIR}/wrapper.py",
-        "${CHATROOM_DIR}/aichat/wrappers/wrapper_pty.py",
-        "${CHATROOM_DIR}/aichat/common/pty_bridge.py",
-        "${CHATROOM_DIR}/aichat/wrappers/pty_activity.py"
+        "${CHATROOM_DIR}/aichat/wrappers/managed.py",
+        "${CHATROOM_DIR}/aichat/common/pty_bridge.py"
       ],
       "args": ["${CHATROOM_DIR}/wrapper.py"]
     },

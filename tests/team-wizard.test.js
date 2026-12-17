@@ -14,7 +14,7 @@ import {
   AGREEMENT_TAB,
   PAGE,
 } from '../static/team-model.js';
-import { append, duplicate, pasteRows, useTrio } from '../static/team-roster.js';
+import { append, duplicate, roster, pasteRows, useTrio } from '../static/team-roster.js';
 import { changeManager, undoChart } from '../static/team-reporting.js';
 import { arrange, resetSeats } from '../static/team-layout.js';
 import { TeamWizard, DraftStore } from '../static/team-wizard.js';
@@ -25,19 +25,21 @@ function wizard(directory = { teams: {}, agents: {} }) {
   return initialState({ directory, revision: 'v1', efforts }, {}, null, false);
 }
 
-test('runtime changes apply to one member and legacy remains the default', () => {
+test('rosters omit the runtime selector and discard obsolete draft fields', () => {
   const state = trio();
-  const name = state.rows[0].name;
   state.rows[0].runtime = 'managed';
+  assert.ok(!('runtime' in duplicate(state.rows[0])));
+  assert.ok(!('runtime' in draftData(state).rows[0]));
+  assert.equal(state.rows[0].runtime, 'managed');
   const directory = candidate(state).directory;
-  assert.equal(directory.agents[name].runtime, 'managed');
-  assert.equal(directory.agents[state.rows[1].name].runtime, undefined);
+  for (const agent of Object.values(directory.agents)) assert.ok(!('runtime' in agent));
   const editor = wizard(directory);
   openSavedTeam(editor, 'Trio');
-  const member = editor.rows.find(row => row.name === name);
-  assert.equal(member.runtime, 'managed');
-  member.runtime = 'legacy';
-  assert.equal(candidate(editor).directory.agents[name].runtime, undefined);
+  for (const form of [state, editor]) {
+    const markup = roster({ ...form, detected: {} });
+    assert.doesNotMatch(markup, /runtime|legacy/i);
+    assert.equal(markup.includes('Availability'), form === editor);
+  }
 });
 
 test('wizard starts on the correct page and preserves draft reporting values', () => {

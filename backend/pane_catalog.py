@@ -374,19 +374,18 @@ class Catalog:
                 "role": value("role", "shell" if kind == "shell" else "custom"),
                 "command": [executable, *items("args")], "cwd": str(cwd), "autoStart": value("autoStart", True),
                 "ptyBridge": value("ptyBridge", False), "env": env, "pathPrepend": path_prepend}
-        if "managedAgent" in recipe:
-            provider = recipe["managedAgent"].value
-            if value("elevated", False):
-                raise recipe["managedAgent"].error("managedAgent cannot use the elevated shell launch path")
-            if provider not in ("codex", "claude", "agy"):
-                raise recipe["managedAgent"].error("managedAgent must be codex, claude or agy")
-            wrapper = "antigravity" if provider == "agy" else provider
-            if (kind != "pane" or not pane["ptyBridge"] or pane["command"][2:3] != [wrapper]
-                    or Path(pane["command"][1]).name != "wrapper.py"):
-                raise recipe["managedAgent"].error("managedAgent requires the matching aiChat wrapper and ptyBridge")
-            client = Path(pane["command"][1]).parent / "aichat" / "wrappers" / "managed.py"
+        command = pane["command"]
+        is_wrapper = len(command) >= 2 and Path(command[1]).name.lower() == "wrapper.py"
+        if is_wrapper or "managedAgent" in recipe:
+            source = recipe.get("managedAgent", executable_field)
+            providers = {"codex": "codex", "claude": "claude", "antigravity": "agy"}
+            provider = providers.get(command[2]) if is_wrapper and len(command) >= 3 else None
+            if (not provider or kind != "pane" or not pane["ptyBridge"] or value("elevated", False)
+                    or ("managedAgent" in recipe and recipe["managedAgent"].value != provider)):
+                raise source.error("Agent panes require a matching non-elevated aiChat wrapper and ptyBridge")
+            client = Path(command[1]).parent / "aichat" / "wrappers" / "managed.py"
             if not offline and not client.is_file():
-                raise recipe["managedAgent"].error("Update aiChat before enabling managed sessions")
+                raise source.error("Update aiChat before launching agents")
             pane["managedAgent"] = provider
         if job_title is not None:
             pane["job_title"] = job_title.value
