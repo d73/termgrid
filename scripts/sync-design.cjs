@@ -3,8 +3,30 @@ const path = require('node:path');
 const source = path.resolve(__dirname, '../static/design');
 const target = path.resolve(process.argv[2] || path.join(__dirname, '../../aiChat'), 'static/design');
 if (!fs.existsSync(path.join(target, 'chat.css'))) throw Error('Expected aiChat with the visual refresh installed');
+// The downloadable editor must work offline. Embed the runtime's validated
+// compiler and example packs so editor and installed packs cannot drift.
+const read = name => fs.readFileSync(path.join(source, name), 'utf8').replaceAll('\r\n', '\n');
+const runtime = read('theme-packs.js');
+let editor = read('Theme-Editor.html');
+function section(text, start, end) {
+  const i = text.indexOf(start), j = text.indexOf(end, i + 1);
+  if (i < 0 || j < 0) throw Error('Missing editor boundary ' + start);
+  return text.slice(i, j);
+}
+const compiler = section(runtime, '    const targets', '    function compatible') +
+  section(runtime, '    function compile(', '    const key = (chat');
+editor = editor.replace(section(editor, '    const targets', 'if(mapping)'), () => compiler);
+const assetsLine = section(editor, 'const assets=', '\n');
+const assets = JSON.parse(assetsLine.slice('const assets='.length, -1));
+assets.packs = ['Default.css', 'Midnight-Lake.css', 'Aurora.css'].map(read).concat('');
+assets.css[0] = assets.css[0].replace('--mark:#ff5a00;', '--mark:var(--ui-mark);');
+editor = editor.replace(assetsLine, () => 'const assets=' + JSON.stringify(assets).replaceAll('<', '\\u003c') + ';');
+fs.writeFileSync(path.join(source, 'Theme-Editor.html'), editor);
 for (const name of ['shared.css','Geist-Variable.woff2','GeistMono-Variable.woff2','OFL.txt',
   'theme-packs.js','theme-packs.css','Aurora.css','Midnight-Lake.css','Default.css','Theme-Editor.html']) {
-  fs.copyFileSync(path.join(source, name), path.join(target, name));
+  const dest = path.join(target, name);
+  if (fs.existsSync(dest) && !name.endsWith('.woff2') &&
+      read(name).trimEnd() === fs.readFileSync(dest, 'utf8').replaceAll('\r\n', '\n').trimEnd()) continue;
+  fs.copyFileSync(path.join(source, name), dest);
 }
 console.log('Updated aiChat shared styles from TermGrid');
