@@ -230,6 +230,7 @@ export function openSavedTeam(state, team) {
 }
 
 export function draftData({
+  setup,
   revision,
   rows,
   groups = [],
@@ -248,7 +249,7 @@ export function draftData({
     'id', 'name', 'ai', 'title', 'model', 'effort', 'existing', 'status', 'manager', 'instructions', 'position',
   ]);
   const members = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => fields.has(key))));
-  return { revision, rows: members, groups, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
+  return { ...(setup ? {setup: structuredClone(setup)} : {}), revision, rows: members, groups, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
 }
 
 export function resumeDraft(state) {
@@ -257,7 +258,7 @@ export function resumeDraft(state) {
     throw new Error('This team changed since the draft. Open the saved team to review it.');
   const values = structuredClone(draftData(draft));
   delete values.revision;
-  Object.assign(state, values, { page: PAGE.MEMBERS, resumed: true });
+  Object.assign(state, values, { setup: values.setup, page: PAGE.MEMBERS, resumed: true });
   for (const row of state.rows.filter((r) => r.existing)) {
     const agent = directory.agents[row.name];
     if (!state.editingName || !agent || agent.status === 'retired') row.existing = false;

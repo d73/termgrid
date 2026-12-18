@@ -55,8 +55,6 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
   action.textContent = 'Detach';
   action.dataset.action = 'detach';
   document.querySelector('[data-action="add-workspace"]').replaceWith(action);
-  // Team changes replace the service session and invalidate every mounted view.
-  document.querySelector('[data-action="teams"]').hidden = true;
   let detached = [];
   function updateTabs() {
     const floating = detached.includes(id);

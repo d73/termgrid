@@ -147,7 +147,10 @@ const tileView = createTileView(grid, {
   closeWorkspace: space => { if (!desktop) tabBar.closeWorkspace(space); }, updateTabs,
 });
 const { render, tileFor, positionTiles } = tileView;
-function updateTabs() { (desktop || tabBar).updateTabs(); }
+function updateTabs() {
+  (desktop || tabBar).updateTabs();
+  if (!teamPanel.hidden) clearWorkspaceSelection();
+}
 
 const styleButtons = Object.entries(layoutStyles).map(([style, [label, description]]) => {
   const control = button(label, style, () => selectLayoutStyle(style));
@@ -433,7 +436,7 @@ retileButton.addEventListener('click', () => {
   if (retileButton.getAttribute('aria-disabled') !== 'true') retile();
 });
 document.addEventListener('keydown', event => {
-  if (grid.hidden) return;
+  if (grid.hidden || !teamPanel.hidden) return;
   if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !dialog.open && !store.paneLayoutPending) {
     event.preventDefault();
     event.stopPropagation();
@@ -449,15 +452,61 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => dialogs.openAddPane());
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
 document.querySelector('[data-action="settings"]').addEventListener('click', dialogs.openSettings);
-function showTeams(build) {
-  if (desktop) return showNotice('Open Teams in the standard launcher.');
-  if (mockMode) return showNotice('Team setup requires the local TermGrid service.');
-  return openTeams(transport, build).catch(error => showNotice(error.message));
+const teamTab = document.querySelector('[data-action="teams"]');
+const teamPanel = document.querySelector('#team-panel');
+if (mockMode) teamTab.remove();
+const views = document.querySelector('.workspace-views');
+function clearWorkspaceSelection() {
+  tabs.querySelectorAll('[aria-selected=true]').forEach(tab => tab.setAttribute('aria-selected', 'false'));
 }
-document.querySelector('[data-action="teams"]').addEventListener('click', () => showTeams(false));
+function selectBuilder(active) {
+  teamPanel.hidden = !active;
+  views.inert = active;
+  teamTab.setAttribute('aria-selected', String(active));
+  if (active) clearWorkspaceSelection();
+  else {
+    updateTabs();
+    scheduleFit();
+  }
+}
+
+// Keep the wizard mounted while other tabs are active, including unfinished form fields.
+let loadingTeam = false;
+async function showTeams(build) {
+  if (mockMode) return showNotice('Team setup requires the local TermGrid service.');
+  if (!teamPanel.hidden) return;
+  selectBuilder(true);
+  if (teamPanel.querySelector('.team-wizard') || loadingTeam) return;
+  loadingTeam = true;
+  teamPanel.textContent = 'Loading teams…';
+  try {
+    await openTeams(transport, build, teamPanel);
+  } catch (error) {
+    if (!teamPanel.hidden) selectBuilder(false);
+    showNotice(error.message);
+  } finally {
+    loadingTeam = false;
+    if (teamPanel.firstChild?.nodeType === Node.TEXT_NODE) teamPanel.firstChild.remove();
+  }
+}
+teamTab.addEventListener('click', () => showTeams(false));
+teamPanel.addEventListener('close', event => {
+  if (event.target.parentElement === teamPanel && !teamPanel.hidden) {
+    selectBuilder(false);
+    teamTab.focus();
+  }
+}, true);
+function leaveBuilder(event) {
+  if (teamPanel.hidden || !event.target.closest('.tab')) return;
+  selectBuilder(false);
+}
+tabs.addEventListener('click', leaveBuilder);
+tabs.addEventListener('keydown', event => {
+  if (event.key === 'Enter' || event.key === ' ') leaveBuilder(event);
+});
 document.addEventListener('termgrid:build-team', () => showTeams(true));
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !grid.hidden && !dialog.open && !store.paneLayoutPending && store.state) {
+  if (event.key === 'Escape' && teamPanel.hidden && !grid.hidden && !dialog.open && !store.paneLayoutPending && store.state) {
     if (workspace().maximized) toggleMaximize(workspace().maximized);
   }
 });

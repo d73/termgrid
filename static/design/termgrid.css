@@ -1,0 +1,36 @@
+/* TermGrid and both entry points to Team Builder. Keep xterm metrics intact. */
+:root:root { --accent: var(--ui-link); }
+body, .team-wizard { background-image: var(--ui-grid); background-size: var(--ui-step); }
+.topbar, .tile-head { background-color: var(--surface); }
+.tab, .icon-button, .layout-styles, [data-action=teams], .team-build,
+.dialog :is(button,select,input,textarea), .builder-home button,
+.managed-view :is(button,textarea,aside), .queue-box { border-radius: var(--ui-corner); }
+.tile, .dialog, .notice, .team-wizard { border-radius: var(--ui-panel); }
+.tile { box-shadow: var(--ui-shadow); }
+.tile:focus-within:not(.swap-target) { border-color: var(--ui-mark); }
+.dialog, .team-wizard { border-color: var(--border); box-shadow: var(--ui-lift); }
+.tab[aria-selected=true], .layout-styles .icon-button[aria-checked=true],
+.builder-home #new-team, .team-wizard button.primary:not(:is(.retirement *, .shutdown *)) {
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
+  box-shadow: inset 0 -2px var(--ui-mark);
+}
+.tab[aria-selected=true] .icon-button:not(.primary-action) { color: inherit; }
+.team-wizard { font-family: var(--ui-sans); --light: var(--text); }
+.team-wizard :is(main, .scroll, .node, .placement, .tree .group-box, .seat) {
+  border-radius: var(--ui-panel);
+}
+.team-wizard main { box-shadow: var(--ui-shadow); }
+.team-wizard :is(button, input, textarea, select) { border-radius: var(--ui-corner); }
+.team-wizard :is(input,select,textarea):not([aria-invalid=true]):focus-visible { border-color: var(--ui-link); }
+.team-wizard .eyebrow { color: var(--ui-link); }
+.team-wizard nav i, .team-wizard .tree .group-box { border-color: var(--ui-edge); }
+.team-wizard nav .selected i { box-shadow: 0 0 0 2px var(--ui-mark); }
+.team-wizard .avatar { border-radius: 50%; color: var(--text); }
+.team-wizard :is(.tree, .chart) { background-image: radial-gradient(var(--border) 1px,transparent 1px); }
+.team-wizard .tree ul, .team-wizard .tree li::before { border-color: var(--ui-edge); }
+.team-wizard :is(pre,code), .managed-view :is(pre,code) { font-family: var(--ui-mono); }
+.team-wizard button.primary:enabled:hover, .builder-home #new-team:hover {
+  box-shadow: inset 0 -3px var(--ui-mark), var(--ui-shadow);
+}

@@ -263,6 +263,6 @@ body:has(.web-workspace:not([hidden])) :is(.workspace-layout-controls,.topbar-di
 .agent-preview { color:var(--muted); }
 .agent-error { color:var(--danger); }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto !important; } }
-.desktop-host :is(.team-build, .empty-cancel, [data-action="teams"]) { display:none; }
+.desktop-host :is(.team-build, .empty-cancel) { display:none; }
 .desktop-host [data-action="detach"] { flex:none; white-space:nowrap; }
 .desktop-host .tab[title] { border:1px dashed var(--muted); }

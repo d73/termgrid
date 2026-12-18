@@ -1,3 +1,4 @@
+import { beginSetup, setupController } from './team-setup.js';
 import { showAgents } from './team-retirement.js';
 import { pickLayout } from './team-import.js';
 import { button, esc } from './team-ui.js';
@@ -38,7 +39,7 @@ export function checkpointTeam() {
   }
 }
 
-export async function openTeams(transport, build) {
+export async function openTeams(transport, build, panel = null) {
   if (document.querySelector('.team-wizard')) return;
   const request = (method, body) =>
     transport.request('/api/teams' + method, body ? { method: 'POST', body: JSON.stringify(body) } : {});
@@ -49,6 +50,10 @@ export async function openTeams(transport, build) {
   dialog.setAttribute('aria-labelledby', 'team-heading');
   const find = (selector) => dialog.querySelector(selector);
   const post = async (route, body) => {
+    // Changing the service session would invalidate every mounted desktop view.
+    if (route === '/transition' && document.body.classList.contains('desktop-host')) {
+      throw new Error('Use the standard launcher to start, stop or switch teams.');
+    }
     dialog.inert = true;
     try {
       return await request(route, body);
@@ -60,22 +65,30 @@ export async function openTeams(transport, build) {
   const { state } = wizard;
   const ui = { dialog, transport, request, post, find, render, problem, reopen };
 
+  const drawSetup = setupController(wizard, ui);
+  if (state.page === PAGE.MEMBERS) beginSetup(state);
   function reopen() {
     dialog.close();
     dialog.remove();
-    return openTeams(transport, false);
+    return openTeams(transport, false, panel);
   }
   function problem(message) {
     const error = find('[role=alert]');
     error.textContent = message;
     error.focus();
+    if (state.setup) error.scrollIntoView({ block: "nearest" });
   }
   function render() {
+    dialog.classList.toggle('onboarding', Boolean(state.setup));
+    if (state.setup) {
+      dialog.innerHTML = drawSetup();
+      return;
+    }
     const { page, editingName, activeTeam, preview, rows, tab } = state;
     const editing = wizard.editing;
     dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page === PAGE.SAVED ? 'Teams' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
       ${activeTeam ? `<span class="tag">${esc(activeTeam)} active</span>` : '<small>No active team</small>'}</div>
-      ${page === PAGE.SAVED ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
+      ${page === PAGE.SAVED || page === PAGE.COMPLETE ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
       <main><article>${page === PAGE.SAVED ? list(state) : screens[page](state)}<div role="alert" tabindex="-1"></div></article>
       <footer>${button('cancel', editing ? 'Cancel' : 'Done', 'quiet')}<div class="grow"></div>
       ${editing ? button('draft', 'Save draft', 'quiet') + (page !== PAGE.MEMBERS ? button('back', 'Back') : '') + button('next', ['Next →', 'Next →', 'Approve & continue →', 'Save team'][page], 'primary') : ''}</footer></main></div>`;
@@ -121,6 +134,7 @@ export async function openTeams(transport, build) {
         return;
       case 'new':
         wizard.start();
+        beginSetup(state);
         break;
       case 'import': {
         if (state.dirty && !confirm('Replace your unsaved roster with an imported copy?')) return;
@@ -195,6 +209,9 @@ export async function openTeams(transport, build) {
       case 'launch':
       case 'stop':
       case 'projects':
+        if (document.body.classList.contains('desktop-host') && action !== 'projects') {
+          return problem('Use the standard launcher to start, stop or switch teams.');
+        }
         return launchAction(state, ui, action, i);
       default:
         return;
@@ -220,8 +237,9 @@ export async function openTeams(transport, build) {
   } catch (error) {
     recovery = error.message;
   }
-  document.body.append(dialog);
+  (panel || document.body).append(dialog);
   render();
-  dialog.showModal();
+  if (panel) dialog.show();
+  else dialog.showModal();
   if (recovery) problem(recovery);
 }

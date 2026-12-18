@@ -62,7 +62,7 @@ export class TeamWizard {
     // Keep the shared draft independent. A restored edit must still pass revision checks.
     const restored = { ...this.state, draft: saved };
     resumeDraft(restored);
-    Object.assign(this.state, draftData(restored), { dirty: true, resumed: false });
+    Object.assign(this.state, draftData(restored), { setup: restored.setup, dirty: true, resumed: false });
     this.start();
     storage.removeItem(draftKey);
     return true;

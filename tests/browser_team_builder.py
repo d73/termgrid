@@ -356,7 +356,35 @@ def exercise(page, root):
     assert not (root.parent / "Temp/Codex").exists()
 
 
-def main():
+def exercise_tab(page, root):
+    page.set_default_timeout(4500)
+    tab = page.get_by_role("button", name="Team Builder", exact=True)
+    tab.click()
+    name = page.get_by_label("Team name", exact=True)
+    name.fill("Retained team")
+    assert not page.locator("dialog:modal").count()
+    assert page.locator(".tabs [aria-selected=true]").count()==0
+    page.locator(".tabs .tab-label").first.click()
+    assert not name.is_visible()
+    assert page.locator(".tabs [aria-selected=true]").count()==1
+    tab.click()
+    assert name.input_value()=="Retained team"
+    page.on("dialog",lambda dialog:dialog.accept())
+    page.get_by_label("Close Team Builder").click()
+    page.locator("#team-panel").wait_for(state="hidden")
+    page.locator(".team-build").first.click()
+    name.wait_for()
+    page.locator('[data-op=next]').click()
+    page.locator('[data-op=assist]').click()
+    page.get_by_text('Review prompt',exact=True).click()
+    page.get_by_text('Send to Codex',exact=True).click()
+    page.get_by_text('Use suggestion',exact=True).click()
+    assert page.locator('[data-bind=purpose]').input_value().startswith('Review each change')
+    page.set_viewport_size({"width":390,"height":800})
+    assert page.locator(".team-wizard").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+
+def main(scenario=exercise):
     with TemporaryDirectory(dir=TEMP) as tmp, socket.socket() as sock:
         root = Path(tmp).resolve() / "TermGrid"
         config = root / "config"
@@ -388,7 +416,7 @@ def main():
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(f"http://127.0.0.1:{port}/")
                     try:
-                        exercise(page, root)
+                        scenario(page, root)
                         draft.assert_called_once()
                         assert not errors, errors
                     except Exception:
@@ -402,4 +430,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(exercise_tab if "--tab" in sys.argv else exercise)
