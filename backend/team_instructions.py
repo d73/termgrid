@@ -15,14 +15,23 @@ def worker_text(role, team, manager):
 class InstructionGenerator:
     def __init__(self, directory, name):
         self.team = Organization(directory).team(name)
-        self.members = self.team.members
-        self.available = {n: self.members[n] | {"reportsTo": self.team.available_manager(n)}
-                          for n in self.team.active_members()}
+        self.members = self.reporting(self.team.members)
+        self.available = self.reporting(self.team.active_members())
+
+    def reporting(self, roster):
+        result = {}
+        for name in roster:
+            role = self.team.members[name]
+            target, recipients = self.team.reporting_target(name, roster)
+            group = role.get("reportsTo")
+            result[name] = role | {"reportsTo": target, "recipients": recipients,
+                                   "group": group if group in self.team.data.get("groups", {}) else None}
+        return result
 
     def default(self, name, members):
         role = members[name]
         manager = role.get("reportsTo")
-        if not manager and any(r.get("reportsTo") == name for r in members.values()):
+        if not manager and any(name in r["recipients"] for r in members.values()):
             return LEAD_TEXT
         return worker_text(role["jobTitle"], self.team.name, manager)
 
@@ -37,13 +46,16 @@ class InstructionGenerator:
     def render(self, name, *, launch=False):
         members = self.available if launch else self.members
         role = members[name]
-        reports = [n for n, m in members.items() if m.get("reportsTo") == name]
+        reports = [n for n, m in members.items() if name in m["recipients"]]
         lines = [f"# {name} · {role['jobTitle']}", f"Reports to {role.get('reportsTo') or 'the human manager'}.",
                  "Direct reports: " + (", ".join(reports) or "none") + "."]
+        if role["group"]:
+            lines.insert(1, f"Subgroup: {role['group']}.")
         lines.extend(["", "## Current team", ""])
         for colleague, entry in members.items():
             manager = entry.get("reportsTo") or "the human manager"
-            lines.append(f"- {colleague} · {entry['jobTitle']} · reports to {manager}")
+            group = f" · {entry['group']}" if entry["group"] else ""
+            lines.append(f"- {colleague} · {entry['jobTitle']}{group} · reports to {manager}")
         for title, content in (("Responsibilities", self.responsibilities(name, launch=launch)),
                                ("Team agreement", self.team.data.get("agreement"))):
             if content:

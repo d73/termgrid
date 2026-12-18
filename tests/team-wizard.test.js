@@ -15,7 +15,7 @@ import {
   PAGE,
 } from '../static/team-model.js';
 import { append, duplicate, roster, pasteRows, useTrio } from '../static/team-roster.js';
-import { changeManager, undoChart } from '../static/team-reporting.js';
+import { changeManager, editGroup, undoChart } from '../static/team-reporting.js';
 import { arrange, resetSeats } from '../static/team-layout.js';
 import { TeamWizard, DraftStore } from '../static/team-wizard.js';
 import { list, finish } from '../static/team-launch.js';
@@ -275,4 +275,31 @@ test('CLI defaults refresh without becoming overrides in drafts or saved teams',
   Object.assign(editor.rows[2], { model: 'manual', effort: 'medium' });
   assert.match(roster(editor), /value="manual"/);
   assert.deepEqual(candidate(editor).directory.agents.Codex, { ai: 'codex', model: 'manual', effort: 'medium' });
+});
+
+test('nested subgroups survive drafts and edits without adding seats or allowing cycles', () => {
+  const state = trio();
+  append(state, { ...duplicate(state.rows[0]), name: 'Iris' });
+  changeManager(state, CUSTOM);
+  editGroup(state, 'createGroup', NaN, [0, 1], 'Engineering');
+  editGroup(state, 'createGroup', NaN, [2, 3], 'Quality');
+  changeManager(state, CUSTOM, -4, -3);
+  assert.throws(() => changeManager(state, CUSTOM, -3, 2), /cannot report/);
+  assert.throws(() => editGroup(state, 'renameGroup', -4, [], 'engineering'), /unique/);
+  assert.deepEqual(state.seats, [0, 1, 2, 3]);
+  const saved = candidate(state).directory;
+  assert.equal(saved.teams.Trio.groups.Quality.reportsTo, 'Engineering');
+  const reopened = wizard(saved);
+  openSavedTeam(reopened, 'Trio');
+  assert.deepEqual(candidate(reopened).directory, saved);
+  const resumed = wizard();
+  resumed.draft = draftData(state);
+  resumeDraft(resumed);
+  editGroup(resumed, 'renameGroup', -3, [], 'Delivery');
+  assert.equal(candidate(resumed).directory.teams.Trio.groups.Quality.reportsTo, 'Delivery');
+  editGroup(resumed, 'ungroup', -3);
+  assert.equal(hierarchy(resumed).manager(-4), HUMAN_MANAGER);
+  undoChart(resumed);
+  undoChart(resumed);
+  assert.deepEqual(candidate(resumed).directory, saved);
 });

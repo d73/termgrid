@@ -161,6 +161,13 @@ def exercise(page, root):
     click("Undo")
     page.get_by_label("Manager of Agy").select_option("0")
     capture("custom")
+    page.get_by_label("Select Claude", exact=True).check()
+    page.get_by_label("Select Agy", exact=True).check()
+    page.once("dialog", lambda dialog: dialog.accept("Quality"))
+    click("Group selected (2)")
+    capture("subgroup")
+    click("Undo")
+    assert page.get_by_label("Manager of Agy").input_value() == "0"
     click("Next →")
     click("Claude")
     page.get_by_label("Instructions", exact=True).fill("Private unsaved change.")

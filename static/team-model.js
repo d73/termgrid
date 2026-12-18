@@ -49,6 +49,7 @@ export function initialState(snapshot, detected, draft, build) {
     receipt: null,
     history: [],
     chartHistory: [],
+    groups: [],
     rows: [blank()],
     team: '',
     leader: FLAT,
@@ -62,16 +63,20 @@ export function initialState(snapshot, detected, draft, build) {
   };
 }
 
-export function hierarchy({ rows, leader }) {
+// Agent indices are nonnegative. Group IDs stay below the two legacy sentinels.
+export function hierarchy({ rows, leader, groups = [] }) {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const node = (i) => rows[i] ?? byId.get(i);
   const manager = (i) => {
-    if (leader === CUSTOM) return rows[i].manager ?? HUMAN_MANAGER;
+    if (leader === CUSTOM) return node(i).manager ?? HUMAN_MANAGER;
     return leader === FLAT || leader === i ? HUMAN_MANAGER : leader;
   };
   const indices = () => [...rows.keys()];
-  const children = (i) => indices().filter((j) => manager(j) === i);
+  const nodes = () => [...indices(), ...byId.keys()];
+  const children = (i) => nodes().filter((j) => manager(j) === i);
   const branch = (i) => [i, ...children(i).flatMap(branch)];
-  const ordered = () => children(HUMAN_MANAGER).flatMap(branch);
-  return { manager, indices, children, branch, ordered };
+  const ordered = () => children(HUMAN_MANAGER).flatMap(branch).filter((i) => i >= 0);
+  return { node, nodes, manager, indices, children, branch, ordered };
 }
 
 export function clearHistory(state) {
@@ -101,7 +106,8 @@ function agentSettings(row, existing) {
 
 export function candidate(state) {
   const { team, editingName, saved, directory, owners, revision, receipt, agreement, imported, seats } = state;
-  const { manager, indices } = hierarchy(state);
+  const { node, manager, indices } = hierarchy(state);
+  const parentName = (i) => node(manager(i))?.name ?? null;
   // Allocate pane IDs on copies so previews cannot mutate the editor.
   const rows = state.rows.map((row) => ({ ...row }));
   const name = team.trim();
@@ -137,7 +143,7 @@ export function candidate(state) {
     next.agents[row.name] = agentSettings(row, directory.agents[row.name]);
     const member = { jobTitle: row.title.trim() };
     if (manager(i) !== HUMAN_MANAGER || !previous || 'reportsTo' in previous)
-      member.reportsTo = rows[manager(i)]?.name ?? null;
+      member.reportsTo = parentName(i);
     if (row.instructions === undefined) member.instructionSource = 'generated';
     else if (row.instructions || !previous || 'instructions' in previous || previous.instructionSource) {
       member.instructions = row.instructions;
@@ -148,6 +154,9 @@ export function candidate(state) {
   const order = (seats.length ? seats : indices()).map((i) => rows[i].name);
   const original = editingName && directory.teams[editingName];
   const profile = { members };
+  if (state.groups?.length) {
+    profile.groups = Object.fromEntries(state.groups.map((g) => [g.name, { reportsTo: parentName(g.id) }]));
+  }
   if (imported) {
     profile.imported = imported;
     profile.paneIds = Object.fromEntries(rows.map((r) => [r.name, r.id]));
@@ -179,6 +188,9 @@ export function openSavedTeam(state, team) {
   const seats = order.map((n) => names.indexOf(n));
   const agreement = original.agreement ?? '';
   const template = Object.keys(agreements).find((t) => agreements[t] === agreement) || 'Blank';
+  const groups = Object.keys(original.groups ?? {}).map((name, i) => ({ name, id: -3 - i }));
+  const parent = (name) => groups.find((g) => g.name === name)?.id ?? names.indexOf(name);
+  for (const g of groups) g.manager = parent(original.groups[g.name].reportsTo);
   const rows = names.map((name) => {
     const m = original.members[name],
       agent = directory.agents[name];
@@ -188,7 +200,7 @@ export function openSavedTeam(state, team) {
       status: agent.status || 'active',
       model: agent.model || '',
       effort: agent.effort || '',
-      manager: m.reportsTo == null ? HUMAN_MANAGER : names.indexOf(m.reportsTo),
+      manager: parent(m.reportsTo),
       instructions:
         m.instructionSource === 'generated'
           ? undefined
@@ -199,6 +211,7 @@ export function openSavedTeam(state, team) {
   });
   Object.assign(state, {
     rows,
+    groups,
     team,
     editingName: team,
     imported,
@@ -210,6 +223,7 @@ export function openSavedTeam(state, team) {
     page: PAGE.MEMBERS,
   });
   const { children } = hierarchy(state);
+  if (groups.length) return;
   const roots = children(HUMAN_MANAGER);
   if (roots.length === rows.length) state.leader = FLAT;
   else if (roots.length === 1 && children(roots[0]).length === rows.length - 1) state.leader = roots[0];
@@ -218,6 +232,7 @@ export function openSavedTeam(state, team) {
 export function draftData({
   revision,
   rows,
+  groups = [],
   team,
   leader,
   seats,
@@ -233,7 +248,7 @@ export function draftData({
     'id', 'name', 'ai', 'title', 'model', 'effort', 'existing', 'status', 'manager', 'instructions', 'position',
   ]);
   const members = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => fields.has(key))));
-  return { revision, rows: members, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
+  return { revision, rows: members, groups, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
 }
 
 export function resumeDraft(state) {

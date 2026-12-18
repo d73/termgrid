@@ -36,6 +36,12 @@ export function bindEvents(state, ui) {
     });
   }
   dialog.addEventListener('change', e => {
+    if (e.target.hasAttribute('data-group-member')) {
+      const count = dialog.querySelectorAll('[data-group-member]:checked').length;
+      const create = find('[data-do="createGroup"]');
+      create.disabled = count < 2;
+      create.textContent = 'Group selected (' + count + ')';
+    }
     if (e.target.dataset.field === 'title') remember([e.target.value]);
   });
   function setChart(...args) {

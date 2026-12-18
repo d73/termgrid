@@ -112,7 +112,7 @@ export async function arrange(state, action, i, position, refreshPreview) {
         break;
       case 'groups':
         state.seats = ordered();
-        children(HUMAN_MANAGER).forEach((root, k) => tile(rows, branch(root), 'Group ' + (k + 1)));
+        children(HUMAN_MANAGER).forEach((root, k) => tile(rows, branch(root).filter((i) => i >= 0), 'Group ' + (k + 1)));
         state.manual = true;
         break;
       default:

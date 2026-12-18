@@ -27,7 +27,7 @@ def providers():
 def seating(team, panes):
     ids = [p["id"] for p in panes]
     managers = {m.get("reportsTo") for m in team["members"].values()} - {None}
-    if len(managers) == 1 and 2 <= len(ids) <= 5:
+    if not team.get("groups") and len(managers) == 1 and 2 <= len(ids) <= 5:
         # Seat the lead first by default. A manual swap moves the occupant, not the slot.
         layout = {ids[0]: {"x": 0, "y": 0, "w": 12, "h": 6}}
         for key, rect in auto_tile(ids[1:]).items():

@@ -38,7 +38,6 @@ def exercise(url, profile):
                 return (await fetch('/api/teams/transition', {method:'POST', body:'{}',
                     headers:{'Content-Type':'application/json','X-Termgrid-Token':token}})).status;
             }""") == 404
-            page.once("dialog", lambda dialog: dialog.accept())
             click("Use Trio preset")
             title = page.get_by_label("Job title 1", exact=True)
             title.fill("Release_Manager")
@@ -52,7 +51,17 @@ def exercise(url, profile):
             click("Resume draft")
             assert page.locator('#team-titles option[value="Release_Manager"]').count() == 1
             assert page.get_by_label("Team name").input_value() == "Trio"
+            click("Duplicate member 1")
+            page.get_by_label("Name 4", exact=True).fill("Iris")
             click("Next →")
+            page.get_by_label("Reporting structure").select_option("-2")
+            for name, pair in (("Engineering", ("Claude", "Agy")), ("Quality", ("Codex", "Iris"))):
+                for member in pair:
+                    page.get_by_label("Select " + member, exact=True).check()
+                page.once("dialog", lambda dialog, title=name: dialog.accept(title))
+                click("Group selected (2)")
+            page.locator('[data-drop="-4"]').drag_to(page.locator('[data-drop="-3"]'))
+            assert page.get_by_label("Manager of Quality").input_value() == "-3"
             click("Next →")
             click("Approve & continue →")
             click("Save team")
@@ -62,6 +71,13 @@ def exercise(url, profile):
             click("Saved teams and drafts")
             page.get_by_role("button", name="Edit Trio").wait_for()
             assert not page.locator('[data-do="launch"]:visible, [data-do="stop"]:visible').count()
+            click("Edit Trio")
+            click("Next →")
+            assert page.get_by_label("Manager of Quality").input_value() == "-3"
+            assert page.get_by_label("Manager of Iris").input_value() == "-4"
+            if output := os.environ.get("TERMGRID_TEAM_SCREENSHOTS"):
+                page.set_viewport_size({"width": 1280, "height": 1050})
+                page.locator(".team-wizard").screenshot(path=Path(output) / "subgroups.png")
             assert not errors, errors
         except Exception:
             print(errors, ascii(page.locator("body").inner_text()[-900:]))

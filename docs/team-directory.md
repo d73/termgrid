@@ -11,7 +11,7 @@ TermGrid uses one optional `config/teams.jsonc` per installation. The directory 
 Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. When there are saved teams, choose **New team**.
 
 1. Choose **Use Trio preset** or enter the roster yourself. Each agent can belong to only one saved team, even while on leave. Use a new name for each agent. Existing agents cannot transfer between teams. Removed names stay reserved. Use a single role stem such as `Reviewer` or `Team_Lead`. Model is a manual override. Detection checks executable availability only.
-2. Keep the team flat, choose a single leader or select **Custom**. Drag a member onto a manager or choose **Reports to**. The member’s direct reports move with them.
+2. Keep the team flat, choose a single leader or select **Custom**. Drag a member onto a manager or choose **Reports to**. The member’s direct reports move with them. Select two or more agents and choose **Group selected**. Give the subgroup a name, then drag it onto another subgroup or change **Reports to**. **Ungroup** moves its members and nested groups up one level. **Undo** restores the previous chart.
 3. Choose a local agreement template and edit each member’s responsibilities. Expand the Markdown preview to review the content. **Approve & continue** requires no AI request.
 4. Drag or select two terminals to swap them. Select one to set its workspace or grid coordinates. **Save team** writes the directory and a new profile under `config/teams/<team name>/`. Saving works offline and leaves live workspaces alone.
 
@@ -92,6 +92,8 @@ Imported rosters keep their pane mappings and console positions. Add and Remove 
 ```
 
 Names match case-insensitively. Memberships use the directory spelling. Each agent has one provider and optional model and effort overrides. Omit the overrides for provider defaults. Employment defaults to active. Leave preserves memberships. Removing a membership preserves the directory entry. Ordinary directory saves cannot retire or restore agents.
+
+A team may define up to 32 named subgroups in `groups`. For example, `"groups": {"Engineering": {}, "Quality": {"reportsTo": "Engineering"}}` lets members with `"reportsTo": "Quality"` share a reporting line to Engineering’s direct members. At launch, instructions skip members on leave and follow the next reporting level if no direct members are available. Groups have no seats or permissions.
 
 Each team has 1–32 members. Additional shells count toward the layout’s 32-pane limit. Omit `reportsTo` or set it to null for a direct report to the human manager. The reporting graph must stay within the team and terminate at the human. Omit `order` for declaration order or supply every member exactly once. Agreement and instruction strings are plain text.
 

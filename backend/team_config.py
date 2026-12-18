@@ -160,7 +160,7 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "agreement", "order", "positions", "paneIds", "imported"})
+    check_keys(fields, {"members", "groups", "agreement", "order", "positions", "paneIds", "imported"})
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)
@@ -184,7 +184,14 @@ def validate_team(entry, agents):
         order = [item.text() for item in fields["order"].elements()]
         if len(order) != len(members) or set(order) != members.keys():
             raise fields["order"].error("order must list every member exactly once")
-    managers = {}
+    groups = dict(named_entries(fields["groups"])) if "groups" in fields else {}
+    if len(groups) > 32:
+        raise fields["groups"].error("a team can have at most 32 subgroups")
+    reserved = {name_key(n) for n in members} | {"you"}
+    for name, group in groups.items():
+        if name_key(name) in reserved:
+            raise group.error("choose a subgroup name distinct from members and You")
+        check_keys(group.members(), {"reportsTo"})
     for name, member in members.items():
         canonical = agents.get(name_key(name))
         if canonical is None:
@@ -203,19 +210,25 @@ def validate_team(entry, agents):
         pane_job_title(require(values, "jobTitle", member))
         if "instructions" in values:
             values["instructions"].text(allow_empty=True, multiline=True)
-        manager = values.get("reportsTo")
+    validate_reporting(members | groups)
+
+
+def validate_reporting(nodes):
+    managers = {}
+    for name, node in nodes.items():
+        manager = node.members().get("reportsTo")
         parent = None if manager is None or manager.value is None else manager.text()
         if manager is not None and parent is not None:
             if parent == name:
                 raise manager.error("a member cannot report to themselves")
-            if parent not in members:
+            if parent not in nodes:
                 raise manager.error(f"manager {parent!r} must be in this team")
         managers[name] = parent
-    for name in members:
+    for name in nodes:
         chain = []
         while name is not None:
             if name in chain:
-                raise members[name].error("reporting cycle: " + " → ".join([*chain, name]))
+                raise nodes[name].error("reporting cycle: " + " → ".join([*chain, name]))
             chain.append(name)
             name = managers[name]
 

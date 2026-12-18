@@ -4,7 +4,7 @@ import { button, esc } from './team-ui.js';
 import { candidate, FLAT, PAGE } from './team-model.js';
 import { TeamWizard } from './team-wizard.js';
 import { roster, duplicate, removeMember, useTrio } from './team-roster.js';
-import { reporting, changeManager, undoChart } from './team-reporting.js';
+import { reporting, changeManager, undoChart, editGroup } from './team-reporting.js';
 import { instructions, draftSection } from './team-instructions.js';
 import { layout, arrange } from './team-layout.js';
 import { list, finish, launchAction } from './team-launch.js';
@@ -151,6 +151,16 @@ export async function openTeams(transport, build) {
       case 'remove':
         removeMember(state, rowIndex());
         break;
+      case 'createGroup':
+      case 'renameGroup':
+      case 'ungroup': {
+        const selected = [...dialog.querySelectorAll('[data-group-member]:checked')].map((el) => Number(el.value));
+        const current = state.groups.find((g) => g.id === i);
+        const name = action === 'ungroup' ? '' : prompt('Subgroup name', current?.name ?? '');
+        if (name === null) return;
+        editGroup(state, action, i, selected, name.trim());
+        break;
+      }
       case 'flat':
         changeManager(state, FLAT);
         break;

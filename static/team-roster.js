@@ -128,7 +128,7 @@ export function useTrio(state) {
     blank('Agy', 'agy', 'Artist'),
     blank('Codex', 'codex', 'Architect'),
   ];
-  Object.assign(state, { team: state.team || 'Trio', leader: FLAT, seats: [], dirty: true, manual: false });
+  Object.assign(state, { team: state.team || 'Trio', leader: FLAT, groups: [], seats: [], dirty: true, manual: false });
   clearHistory(state);
   const taken = state.rows.find((r) => owners.has(r.name));
   if (taken) return assigned(taken.name, owners.get(taken.name));
@@ -147,7 +147,7 @@ export function removeMember(state, removed) {
   if (notice.length && !confirm([...notice, 'Remove member?'].join('\n'))) return;
   rows.splice(removed, 1);
   const reindex = (j) => (j === removed ? HUMAN_MANAGER : j > removed ? j - 1 : j);
-  rows.forEach((r) => (r.manager = reindex(r.manager ?? HUMAN_MANAGER)));
+  [...rows, ...state.groups].forEach((r) => (r.manager = reindex(r.manager ?? HUMAN_MANAGER)));
   state.seats = seats.filter((j) => j !== removed).map(reindex);
   clearHistory(state);
   if (leader === removed) state.leader = FLAT;

@@ -93,6 +93,7 @@ export class TeamWizard {
       receipt,
       seats: [...rows.keys()],
       leader: FLAT,
+      groups: [],
       editingName: null,
       preview: [],
       manual: true,

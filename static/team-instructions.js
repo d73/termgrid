@@ -3,7 +3,12 @@ import { agreements, responsibilities, hierarchy, AGREEMENT_TAB } from './team-m
 
 export function draftSection(state, { dialog, render, request, transport }) {
   const { rows, tab, template, agreement, detected } = state;
-  const { manager } = hierarchy(state);
+  const { manager, node } = hierarchy(state);
+  function reportingLine(i) {
+    const parent = manager(i);
+    if (parent >= -1) return { reportsTo: node(parent)?.name ?? 'You' };
+    return { subgroup: node(parent).name, reportsTo: node(manager(parent))?.name ?? 'You' };
+  }
   const panel = document.createElement('dialog');
   panel.className = 'writing';
   const section = rows[tab]?.name ?? null;
@@ -71,7 +76,7 @@ export function draftSection(state, { dialog, render, request, transport }) {
           roster: rows.map((row, i) => ({
             name: row.name,
             jobTitle: row.title,
-            reportsTo: rows[manager(i)]?.name ?? 'You',
+            ...reportingLine(i),
           })),
         };
         const approved = await request('/draft-preview', data);

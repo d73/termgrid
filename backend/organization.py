@@ -43,12 +43,27 @@ class Team:
             raise TeamConflict("All members are on leave. Return a member before launching.")
         return members
 
-    def available_manager(self, member):
-        # The document validator guarantees an acyclic reporting hierarchy.
+    def reporting_target(self, member, roster):
+        """Members share the reporting line of their immediate group."""
+        groups = self.data.get("groups", {})
         parent = self.members[member].get("reportsTo")
-        while parent and not Agent(parent, self.agents[parent]).active:
-            parent = self.members[parent].get("reportsTo")
-        return parent
+        if parent in groups:
+            parent = groups[parent].get("reportsTo")
+        # Skip unavailable managers and groups without available direct members.
+        while parent:
+            if parent in groups:
+                recipients = [n for n in roster if self.members[n].get("reportsTo") == parent]
+                if recipients:
+                    return f"{parent} ({', '.join(recipients)})", recipients
+                parent = groups[parent].get("reportsTo")
+            elif parent in roster:
+                return parent, [parent]
+            else:
+                parent = self.members[parent].get("reportsTo")
+        return None, []
+
+    def available_manager(self, member):
+        return self.reporting_target(member, self.active_members())[0]
 
     def remove_member(self, name):
         team = self.data
@@ -59,6 +74,10 @@ class Team:
         team["order"] = [n for n in order if n != name]
         team.get("positions", {}).pop(name, None)
         reports = []
+        for group_name, group in team.get("groups", {}).items():
+            if group.get("reportsTo") == name:
+                group["reportsTo"] = None
+                reports.append(group_name)
         for member, role in team["members"].items():
             if role.get("reportsTo") == name:
                 role["reportsTo"] = None
