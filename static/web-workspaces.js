@@ -1,6 +1,9 @@
+import { createInboxButton } from './inbox.js';
+
 // Mount on first selection. Keeping each frame in place preserves its session.
 export function createWebWorkspaces(grid) {
   const views = new Map();
+  const inbox = createInboxButton();
   return (space, workspaces) => {
     const web = space.type === 'web';
     grid.hidden = web;
@@ -12,7 +15,10 @@ export function createWebWorkspaces(grid) {
         views.delete(id);
       }
     }
-    if (!web) return false;
+    if (!web) {
+      inbox.select(null);
+      return false;
+    }
 
     let view = views.get(space.id);
     if (!view) {
@@ -24,6 +30,7 @@ export function createWebWorkspaces(grid) {
       if (!['http:', 'https:'].includes(url.protocol) || url.origin === location.origin) {
         view.textContent = 'Choose a web address separate from TermGrid.';
       } else {
+        inbox.connect(frame, url.origin);
         link.href = url.href;
         link.textContent = url.origin + ' ↗';
         link.setAttribute('aria-label', 'Open ' + url.origin + ' in a new tab');
@@ -36,6 +43,7 @@ export function createWebWorkspaces(grid) {
     view.hidden = false;
     view.setAttribute('aria-label', space.name);
     const frame = view.querySelector('iframe');
+    inbox.select(frame);
     if (frame) frame.title = space.name;
     return true;
   };
