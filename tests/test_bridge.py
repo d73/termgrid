@@ -74,7 +74,8 @@ class BridgeSessionTests(unittest.IsolatedAsyncioTestCase):
             return process, Mock(), Mock()
 
         state = AppState(panes={"test": pane})
-        with patch("backend.winjob.spawn_gated_pty", side_effect=[
+        state.lifecycle.started()
+        with patch("backend.api.pane_routes.countdown"), patch("backend.winjob.spawn_gated_pty", side_effect=[
             spawn_with_output("first session"), spawn_with_output("second session"),
             spawn_with_output("bridge disabled"),
         ]):

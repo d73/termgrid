@@ -32,7 +32,9 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await read_frame(reader), {"type": "ready"})
             await write_frame(writer, {"type": "wait_shutdown"})
             state = AppState(panes={"coordinator": pane})
+            state.lifecycle.started()
             with (
+                patch.object(pane_routes, "countdown"),
                 patch.object(startup, "start_pane", new_callable=AsyncMock) as start,
                 patch.object(pane_routes, "wait_for_process_exit", wraps=wait_for_process_exit) as wait,
             ):
