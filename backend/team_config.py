@@ -186,11 +186,11 @@ def validate_team(entry, agents):
             raise fields["order"].error("order must list every member exactly once")
     groups = dict(named_entries(fields["groups"])) if "groups" in fields else {}
     if len(groups) > 32:
-        raise fields["groups"].error("a team can have at most 32 subgroups")
+        raise fields["groups"].error("a team can have at most 32 groups")
     reserved = {name_key(n) for n in members} | {"you"}
     for name, group in groups.items():
         if name_key(name) in reserved:
-            raise group.error("choose a subgroup name distinct from members and You")
+            raise group.error("choose a group name distinct from members and You")
         check_keys(group.members(), {"reportsTo"})
     for name, member in members.items():
         canonical = agents.get(name_key(name))

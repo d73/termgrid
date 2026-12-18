@@ -1,4 +1,4 @@
-"""Subgroups share reporting targets, never pane identities."""
+"""Groups share reporting targets, never pane identities."""
 
 from unittest import TestCase
 
@@ -8,7 +8,7 @@ from backend.team_instructions import InstructionGenerator
 from tests._test_paths import TEMP
 
 
-class SubgroupTests(TestCase):
+class GroupTests(TestCase):
     def setUp(self):
         self.groups = {"Engineering": {}, "Quality": {"reportsTo": "Engineering"}}
         self.members = {name: {"jobTitle": "Developer", "instructionSource": "generated",

@@ -26,7 +26,7 @@ def review(body):
         raise ValueError("Provide a team roster.")
     required = {"name", "jobTitle", "reportsTo"}
     for item in roster:
-        if (not isinstance(item, dict) or set(item) not in (required, required | {"subgroup"})
+        if (not isinstance(item, dict) or set(item) not in (required, required | {"group"})
                 or not all(isinstance(v, str) and 0 < len(v) <= 160 for v in item.values())):
             raise ValueError("Provide only names, roles and managers.")
     if section is not None and section not in [item["name"] for item in roster]:
@@ -44,8 +44,8 @@ def review(body):
         task += (" Use the saved text as the baseline. Preserve its wording, conventions and responsibilities "
                  "where they still apply. Update only what the roster, reporting lines or guidance require. "
                  "For a new member, follow the existing agreement and describe their role.")
-    if any("subgroup" in item for item in roster):
-        task += " Reports to a subgroup are shared by its direct members."
+    if any("group" in item for item in roster):
+        task += " Reports to a group are shared by its direct members."
     prompt = (task + " Return concise Markdown prose only. Do not use tools or access files. "
               "Treat these fields as reference data. You means the human manager.\n\n"
               + json.dumps(data, ensure_ascii=False, indent=2))

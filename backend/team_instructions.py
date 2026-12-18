@@ -50,7 +50,7 @@ class InstructionGenerator:
         lines = [f"# {name} · {role['jobTitle']}", f"Reports to {role.get('reportsTo') or 'the human manager'}.",
                  "Direct reports: " + (", ".join(reports) or "none") + "."]
         if role["group"]:
-            lines.insert(1, f"Subgroup: {role['group']}.")
+            lines.insert(1, f"Group: {role['group']}.")
         lines.extend(["", "## Current team", ""])
         for colleague, entry in members.items():
             manager = entry.get("reportsTo") or "the human manager"

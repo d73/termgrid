@@ -59,7 +59,10 @@ def exercise(url, profile):
                 for member in pair:
                     page.get_by_label("Select " + member, exact=True).check()
                 page.once("dialog", lambda dialog, title=name: dialog.accept(title))
-                click("Group selected (2)")
+                if name == "Engineering":
+                    page.keyboard.press("g")
+                else:
+                    page.locator('[data-drop="2"]').drag_to(page.locator('[data-drop="3"]'))
             page.locator('[data-drop="-4"]').drag_to(page.locator('[data-drop="-3"]'))
             assert page.get_by_label("Manager of Quality").input_value() == "-3"
             click("Next →")
@@ -75,21 +78,41 @@ def exercise(url, profile):
             click("Next →")
             assert page.get_by_label("Manager of Quality").input_value() == "-3"
             assert page.get_by_label("Manager of Iris").input_value() == "-4"
-            groups = page.locator(".tree li:has(> .subgroup)")
+            groups = page.locator(".tree .group-box")
             assert groups.count() == 2
             for width in (390, 1280):
                 page.set_viewport_size({"width": width, "height": 1050})
+                assert groups.nth(0).bounding_box()["y"] + groups.nth(0).bounding_box()["height"] < (
+                    groups.nth(1).bounding_box()["y"]
+                )
                 assert groups.evaluate_all("""groups => groups.every(group => {
                     const box = group.getBoundingClientRect();
                     const style = getComputedStyle(group);
-                    return style.borderStyle === 'solid' && parseFloat(style.borderWidth) > 0 &&
+                    return group.querySelectorAll('[data-group-member]').length === 2 &&
+                        style.borderStyle === 'solid' && style.borderColor === 'rgb(0, 0, 0)' &&
                         [...group.querySelectorAll('.node')].every(node => {
                             const row = node.getBoundingClientRect();
                             return row.left >= box.left && row.right <= box.right && row.bottom <= box.bottom;
                         });
                 })""")
             if output := os.environ.get("TERMGRID_TEAM_SCREENSHOTS"):
-                page.locator(".team-wizard").screenshot(path=Path(output) / "subgroups.png")
+                page.locator(".team-wizard").screenshot(path=Path(output) / "groups.png")
+            quality = page.locator('[data-drop="-4"]')
+            for key in ("Delete", "Backspace"):
+                quality.locator("b").click()
+                page.keyboard.press(key)
+                assert groups.count() == 1
+                click("Undo")
+                assert groups.count() == 2
+            for row, direction in ((quality, 1), (page.locator('[data-drop="3"]'), -1)):
+                box = row.bounding_box()
+                x, y = box["x"] + 230, box["y"] + 20
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.mouse.move(x + direction * 180, y, steps=10)
+                page.mouse.up()
+                assert row.locator("select").input_value() == "-1"
+                click("Undo")
             assert not errors, errors
         except Exception:
             print(errors, ascii(page.locator("body").inner_text()[-900:]))

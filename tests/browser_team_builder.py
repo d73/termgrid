@@ -165,7 +165,7 @@ def exercise(page, root):
     page.get_by_label("Select Agy", exact=True).check()
     page.once("dialog", lambda dialog: dialog.accept("Quality"))
     click("Group selected (2)")
-    capture("subgroup")
+    capture("group")
     click("Undo")
     assert page.get_by_label("Manager of Agy").input_value() == "0"
     click("Next →")

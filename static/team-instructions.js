@@ -7,7 +7,7 @@ export function draftSection(state, { dialog, render, request, transport }) {
   function reportingLine(i) {
     const parent = manager(i);
     if (parent >= -1) return { reportsTo: node(parent)?.name ?? 'You' };
-    return { subgroup: node(parent).name, reportsTo: node(manager(parent))?.name ?? 'You' };
+    return { group: node(parent).name, reportsTo: node(manager(parent))?.name ?? 'You' };
   }
   const panel = document.createElement('dialog');
   panel.className = 'writing';

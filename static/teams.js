@@ -8,7 +8,7 @@ import { reporting, changeManager, undoChart, editGroup } from './team-reporting
 import { instructions, draftSection } from './team-instructions.js';
 import { layout, arrange } from './team-layout.js';
 import { list, finish, launchAction } from './team-launch.js';
-import { bindEvents, readPosition, addRow } from './team-events.js';
+import { bindEvents, readPosition, addRow, createGroup } from './team-events.js';
 
 const steps = ['Members', 'Reporting', 'Instructions', 'Layout'];
 const screens = [roster, reporting, instructions, layout, finish];
@@ -152,13 +152,13 @@ export async function openTeams(transport, build) {
         removeMember(state, rowIndex());
         break;
       case 'createGroup':
+        return createGroup(state, ui);
       case 'renameGroup':
       case 'ungroup': {
-        const selected = [...dialog.querySelectorAll('[data-group-member]:checked')].map((el) => Number(el.value));
         const current = state.groups.find((g) => g.id === i);
-        const name = action === 'ungroup' ? '' : prompt('Subgroup name', current?.name ?? '');
+        const name = action === 'ungroup' ? '' : prompt('Group name', current?.name ?? '');
         if (name === null) return;
-        editGroup(state, action, i, selected, name.trim());
+        editGroup(state, action, i, [], name.trim());
         break;
       }
       case 'flat':

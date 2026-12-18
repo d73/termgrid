@@ -152,21 +152,26 @@ details{margin-top:10px}summary{color:var(--accent);cursor:pointer}
 .team-wizard .placement input[type=number]{width:64px;padding:6px}
 .team-wizard .placement input{margin-left:6px;max-width:135px}
 
-.team-wizard .tree li:has(> .subgroup){
+
+.team-wizard .tree .group-box{
   min-width:fit-content;
-  padding:0 12px 12px;
-  border:2px solid var(--accent);
+  padding:0 10px 10px;
+  border:2px solid #000;
   border-radius:12px;
-  background:color-mix(in srgb,var(--accent) 5%,var(--surface));
-}
-.team-wizard .tree li:has(> .subgroup)::before{left:-28px}
-.team-wizard .tree .subgroup{
-  margin:0 -12px;
   background:var(--control);
-  border:0;
-  border-bottom:1px solid var(--border);
-  border-radius:10px 10px 0 0;
-  flex-wrap:wrap;
 }
+.team-wizard .tree .group-header{
+  background:transparent;
+  border:0;
+  flex-wrap:wrap;
+  padding-inline:8px;
+}
+.team-wizard .tree .group-header:focus{outline:2px solid var(--accent);outline-offset:-3px}
+.team-wizard .tree .group-box .node+.node{margin-top:6px}
 .team-wizard .tree [data-group-member]{width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
 .team-wizard .tree select{max-width:220px}
+.team-wizard .tree .drag-label{
+  position:fixed;top:0;left:0;pointer-events:none;padding:10px 14px;
+  background:var(--control);border:2px solid var(--text);border-radius:8px;
+}
+.team-wizard .tree .detaching{outline:2px dashed var(--danger)}

@@ -15,7 +15,7 @@ import {
   PAGE,
 } from '../static/team-model.js';
 import { append, duplicate, roster, pasteRows, useTrio } from '../static/team-roster.js';
-import { changeManager, editGroup, undoChart } from '../static/team-reporting.js';
+import { changeManager, detachReports, editGroup, undoChart } from '../static/team-reporting.js';
 import { arrange, resetSeats } from '../static/team-layout.js';
 import { TeamWizard, DraftStore } from '../static/team-wizard.js';
 import { list, finish } from '../static/team-launch.js';
@@ -277,7 +277,7 @@ test('CLI defaults refresh without becoming overrides in drafts or saved teams',
   assert.deepEqual(candidate(editor).directory.agents.Codex, { ai: 'codex', model: 'manual', effort: 'medium' });
 });
 
-test('nested subgroups survive drafts and edits without adding seats or allowing cycles', () => {
+test('nested groups survive drafts and edits without adding seats or allowing cycles', () => {
   const state = trio();
   append(state, { ...duplicate(state.rows[0]), name: 'Iris' });
   changeManager(state, CUSTOM);
@@ -302,4 +302,23 @@ test('nested subgroups survive drafts and edits without adding seats or allowing
   undoChart(resumed);
   undoChart(resumed);
   assert.deepEqual(candidate(resumed).directory, saved);
+});
+
+test('sideways drag releases both reporting directions but keeps group members together', () => {
+  const state = trio();
+  append(state, { ...duplicate(state.rows[0]), name: 'Iris' });
+  append(state, { ...duplicate(state.rows[0]), name: 'Nova' });
+  changeManager(state, CUSTOM);
+  editGroup(state, 'createGroup', undefined, [0, 1], 'Engineering', 4);
+  editGroup(state, 'createGroup', undefined, [2, 3], 'Quality', -3);
+  const chart = () => hierarchy(state).nodes().map(hierarchy(state).manager);
+  const before = chart();
+  detachReports(state, -3);
+  assert.deepEqual(chart(), [-3, -3, -4, -4, -1, -1, -1]);
+  undoChart(state);
+  assert.deepEqual(chart(), before);
+  changeManager(state, CUSTOM, -4, 0);
+  detachReports(state, 0);
+  assert.deepEqual(chart(), [-1, -3, -4, -4, -1, 4, -1]);
+  assert.throws(() => editGroup(state, 'createGroup', undefined, [0, 4], 'Review', 1), /cannot report/);
 });

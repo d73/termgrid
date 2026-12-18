@@ -1,7 +1,7 @@
 // Translate browser gestures into wizard operations.
 import { append, editMember, pasteRows, titleOptions } from './team-roster.js';
 import { validJobTitle, blank, CUSTOM, PAGE } from './team-model.js';
-import { changeManager } from './team-reporting.js';
+import { changeManager, detachReports, editGroup } from './team-reporting.js';
 import { selectTemplate, editInstructions } from './team-instructions.js';
 
 export function addRow(state, { render, find }, row = blank()) {
@@ -17,6 +17,22 @@ export function readPosition(dialog) {
       el.type === 'number' ? el.valueAsNumber : el.value.trim(),
     ]),
   );
+}
+
+function selection(dialog) {
+  return [...dialog.querySelectorAll('[data-group-member]:checked')].map((el) => Number(el.value));
+}
+
+export function createGroup(state, { dialog, render, problem }, target) {
+  const selected = selection(dialog);
+  const name = prompt('Group name');
+  if (name === null) return;
+  try {
+    editGroup(state, 'createGroup', undefined, selected, name.trim(), target);
+    render();
+  } catch (error) {
+    problem(error.message);
+  }
 }
 
 export function bindEvents(state, ui) {
@@ -54,6 +70,17 @@ export function bindEvents(state, ui) {
   }
   dialog.addEventListener('keydown', (e) => {
     e.stopPropagation();
+    if (state.page === PAGE.REPORTING && state.leader === CUSTOM &&
+        !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !e.isComposing &&
+        !e.target.closest('select,textarea,[contenteditable],input:not([type=checkbox])')) {
+      if (e.key.toLowerCase() === 'g' && selection(dialog).length >= 2) {
+        e.preventDefault();
+        createGroup(state, ui);
+      } else if (['Delete', 'Backspace'].includes(e.key) && e.target.matches('.group-header')) {
+        e.preventDefault();
+        e.target.querySelector('[data-do="ungroup"]').click();
+      }
+    }
     if (!state.imported && e.key === 'Enter' && e.target.closest('tr') && e.target.tagName === 'INPUT') {
       e.preventDefault();
       if (e.target.dataset.field === 'title') remember([e.target.value]);
@@ -106,34 +133,70 @@ export function bindEvents(state, ui) {
         break;
     }
   });
-  let dragging = null;
+  dialog.addEventListener('click', (e) => {
+    if (!e.target.closest('button,select,label')) e.target.closest('.group-header')?.focus();
+  });
+
+  let drag = null;
   dialog.addEventListener('dragstart', (e) => {
     const item = e.target.closest('[draggable=true]');
     if (!item) return;
-    dragging = Number(item.dataset.drop);
-    e.dataTransfer.setData('text/plain', String(dragging));
+    const source = Number(item.dataset.drop);
+    const selected = selection(dialog);
+    const batch = selected.length > 1 && selected.includes(source);
+    drag = { source, item, batch, x: e.clientX, y: e.clientY };
+    e.dataTransfer.setData('text/plain', String(source));
     e.dataTransfer.effectAllowed = 'move';
+    if (batch) {
+      const label = document.createElement('div');
+      label.className = 'drag-label';
+      label.textContent = selected.map((i) => state.rows[i].name).join(' · ');
+      find('.tree').append(label);
+      e.dataTransfer.setDragImage(label, 12, 12);
+      requestAnimationFrame(() => label.remove());
+    }
   });
+
+  function sideways(e) {
+    const dx = Math.abs(e.clientX - drag.x);
+    return state.page === PAGE.REPORTING && !drag.batch &&
+      dx >= 140 && dx > 2 * Math.abs(e.clientY - drag.y);
+  }
+
+  function clearDrag() {
+    drag?.item.classList.remove('detaching');
+    find('.target')?.classList.remove('target');
+    drag = null;
+  }
+
   dialog.addEventListener('dragover', (e) => {
+    if (!drag) return;
     const item = e.target.closest('[data-drop]');
-    if (dragging === null || !item) return;
+    const detach = sideways(e);
+    find('.target')?.classList.remove('target');
+    drag.item.classList.toggle('detaching', detach);
+    if (!item && !detach && !drag.batch) return;
     e.preventDefault();
-    find('.target')?.classList.remove('target');
-    item.classList.add('target');
+    if (!detach) item?.classList.add('target');
   });
-  dialog.addEventListener('dragend', () => {
-    dragging = null;
-    find('.target')?.classList.remove('target');
-  });
+  dialog.addEventListener('dragend', clearDrag);
   dialog.addEventListener('drop', (e) => {
-    const item = e.target.closest('[data-drop]');
-    if (dragging === null || !item) return;
+    if (!drag) return;
     e.preventDefault();
-    const source = dragging;
-    dragging = null;
-    item.classList.remove('target');
-    if (state.page === PAGE.REPORTING) setChart(CUSTOM, source, Number(item.dataset.drop));
-    if (state.page === PAGE.LAYOUT) {
+    const item = e.target.closest('[data-drop]');
+    const { source, batch } = drag;
+    const detach = sideways(e);
+    clearDrag();
+    if (state.page === PAGE.REPORTING) {
+      const target = item ? Number(item.dataset.drop) : undefined;
+      if (batch) {
+        createGroup(state, ui, selection(dialog).includes(target) ? undefined : target);
+      } else if (detach) {
+        detachReports(state, source);
+        render();
+      } else if (item) setChart(CUSTOM, source, target);
+    }
+    if (state.page === PAGE.LAYOUT && item) {
       state.swap = source;
       item.click();
     }
