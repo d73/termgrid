@@ -52,12 +52,7 @@ Omit it when the URL already includes a port. Replace any old
 TermGrid no longer discovers the port. It never starts or stops the site.
 
 Only configure trusted sites. Keep credentials and secrets out of URLs.
-The desktop launcher opens each workspace in its own Chrome tab. Drag the
-Chrome tab out to make a window, or back onto the tab strip to reattach it.
-Moving keeps the page running. Closing or reloading can discard unsaved input.
-Select a closed workspace’s name inside TermGrid to open it again. Use Chrome’s
-tab strip to switch between open workspaces. Direct web clients without a
-workspace URL still use the in-page switcher.
+Each site loads on first selection and stays open while you switch tabs.
 Click inside the page to type. Use **Reload** to retry an offline site
 or the address link to open it separately if the site blocks embedding.
 Remove the entry to use the site separately. With no web entries, TermGrid
@@ -84,9 +79,9 @@ Chrome profile and loopback port 18791. Close its window to exit.
 
 1. **Launch:** Run `start.bat` from a source checkout or extracted portable bundle
    to open the empty workspace in `config/default.jsonc` with built-in shell templates.
-   - TermGrid opens a maximized Chrome window with a startup progress
+   - TermGrid opens the Chrome app window immediately with a startup progress
      screen while any startup hooks and the local service initialize, then loads
-     each workspace in its own tab in that window.
+     the workspace in that same window.
    - Your first saved edit goes to `config/layouts/default.local.jsonc`, which
      later launches select automatically.
    - Pass `--config <path>` to launch a specific layout (use the same `--config`

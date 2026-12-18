@@ -11,7 +11,6 @@ import threading
 import winreg
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote
 
 from backend.control import start
 from backend.instance import Profile
@@ -37,17 +36,12 @@ def chrome_path():
     raise RuntimeError("Chrome was not found. Install Chrome or set TERMGRID_BROWSER_PATH.")
 
 
-def open_app(url, profile, workspace_ids=()):
-    # Team Builder still uses a standalone app window. Launch all workspace
-    # tabs in one Chrome invocation so no popup permissions are required.
-    targets = [f"--app={url}"]
-    if workspace_ids:
-        targets = ["--new-window", *(url + "#workspace=" + quote(key, safe="") for key in workspace_ids)]
+def open_app(url, profile):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = 3  # SW_SHOWMAXIMIZED: Derek wants the window visible, focused and maximized
     return subprocess.Popen(
-        [chrome_path(), *targets, f"--user-data-dir={profile}", "--no-first-run",
+        [chrome_path(), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
          "--no-default-browser-check", "--disable-background-mode", "--start-maximized"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True,
@@ -136,7 +130,6 @@ class StartupWindow:
         self.lock = threading.Lock()
         self.displayed = False
         self.delivered = threading.Event()
-        self.pending_tabs = set()
         self.notify_picker = notify_picker
         if notify_picker is not None:
             self._append('rules', 'passed')
@@ -153,15 +146,12 @@ class StartupWindow:
                     self.send_error(403)
                     return
                 resource = self.path.removeprefix(owner.path) if self.path.startswith(owner.path) else None
-                if resource == 'snapshot' or (resource and resource.startswith('snapshot?workspace=')):
+                if resource == 'snapshot':
                     snapshot = owner.snapshot()
                     self.respond('application/json', json.dumps(snapshot).encode('utf-8'))
                     owner.display()
                     if snapshot['state'] != 'starting':
-                        with owner.lock:
-                            owner.pending_tabs.discard(resource.partition('?')[2])
-                            if not owner.pending_tabs:
-                                owner.delivered.set()
+                        owner.delivered.set()
                 elif resource in assets:
                     self.respond(*assets[resource])
                 else:
@@ -263,11 +253,7 @@ def main(layout):
         if sys.stderr is None:
             sys.stderr = stream
         splash = StartupWindow(profile.name, notify_picker=picker, sync_expected=bool(layout.startup_cmd))
-        ids = [space["id"] for space in layout.workspaces]
-        active = layout.settings["activeWorkspaceId"]
-        ids.sort(key=lambda key: key != active)
-        splash.pending_tabs = {"workspace=" + quote(key, safe="") for key in ids}
-        open_app(splash.url, data / "browser-profile", ids)
+        open_app(splash.url, data / "browser-profile")
         window_opened = True
         attempt = splash.attempt
         try:

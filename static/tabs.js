@@ -1,4 +1,3 @@
-import { browserWorkspace, openWorkspace } from './browser-tabs.js';
 import { button, el } from './dom.js';
 import { store, workspace, addPaneToWorkspace, removePaneFromWorkspace } from './workspace-store.js';
 
@@ -16,7 +15,6 @@ export function createTabBar(tabs, {
 
   function updateTabs() {
     if (store.editingWorkspaceId) return;
-    if (browserWorkspace) document.title = workspace().name + ' · TermGrid';
     tabs.replaceChildren();
     store.state.settings.workspaces.forEach((space, index) => {
       const tab = el('div', {
@@ -35,8 +33,7 @@ export function createTabBar(tabs, {
       tab.setAttribute('aria-selected', String(index === store.selected));
       const activate = () => {
         if (store.selected !== index) {
-          if (browserWorkspace) openWorkspace(space, showNotice);
-          else selectWorkspace(index);
+          selectWorkspace(index);
           return;
         }
         store.revealedWorkspaceId = space.id;
@@ -47,18 +44,18 @@ export function createTabBar(tabs, {
       tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) activate(); });
       if (store.revealedWorkspaceId === space.id) {
         tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
-        const action = !browserWorkspace && store.state.settings.workspaces.length === 1 ? 'Close TermGrid' : 'Close tab';
+        const action = store.state.settings.workspaces.length === 1 ? 'Close TermGrid' : 'Close tab';
         tab.append(button(action, 'close', () => closeWorkspace(space), true));
       }
-      if (browserWorkspace) {
-        tab.draggable = false;
-        tab.dataset.tooltip = index === store.selected ? 'Rename workspace (F2)' : 'Open or locate Chrome tab';
-      }
+      tab.addEventListener('dragstart', event => {
+        event.dataTransfer.setData('application/x-termgrid-tab', String(index));
+        event.dataTransfer.effectAllowed = 'move';
+      });
       tab.addEventListener('keydown', event => {
         if (event.target !== tab) return;
         if (event.key === 'F2') {
           event.preventDefault();
-          if (!browserWorkspace || index === store.selected) beginTabRename(space);
+          beginTabRename(space);
           return;
         }
         if (event.key === 'Enter' || event.key === ' ') {
@@ -66,7 +63,7 @@ export function createTabBar(tabs, {
           activate();
           return;
         }
-        if (browserWorkspace || !event.altKey || !event.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        if (!event.altKey || !event.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
         const target = index + (event.key === 'ArrowLeft' ? -1 : 1);
         if (target < 0 || target >= store.state.settings.workspaces.length) return;
         event.preventDefault();
@@ -77,12 +74,6 @@ export function createTabBar(tabs, {
         scheduleSave();
         render();
         tabs.children[target].focus();
-      });
-      tabs.append(tab);
-      if (browserWorkspace) return;
-      tab.addEventListener('dragstart', event => {
-        event.dataTransfer.setData('application/x-termgrid-tab', String(index));
-        event.dataTransfer.effectAllowed = 'move';
       });
       tab.addEventListener('dragover', event => {
         if (web && !event.dataTransfer.types.includes('application/x-termgrid-tab')) return;
@@ -112,6 +103,7 @@ export function createTabBar(tabs, {
         scheduleSave();
         render();
       });
+      tabs.append(tab);
     });
   }
 
@@ -170,11 +162,9 @@ export function createTabBar(tabs, {
   function closeWorkspace(space) {
     const spaces = store.state.settings.workspaces;
     if (!spaces.includes(space)) return;
-    if (browserWorkspace || spaces.length === 1) {
+    if (spaces.length === 1) {
       window.close();
-      if (!window.closed && history.length > 1) {
-        showNotice(browserWorkspace ? 'Use Ctrl+W to close this tab.' : 'Use Alt+F4 to close the TermGrid window.');
-      }
+      if (!window.closed && history.length > 1) showNotice('Use Alt+F4 to close the TermGrid window.');
       return;
     }
     const remove = () => {

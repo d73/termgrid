@@ -66,13 +66,12 @@ function update(snapshot) {
 
 async function refresh() {
   try {
-    const query = location.hash.startsWith('#workspace=') ? '?' + location.hash.slice(1) : '';
-    const response = await fetch('snapshot' + query, { cache: 'no-store' });
+    const response = await fetch('snapshot', { cache: 'no-store' });
     if (!response.ok) throw new Error('snapshot');
     const snapshot = await response.json();
     update(snapshot);
     if (snapshot.state === 'ready') {
-      location.replace(snapshot.target + query);
+      location.replace(snapshot.target);
       return;
     }
     if (snapshot.state === 'failed') return;
@@ -82,6 +81,4 @@ async function refresh() {
   setTimeout(refresh, 180);
 }
 
-// Background tabs may never paint before the splash server shuts down.
-if (location.hash.startsWith('#workspace=')) refresh();
-else requestAnimationFrame(() => requestAnimationFrame(refresh));
+requestAnimationFrame(() => requestAnimationFrame(refresh));
