@@ -44,13 +44,8 @@ export function createTabBar(tabs, {
       tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) activate(); });
       if (store.revealedWorkspaceId === space.id) {
         tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
-        const close = button('Close tab', 'close', () => closeWorkspace(space), true);
-        if (store.state.settings.workspaces.length <= 1) {
-          close.disabled = true;
-          close.dataset.tooltip = 'Cannot close the last workspace';
-          close.setAttribute('aria-label', close.dataset.tooltip);
-        }
-        tab.append(close);
+        const action = store.state.settings.workspaces.length === 1 ? 'Close TermGrid' : 'Close tab';
+        tab.append(button(action, 'close', () => closeWorkspace(space), true));
       }
       tab.addEventListener('dragstart', event => {
         event.dataTransfer.setData('application/x-termgrid-tab', String(index));
@@ -165,7 +160,13 @@ export function createTabBar(tabs, {
   }
 
   function closeWorkspace(space) {
-    if (store.state.settings.workspaces.length <= 1 || !store.state.settings.workspaces.includes(space)) return;
+    const spaces = store.state.settings.workspaces;
+    if (!spaces.includes(space)) return;
+    if (spaces.length === 1) {
+      window.close();
+      if (!window.closed && history.length > 1) showNotice('Use Alt+F4 to close the TermGrid window.');
+      return;
+    }
     const remove = () => {
       const index = store.state.settings.workspaces.indexOf(space);
       if (index < 0 || store.state.settings.workspaces.length <= 1) return;
@@ -192,7 +193,7 @@ export function createTabBar(tabs, {
       }
     };
     if (space.type === 'web') {
-      confirmAction(`Close tab “${space.name}”?`, 'This closes the page and removes its workspace from this session.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });
+      confirmAction(`Close tab “${space.name}”?`, 'This closes the page and removes its workspace from this session.', remove, { destructiveLabel: 'Close tab' });
     } else if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });
     else remove();
   }
