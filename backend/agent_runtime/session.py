@@ -159,6 +159,25 @@ class Session:
         self.followups.pop(0)
         self.paused = None
 
+    def suspend(self, notice):
+        self._append_message("user", notice, source="terminal")
+        self.paused = "emergency"
+        self.requests.clear()
+        self.interrupting = False
+        self.state = "connecting"
+        self.outcome = "cancelled"
+        self.tool = None
+        self.change()
+
+    def resume_queue(self):
+        self.paused = None
+        if self.followups:
+            if self.incident:
+                self._pause("error")
+            else:
+                self._next()
+        self.change()
+
     def advance(self):
         """Called after the host records recovery for a completed turn."""
         if self.followups and self.state == "idle" and self.outcome == "completed" and not self.paused:

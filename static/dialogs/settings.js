@@ -63,6 +63,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       </section>
       <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
         <div class="settings-section-head"><strong>Behavior</strong><small>This session</small></div>
+        <div class="settings-row"><div><label for="settings-brake"><strong>Show emergency stop button</strong></label><small>Esc ×5 still works when hidden</small></div><label class="settings-switch"><input id="settings-brake" type="checkbox" role="switch" aria-label="Show emergency stop button"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
         <div class="settings-row"><div><strong>While agent is working</strong><small>Primary Ctrl+Enter action on steer-capable panes</small></div><div class="settings-turn-action" role="group" aria-label="While agent is working"></div></div>
@@ -183,6 +184,8 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       ['queue', 'Queue', 'Queue'], ['steer', 'Steer', 'Steer'],
     ], store.state.settings.managedTurnAction);
     const exitConfirm = body.querySelector('#settings-exit');
+    const brake = body.querySelector('#settings-brake');
+    brake.checked = localStorage.getItem('showEmergencyStop') !== 'off';
     exitConfirm.checked = store.state.settings.confirmExit !== false;
     const preview = body.querySelector('.settings-preview');
     const examplePane = store.state.panes.find(pane => target?.layout?.[pane.id]);
@@ -260,6 +263,8 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       store.state.settings.cursorStyle = cursorStyle();
       store.state.settings.cursorBlink = blink.checked;
       store.state.settings.confirmExit = exitConfirm.checked;
+      localStorage.setItem('showEmergencyStop', brake.checked ? 'on' : 'off');
+      window.dispatchEvent(new Event('brake-preference'));
       store.state.settings.copyOnSelection = copyOnSelection.checked;
       store.state.settings.multilinePasteGuard = pasteGuard.checked;
       store.state.settings.rightClick = rightClick.value;
