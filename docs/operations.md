@@ -37,14 +37,14 @@ See [Building the portable archive](portable-build.md) for build commands and SH
 
 ## aiChat pane workspaces and instruction sync
 
-For custom aiChat layouts that use wrappers supporting `--inherit-cwd`, prepare workspace folders before starting the profile:
+TermGrid creates missing pane and scratch folders when a standalone profile starts. Profiles with a startup command still handle their own workspace setup. To prepare folders in advance, run the following commands.
 
 ```powershell
 python -m backend.launch_entry --config <layout.jsonc> --prepare-workspaces
 .\start.bat --config <layout.jsonc>
 ```
 
-Repeat preparation after adding or renaming an AI pane on disk. Each named AI pane starts in `Temp/<pane name>` and uses `Temp/Scratch/<pane name>` for scratch files; preparation preserves existing files.
+Each named AI pane starts in `Temp/<pane name>` and uses `Temp/Scratch/<pane name>` for scratch files; preparation preserves existing files.
 
 ### Managed pane instructions
 

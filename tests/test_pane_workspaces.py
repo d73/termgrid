@@ -6,8 +6,6 @@ import shutil
 import subprocess
 import sys
 import unittest
-from contextlib import redirect_stderr
-from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -66,11 +64,21 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.assertTrue((self.scratch / "codex3").is_dir())
         self.assertEqual(note.read_bytes(), b"keep")
 
+    def test_picker_accepts_missing_workspaces_without_creating_them(self):
+        from backend import picker
+
+        output = self.parent / "result.txt"
+        args = ["picker", "--config", str(self.layout), "--output", str(output),
+                "--decision", "launch", "--action", "none"]
+        with (patch.object(picker, "app_root", return_value=self.root),
+              patch("backend.layout_config.app_root", return_value=self.root),
+              patch.object(picker, "load_defaults_document", return_value=picker.load_defaults_document()),
+              patch.object(sys, "argv", args)):
+            self.assertEqual(0, picker.main(), output.read_text())
+        self.assertFalse(self.temp.exists())
+
     def test_prepares_named_ai_panes_and_preserves_workspace_guidance(self):
-        stderr = StringIO()
-        with redirect_stderr(stderr):
-            self.assertEqual(1, launch_entry.main(["--config", str(self.layout), "--validate"]))
-        self.assertIn("working directory does not exist", " ".join(stderr.getvalue().split()))
+        self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--validate"]))
         self.assertFalse(self.temp.exists())
 
         self.assertEqual(0, self.prepare())

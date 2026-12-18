@@ -333,7 +333,7 @@ def main(argv=None) -> int:
             reject_recursive_launch()
         selected = select_layout(root, selected, base=os.environ.get("TERMGRID_CONFIG_CALLER_DIR"))
         if starting:
-            layout = load_layout(selected, root=root)
+            layout = load_layout(selected, root=root, allow_missing_workspaces=True)
             validate_profile(root, layout)
             profile = Profile.for_launch(root, layout)
         else:

@@ -24,7 +24,7 @@ from backend.team_sessions import empty_layout
 def main():
     reject_recursive_launch()
     with service_lock(ROOT), ExitStack() as resources:
-        selected = LayoutRuntime(select_layout(ROOT), ROOT, allow_missing_workspaces=None)
+        selected = LayoutRuntime(select_layout(ROOT), ROOT, allow_missing_workspaces=True)
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None
         notice = ""
@@ -89,6 +89,8 @@ def serve_layout(selected, endpoint, resources, app):
                     startup_events.report('sync', 'timeout' if str(exc).startswith(prefix) else 'failed')
                     raise
                 startup_events.report('sync', 'passed')
+            elif not managed_team(ROOT, selected.path):
+                selected.prepare_workspaces(selected.config)
             startup_events.report('service', 'started')
         finally:
             startup_events.close()

@@ -58,7 +58,8 @@ def ready(url):
             if len(raw) > 16384:
                 raise ValueError("readiness response too large")
             body = json.loads(raw)
-            if isinstance(body, dict) and body.get("service") == "dchatroom" and body.get("ready") is True:
+            if (isinstance(body, dict) and body.get("service") in ("aichat", "dchatroom")
+                    and body.get("ready") is True):
                 return True
     except ConnectionRefusedError:
         return False
@@ -146,7 +147,8 @@ def main():
                     status = "Unavailable"
             result = 0, f"{chat['action']}\n{int(chat['openBrowser'])}\n{status}   {chat['url']}"
         else:
-            layout = load_layout(path, source=document.source, defaults=defaults, offline=True)
+            layout = load_layout(path, source=document.source, defaults=defaults, offline=True,
+                                 allow_missing_workspaces=True)
             validate_profile(root, layout)
             if args.action:
                 chat["action"] = args.action

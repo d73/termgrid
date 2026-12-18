@@ -14,7 +14,7 @@ def apply_config(path, env):
     from backend.layout_config import load_layout
     from backend.team_activation import validate_profile
 
-    layout = load_layout(path, root=app_root(), environ=env)
+    layout = load_layout(path, root=app_root(), environ=env, allow_missing_workspaces=True)
     validate_profile(app_root(), layout)
     env.update({
         "TERMGRID_PROFILE": layout.profile,

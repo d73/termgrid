@@ -351,7 +351,7 @@ Valid in `template_types`, `pane_templates`, and as per-pane overrides in a layo
 | `executable` | string \| `{ "findOnPath": string[] }` | **required** in each final pane template | String: absolute path, path relative to the catalog folder, or a bare name searched on PATH. `findOnPath`: candidates tried in order; first found wins. The search uses `pathPrepend`, then `env.PATH` if set, else the process PATH. |
 | `args` | string[] | `[]` | Command-line arguments. Each element is one argument (empty strings allowed). Command = `[executable, ...args]`. |
 | `cwd` | string | parent of the app folder | Working directory; must exist. |
-| `paneWorkspace` | boolean | `false` | Catalog recipes only. Requires `cwd` at sibling `Temp/<pane name>` and scratch at `Temp/Scratch/<pane name>`. Use `--prepare-workspaces` with the selected layout to create these directories. |
+| `paneWorkspace` | boolean | `false` | Catalog recipes only. Requires `cwd` at sibling `Temp/<pane name>` and scratch at `Temp/Scratch/<pane name>`. Standalone launches without a startup command create missing directories automatically. Use `--prepare-workspaces` to create them in advance. |
 | `env` | object string → string | `{}` | Extra environment variables for the process. |
 | `pathPrepend` | string[] | `[]` | Folders added to the front of PATH (also used to find `executable`). |
 | `requires` | string[] | `[]` | Paths that must exist; otherwise the layout fails to load with `required path does not exist`. |

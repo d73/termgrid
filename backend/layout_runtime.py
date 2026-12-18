@@ -132,6 +132,17 @@ class LayoutRuntime:
             validate(candidate)
         # Prepare only new or renamed managed panes, after process conflict checks.
         previous = {pane['id']: pane['title'] for pane in self.config.panes}
+        self.prepare_workspaces(candidate, previous)
+        selection = self.selection(candidate)
+        if selection != self.last_selection:
+            self.save_session(self.disk_config, selection)
+            self.last_selection = selection
+        self.config = candidate
+        self.revision = secrets.token_urlsafe(18)
+
+    @staticmethod
+    def prepare_workspaces(candidate, previous=None):
+        """Prepare all managed panes on startup, or just new and renamed panes on edits."""
         catalog = candidate.catalog
         pending = []
         for pane in candidate.panes:
@@ -139,7 +150,7 @@ class LayoutRuntime:
                 continue
             paths = pane_workspace_paths(catalog.root, pane['title'], Path(pane['cwd']), catalog.location,
                                          pane.get("workspaceGeneration"))
-            if previous.get(pane['id']) != pane['title']:
+            if previous is None or previous.get(pane['id']) != pane['title']:
                 pending.append(paths)
             else:
                 for path in paths:
@@ -148,12 +159,6 @@ class LayoutRuntime:
         for paths in pending:
             for path in paths:
                 check_workspace_directory(path, catalog.location, create=True)
-        selection = self.selection(candidate)
-        if selection != self.last_selection:
-            self.save_session(self.disk_config, selection)
-            self.last_selection = selection
-        self.config = candidate
-        self.revision = secrets.token_urlsafe(18)
 
     def raw_workspaces(self):
         return {space['id']: raw for space, raw in zip(self.config.workspaces, self.config.raw['workspaces'], strict=True)}

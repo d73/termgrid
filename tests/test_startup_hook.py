@@ -49,6 +49,19 @@ class StartupHookTests(unittest.TestCase):
         layout["startup_cmd"] = self.command if command is None else command
         self.layout.write_text(json.dumps(layout), encoding="utf-8")
 
+    def test_launch_recreates_missing_pane_and_scratch_without_a_hook(self):
+        with (patch("uvicorn.Server") as server, patch.object(service, "claim_port") as port):
+            port.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 8792)
+            service.main()
+            self.assertTrue(self.cwd.is_dir())
+            self.assertTrue(self.scratch.is_dir())
+            self.cwd.rmdir()
+            self.scratch.rmdir()
+            service.main()
+            self.assertTrue(self.cwd.is_dir())
+            self.assertTrue(self.scratch.is_dir())
+            self.assertEqual(2, server.return_value.run.call_count)
+
     def test_hook_provisions_workspace_before_one_automatic_start(self):
         self.configure(
             "import os, sys\n"

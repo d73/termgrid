@@ -107,6 +107,11 @@ class ControllerTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "occupied"):
                     picker.ready("http://localhost:8338")
             response.status = 200
+            response.read.return_value = b'{"service":"aichat","ready":false}'
+            with self.assertRaisesRegex(RuntimeError, "occupied"):
+                picker.ready("http://localhost:8338")
+            response.read.return_value = b'{"service":"aichat","ready":true}'
+            self.assertTrue(picker.ready("http://localhost:8338"))
             response.read.return_value = b'{"service":"dchatroom","ready":true}'
             self.assertTrue(picker.ready("http://localhost:8338"))
             connection.return_value.request.side_effect = ConnectionRefusedError()
