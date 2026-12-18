@@ -1,3 +1,4 @@
+import { desktopWorkspace, mergeDesktopSettings } from './desktop.js';
 import { createTerminals } from './terminals.js';
 import { createWebWorkspaces } from './web-workspaces.js';
 // Workspace UI with an optional disposable mock transport.
@@ -15,6 +16,7 @@ import { createTileView } from './tiles.js';
 import { checkpointTeam, openTeams } from './teams.js';
 import { installBrake } from './emergency.js';
 
+let desktop;
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
   const saved = checkpointTeam();
@@ -121,14 +123,14 @@ const terminals = createTerminals(grid, {
   transport, mockMode, tiles, dialog, showNotice, showTooltip, hideTooltip,
   confirmAction: (...args) => dialogs.confirmAction(...args),
   updateQuotaBadge: pane => tileView.updateQuotaBadge(pane),
-  updateTabs: () => tabBar.updateTabs(),
+  updateTabs,
 });
 const { setupTerminal, scheduleFit, flush, refreshAppearance } = terminals;
 const dialogs = createDialogs(dialog, {
   transport, addCatalogPane, applySavedSettings, applyTheme, paneAction,
   refreshPaneTitle: pane => tileView.refreshPaneTitle(pane),
   renderPositions, scheduleFit, scheduleSave, showNotice, terminals,
-  updateTabs: () => tabBar.updateTabs(), writePaneLayout,
+  updateTabs, writePaneLayout,
 });
 const tabBar = createTabBar(tabs, {
   confirmAction: dialogs.confirmAction, dismissNotice,
@@ -142,10 +144,10 @@ const tileView = createTileView(grid, {
   selectWeb: createWebWorkspaces(grid),
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
-  closeWorkspace: tabBar.closeWorkspace, updateTabs: tabBar.updateTabs,
+  closeWorkspace: space => { if (!desktop) tabBar.closeWorkspace(space); }, updateTabs,
 });
 const { render, tileFor, positionTiles } = tileView;
-const { updateTabs } = tabBar;
+function updateTabs() { (desktop || tabBar).updateTabs(); }
 
 const styleButtons = Object.entries(layoutStyles).map(([style, [label, description]]) => {
   const control = button(label, style, () => selectLayoutStyle(style));
@@ -192,19 +194,31 @@ function applySavedSettings(settings, workspaceId = settings.activeWorkspaceId) 
 }
 
 function writeLayout(write, settings) {
-  const operation = store.layoutWrites.then(async () => {
+  const commit = async () => {
     if (store.layoutConflict) throw store.layoutConflict;
     try {
+      // Keep each view's own baseline. A sibling's theme must never become a
+      // local edit just because a previous save merged it into the request.
+      const local = desktop && settings ? structuredClone(settings) : null;
+      if (desktop) {
+        const latest = await transport.bootstrap();
+        mergeDesktopSettings(store.savedSettings, settings, latest.settings, workspace().id);
+        store.state.revision = latest.revision;
+      }
       const result = await write(store.state.revision);
       if (result?.revision !== undefined) store.state.revision = result.revision;
       if (result?.catalog) store.state.catalog = result.catalog;
-      if (result && (result.settings || settings)) store.savedSettings = structuredClone(result.settings || settings);
+      if (result && (result.settings || settings)) {
+        store.savedSettings = local || structuredClone(result.settings || settings);
+      }
       return result;
     } catch (error) {
       if (error.code === 'layout_conflict') store.layoutConflict = error;
       throw error;
     }
-  });
+  };
+  const operation = store.layoutWrites.then(() => desktop
+    ? navigator.locks.request('termgrid-layout', commit) : commit());
   store.layoutWrites = operation.catch(() => {});
   return operation;
 }
@@ -327,7 +341,8 @@ async function start() {
     signal: AbortSignal.timeout(5000),
   }));
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
-  store.selected = Math.max(0, savedIndex);
+  desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit);
+  store.selected = desktop?.selected ?? Math.max(0, savedIndex);
   store.savedSettings = structuredClone(store.state.settings);
   const mode = store.state.settings.theme || 'system';
   applyTheme(mode);
@@ -352,6 +367,7 @@ async function start() {
     } catch { /* Diagnostics are optional at startup. */ }
   }
   render();
+  desktop?.ready();
   if (store.state.notice) showNotice(`${store.state.notice} (E_STARTUP)`);
   if (store.state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
 }
@@ -427,8 +443,11 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => dialogs.openAddPane());
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
 document.querySelector('[data-action="settings"]').addEventListener('click', dialogs.openSettings);
-const showTeams = build => mockMode ? showNotice('Team setup requires the local TermGrid service.')
-  : openTeams(transport, build).catch(error => showNotice(error.message));
+function showTeams(build) {
+  if (desktop) return showNotice('Open Teams in the standard launcher.');
+  if (mockMode) return showNotice('Team setup requires the local TermGrid service.');
+  return openTeams(transport, build).catch(error => showNotice(error.message));
+}
 document.querySelector('[data-action="teams"]').addEventListener('click', () => showTeams(false));
 document.addEventListener('termgrid:build-team', () => showTeams(true));
 window.addEventListener('keydown', event => {
