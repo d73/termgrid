@@ -35,3 +35,7 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, #9280ff, #
 .failed .message { margin-top: 14px; padding: 10px; border: 1px solid #673b49; border-radius: 7px; color: #ffd0d1; background: #2a202a; }
 progress[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Hide scrollbars without disabling scrolling or panel resize handles. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
