@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
+from backend.team_defaults import provider_defaults
 from backend.team_drafts import draft, review
 from backend.team_import import inspect_source, sources
 from backend.team_instructions import InstructionGenerator
@@ -73,7 +74,7 @@ def save_teams(store: RequestStore, body: dict):
 
 @router.get("/providers")
 def provider_status():
-    return providers()
+    return providers() | {"defaults": provider_defaults()}
 
 
 @router.get("/layouts")

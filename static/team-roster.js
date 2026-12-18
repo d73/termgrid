@@ -9,6 +9,9 @@ export function roster({ editingName, team, activeTeam, rows, receipt, imported,
       <div class="scroll"><table class="${editingName ? 'edit-roster' : ''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName ? '<th>Availability</th>' : ''}<th></th></tr></thead><tbody>
       ${rows
         .map((r, i) => {
+          const defaults = detected.defaults?.[r.ai] ?? {};
+          const model = r.model || defaults.model || '';
+          const effortLabel = defaults.effort ? `Default (${defaults.effort})` : 'Default';
           const field = (key, text) =>
             `${receipt && key !== 'name' ? 'disabled' : ''} data-field="${key}" aria-label="${text} ${i + 1}"`;
           return `<tr data-row="${i}"><td><input ${field('name', 'Name')} ${r.existing ? 'disabled' : ''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
@@ -16,9 +19,9 @@ export function roster({ editingName, team, activeTeam, rows, receipt, imported,
           <td><div class="person">${icon(r.ai)}<select ${field('ai', 'AI')}>${Object.entries(providers)
             .map(([k, v]) => option(k, v, r.ai))
             .join('')}</select></div></td>
-          <td><input ${field('model', 'Model')} value="${esc(r.model)}" placeholder="Provider default"></td>
-          <td><select ${field('effort', 'Effort')} ${!efforts[r.ai].length ? 'disabled title="Effort unavailable for Agy"' : ''}>
-          ${['', ...efforts[r.ai]].map((e) => option(e, e || 'Default', r.effort)).join('')}</select></td>
+          <td><input ${field('model', 'Model')} value="${esc(model)}" placeholder="${esc(defaults.model || 'Provider default')}"></td>
+          <td><select ${field('effort', 'Effort')} ${!efforts[r.ai].length ? 'disabled title="Agy controls effort through its CLI"' : ''}>
+          ${['', ...efforts[r.ai]].map((e) => option(e, e || effortLabel, r.effort)).join('')}</select></td>
           <td><input ${field('title', 'Job title')} value="${esc(r.title)}" placeholder="Job title" list="team-titles"></td>
           ${
             editingName
@@ -45,7 +48,7 @@ export function roster({ editingName, team, activeTeam, rows, receipt, imported,
       <div class="hint">${Object.entries(providers)
         .map(([key, label]) => label + ' ' + (detected[key] ? 'detected' : 'missing'))
         .join(' · ')}
-      ${button('refresh', 'Refresh', 'quiet')}${Object.values(directory.agents).some((a) => a.originalName) ? '<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>' : ''}<p>Use a single role name such as Reviewer or Team_Lead. Leave model blank for provider defaults.</p></div>`;
+      ${button('refresh', 'Refresh', 'quiet')}${Object.values(directory.agents).some((a) => a.originalName) ? '<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>' : ''}<p>Use a single role name such as Reviewer or Team_Lead. Model and effort follow CLI defaults until edited. Clear the model or choose Default to follow the CLI again.</p></div>`;
 }
 
 export function append(state, row) {

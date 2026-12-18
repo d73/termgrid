@@ -259,3 +259,20 @@ test('team switches preserve dirty edits in this tab without touching the shared
   assert.deepEqual(after.state.draft, shared.read());
   assert.equal(open().restoreCheckpoint(tab), false);
 });
+
+test('CLI defaults refresh without becoming overrides in drafts or saved teams', () => {
+  const state = trio();
+  state.detected.defaults = { codex: { model: 'auto"model', effort: 'medium' } };
+  assert.match(roster(state), /value="auto&quot;model"/);
+  assert.match(roster(state), /value="" selected>Default \(medium\)/);
+  assert.equal(draftData(state).rows[2].model, '');
+  const saved = candidate(state).directory;
+  assert.deepEqual(saved.agents.Codex, { ai: 'codex' });
+  const editor = wizard(saved);
+  openSavedTeam(editor, 'Trio');
+  editor.detected.defaults = { codex: { model: 'new-default', effort: 'high' } };
+  assert.match(roster(editor), /value="new-default"/);
+  Object.assign(editor.rows[2], { model: 'manual', effort: 'medium' });
+  assert.match(roster(editor), /value="manual"/);
+  assert.deepEqual(candidate(editor).directory.agents.Codex, { ai: 'codex', model: 'manual', effort: 'medium' });
+});
