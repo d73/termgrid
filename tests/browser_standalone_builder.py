@@ -75,8 +75,20 @@ def exercise(url, profile):
             click("Next →")
             assert page.get_by_label("Manager of Quality").input_value() == "-3"
             assert page.get_by_label("Manager of Iris").input_value() == "-4"
+            groups = page.locator(".tree li:has(> .subgroup)")
+            assert groups.count() == 2
+            for width in (390, 1280):
+                page.set_viewport_size({"width": width, "height": 1050})
+                assert groups.evaluate_all("""groups => groups.every(group => {
+                    const box = group.getBoundingClientRect();
+                    const style = getComputedStyle(group);
+                    return style.borderStyle === 'solid' && parseFloat(style.borderWidth) > 0 &&
+                        [...group.querySelectorAll('.node')].every(node => {
+                            const row = node.getBoundingClientRect();
+                            return row.left >= box.left && row.right <= box.right && row.bottom <= box.bottom;
+                        });
+                })""")
             if output := os.environ.get("TERMGRID_TEAM_SCREENSHOTS"):
-                page.set_viewport_size({"width": 1280, "height": 1050})
                 page.locator(".team-wizard").screenshot(path=Path(output) / "subgroups.png")
             assert not errors, errors
         except Exception:
