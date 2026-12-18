@@ -71,6 +71,12 @@ loads no embedded sites.
 > TermGrid is under active development. Agent input delivery and screen-based
 > activity detection are still being tested—keep your existing terminal setup available.
 
+To open only **Team Builder** from a Windows source checkout, double-click
+`team-builder.bat` or run `start.bat --team-builder`. You can save teams to
+the same directory as TermGrid without starting terminals or switching teams.
+Use **Save draft** to resume later in the standalone builder. It uses its own
+Chrome profile and loopback port 18791. Close its window to exit.
+
 1. **Launch:** Run `start.bat` from a source checkout or extracted portable bundle
    to open the empty workspace in `config/default.jsonc` with built-in shell templates.
    - TermGrid opens the Chrome app window immediately with a startup progress
