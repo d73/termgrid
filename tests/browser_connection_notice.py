@@ -39,6 +39,7 @@ with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
             token = route.request.headers.get("x-termgrid-token")
             route.fulfill(status=200 if token == bootstrap["sessionToken"] else 403, json={})
 
+        # Use different unsaved team names so cross-window draft leaks fail the test.
         for index, window in enumerate(pages):
             diagnostics.watch(window, f"reload window {index + 1}")
             window.route('**/api/bootstrap', lambda route: route.fulfill(json=bootstrap))
@@ -52,14 +53,14 @@ with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
             window.route('**/api/teams/providers', lambda route: route.fulfill(json={}))
             window.goto(page.url, wait_until='networkidle')
             window.get_by_role('button', name='Build a team', exact=True).click(timeout=5000)
-            window.get_by_label('Name 1', exact=True).fill(f"Draft{pages.index(window)}", timeout=5000)
+            window.get_by_label('Team name', exact=True).fill(f"Draft{index}", timeout=5000)
         bootstrap.update(sessionToken="second", managedTeam="Second")
-        for window in pages:
+        for index, window in enumerate(pages):
             window.wait_for_function("performance.getEntriesByType('navigation')[0].type === 'reload'",
                                      timeout=12000)
             window.wait_for_load_state("networkidle")
-            field = window.get_by_label('Name 1', exact=True)
+            field = window.get_by_label('Team name', exact=True)
             field.wait_for(timeout=5000)
-            assert field.input_value() == f"Draft{pages.index(window)}"
+            assert field.input_value() == f"Draft{index}"
         print("PASS: both windows reloaded with their own unsaved changes")
         browser.close()
