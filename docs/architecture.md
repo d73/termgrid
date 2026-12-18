@@ -13,7 +13,7 @@ long-term product direction.
 ### Follow a terminal session
 
 1. **Open a layout.** The [launcher](../backend/launcher.py) checks for an
-   existing instance and opens one Chrome tab per workspace on a
+   existing instance and opens the Chrome `--app` window immediately on a
    temporary, read-only loopback splash server (`StartupWindow`) serving
    [startup.html](../static/startup.html) and [startup.js](../static/startup.js).
    While the splash screen polls `/snapshot` for stage progress (`rules`,
@@ -21,12 +21,8 @@ long-term product direction.
    the installation lock, loads the selected layout, runs any `startup_cmd`,
    reports progress via `ServiceStartupEvents` in
    [control.py](../backend/control.py), and binds its loopback socket. Once
-   ready, each splash navigates its tab to the live service URL with a workspace
-   ID. The launcher waits for each tab to receive the final snapshot up to the
-   startup timeout. On failure the splash displays the reason.
-   Tabs use Web Locks to guard against duplicate attachments. A BroadcastChannel
-   tells sibling tabs to fetch fresh settings after layout changes. The service
-   still checks revisions on writes. Team Builder keeps its standalone app window.
+   ready, the splash page navigates the same window (`location.replace`) to the
+   live service URL; if startup fails, it stays open with the failure reason.
    The browser window can also reconnect to an already-running service.
 2. **Connect the browser.** The [browser transport](../static/transport.js)
    reads the layout and session token from `GET /api/bootstrap`. It requests
