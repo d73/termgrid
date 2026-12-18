@@ -1,10 +1,17 @@
 // Mount on first selection. Keeping each frame in place preserves its session.
 export function createWebWorkspaces(grid) {
   const views = new Map();
-  return space => {
+  return (space, workspaces) => {
     const web = space.type === 'web';
     grid.hidden = web;
-    for (const [id, view] of views) view.hidden = !web || id !== space.id;
+    for (const [id, view] of views) {
+      if (workspaces.some(item => item.id === id && item.type === 'web')) {
+        view.hidden = !web || id !== space.id;
+      } else {
+        view.remove();
+        views.delete(id);
+      }
+    }
     if (!web) return false;
 
     let view = views.get(space.id);

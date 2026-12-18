@@ -59,6 +59,24 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
     def persisted(self):
         return load_layout(self.layout, root=service.ROOT)
 
+    async def test_close_web_workspace_only_for_running_session(self):
+        write_layout(self.directory, [
+            {'workspace': 'Chat', 'id': 'chat', 'type': 'web', 'url': 'https://example.org'},
+            {'workspace': 'Workers', 'id': 'workers', 'panes': [{'template': 'terminal', 'name': 'Alpha'}]},
+        ])
+        original = self.layout.read_bytes()
+        async with lifespan(self.app):
+            boot = await bootstrap(self.state)
+            settings = boot['settings']
+            settings['workspaces'].pop(0)
+            settings['activeWorkspaceId'] = 'workers'
+            await put_settings(self.state, {'settings': settings, 'revision': boot['revision']})
+            current = await bootstrap(self.state)
+            self.assertEqual(current['settings']['workspaces'], settings['workspaces'])
+            self.assertEqual(current['settings']['activeWorkspaceId'], 'workers')
+            self.assertEqual([pane['title'] for pane in current['panes']], ['Alpha'])
+            self.assertEqual(self.layout.read_bytes(), original)
+
     async def test_bootstrap_uses_selected_layout_even_with_invalid_sidecars(self):
         for name in ('panes.json', 'settings.json'):
             (self.directory / name).write_text('{invalid', encoding='utf-8')

@@ -82,6 +82,37 @@ try:
                 page.screenshot(path=str(root / f'tab-actions-{theme}.png'))
             page.locator('.grid').click(position={'x': 3, 'y': 3}, force=True)
             assert page.get_by_label('Close tab', exact=True).count() == 0
+        page.evaluate('''() => {
+          const settings = JSON.parse(localStorage.getItem('termgrid-mock-settings'));
+          settings.workspaces = ['First', 'Second'].map(id => ({
+            id, name: id, type: 'web', layout: {}, url: 'https://example.org/' + id
+          }));
+          settings.activeWorkspaceId = 'First';
+          localStorage.setItem('termgrid-mock-settings', JSON.stringify(settings));
+        }''')
+        page.route('https://example.org/**', lambda route: route.fulfill(body='Test page'))
+        page.reload(wait_until='networkidle')
+        first = page.locator('iframe[title="First"]')
+        first.wait_for()
+        page.get_by_text('Second', exact=True).click()
+        assert first.count() == 1 and first.is_hidden()
+        page.get_by_text('First', exact=True).click()
+        page.get_by_text('First', exact=True).click()
+        page.get_by_label('Close tab', exact=True).click()
+        page.keyboard.press('Escape')
+        assert first.is_visible()
+        page.get_by_text('First', exact=True).click()
+        page.get_by_label('Close tab', exact=True).click()
+        page.locator('.dialog button[value="confirm"]').click()
+        first.wait_for(state='detached')
+        assert page.locator('.tab-label').all_inner_texts() == ['Second']
+        assert page.locator('iframe[title="Second"]').is_visible()
+        page.get_by_text('Second', exact=True).click()
+        assert page.get_by_label('Cannot close the last workspace').is_disabled()
+        page.wait_for_function('''() => {
+          const saved = JSON.parse(localStorage.getItem('termgrid-mock-settings'));
+          return saved.workspaces.length === 1 && saved.activeWorkspaceId === 'Second';
+        }''')
         assert not errors, errors
         browser.close()
         print('PASS: tab actions, rename, confirmation, undo, and themes')

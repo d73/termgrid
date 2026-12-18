@@ -45,9 +45,9 @@ export function createTabBar(tabs, {
       if (store.revealedWorkspaceId === space.id) {
         tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
         const close = button('Close tab', 'close', () => closeWorkspace(space), true);
-        if (web || store.state.settings.workspaces.length <= 1) {
+        if (store.state.settings.workspaces.length <= 1) {
           close.disabled = true;
-          close.dataset.tooltip = web ? 'Remove this web workspace in the layout file' : 'Cannot close the last workspace';
+          close.dataset.tooltip = 'Cannot close the last workspace';
           close.setAttribute('aria-label', close.dataset.tooltip);
         }
         tab.append(close);
@@ -176,7 +176,7 @@ export function createTabBar(tabs, {
       store.revealedWorkspaceId = null;
       scheduleSave();
       render();
-      if (!Object.keys(space.layout).length) {
+      if (space.type !== 'web' && !Object.keys(space.layout).length) {
         const notice = showNotice(`Closed tab “${space.name}”`);
         const undo = notice.querySelector('.notice-undo');
         undo.hidden = false;
@@ -191,7 +191,9 @@ export function createTabBar(tabs, {
         };
       }
     };
-    if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });
+    if (space.type === 'web') {
+      confirmAction(`Close tab “${space.name}”?`, 'This closes the page and removes its workspace from this session.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });
+    } else if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });
     else remove();
   }
 
