@@ -154,6 +154,10 @@ export class ServerTransport {
     const { close } = this.#connectSocket(
       '/ws/presence', { purpose: 'presence' },
       'Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)',
+      { onMessage: event => {
+        const frame = JSON.parse(event.data);
+        if (frame.type === 'restart_countdown') window.showRestartNotice(frame);
+      } },
     );
     return { close };
   }

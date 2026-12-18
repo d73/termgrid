@@ -41,12 +41,14 @@ async def authorize_socket(state: AppState, ws, scope):
 async def presence_socket(state: ServiceState, ws: WebSocket):
     if not await authorize_socket(state, ws, "presence"):
         return
+    state.restart_clients.add(ws)
     try:
         while True:
             await ws.receive_text()
     except WebSocketDisconnect:
         pass
     finally:
+        state.restart_clients.discard(ws)
         state.presence.disconnected(ws)
 
 

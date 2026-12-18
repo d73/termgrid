@@ -7,6 +7,7 @@ from backend.api.layout import commit_layout, editor_pane, pane_job_titles
 from backend.api.startup import record_start_failure, start_with_requirements
 from backend.app_state import AppState
 from backend.error_report import format_error
+from backend.lifecycle import Phase
 from backend.panes import (
     PaneError,
     PaneNotFound,
@@ -14,6 +15,7 @@ from backend.panes import (
     wait_for_process_exit,
 )
 from backend.paths import managed_team
+from backend.restart_notice import countdown
 from backend.service_readiness import ServiceUnavailable
 
 router = APIRouter()
@@ -102,9 +104,14 @@ async def stop_pane_action(pane):
 
 
 async def restart_pane_action(state: AppState, pane_id, pane):
+    generation = pane.session_generation
+    await countdown(state, pane_id, pane.definition["title"])
+    if (state.lifecycle.phase is not Phase.RUNNING or state.restarting
+            or state.panes.get(pane_id) is not pane or generation != pane.session_generation):
+        raise PaneError("Session changed during restart countdown")
     await stop_pane_action(pane)
     await wait_for_process_exit(pane.process, 6)
-    if state.panes.get(pane_id) is not pane:
+    if state.lifecycle.phase is not Phase.RUNNING or state.panes.get(pane_id) is not pane:
         raise PaneNotFound("Unknown pane or action")
     await start_with_requirements(pane)
 

@@ -53,6 +53,23 @@ class StopLockTest(unittest.TestCase):
                   self.assertRaisesRegex(RuntimeError, 'first.jsonc.*second.jsonc')):
                 profile.find()
 
+    def test_restart_requests_countdown_and_allows_time_for_it(self):
+        current = Instance(Path("fixture"), 8791, Path("layout"), "instance", "fixture")
+        profile = Mock()
+        profile.find.return_value = current
+        with (patch.object(control, "operation_lock"),
+              patch.object(control, "start_instance") as start,
+              patch.object(control, "lock_owner", return_value={}),
+              patch.object(control, "locked", return_value=False),
+              patch("backend.instance.OPENER.open") as send):
+            send.return_value.__enter__.return_value.read.return_value = b'{"ok":true}'
+            control.restart(profile, force=True)
+        request = send.call_args.args[0]
+        self.assertEqual(request.method, "POST")
+        self.assertEqual(request.selector, "/api/control/stop?force=true&restarting=true")
+        self.assertGreater(send.call_args.kwargs["timeout"], 5)
+        start.assert_called_once_with(profile, preferred=8791)
+
     def test_stop_waits_for_final_service_unlock(self):
         current = Mock(record=Path("logs/runtime/fixture/control.json"))
         with (patch.object(control, "lock_owner", return_value={"pid": 33}) as owner,

@@ -84,12 +84,14 @@ class Instance:
     instance_id: str
     token: str = field(repr=False)
 
-    def request(self, action, *, force=False, timeout=2, reviewed=None):
+    def request(self, action, *, force=False, timeout=2, reviewed=None, restarting=False):
         suffix = "?force=true" if force else ""
         if reviewed is not None:
             if not force or not re.fullmatch("[0-9a-f]{64}", reviewed):
                 raise ValueError("Invalid team review.")
             suffix += "&reviewed=" + reviewed
+        if restarting:
+            suffix += ("&" if suffix else "?") + "restarting=true"
         request = Request(
             f"http://127.0.0.1:{self.port}/api/control/{action}{suffix}",
             headers={"X-Control-Token": self.token},
@@ -112,8 +114,11 @@ class Instance:
         except (OSError, ValueError):
             return False
 
-    def stop(self, *, force, reviewed=None):
+    def stop(self, *, force, reviewed=None, restarting=False):
         try:
+            if restarting:
+                result = self.request("stop", force=force, reviewed=reviewed, restarting=True, timeout=10)
+                return result.get("ok") is True
             return self.request("stop", force=force, reviewed=reviewed).get("ok") is True
         except HTTPError as error:
             if error.code == 409 and reviewed is not None:

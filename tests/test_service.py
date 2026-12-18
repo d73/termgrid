@@ -45,6 +45,26 @@ class ServiceSecurityTests(unittest.TestCase):
         self.token = self.client.get("/api/bootstrap").json()["sessionToken"]
         self.auth = self.origin | {"X-Termgrid-Token": self.token}
 
+    def test_restart_waits_five_seconds_and_notifies_both_presence_windows(self):
+        def presence():
+            ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"purpose": "presence"}).json()
+            url = "ws://127.0.0.1:8791/ws/presence?ticket=" + ticket["ticket"]
+            return self.client.websocket_connect(url, headers=self.origin)
+
+        self.state.control_token = "fixture-control-token"
+        self.state.shutdown = Mock()
+        headers = {"X-Control-Token": self.state.control_token}
+        with presence() as first, presence() as second:
+            start = time.monotonic()
+            response = self.client.post("/api/control/stop?restarting=true&force=true", headers=headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertGreaterEqual(time.monotonic() - start, 5)
+            for socket in (first, second):
+                frames = [socket.receive_json() for _ in range(5)]
+                self.assertEqual([frame["seconds"] for frame in frames], [5, 4, 3, 2, 1])
+                self.assertTrue(all(frame["title"] == "TermGrid" for frame in frames))
+        self.state.shutdown.assert_called_once()
+
     def test_all_routers_reject_foreign_host_and_origin(self):
         for method, path in (("GET", "/api/control/status"), ("PUT", "/api/settings"),
                              ("POST", "/api/panes"), ("POST", "/api/ws-ticket")):
@@ -543,7 +563,17 @@ class ServiceSecurityTests(unittest.TestCase):
             self.assertEqual(ws.receive_bytes(), b"first ")
             self.assertEqual(ws.receive_bytes(), b"session")
             self.assertEqual(ws.receive_json(), {"replayEnd": True})
-        self.assertEqual(self.client.post("/api/panes/test/restart", headers=self.auth).status_code, 200)
+        ticket = self.client.post("/api/ws-ticket", headers=self.auth, json={"purpose": "presence"}).json()
+        url = "ws://127.0.0.1:8791/ws/presence?ticket=" + ticket["ticket"]
+        with self.client.websocket_connect(url, headers=self.origin) as presence:
+            start = time.monotonic()
+            self.assertEqual(self.client.post("/api/panes/test/restart", headers=self.auth).status_code, 200)
+            self.assertGreaterEqual(time.monotonic() - start, 5)
+            for seconds in range(5, 0, -1):
+                frame = presence.receive_json()
+                self.assertEqual(frame["seconds"], seconds)
+                self.assertEqual(frame["paneId"], "test")
+                self.assertEqual(frame["title"], self.state.panes["test"].definition["title"])
         with connect() as ws:
             self.assertEqual(ws.receive_json(), {"inputOwner": True})
             self.assertEqual(ws.receive_json(), {"replayEnd": True})

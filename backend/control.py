@@ -273,8 +273,10 @@ def start(profile, *, on_startup_event=None, project=None):
         lock.close()
 
 
-def stop_instance(current, *, force, reviewed=None):
-    options = {"reviewed": reviewed} if reviewed is not None else {}
+def stop_instance(current, *, force, reviewed=None, restarting=False):
+    options: dict = {"reviewed": reviewed} if reviewed is not None else {}
+    if restarting:
+        options["restarting"] = True
     if not current.stop(force=force, **options):
         raise RuntimeError(f"TermGrid instance {current.instance_id} did not accept the stop request.")
     lock = current.record.parent / DATA_LOCK_NAME
@@ -308,7 +310,7 @@ def restart(profile, force=False):
     try:
         current = profile.find()
         if current is not None:
-            stop_instance(current, force=force)
+            stop_instance(current, force=force, restarting=True)
         return start_instance(profile, preferred=current.port if current is not None else None)
     finally:
         lock.close()

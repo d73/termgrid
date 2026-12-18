@@ -26,5 +26,7 @@ class AppState:
     control_token: str | None = field(default=None, repr=False)
     tickets: Tickets = field(default_factory=Tickets)
     diagnostics: Diagnostics = field(default_factory=Diagnostics)
+    restart_clients: set = field(default_factory=set)
+    restarting: bool = False
     presence: Presence = field(default_factory=Presence)
     parser_diagnostics: ParserDiagnostics | None = None

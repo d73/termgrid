@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.dependencies import ROOT, ServiceState, layout_runtime
 from backend.app_state import AppState
-from backend.lifecycle import session_review
+from backend.lifecycle import Phase, session_review
 from backend.panes import (
     PaneError,
     PaneNotFound,
@@ -11,6 +11,7 @@ from backend.panes import (
     process_running,
 )
 from backend.paths import DIAGNOSTICS_LOG, runtime_log_path
+from backend.restart_notice import countdown
 
 router = APIRouter()
 
@@ -34,18 +35,32 @@ async def team_sessions(state: ServiceState):
 
 
 @router.post("/api/control/stop")
-async def control_stop(state: ServiceState, force: bool = False, reviewed: str | None = None):
-    if state.shutdown is None:
-        raise HTTPException(409, "Not a managed instance")
-    if reviewed is not None and reviewed != session_review(state)["revision"]:
-        raise HTTPException(409, "Sessions changed. Review the running team again.")
-    if not force and any(p.status == "running" for p in state.panes.values()):
-        raise HTTPException(409, "Running panes require --force")
+async def control_stop(state: ServiceState, force: bool = False, reviewed: str | None = None,
+                       restarting: bool = False):
+    check_stop(state, force, reviewed)
+    if restarting:
+        if state.restarting:
+            raise HTTPException(409, "Restart already pending")
+        state.restarting = True
+        try:
+            await countdown(state)
+            check_stop(state, force, reviewed)
+        finally:
+            state.restarting = False
     try:
         state.lifecycle.disconnect(state)
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
+
+
+def check_stop(state: AppState, force: bool, reviewed: str | None):
+    if state.shutdown is None or state.lifecycle.phase is not Phase.RUNNING:
+        raise HTTPException(409, "Not a managed instance")
+    if reviewed is not None and reviewed != session_review(state)["revision"]:
+        raise HTTPException(409, "Sessions changed. Review the running team again.")
+    if not force and any(p.status == "running" for p in state.panes.values()):
+        raise HTTPException(409, "Running panes require --force")
 
 
 def control_pane(state: AppState, pane_id):
