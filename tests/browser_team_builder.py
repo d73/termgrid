@@ -32,6 +32,13 @@ def exercise(page, root):
 
     page.set_default_timeout(5000)
     click("Build a team")
+    assert page.get_by_label("Model 1").input_value() == "configured-codex"
+    assert page.get_by_label("Effort 1").input_value() == ""
+    assert page.locator('[data-field="effort"] option:checked').first.inner_text() == "Default (high)"
+    page.get_by_label("AI 1", exact=True).select_option("agy")
+    assert page.get_by_label("Model 1").input_value() == "configured-agy"
+    assert page.get_by_label("Effort 1").is_disabled()
+    page.get_by_label("AI 1", exact=True).select_option("codex")
     page.get_by_label("Name 1", exact=True).evaluate("""el => {
         const data = new DataTransfer();
         data.setData('text/plain','Jo\\tClaude\\tfixture\\thigh\\tLead\\nPat\\tCodex\\t\\t\\tBuilder');
@@ -340,6 +347,10 @@ def main():
         with (patch("backend.api.team_routes.draft", return_value={
                   "text": "Review each change for regressions. "
                           "Give Agy a short list of fixes. Escalate blockers to Codex before handoff."}) as draft,
+              patch("backend.api.team_routes.provider_defaults", return_value={
+                  "codex": {"model": "configured-codex", "effort": "high"},
+                  "agy": {"model": "configured-agy", "effort": "medium"},
+              }),
               patch("backend.team_profiles.providers", return_value={}),
               patch("backend.control.start", side_effect=AssertionError("unexpected service launch"))):
             thread.start()
