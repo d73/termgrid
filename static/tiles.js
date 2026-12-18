@@ -194,7 +194,7 @@ export function createTileView(grid, {
   function render() {
     grid.replaceChildren();
     updateTabs();
-    if (selectWeb(workspace())) return;
+    if (selectWeb(workspace(), store.state.settings.workspaces)) return;
     for (const pane of store.state.panes) {
       if (!workspace().layout[pane.id]) continue;
       if (tiles.has(pane.id)) grid.append(tiles.get(pane.id));

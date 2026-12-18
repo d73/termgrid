@@ -14,10 +14,14 @@ thread.start()
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER') or None)
-        page = browser.new_page(viewport={'width': 1100, 'height': 900})
+        context = browser.new_context(viewport={'width': 1100, 'height': 900})
+        page = context.new_page()
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
+        url = f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1'
+        page.goto(url, wait_until='networkidle')
+        # Remove Playwright's initial about:blank entry to model a standalone app window.
+        context.new_cdp_session(page).send('Page.resetNavigationHistory')
         page.locator('.tab[data-workspace-index="1"] .tab-label').click()
         tab = page.locator('.tab[data-workspace-index="0"]')
         assert page.get_by_label('Close tab', exact=True).count() == 0
@@ -82,6 +86,68 @@ try:
                 page.screenshot(path=str(root / f'tab-actions-{theme}.png'))
             page.locator('.grid').click(position={'x': 3, 'y': 3}, force=True)
             assert page.get_by_label('Close tab', exact=True).count() == 0
+        page.evaluate('''() => {
+          const settings = JSON.parse(localStorage.getItem('termgrid-mock-settings'));
+          settings.workspaces = ['First', 'Second'].map(id => ({
+            id, name: id, type: 'web', layout: {}, url: 'https://example.org/' + id
+          }));
+          settings.activeWorkspaceId = 'First';
+          localStorage.setItem('termgrid-mock-settings', JSON.stringify(settings));
+        }''')
+        page.route('https://example.org/**', lambda route: route.fulfill(body='Test page'))
+        page.reload(wait_until='networkidle')
+        first = page.locator('iframe[title="First"]')
+        first.wait_for()
+        page.get_by_text('Second', exact=True).click()
+        assert first.count() == 1 and first.is_hidden()
+        page.get_by_text('First', exact=True).click()
+        page.get_by_text('First', exact=True).click()
+        page.get_by_label('Close tab', exact=True).click()
+        page.keyboard.press('Escape')
+        assert first.is_visible()
+        page.get_by_text('First', exact=True).click()
+        page.get_by_label('Close tab', exact=True).click()
+        assert page.locator('.dialog button[value="cancel"]').evaluate('el => el === document.activeElement')
+        page.keyboard.press('Enter')
+        page.locator('.dialog').wait_for(state='hidden')
+        assert first.is_visible()
+        page.get_by_text('First', exact=True).click()
+        page.get_by_label('Close tab', exact=True).click()
+        page.locator('.dialog button[value="confirm"]').press('Enter')
+        first.wait_for(state='detached')
+        assert page.locator('.tab-label').all_inner_texts() == ['Second']
+        assert page.locator('iframe[title="Second"]').is_visible()
+        page.get_by_text('Second', exact=True).click()
+        page.wait_for_function('''() => {
+          const saved = JSON.parse(localStorage.getItem('termgrid-mock-settings'));
+          return saved.workspaces.length === 1 && saved.activeWorkspaceId === 'Second';
+        }''')
+        assert not errors, errors
+        with page.expect_event('close', timeout=5000):
+            page.get_by_label('Close TermGrid', exact=True).click()
+
+        page = context.new_page()
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route('https://example.org/**', lambda route: route.fulfill(body='Test page'))
+        page.goto(url, wait_until='networkidle')
+        # Remove Playwright's initial about:blank entry to model a standalone app window.
+        context.new_cdp_session(page).send('Page.resetNavigationHistory')
+        assert page.locator('.tab-label').all_inner_texts() == ['Second']
+        page.evaluate('''() => {
+          const settings = JSON.parse(localStorage.getItem('termgrid-mock-settings'));
+          settings.workspaces = [{id: 'Terminal', name: 'Terminal', layout: {}}];
+          settings.activeWorkspaceId = 'Terminal';
+          localStorage.setItem('termgrid-mock-settings', JSON.stringify(settings));
+        }''')
+        page.reload(wait_until='networkidle')
+        page.locator('.tab-label').get_by_text('Terminal', exact=True).click()
+        page.evaluate("history.pushState({}, '', '#extra')")
+        page.get_by_label('Close TermGrid', exact=True).click()
+        page.get_by_text('Use Alt+F4 to close the TermGrid window.').wait_for(timeout=3000)
+        context.new_cdp_session(page).send('Page.resetNavigationHistory')
+        page.locator('.tab-label').get_by_text('Terminal', exact=True).click()
+        with page.expect_event('close', timeout=5000):
+            page.get_by_label('Close TermGrid', exact=True).click()
         assert not errors, errors
         browser.close()
         print('PASS: tab actions, rename, confirmation, undo, and themes')
