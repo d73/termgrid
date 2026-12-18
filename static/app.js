@@ -1,3 +1,4 @@
+import { browserWorkspace, claimWorkspace, openWorkspace } from './browser-tabs.js';
 import { createTerminals } from './terminals.js';
 import { createWebWorkspaces } from './web-workspaces.js';
 // Workspace UI with an optional disposable mock transport.
@@ -15,6 +16,7 @@ import { createTileView } from './tiles.js';
 import { checkpointTeam, openTeams } from './teams.js';
 import { installBrake } from './emergency.js';
 
+const siblingTabs = browserWorkspace ? new BroadcastChannel('termgrid:workspace-changes') : null;
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
   const saved = checkpointTeam();
@@ -198,7 +200,15 @@ function writeLayout(write, settings) {
       const result = await write(store.state.revision);
       if (result?.revision !== undefined) store.state.revision = result.revision;
       if (result?.catalog) store.state.catalog = result.catalog;
-      if (result && (result.settings || settings)) store.savedSettings = structuredClone(result.settings || settings);
+      if (result && (result.settings || settings)) {
+        store.savedSettings = structuredClone(result.settings || settings);
+        if (browserWorkspace) {
+          for (const id of tiles.keys()) {
+            if (!workspace().layout[id]) disposePaneView(id);
+          }
+          siblingTabs.postMessage('layout');
+        }
+      }
       return result;
     } catch (error) {
       if (error.code === 'layout_conflict') store.layoutConflict = error;
@@ -238,7 +248,10 @@ async function addCatalogPane(target, options, startNow) {
       showNotice(error.message, { kind: 'error' });
     } finally {
       store.state.panes.push(pane);
-      applySavedSettings(created.settings, target.id);
+      if (browserWorkspace && isNewWorkspace) {
+        applySavedSettings(created.settings, browserWorkspace);
+        await openWorkspace(target, showNotice);
+      } else applySavedSettings(created.settings, target.id);
     }
   });
 }
@@ -319,16 +332,54 @@ async function paneAction(pane, action) {
   render();
 }
 
+// Broadcast invalidations only. Queue behind pending writes and never replace
+// an in-progress edit with a snapshot fetched before that edit.
+let refreshTimer;
+function refreshSiblingLayout() {
+  clearTimeout(refreshTimer);
+  const busy = () => store.dragging || store.editingWorkspaceId || store.paneLayoutPending || dialog.open;
+  const retry = () => { refreshTimer = setTimeout(refreshSiblingLayout, 300); };
+  const refresh = async () => {
+    if (busy()) return retry();
+    const latest = await transport.bootstrap();
+    if (store.layoutWrites !== pending || busy()) return retry();
+    if (!latest.settings.workspaces.some(space => space.id === browserWorkspace)) {
+      showNotice('This workspace was removed. Close this tab.');
+      return;
+    }
+    // Existing sockets and tile actions capture their pane objects.
+    const previous = new Map(store.state.panes.map(pane => [pane.id, pane]));
+    latest.panes = latest.panes.map(pane => Object.assign(previous.get(pane.id) || {}, pane));
+    store.state = latest;
+    store.savedSettings = structuredClone(latest.settings);
+    store.layoutConflict = null;
+    applySavedSettings(latest.settings, browserWorkspace);
+  };
+  const pending = store.layoutWrites.then(refresh).catch(error => showNotice(error.message));
+  store.layoutWrites = pending;
+}
+
 async function start() {
   store.state = await transport.bootstrap();
+  if (browserWorkspace) {
+    if (!store.state.settings.workspaces.some(space => space.id === browserWorkspace)) {
+      throw new Error('This workspace no longer exists. Reopen TermGrid.');
+    }
+    if (!await claimWorkspace(browserWorkspace)) {
+      throw new Error('This workspace is already open in another Chrome tab. Close this duplicate.');
+    }
+    siblingTabs.onmessage = refreshSiblingLayout;
+  }
   if (!mockMode) installBrake((action, tokens) => transport.request('/api/emergency', {
     method: action ? 'POST' : 'GET',
     body: action ? JSON.stringify({ action, tokens }) : undefined,
     signal: AbortSignal.timeout(5000),
   }));
-  const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
+  const selectedId = browserWorkspace || store.state.settings.activeWorkspaceId;
+  const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === selectedId);
   store.selected = Math.max(0, savedIndex);
   store.savedSettings = structuredClone(store.state.settings);
+  if (browserWorkspace) store.state.settings.activeWorkspaceId = browserWorkspace;
   const mode = store.state.settings.theme || 'system';
   applyTheme(mode);
   const clientId = crypto.randomUUID();
@@ -437,7 +488,9 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('beforeunload', event => {
-  if (!mockMode && !transport.sessionChanged && confirmExitNeeded(store.state?.settings, store.state?.panes)) {
+  const settings = store.state?.settings;
+  const visible = browserWorkspace && settings ? { ...settings, workspaces: [workspace()] } : settings;
+  if (!mockMode && !transport.sessionChanged && confirmExitNeeded(visible, store.state?.panes)) {
     // Browsers use their own wording and may show this for reload as well as close.
     event.preventDefault();
     event.returnValue = '';

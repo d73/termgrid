@@ -17,16 +17,17 @@ class LauncherTests(unittest.TestCase):
         splash = MagicMock(url='http://127.0.0.1:12345/nonce')
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)
-            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default', startup_cmd=())
+            layout = SimpleNamespace(path=root / 'default.jsonc', profile='default', startup_cmd=(),
+                                     workspaces=[{'id': 'a'}, {'id': 'b'}], settings={'activeWorkspaceId': 'b'})
             with (patch.object(launcher, 'app_root', return_value=root),
                   patch.object(launcher, 'InstanceLock'),
                   patch.object(launcher.Profile, 'find', side_effect=lambda: events.append('preflight')),
                   patch.object(launcher, 'StartupWindow', return_value=splash),
-                  patch.object(launcher, 'open_app', side_effect=lambda *args: events.append('window')),
+                  patch.object(launcher, 'open_app', side_effect=lambda *args: events.append(args[2])),
                   patch.object(launcher, 'start', side_effect=lambda *args, **kwargs: (
                       events.append('server') or SimpleNamespace(port=8791)))):
                 self.assertEqual(launcher.main(layout), 0)
-        self.assertEqual(events, ['preflight', 'window', 'server'])
+        self.assertEqual(events, ['preflight', ['b', 'a'], 'server'])
         splash.ready.assert_called_once_with(8791)
         splash.close.assert_called_once()
 
@@ -100,15 +101,34 @@ class LauncherTests(unittest.TestCase):
         ):
             launcher.open_app('http://127.0.0.1:1234/', 'isolated profile')
         args, options = popen.call_args
-        self.assertEqual(args[0][:3], ['browser.exe', '--app=http://127.0.0.1:1234/', '--user-data-dir=isolated profile'])
+        self.assertEqual(args[0][:3], [
+            'browser.exe', '--app=http://127.0.0.1:1234/', '--user-data-dir=isolated profile'])
         self.assertIn('--start-maximized', args[0])
         self.assertEqual(startup.wShowWindow, 3)
         self.assertEqual(options['creationflags'], launcher.subprocess.CREATE_NO_WINDOW)
 
+    def test_tabs_share_profile_and_wait_for_each_splash(self):
+        window = launcher.StartupWindow('fixture')
+        try:
+            window.pending_tabs = {'workspace=a', 'workspace=b%20%26%20c'}
+            with (patch.object(launcher, 'chrome_path', return_value='browser.exe'),
+                  patch.object(launcher.subprocess, 'Popen') as popen):
+                launcher.open_app(window.url, 'isolated profile', ['a', 'b & c'])
+            self.assertEqual(popen.call_args.args[0][:5], [
+                'browser.exe', '--new-window', window.url + '#workspace=a',
+                window.url + '#workspace=b%20%26%20c', '--user-data-dir=isolated profile'])
+            window.ready(8791)
+            for key in ['a', 'a', 'b%20%26%20c']:
+                with urlopen(window.url + 'snapshot?workspace=' + key) as response:
+                    self.assertEqual(json.load(response)['state'], 'ready')
+                self.assertEqual(window.delivered.wait(0.1), key != 'a')
+        finally:
+            window.close()
+
     def test_invalid_override_is_reported_without_falling_back(self):
-        with patch.dict(launcher.os.environ, {'TERMGRID_BROWSER_PATH': 'not-a-browser'}):
-            with self.assertRaisesRegex(RuntimeError, 'TERMGRID_BROWSER_PATH'):
-                launcher.chrome_path()
+        with (patch.dict(launcher.os.environ, {'TERMGRID_BROWSER_PATH': 'not-a-browser'}),
+              self.assertRaisesRegex(RuntimeError, 'TERMGRID_BROWSER_PATH')):
+            launcher.chrome_path()
 
     def test_browser_path_can_be_discovered_from_registry(self):
         key = MagicMock()
