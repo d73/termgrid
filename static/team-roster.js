@@ -8,7 +8,7 @@ export function titleOptions({ directory, rows, jobTitles = [] }) {
   return [...new Set(titles)].sort().map(title => `<option value="${esc(title)}"></option>`).join('');
 }
 
-export function roster({ jobTitles, editingName, team, activeTeam, rows, receipt, imported, directory, detected, efforts }) {
+export function roster({ jobTitles, editingName, team, activeTeam, rows, imported, directory, detected, efforts }) {
   return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
       <label>Team name<input data-field="team" ${editingName ? 'disabled' : ''} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
       ${editingName ? `<p class="hint">${editingName === activeTeam ? 'Stop this team before changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
@@ -19,7 +19,7 @@ export function roster({ jobTitles, editingName, team, activeTeam, rows, receipt
           const model = r.model || defaults.model || '';
           const effortLabel = defaults.effort ? `Default (${defaults.effort})` : 'Default';
           const field = (key, text) =>
-            `${receipt && key !== 'name' ? 'disabled' : ''} data-field="${key}" aria-label="${text} ${i + 1}"`;
+            `data-field="${key}" aria-label="${text} ${i + 1}"`;
           return `<tr data-row="${i}"><td><input ${field('name', 'Name')} ${r.existing ? 'disabled' : ''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
           </td>
           <td><div class="person">${icon(r.ai)}<select ${field('ai', 'AI')}>${Object.entries(providers)
@@ -45,7 +45,7 @@ export function roster({ jobTitles, editingName, team, activeTeam, rows, receipt
       <datalist id="team-titles">${titleOptions({ directory, rows, jobTitles })}</datalist>
       ${
         imported && rows.length
-          ? `<div class="hint">${receipt ? 'AI settings and titles can be edited after saving. ' : ''}Imported pane IDs and startup dependencies are preserved.</div>`
+          ? `<div class="hint">Imported pane IDs and startup dependencies are preserved.</div>`
           : `
       <div class="tools">${button('add', '＋ Add agent')}
         ${editingName ? '' : button('trio', 'Use Trio preset', 'quiet') + button('import', 'Import layout')}<div class="grow"></div><small>${rows.length} member${rows.length === 1 ? '' : 's'}</small></div>

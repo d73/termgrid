@@ -69,6 +69,28 @@ class ImportTests(unittest.TestCase):
         for path, content in originals.items():
             self.assertEqual(content, path.read_bytes())
 
+    def test_edit_provider_and_title_before_first_save_preserves_pane_binding(self):
+        source = "4-Grandmasters/start.jsonc"
+        data = inspect_source(self.store, source)
+        original = (self.config / source).read_bytes()
+        data["agents"]["a1"] = {"ai": "claude", "model": "fixture-new", "effort": "high"}
+        data["team"]["members"]["a1"]["jobTitle"] = "Reviewer"
+        layout = self.save(data, "New-")
+        worker = next(pane for pane in layout.panes if pane["id"] == "Worker1")
+        self.assertEqual(("New-a1", "Reviewer"), (worker["title"], worker["job_title"]))
+        self.assertEqual(["Lead4_4"], worker["readyAfter"])
+        self.assertEqual(["--model", "fixture-new", "--effort", "high"], worker["command"][-4:])
+        self.assertNotIn("--approve-for-me", worker["command"])
+        self.assertEqual(original, (self.config / source).read_bytes())
+
+    def test_edited_import_cannot_rewrite_dependencies(self):
+        data = inspect_source(self.store, "4-Grandmasters/start.jsonc")
+        slot = data["team"]["paneIds"]["a1"]
+        data["team"]["imported"]["panes"][slot]["readyAfter"] = []
+        with self.assertRaisesRegex(TeamConflict, "changed"):
+            self.save(data)
+        self.assertFalse(self.store.path.exists())
+
     def test_import_preserves_web_workspace(self):
         path = self.config / "Trio/start.jsonc"
         source = path.read_text(encoding="utf-8")

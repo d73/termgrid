@@ -229,6 +229,12 @@ def exercise(page, root):
             click("Preview names")
             assert page.get_by_label("New name for a1", exact=True).input_value() == "Gods-a1"
         click("Continue to members →")
+        if source == "4-Grandmasters":
+            page.get_by_label("Name 1", exact=True).fill("EditedLead")
+            page.get_by_label("AI 1", exact=True).select_option("codex")
+            page.get_by_label("Model 1", exact=True).fill("fixture-edited")
+            page.get_by_label("Effort 1", exact=True).select_option("high")
+            page.get_by_label("Job title 1", exact=True).fill("Reviewer")
         click("Next →")
         click("Next →")
         click("Approve & continue →")
@@ -236,6 +242,9 @@ def exercise(page, root):
         page.get_by_role("heading", name=source + " is ready").wait_for()
         click("Done")
     saved = TeamStore(root).snapshot()["directory"]["teams"]
+    agent = TeamStore(root).snapshot()["directory"]["agents"]["EditedLead"]
+    assert agent == {"ai": "codex", "model": "fixture-edited", "effort": "high"}
+    assert saved["4-Grandmasters"]["members"]["EditedLead"]["jobTitle"] == "Reviewer"
     assert "a1" in saved["4-Grandmasters"]["members"]
     assert "Gods-a1" in saved["5-Gods"]["members"]
     click("Teams")

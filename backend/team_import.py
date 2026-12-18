@@ -121,11 +121,9 @@ def verify_import(store, directory, name, receipt):
     snapshot = inspect_source(store, receipt.get("source"))
     if snapshot["revision"] != receipt.get("revision") or team["imported"] != snapshot["team"]["imported"]:
         raise TeamConflict("Source layout or catalog changed. Preview the import again.")
-    by_slot = {slot: member for member, slot in team["paneIds"].items()}
-    if set(by_slot) != set(snapshot["team"]["paneIds"].values()):
+    # Member details are editable. The receipt binds the source and its pane slots.
+    if set(team["paneIds"].values()) != set(snapshot["team"]["paneIds"].values()):
         raise ValueError("Keep the original roster until the team is saved.")
-    for original, slot in snapshot["team"]["paneIds"].items():
-        member = by_slot[slot]
-        if (directory["agents"][member] != snapshot["agents"][original]
-                or team["members"][member]["jobTitle"] != snapshot["team"]["members"][original]["jobTitle"]):
-            raise ValueError("Keep the imported AI settings and titles until the team is saved.")
+    for member in team["members"]:
+        if directory["agents"][member].keys() - {"ai", "model", "effort"}:
+            raise ValueError("Import only the provider, model and effort for each agent.")
