@@ -175,3 +175,21 @@ details{margin-top:10px}summary{color:var(--accent);cursor:pointer}
   background:var(--control);border:2px solid var(--text);border-radius:8px;
 }
 .team-wizard .tree .detaching{outline:2px dashed var(--danger)}
+.team-wizard .split:has(.instruction-tree){grid-template-columns:minmax(240px,30%) minmax(0,1fr)}
+.team-wizard .split .instruction-tree{max-height:360px;min-width:0;padding:3px 6px 3px 3px}
+.team-wizard .instruction-tree ul{list-style:none;margin:0;padding:0}
+.team-wizard .instruction-tree li{position:relative;margin-top:6px;overflow-wrap:anywhere}
+.team-wizard .instruction-tree li ul{margin-left:12px;border-left:2px solid #8295c9;padding:1px 0 0 12px}
+.team-wizard .instruction-tree li li::before{content:"";position:absolute;left:-12px;top:18px;width:12px;border-top:2px solid #8295c9}
+.team-wizard .instruction-tree section{border:2px solid #000;background:var(--control);border-radius:10px;padding:6px}
+.team-wizard .instruction-tree b{display:block;padding:0 6px 4px}
+.team-wizard .instruction-tree button{width:100%;display:flex;align-items:center;gap:7px;margin:0;padding:6px}
+.team-wizard .instruction-tree button:not(.on){background:var(--bg)}
+.team-wizard .instruction-tree button:hover{border-color:var(--accent)}
+.team-wizard .instruction-tree .avatar{width:22px;height:22px;border-radius:6px}
+.team-wizard .instruction-tree img{width:15px}
+.team-wizard .instruction-tree small{margin-left:auto;font-weight:400}
+.team-wizard .instruction-tree button+button{margin-top:4px}
+@media(max-width:760px){
+  .team-wizard .split:has(.instruction-tree){grid-template-columns:minmax(0,1fr)}
+}

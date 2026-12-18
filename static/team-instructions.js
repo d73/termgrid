@@ -1,3 +1,4 @@
+import { instructionTree } from './team-instruction-tree.js';
 import { button, esc, option, providers } from './team-ui.js';
 import { agreements, responsibilities, hierarchy, AGREEMENT_TAB } from './team-model.js';
 
@@ -116,7 +117,7 @@ export function instructions(state) {
       <select aria-label="Local agreement template" data-field="template">${Object.keys(agreements)
         .map((t) => option(t, t, template))
         .join('')}</select></div>
-      <div class="split"><aside>${[AGREEMENT_TAB, ...rows.keys()].map((i) => button('member', i === AGREEMENT_TAB ? 'Team agreement' : rows[i].name, i === tab ? 'on' : '', `data-index="${i}"`)).join('')}</aside>
+      <div class="split">${instructionTree(state)}
       <div><div class="row"><h3>${member ? esc(member.name + ' · ' + member.title) : esc(template)}</h3>${button('write', 'Draft with AI')}</div>
       <textarea data-field="instructions" aria-label="Instructions">${esc(member ? responsibilities(state, tab) : agreement)}</textarea>
       ${file ? `<details><summary>Preview ${file.destination}</summary><pre></pre></details>` : '<small>Local editing · AI drafting is optional</small>'}</div></div>`;
