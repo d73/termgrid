@@ -48,9 +48,11 @@ def provider_defaults(home=None):
 
     agy = _read(home / ".gemini/antigravity-cli/settings.json")
     gemini = agy.get("model")
-    match = _SUFFIX.search(gemini) if isinstance(gemini, str) else None
+    effort = agy.get("effort")
+    if isinstance(gemini, str) and (match := _SUFFIX.search(gemini)):
+        gemini, effort = gemini[:match.start()], match[1]
     return {
         "codex": _defaults(codex.get("model"), codex.get("model_reasoning_effort")),
         "claude": _defaults(model, selected.get("effortLevel", claude.get("effortLevel"))),
-        "agy": _defaults(gemini[:match.start()] if match else gemini, match[1] if match else agy.get("effort")),
+        "agy": _defaults(gemini, effort),
     }
