@@ -133,6 +133,9 @@ class Host:
     async def emergency_stop(self):
         """Keep the authenticated wrapper and unsent queue, retire only this ACP tree."""
         session = self.session
+        brake = self.brake
+        if session is None or brake is None:
+            raise RuntimeError("Emergency stop requires a bound managed session")
         self.held = True
         if session.state == "working":
             try:
@@ -148,7 +151,7 @@ class Host:
             self.pipe.job.close()
             await asyncio.to_thread(self.pipe.close)
             self.pipe = None
-        while self._current() and not self.stopping and self.brake.held():
+        while self._current() and not self.stopping and brake.held():
             await asyncio.sleep(.2)
         session.adapter = ACP(self.send, self.emit, session.provider)
         self.held = False
@@ -158,6 +161,7 @@ class Host:
         session = self.session
         if not session:
             return
+        deadline = time.monotonic() + 60
         try:
             while not self.stopping and self._current() and self.pane.status == "running":
                 if self.brake and self.brake.trip():
