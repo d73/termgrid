@@ -180,7 +180,7 @@ class LayoutRuntime:
             workspace_id, name, layout = space['id'], space['name'], space['layout']
             old = original.get(workspace_id)
             previous = by_id.get(workspace_id)
-            if space.get('type') != (previous or {}).get('type'):
+            if any(space.get(key) != (previous or {}).get(key) for key in ('type', 'host')):
                 raise ValueError('Configure workspace types in the layout file')
             if space.get('url') != (previous or {}).get('url'):
                 raise ValueError('Configure web addresses in the layout file')

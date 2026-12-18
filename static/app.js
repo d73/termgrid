@@ -1,4 +1,4 @@
-import { desktopWorkspace, mergeDesktopSettings } from './desktop.js';
+import { desktopWorkspace, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
 import { createWebWorkspaces } from './web-workspaces.js';
 // Workspace UI with an optional disposable mock transport.
@@ -172,7 +172,9 @@ layoutGroup.addEventListener('keydown', event => {
 function scheduleSave() {
   const settings = structuredClone(store.state.settings);
   const generation = store.settingsGeneration;
-  writeLayout(revision => generation === store.settingsGeneration ? transport.saveSettings(settings, revision) : null, settings).catch(error => {
+  const save = (revision, proposal = settings) => generation === store.settingsGeneration
+    ? transport.saveSettings(proposal, revision) : null;
+  writeLayout(save, settings).catch(error => {
     if (generation !== store.settingsGeneration) return;
     store.settingsGeneration += 1;
     applySavedSettings(store.savedSettings, workspace().id);
@@ -194,18 +196,16 @@ function applySavedSettings(settings, workspaceId = settings.activeWorkspaceId) 
 }
 
 function writeLayout(write, settings) {
+  const editing = desktop && workspace().id;
   const commit = async () => {
     if (store.layoutConflict) throw store.layoutConflict;
     try {
       // Keep each view's own baseline. A sibling's theme must never become a
       // local edit just because a previous save merged it into the request.
       const local = desktop && settings ? structuredClone(settings) : null;
-      if (desktop) {
-        const latest = await transport.bootstrap();
-        mergeDesktopSettings(store.savedSettings, settings, latest.settings, workspace().id);
-        store.state.revision = latest.revision;
-      }
-      const result = await write(store.state.revision);
+      const result = desktop
+        ? await writeHostedLayout(transport, write, store.savedSettings, local, editing)
+        : await write(store.state.revision);
       if (result?.revision !== undefined) store.state.revision = result.revision;
       if (result?.catalog) store.state.catalog = result.catalog;
       if (result && (result.settings || settings)) {
@@ -341,8 +341,14 @@ async function start() {
     signal: AbortSignal.timeout(5000),
   }));
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
-  desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit);
+  desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit, index => {
+    if (index < 0 || index === store.selected) return;
+    store.selected = index;
+    store.state.settings.activeWorkspaceId = workspace().id;
+    render();
+  });
   store.selected = desktop?.selected ?? Math.max(0, savedIndex);
+  if (desktop) store.state.settings.activeWorkspaceId = workspace().id;
   store.savedSettings = structuredClone(store.state.settings);
   const mode = store.state.settings.theme || 'system';
   applyTheme(mode);
@@ -367,7 +373,7 @@ async function start() {
     } catch { /* Diagnostics are optional at startup. */ }
   }
   render();
-  desktop?.ready();
+  desktop?.ready?.();
   if (store.state.notice) showNotice(`${store.state.notice} (E_STARTUP)`);
   if (store.state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
 }

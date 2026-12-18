@@ -81,6 +81,8 @@ def inspect_source(store, source):
                 "workspaces": [], "shells": [], "panes": {}}
     for space in layout.workspaces:
         options = {k: v for k, v in space.items() if k not in ("name", "layout")}
+        if "host" in options:
+            options["type"] = options.pop("host")
         imported["workspaces"].append(dict(options, workspace=space["name"]))
     team = {"members": {}, "paneIds": {}, "positions": {}, "imported": imported}
     agents = {}

@@ -106,6 +106,7 @@ def rebuild_layout(config, updated_raw, *, path=None, allow_missing_workspaces=F
 class Workspace(TypedDict):
     id: str
     type: NotRequired[str]
+    host: NotRequired[str]
     url: NotRequired[str]
     name: str
     layout: dict[str, dict[str, int]]
@@ -220,10 +221,15 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
             raise title.error(f"duplicate workspace name or ID: {title.describe(repr(name))}")
         space_names.add(name.casefold())
         space_ids.add(space_id.casefold())
-        if "type" in fields:
-            kind = bindings.resolve(fields["type"]).text()
-            if kind != "web":
-                raise fields["type"].error("use type web with a url, or omit type for terminals")
+        kind = bindings.resolve(fields["type"]).text() if "type" in fields else None
+        if kind not in (None, "web", "chrome", "webview2"):
+            raise fields["type"].error("expected chrome, webview2 or web")
+        host = kind if kind in ("chrome", "webview2") else None
+        if "url" in fields and kind is None:
+            raise fields["url"].error("a URL requires type web, chrome or webview2")
+        if "port" in fields and "url" not in fields:
+            raise fields["port"].error("a workspace port requires a URL")
+        if kind == "web" or "url" in fields:
             url = bindings.resolve(require(fields, "url", workspace))
             port = bindings.resolve(fields["port"]).value if "port" in fields else None
             try:
@@ -240,8 +246,11 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
                 raise fields["maximized"].error("web workspaces have no panes to maximize")
             if fields.keys() - {"workspace", "id", "type", "url", "port", "panes", "layout", "maximized"}:
                 raise workspace.error("unsupported web workspace field")
-            workspaces.append({"id": space_id, "name": name, "type": "web", "url": destination,
-                               "layout": {}, "maximized": None})
+            page: Workspace = {"id": space_id, "name": name, "type": "web", "url": destination,
+                               "layout": {}, "maximized": None}
+            if host:
+                page["host"] = host
+            workspaces.append(page)
             continue
         ordered = []
         for entry in require(fields, "panes", workspace).elements():
@@ -275,6 +284,8 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
             resolved["minColumnWidthPx"] = options["minColumnWidthPx"]
         if "minRowHeightPx" in options:
             resolved["minRowHeightPx"] = options["minRowHeightPx"]
+        if host:
+            resolved["host"] = host
         workspaces.append(resolved)
     if not workspaces:
         raise location.error("a layout needs at least one workspace")

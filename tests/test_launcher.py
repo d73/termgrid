@@ -30,6 +30,26 @@ class LauncherTests(unittest.TestCase):
         splash.ready.assert_called_once_with(8791)
         splash.close.assert_called_once()
 
+    def test_host_routing_uses_one_service_and_skips_chrome_for_native_only(self):
+        for hosts in (["chrome"], ["webview2"], ["chrome", "webview2", "webview2"], [None, "webview2"]):
+            with self.subTest(hosts=hosts), tempfile.TemporaryDirectory(dir=TEMP) as directory:
+                root = Path(directory)
+                layout = SimpleNamespace(path=root / "start.jsonc", profile="test", startup_cmd=(),
+                                         workspaces=[{"host": h} if h else {} for h in hosts])
+                with (patch.object(launcher, "app_root", return_value=root),
+                      patch.object(launcher, "InstanceLock"), patch.object(launcher.Profile, "find"),
+                      patch.object(launcher, "StartupWindow"), patch.object(launcher, "open_app") as chrome,
+                      patch.object(launcher, "desktop_executable", return_value="host.exe"),
+                      patch.object(launcher, "open_desktop") as native,
+                      patch.object(launcher, "start", return_value=SimpleNamespace(port=8791)) as start):
+                    self.assertEqual(launcher.main(layout), 0)
+                    start.assert_called_once()
+                    self.assertEqual(chrome.call_count, int(any(h != "webview2" for h in hosts)))
+                    if "webview2" in hosts:
+                        native.assert_called_once_with("host.exe", 8791)
+                    else:
+                        native.assert_not_called()
+
     def test_does_not_open_browser_on_instance_conflict(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as directory:
             root = Path(directory)

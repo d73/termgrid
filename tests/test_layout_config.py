@@ -78,6 +78,19 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaises(LayoutConfigError):
             self.load({"workspaces": [{"workspace": "Second", "type": "web"}]})
 
+    def test_explicit_hosts_for_pages_and_grids(self):
+        for host in ("chrome", "webview2"):
+            grid = {"workspace": "Tools", "type": host, "panes": []}
+            page = {"workspace": "Chat", "type": host, "url": "http://localhost", "port": "8765"}
+            tools, chat = self.load({"workspaces": [grid, page]}).workspaces
+            self.assertEqual((tools["host"], chat["host"]), (host, host))
+            self.assertNotIn("type", tools)
+            self.assertEqual(chat["type"], "web")
+            self.assertEqual(chat["url"], "http://localhost:8765")
+            for bad in (grid | {"port": 80}, page | {"panes": ["fixture"]}, page | {"url": "file:///tmp"}):
+                with self.assertRaises(LayoutConfigError):
+                    self.load({"workspaces": [bad]})
+
     def test_catalog_factory_loads_shared_defaults(self):
         document = load_defaults_document(self.root)
         loaded = Catalog.load(self.catalog, self.root, self.environ, defaults_document=document)

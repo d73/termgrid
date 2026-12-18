@@ -131,9 +131,11 @@ def validate_import(field, ids):
         check_keys(props, {"workspace", "id", "type", "url", "maximized", "layoutStyle",
                            "minColumnWidthPx", "minRowHeightPx"})
         if "type" in props:
-            if props["type"].text() != "web":
+            kind = props["type"].text()
+            if kind not in ("web", "chrome", "webview2"):
                 raise props["type"].error("unsupported imported workspace type")
-            require(props, "url", space).text()
+            if kind == "web" or "url" in props:
+                require(props, "url", space).text()
         elif "url" in props:
             raise props["url"].error("only web workspaces accept a URL")
         validate_id(require(props, "id", space))

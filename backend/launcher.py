@@ -230,6 +230,21 @@ class StartupWindow:
         self.thread.join()
 
 
+def desktop_executable(root):
+    for mode in ("Release", "Debug"):
+        executable = root / "desktop" / "bin" / mode / "net8.0-windows" / "TermGrid.exe"
+        if executable.is_file():
+            return executable
+    raise RuntimeError("WebView2 host missing. Run dotnet build desktop -c Release in the TermGrid folder.")
+
+
+def open_desktop(executable, port):
+    return subprocess.Popen(
+        [str(executable), str(port)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True,
+    )
+
+
 def main(layout):
     from backend.error_report import format_error, report
     stream = None
@@ -252,6 +267,14 @@ def main(layout):
             sys.stdout = stream
         if sys.stderr is None:
             sys.stderr = stream
+        hosts = {space.get("host", "chrome") for space in getattr(layout, "workspaces", [])} or {"chrome"}
+        desktop = desktop_executable(profile.root) if "webview2" in hosts else None
+        if "chrome" not in hosts:
+            instance = start(profile)
+            open_desktop(desktop, instance.port)
+            if picker:
+                picker()
+            return 0
         splash = StartupWindow(profile.name, notify_picker=picker, sync_expected=bool(layout.startup_cmd))
         open_app(splash.url, data / "browser-profile")
         window_opened = True
@@ -263,6 +286,9 @@ def main(layout):
             splash.delivered.wait(5)
             raise
         splash.ready(instance.port)
+        if desktop:
+            window_opened = False  # Report host startup failures even if Chrome succeeded.
+            open_desktop(desktop, instance.port)
         splash.delivered.wait(10)
         return 0
     except Exception as exc:

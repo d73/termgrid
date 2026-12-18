@@ -29,6 +29,33 @@ preferences in `config/state/`. Logs, runtime locks, browser storage and
 temporary files go under `logs/`. Keep this folder private. Source installs
 use `data/.venv/` for Python. See [operations](docs/operations.md) before upgrading.
 
+### Choose a window host per workspace
+
+In `start.jsonc`, set `type` to `chrome` or `webview2` on each workspace.
+Use `url` for a web page or `panes` for a terminal grid. For example,
+
+```jsonc
+{
+  "workspaces": [
+    { "workspace": "Tools", "type": "chrome", "panes": [] },
+    { "workspace": "Docs", "type": "chrome", "url": "https://example.org/" },
+    { "workspace": "Agents", "type": "webview2", "panes": [] },
+    { "workspace": "Chat", "type": "webview2", "url": "http://127.0.0.1", "port": 8765 }
+  ]
+}
+```
+
+Build the [Windows host](desktop/README.md) with `dotnet build desktop -c Release`
+before starting a profile that requests WebView2. Mixed profiles open one Chrome
+app window and one WebView2 window sharing the same service. Each window lists
+only its own workspaces. WebView2 supports detaching when two or more workspaces
+are docked there. A WebView2-only profile does not require Chrome.
+
+Untyped terminal grids and existing `"type": "web"` pages default to Chrome.
+With WebView2 configured, both hosts use a fixed workspace list. Edit the layout
+and restart the profile to change hosts or workspace membership. Visible theme
+changes in another host may require reopening the window.
+
 ### Optional web workspaces
 
 Add a web entry to the `workspaces` array in your layout (for example,

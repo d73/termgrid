@@ -1,7 +1,9 @@
 # TermGrid WebView2 host for Windows
 
-This opt-in host attaches to a running TermGrid service from the same checkout.
-The default Chrome launcher is unchanged. Use a dedicated test service and port.
+The launcher opens this host for workspaces marked `"type": "webview2"`
+in [start.jsonc](../README.md#choose-a-window-host-per-workspace). It looks for
+the Release build first, then Debug. Without explicit host types the launcher
+opens Chrome, and this host can still attach manually to all workspaces. Use a dedicated test service and port.
 Opening another client on the same service can affect terminal input ownership.
 
 ## Build and test
@@ -14,6 +16,9 @@ dotnet build desktop
 dotnet build tests/desktop
 python -B -m tests.desktop_smoke
 ```
+
+Add `--mixed` to the Python command to include headless Chromium alongside
+WebView2. This requires Playwright with Chromium installed.
 
 The smoke test starts a disposable service, a ConPTY pane and a separate loopback
 web form. It drives hidden native windows, checks interleaved layout and theme
