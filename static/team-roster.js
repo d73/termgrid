@@ -1,8 +1,14 @@
 import { button, esc, icon, option, providers } from './team-ui.js';
-import { assigned, blank, clearHistory, hierarchy, FLAT, HUMAN_MANAGER, AGREEMENT_TAB } from './team-model.js';
+import { validJobTitle, assigned, blank, clearHistory, hierarchy, FLAT, HUMAN_MANAGER, AGREEMENT_TAB } from './team-model.js';
 import { fillSeat } from './team-layout.js';
 
-export function roster({ editingName, team, activeTeam, rows, receipt, imported, directory, detected, efforts }) {
+export function titleOptions({ directory, rows, jobTitles = [] }) {
+  const saved = Object.values(directory.teams).flatMap(t => Object.values(t.members).map(m => m.jobTitle));
+  const titles = [...jobTitles, ...saved, ...rows.map(row => row.title.trim())].filter(validJobTitle);
+  return [...new Set(titles)].sort().map(title => `<option value="${esc(title)}"></option>`).join('');
+}
+
+export function roster({ jobTitles, editingName, team, activeTeam, rows, receipt, imported, directory, detected, efforts }) {
   return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
       <label>Team name<input data-field="team" ${editingName ? 'disabled' : ''} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
       ${editingName ? `<p class="hint">${editingName === activeTeam ? 'Stop this team before changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
@@ -36,7 +42,7 @@ export function roster({ editingName, team, activeTeam, rows, receipt, imported,
           <td>${imported ? '' : button('copy', '⧉', 'quiet', `title="Duplicate settings" aria-label="Duplicate member ${i + 1}"`) + button('remove', '×', 'quiet', `aria-label="Remove member ${i + 1}"`)}</td></tr>`;
         })
         .join('')}</tbody></table></div>
-      <datalist id="team-titles">${[...new Set([...Object.values(directory.teams).flatMap((t) => Object.values(t.members).map((m) => m.jobTitle)), ...rows.map((r) => r.title).filter(Boolean)])].map((t) => `<option value="${esc(t)}"></option>`).join('')}</datalist>
+      <datalist id="team-titles">${titleOptions({ directory, rows, jobTitles })}</datalist>
       ${
         imported && rows.length
           ? `<div class="hint">${receipt ? 'AI settings and titles can be edited after saving. ' : ''}Imported pane IDs and startup dependencies are preserved.</div>`
@@ -98,9 +104,11 @@ export function pasteRows(state, index, text) {
       );
     incoming.push({ ...blank(name, ai, title), model, effort });
   }
+  const titles = incoming.map(row => row.title);
   Object.assign(rows[index], incoming.shift());
   for (const row of incoming) append(state, row);
   state.dirty = true;
+  return titles;
 }
 
 export function editMember(row, key, value) {

@@ -19,6 +19,7 @@ from backend.team_providers import EFFORTS
 from backend.team_retirement import retire_agent
 from backend.team_sessions import transition
 from backend.team_store import TeamStore
+from backend.team_titles import known_titles, remember_titles
 
 router = APIRouter(prefix="/api/teams")
 
@@ -59,7 +60,12 @@ def get_teams(store: RequestStore):
     snapshot = store.snapshot()
     directory = snapshot["directory"]
     generated = {name: InstructionGenerator(directory, name).generated_sections() for name in directory["teams"]}
-    return snapshot | {"efforts": EFFORTS, "generatedSections": generated}
+    return snapshot | {"efforts": EFFORTS, "generatedSections": generated, "jobTitles": known_titles(store.data)}
+
+
+@router.post("/job-titles")
+def add_job_titles(store: RequestStore, body: dict):
+    return remember_titles(store.data, body.get("titles"))
 
 
 @router.post("/validate")

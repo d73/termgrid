@@ -45,6 +45,14 @@ def exercise(page, root):
         el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data, bubbles:true, cancelable:true}));
     }""")
     assert page.get_by_label("Name 2", exact=True).input_value() == "Pat"
+    assert page.locator('#team-titles option[value="Builder"]').count() == 1
+    title = page.get_by_label("Job title 2", exact=True)
+    title.fill("  QA_Lead  ")
+    page.get_by_label("Job title 1", exact=True).focus()
+    assert page.locator('#team-titles option[value="QA_Lead"]').count() == 1
+    title.fill("Worker1")
+    title.press("Tab")
+    assert not page.locator('#team-titles option[value="Worker1"]').count()
     click("Duplicate member 1")
     assert page.get_by_label("Name 3", exact=True).input_value() == ""
     assert page.get_by_label("Model 3").input_value() == "fixture"
@@ -58,6 +66,8 @@ def exercise(page, root):
     page.locator(".empty-state").wait_for()
     click("Teams")
     click("Resume draft")
+    assert page.locator('#team-titles option[value="QA_Lead"]').count() == 1
+    assert page.locator('#team-titles option[value="Builder"]').count() == 1
     assert page.get_by_label("Model 3").input_value() == "gpt-6.3-astra"
     capture("members")
     click("Next →")

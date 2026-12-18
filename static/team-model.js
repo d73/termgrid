@@ -1,4 +1,9 @@
 // Wizard data and serialization. No DOM operations or requests.
+export function validJobTitle(title) {
+  return typeof title === 'string' && /^[A-Za-z][A-Za-z0-9_-]*$/.test(title) &&
+    !/^(rules|worker[1-8]|con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(title);
+}
+
 const agreements = {
   'Software development':
     'Agree on scope before starting. Keep changes focused and review each change before handoff.\n\nReport what changed, how you tested it and any open questions. Escalate blockers early. Mark work complete only after verification.',
@@ -112,9 +117,9 @@ export function candidate(state) {
   const usedNames = new Map();
   for (const [i, row] of rows.entries()) {
     if (!row.name || !row.title.trim()) throw new Error(`Enter a name and job title for member ${i + 1}.`);
-    if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(row.title.trim()) || /^(rules|worker[1-8])$/i.test(row.title.trim())) {
+    if (!validJobTitle(row.title.trim())) {
       throw new Error(
-        `Check the job title for ${row.name}. Use a role like Reviewer or Team_Lead. Rules and Worker1–Worker8 are reserved.`,
+        `Check the job title for ${row.name}. Use a role like Reviewer or Team_Lead. Rules, Worker1–Worker8 and Windows device names are reserved.`,
       );
     }
     const key = row.name.normalize('NFKC').toLowerCase();

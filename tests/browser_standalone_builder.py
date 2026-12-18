@@ -40,10 +40,17 @@ def exercise(url, profile):
             }""") == 404
             page.once("dialog", lambda dialog: dialog.accept())
             click("Use Trio preset")
+            title = page.get_by_label("Job title 1", exact=True)
+            title.fill("Release_Manager")
+            with page.expect_response("**/api/teams/job-titles") as saved:
+                title.press("Tab")
+            assert saved.value.ok
+            title.fill("Reviewer")
             click("Save draft")
             page.locator(".team-wizard").wait_for(state="detached")
             page.reload()
             click("Resume draft")
+            assert page.locator('#team-titles option[value="Release_Manager"]').count() == 1
             assert page.get_by_label("Team name").input_value() == "Trio"
             click("Next →")
             click("Next →")

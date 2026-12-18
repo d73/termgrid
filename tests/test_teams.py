@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,6 +19,7 @@ from backend.app_factory import create_app
 from backend.instruction_sync import sync_instructions
 from backend.team_activation import TeamLease, validate_profile
 from backend.team_store import TeamConflict, TeamStore, check_availability
+from backend.team_titles import known_titles, remember_titles
 from tests._test_paths import ROOT, TEMP
 
 
@@ -151,6 +153,12 @@ class TeamTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "retired"):
             self.store.preview(self.value)
 
+    def test_concurrent_builder_titles(self):
+        titles = [f"Designer{i}" for i in range(6)]
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(lambda title: remember_titles(self.store.data, [title]), titles))
+        self.assertEqual(titles, known_titles(self.store.data))
+
     def test_guarded_api_and_conflicts(self):
         app = create_app()
         state = app.state.termgrid
@@ -161,7 +169,14 @@ class TeamTests(unittest.TestCase):
         self.addCleanup(client.close)
         body = {"directory": self.value, "revision": client.get("/api/teams").json()["revision"]}
         self.assertEqual(403, client.put("/api/teams", json=body).status_code)
+        titles = "/api/teams/job-titles"
+        self.assertEqual(403, client.post(titles, json={"titles": ["Lead"]}).status_code)
         client.headers.update({"Origin": origin, "X-Termgrid-Token": state.token})
+        for invalid in ("../test", "NUL", "Worker1", "worker2", "Rules", "", None):
+            self.assertEqual(400, client.post(titles, json={"titles": [invalid]}).status_code)
+        self.assertEqual(["Lead"], client.post(titles, json={"titles": ["Lead", "Lead"]}).json())
+        self.assertEqual(["Lead", "QA"], client.post(titles, json={"titles": ["QA"]}).json())
+        self.assertEqual(["Lead", "QA"], client.get("/api/teams").json()["jobTitles"])
         self.assertEqual(400, client.post("/api/teams/draft-preview", json={}).status_code)
         self.assertEqual(400, client.post("/api/teams/draft", json={}).status_code)
         self.assertEqual(400, client.post("/api/teams/validate", json={}).status_code)
@@ -270,7 +285,8 @@ class TeamTests(unittest.TestCase):
         client.touch()
         catalog = {"pane_templates": {"codex": {
             "executable": sys.executable, "ptyBridge": True,
-            "args": [str(self.root / "wrapper.py"), "codex", "--name", "${name}", "--role", "${job_title}", "--inherit-cwd"],
+            "args": [str(self.root / "wrapper.py"), "codex", "--name", "${name}", "--role", "${job_title}",
+                     "--inherit-cwd"],
         }}}
         layout = {"profile": "Alpha", "config_file": "config.jsonc", "startup_cmd": ["./fixture-only.exe"],
                   "workspaces": [{"workspace": "AI", "panes": [

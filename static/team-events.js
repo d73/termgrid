@@ -1,6 +1,6 @@
 // Translate browser gestures into wizard operations.
-import { append, editMember, pasteRows } from './team-roster.js';
-import { blank, CUSTOM, PAGE } from './team-model.js';
+import { append, editMember, pasteRows, titleOptions } from './team-roster.js';
+import { validJobTitle, blank, CUSTOM, PAGE } from './team-model.js';
 import { changeManager } from './team-reporting.js';
 import { selectTemplate, editInstructions } from './team-instructions.js';
 
@@ -21,6 +21,23 @@ export function readPosition(dialog) {
 
 export function bindEvents(state, ui) {
   const { dialog, render, find, problem } = ui;
+  // Commit on field change, never on each keystroke. Keep focus on the next row.
+  let pending = Promise.resolve();
+  function remember(values) {
+    state.jobTitles ??= [];
+    const titles = [...new Set(values.map(value => value.trim()))]
+      .filter(title => validJobTitle(title) && !state.jobTitles.includes(title));
+    if (!titles.length) return;
+    state.jobTitles.push(...titles);
+    find('#team-titles').innerHTML = titleOptions(state);
+    pending = pending.then(() => ui.request('/job-titles', { titles })).catch(error => {
+      state.jobTitles = state.jobTitles.filter(title => !titles.includes(title));
+      if (dialog.open) problem('Could not remember job titles. ' + error.message);
+    });
+  }
+  dialog.addEventListener('change', e => {
+    if (e.target.dataset.field === 'title') remember([e.target.value]);
+  });
   function setChart(...args) {
     try {
       changeManager(state, ...args);
@@ -33,6 +50,7 @@ export function bindEvents(state, ui) {
     e.stopPropagation();
     if (!state.imported && e.key === 'Enter' && e.target.closest('tr') && e.target.tagName === 'INPUT') {
       e.preventDefault();
+      if (e.target.dataset.field === 'title') remember([e.target.value]);
       addRow(state, ui);
     }
   });
@@ -43,7 +61,8 @@ export function bindEvents(state, ui) {
     e.preventDefault();
     const index = Number(e.target.closest('tr').dataset.row);
     try {
-      pasteRows(state, index, text);
+      const titles = pasteRows(state, index, text);
+      remember(titles);
       render();
       find(`[data-row="${index}"] [data-field="title"]`).focus();
     } catch (error) {
