@@ -46,6 +46,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       <div class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
       <section class="settings-section" data-section="appearance" role="tabpanel" aria-label="Appearance">
         <div class="settings-section-head"><strong>Appearance</strong><small>This session</small></div>
+        <div class="settings-row"><strong>Custom colors and backgrounds</strong><button type="button" data-theme-packs>Theme packs</button></div>
         <div class="settings-row"><div><strong>Theme</strong><small>System, Day, or Night mode</small></div><div class="settings-themes" role="group" aria-label="Theme"></div></div>
         <div class="settings-row"><label for="settings-palette"><strong>Terminal palette</strong></label><select id="settings-palette" aria-label="Terminal palette"><option value="dark-slate">Dark slate</option><option value="match-app">Match app</option><option value="high-contrast">High contrast</option><option value="light">Light</option></select></div>
         <div class="settings-font-row"><label for="settings-family"><strong>Font family</strong><select id="settings-family" aria-label="Terminal font family"></select></label>

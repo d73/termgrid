@@ -18,13 +18,24 @@ function terminalTheme() {
   return Object.hasOwn(terminalPalettes, key) ? terminalPalettes[key] : terminalPalettes['dark-slate'];
 }
 function applyTerminalAppearance(term) {
-  const theme = terminalTheme();
+  const theme = { ...terminalTheme() };
+  const element = term.element?.parentElement;
+  if (element) {
+    const css = getComputedStyle(element);
+    const ansi = 'black red green yellow blue magenta cyan white'.split(' ');
+    for (const name of ['foreground', 'background', 'selection-background', 'cursor', 'cursor-accent',
+      ...ansi, ...ansi.map(color => 'bright-' + color)]) {
+      const color = css.getPropertyValue('--terminal-' + name).trim();
+      if (color) theme[name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = color;
+    }
+    element.style.setProperty('--terminal-base', theme.background);
+    if (css.backgroundImage !== 'none') theme.background = '#00000000';
+  }
   term.options.theme = theme;
   term.options.fontFamily = `${terminalFonts.includes(store.state.settings.fontFamily) ? store.state.settings.fontFamily : 'Consolas'}, monospace`;
   term.options.fontSize = store.state.settings.fontSize || 14;
   term.options.cursorStyle = ['block', 'bar', 'underline'].includes(store.state.settings.cursorStyle) ? store.state.settings.cursorStyle : 'block';
   term.options.cursorBlink = store.state.settings.cursorBlink !== false;
-  term.element?.parentElement?.style.setProperty('--terminal-background', theme.background);
 }
 
 export function createTerminals(grid, {
@@ -56,7 +67,7 @@ export function createTerminals(grid, {
   }
 
   function setupTerminal(pane, element) {
-    const term = new Terminal({ scrollback: store.state.settings.scrollback || 5000 });
+    const term = new Terminal({ allowTransparency: true, scrollback: store.state.settings.scrollback || 5000 });
     applyTerminalAppearance(term);
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
@@ -285,6 +296,7 @@ export function createTerminals(grid, {
     if (!document.hidden) scheduleFit();
   });
 
+  document.addEventListener('termgrid:theme-pack', refreshAppearance);
   function refreshAppearance() {
     for (const entry of terminals.values()) {
       applyTerminalAppearance(entry.term);

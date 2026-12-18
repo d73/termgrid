@@ -132,7 +132,7 @@ async def guard(request, call_next):
     else:
         response = await call_next(request)
     policy = (
-        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     )
     sources = getattr(request.state, "frame_sources", "'none'")
     response.headers["Content-Security-Policy"] = f"{policy}; frame-src {sources}"
