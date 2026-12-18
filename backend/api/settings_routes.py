@@ -65,6 +65,30 @@ async def health():
     return {"ok": True, "app": "termgrid"}
 
 
+@router.get("/api/emergency")
+@router.post("/api/emergency")
+async def emergency(request: Request, state: ServiceState):
+    # Only rooms bound by authenticated local pane bridges, never a caller-supplied port.
+    brakes = {}
+    for pane in state.panes.values():
+        host = getattr(pane.bridge, "host", None)
+        if host and host.brake:
+            brakes[host.brake.path.stem] = host.brake
+    if request.method == "POST":
+        body = await request.json()
+        action = body.get("action") if isinstance(body, dict) else None
+        if action not in ("stop", "resume") or not isinstance(body.get("tokens"), dict):
+            raise HTTPException(400, "Invalid emergency action")
+        if action == "resume" and not all(isinstance(v, str) or v is None for v in body["tokens"].values()):
+            raise HTTPException(400, "Invalid stop identifier")
+        if not brakes:
+            raise HTTPException(409, "No connected managed agents")
+        for key, brake in brakes.items():
+            if action == "stop" or body["tokens"].get(key):
+                brake.update(action, body["tokens"].get(key))
+    return {"tokens": {key: brake.read() for key, brake in brakes.items()}}
+
+
 def validate_settings(settings):
     if not isinstance(settings, dict) or settings.get("version", 1) != 1:
         raise ValueError("Invalid settings version")

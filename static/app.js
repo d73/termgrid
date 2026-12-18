@@ -13,6 +13,7 @@ import { createTabBar } from './tabs.js';
 import { createPointerInteractions } from './pointer.js';
 import { createTileView } from './tiles.js';
 import { checkpointTeam, openTeams } from './teams.js';
+import { installBrake } from './emergency.js';
 
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
@@ -320,6 +321,11 @@ async function paneAction(pane, action) {
 
 async function start() {
   store.state = await transport.bootstrap();
+  if (!mockMode) installBrake((action, tokens) => transport.request('/api/emergency', {
+    method: action ? 'POST' : 'GET',
+    body: action ? JSON.stringify({ action, tokens }) : undefined,
+    signal: AbortSignal.timeout(5000),
+  }));
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
   store.selected = Math.max(0, savedIndex);
   store.savedSettings = structuredClone(store.state.settings);

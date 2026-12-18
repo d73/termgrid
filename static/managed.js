@@ -1,5 +1,6 @@
 // Managed pane content is untrusted text. Never interpret terminal escapes or markup.
 export function runtimeLabel(view) {
+  if (view?.queuePaused === 'emergency' && view.state === 'connecting') return 'Team stopped';
   if (!view || view.state === 'connecting') return 'Connecting…';
   if (view.state === 'offline') return 'Offline';
   if (view.incident === 'reconcile') return 'Check prior work before continuing';
@@ -112,8 +113,13 @@ export function managedPane(element, send, notify, paneTitle) {
       box.classList.toggle('paused', Boolean(paused));
       if (!items.length) return;
       const header = node(box, 'header');
-      const heading = paused ? (paused === 'interrupt' ? 'Paused after interrupt' : 'Paused after error') : 'Queued';
+      const heading = paused === 'emergency' ? 'Team stopped'
+        : paused ? (paused === 'interrupt' ? 'Paused after interrupt' : 'Paused after error') : 'Queued';
       node(header, 'span', heading + ' (' + items.length + ')').setAttribute('role', 'status');
+      if (paused === 'emergency') {
+        for (const item of items) node(box, 'div', item.text);
+        return;
+      }
       if (paused) {
         queueButton(header, 'Send next', 'Send next', () => command('send_next')).className = 'send-next';
       }

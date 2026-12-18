@@ -9,6 +9,7 @@ from backend.agent_runtime.adapters import ACP, launch
 from backend.agent_runtime.quota import ManagedQuota
 from backend.agent_runtime.session import Session
 from backend.agent_runtime.transport import Pipe
+from backend.emergency import NOTICE, Brake
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,8 @@ class Host:
         self.stopping = False
         self.revision = -1
         self.quota = None
+        self.brake = None
+        self.held = False
 
     def start(self, proxy, identity=None):
         if self.task or self.stopping or self.pane.status != "running":
@@ -58,6 +61,7 @@ class Host:
             port, _, uid = identity.partition("/")
             if port.isdecimal() and 0 < int(port) <= 65535 and uid:
                 self.quota = ManagedQuota(port, uid, self.session.generation)
+                self.brake = Brake(port)
         if interrupted:
             self.session.incident = "reconcile"
         self.task = asyncio.create_task(self.run(argv, env, proxy, opts))
@@ -76,8 +80,14 @@ class Host:
             self.session.event(name, value)
             if self.quota:
                 self.quota.observe(name, value, self.session)
-            if name == "end" and self.pane.status == "running" and not self.pane.team_stopping:
+            if name == "ready" and self.session.paused == "emergency" and not self.blocked():
+                self.session.resume_queue()
+            if (name == "end" and self.pane.status == "running" and not self.pane.team_stopping
+                    and not self.blocked()):
                 self.session.advance()
+
+    def blocked(self):
+        return self.held or bool(self.brake and self.brake.held())
 
     def wrapper_snapshot(self):
         """Expose one actionable request to the registered wrapper, never the transcript."""
@@ -87,7 +97,9 @@ class Host:
         snapshot = session.snapshot(public=True)
         if self.quota and session.state != "offline":
             snapshot["quota_binding"] = self.quota.binding
-        if session.requests and not session.interrupting:
+        if self.blocked():
+            snapshot["ready"] = False
+        elif session.requests and not session.interrupting:
             snapshot["request"] = next(iter(session.requests.values()))
         return snapshot
 
@@ -99,6 +111,8 @@ class Host:
         self.pane.connections.broadcast("managed", data)
 
     def command(self, data, *, worker=False):
+        if self.blocked():
+            return "busy"
         if (
             self.stopping
             or not self.session
@@ -116,18 +130,52 @@ class Host:
         self.publish()
         return result
 
+    async def emergency_stop(self):
+        """Keep the authenticated wrapper and unsent queue, retire only this ACP tree."""
+        session = self.session
+        brake = self.brake
+        if session is None or brake is None:
+            raise RuntimeError("Emergency stop requires a bound managed session")
+        self.held = True
+        if session.state == "working":
+            try:
+                session.adapter.interrupt()
+            except (OSError, ValueError, queue.Full):
+                log.warning("Interrupt unavailable, enforcing provider shutdown")
+        session.suspend(NOTICE)
+        self.publish()
+        if self.pipe:
+            # Give the writer a chance to flush cancel. Never wait for an ACP reply.
+            await asyncio.sleep(.15)
+            self.resume = session.adapter.session if "resume" in session.adapter.capabilities else None
+            self.pipe.job.close()
+            await asyncio.to_thread(self.pipe.close)
+            self.pipe = None
+        while self._current() and not self.stopping and brake.held():
+            await asyncio.sleep(.2)
+        session.adapter = ACP(self.send, self.emit, session.provider)
+        self.held = False
+
     async def run(self, argv, env, proxy, opts):
         cwd = self.pane.definition["cwd"]
         session = self.session
         if not session:
             return
+        deadline = time.monotonic() + 60
         try:
-            self.pipe = await asyncio.to_thread(Pipe, argv, cwd, env)
-            if self.stopping:
-                return
-            session.adapter.start(cwd, proxy, opts, self.resume)
-            deadline = time.monotonic() + 60
             while not self.stopping and self._current() and self.pane.status == "running":
+                if self.brake and self.brake.trip():
+                    await self.emergency_stop()
+                    continue
+                if not self.pipe:
+                    self.pipe = await asyncio.to_thread(Pipe, argv, cwd, env)
+                    if self.stopping:
+                        break
+                    if self.brake and self.brake.trip():
+                        await self.emergency_stop()
+                        continue
+                    session.adapter.start(cwd, proxy, opts, self.resume)
+                    deadline = time.monotonic() + 60
                 if session.state == "connecting" and time.monotonic() > deadline:
                     raise TimeoutError
                 msg = await asyncio.to_thread(self.pipe.read)
