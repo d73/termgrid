@@ -78,6 +78,23 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaises(LayoutConfigError):
             self.load({"workspaces": [{"workspace": "Second", "type": "web"}]})
 
+    def test_builder_is_a_configured_workspace(self):
+        from types import SimpleNamespace
+
+        from backend.web_workspace import frame_sources
+
+        builder = {"id": "design", "workspace": "Design", "type": "webview2", "url": "termgrid://team-builder"}
+        layout = self.load({"workspaces": [{"workspace": "Shell", "panes": []}, builder],
+                            "activeWorkspace": "design"})
+        self.assertEqual(layout.workspaces[1]["host"], "webview2")
+        self.assertEqual(layout.settings["activeWorkspaceId"], "design")
+        self.assertEqual(frame_sources(SimpleNamespace(config=layout), 8791), "'none'")
+        for bad in ({"port": 80}, {"url": "termgrid://other"}, {"panes": ["fixture"]}):
+            with self.assertRaises(LayoutConfigError):
+                self.load({"workspaces": [builder | bad]})
+        with self.assertRaises(LayoutConfigError):
+            self.load({"workspaces": [builder, builder | {"workspace": "Other", "id": "other"}]})
+
     def test_explicit_hosts_for_pages_and_grids(self):
         for host in ("chrome", "webview2"):
             grid = {"workspace": "Tools", "type": host, "panes": []}

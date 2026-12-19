@@ -135,7 +135,7 @@ dialog.team-wizard.onboarding {
 
 
 
-/* A pinned app tab shares the stage with live workspaces. Keep terminal dimensions stable. */
+/* Keep the builder mounted while other workspaces are selected. */
 .workspace-stage, .workspace-views { display:flex; flex-direction:column; flex:1; min-height:0; }
 .workspace-stage { position:relative; }
 .workspace-views[inert] { visibility:hidden; }
@@ -146,4 +146,4 @@ dialog.team-wizard.onboarding {
 }
 #team-panel .wrap { max-width:1088px; margin:auto; }
 #team-panel .shell { min-height:calc(100dvh - 100px); }
-body:has(#team-panel:not([hidden])) .topbar :is(.workspace-layout-controls,.topbar-divider,[data-action="add-pane"],[data-action="add-workspace"]) { display:none; }
+body:has(#team-panel:not([hidden])) .topbar :is(.workspace-layout-controls,.topbar-divider,[data-action="add-pane"]) { display:none; }

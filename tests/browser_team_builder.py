@@ -31,7 +31,7 @@ def exercise(page, root):
         page.get_by_role("button", name=name, exact=True).click()
 
     page.set_default_timeout(5000)
-    click("Build a team")
+    click("Team Builder")
     assert page.get_by_label("Model 1").input_value() == "configured-codex"
     assert page.get_by_label("Effort 1").input_value() == ""
     assert page.locator('[data-field="effort"] option:checked').first.inner_text() == "Default (high)"
@@ -356,22 +356,56 @@ def exercise(page, root):
     assert not (root.parent / "Temp/Codex").exists()
 
 
+def check_desktop_tabs(page):
+    # Each WebView2 document owns one workspace but draws the full tab strip.
+    data = page.request.get(page.url + "api/bootstrap").json()
+    spaces = [{"id": name, "name": name, "type": "web", "host": "webview2",
+               "url": "https://example.org/" + name, "layout": {}} for name in ("Chat", "Dash")]
+    data["settings"].update(workspaces=spaces, activeWorkspaceId="Chat")
+    for active in ("Chat", "Dash", "Builder"):
+        if active == "Builder":
+            spaces.insert(1, {"id": active, "name": active, "type": "web", "host": "webview2",
+                              "url": "termgrid://team-builder", "layout": {}})
+        view = page.context.browser.new_page()
+        view.set_default_timeout(5000)
+        view.add_init_script("""window.chrome ??= {}; window.chrome.webview = {
+          addEventListener() {}, postMessage(m) { if (m.action === 'ready') window.readyId = m.target; }
+        };""")
+        view.route("**/api/bootstrap", lambda r: r.fulfill(json=data))
+        view.route("https://example.org/**", lambda r: r.fulfill(body="test"))
+        view.goto(page.url + "#desktop=" + active)
+        view.wait_for_function("id => window.readyId === id", arg=active)
+        assert view.locator(".topbar .tab").all_text_contents() == [s["name"] for s in spaces]
+        assert view.locator(".tabs [aria-selected=true]").inner_text() == active
+        if active == "Builder":
+            view.get_by_label("Team name", exact=True).wait_for()
+            assert view.locator(".web-workspace iframe").count() == 0
+        else:
+            assert view.locator("#team-panel").is_hidden()
+            assert view.locator(".web-workspace iframe").count() == 1
+        view.close()
+
+
 def exercise_tab(page, root):
+    check_desktop_tabs(page)
     page.set_default_timeout(4500)
     tab = page.get_by_role("button", name="Team Builder", exact=True)
     tab.click()
     name = page.get_by_label("Team name", exact=True)
     name.fill("Retained team")
     assert not page.locator("dialog:modal").count()
-    assert page.locator(".tabs [aria-selected=true]").count()==0
+    assert page.locator(".tabs [aria-selected=true] .tab-label").inner_text() == "Team Builder"
     page.locator(".tabs .tab-label").first.click()
     assert not name.is_visible()
     assert page.locator(".tabs [aria-selected=true]").count()==1
     tab.click()
     assert name.input_value()=="Retained team"
+    tab.press("Alt+Shift+ArrowLeft")
+    assert page.locator(".tabs .tab-label").all_text_contents() == ["Team Builder", "Workspace"]
+    assert name.input_value() == "Retained team"
     page.on("dialog",lambda dialog:dialog.accept())
     page.get_by_label("Close Team Builder").click()
-    page.locator("#team-panel").wait_for(state="hidden")
+    page.get_by_role("button", name="Open Team Builder").wait_for()
     page.locator(".team-build").first.click()
     name.wait_for()
     page.locator('[data-op=next]').click()
@@ -382,6 +416,12 @@ def exercise_tab(page, root):
     assert page.locator('[data-bind=purpose]').input_value().startswith('Review each change')
     page.set_viewport_size({"width":390,"height":800})
     assert page.locator(".team-wizard").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.set_viewport_size({"width": 1250, "height": 850})
+    tab.click()
+    page.locator(".tabs").get_by_role("button", name="Close tab", exact=True).click()
+    page.locator(".dialog").get_by_role("button", name="Close tab", exact=True).click()
+    page.locator("#team-panel").wait_for(state="hidden")
+    assert page.locator(".tabs .tab-label").all_text_contents() == ["Workspace"]
 
 
 def main(scenario=exercise):
@@ -389,8 +429,10 @@ def main(scenario=exercise):
         root = Path(tmp).resolve() / "TermGrid"
         config = root / "config"
         shutil.copytree(ROOT / "tests/fixtures/onboarding", config)
-        for filename in ("default.jsonc", "default.template.jsonc"):
-            shutil.copyfile(ROOT / "config" / filename, config / filename)
+        shutil.copyfile(ROOT / "config/default.template.jsonc", config / "default.template.jsonc")
+        (config / "default.jsonc").write_text(
+            '{"profile":"default","workspaces":[{"workspace":"Workspace","panes":[]},'
+            '{"workspace":"Team Builder","type":"web","url":"termgrid://team-builder"}]}', encoding="utf-8")
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         app = create_app()

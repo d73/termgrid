@@ -21,7 +21,7 @@ with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
         page.route('**/api/settings', lambda route: route.fulfill(json={'ok': True}))
         page.route('**/api/heartbeat', lambda route: route.fulfill(json={'ok': True}))
         page.route('**/api/ws-ticket', lambda route: route.fulfill(status=503, json={'detail': 'unavailable'}))
-        page.goto(f'{origin}/static/index.html', wait_until='networkidle')
+        page.goto(f'{origin}/static/index.html#teams', wait_until='networkidle')
         assert page.locator('.health').count() == 0
         assert page.locator('.brand').count() == 0
         notice = page.locator('.notice')
@@ -32,6 +32,12 @@ with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
         page.get_by_role('button', name='Dismiss message').click()
         assert notice.is_hidden()
         print('PASS: connection failure is persistent and dismissible without a global dot')
+        assert page.locator('[data-action="teams"], .team-build').count() == 0
+        page.evaluate("document.dispatchEvent(new Event('termgrid:build-team'))")
+        assert page.locator('#team-panel').is_hidden()
+        bootstrap['settings']['workspaces'].append({
+            'id': 'builder', 'type': 'web', 'name': 'Team Builder', 'url': 'termgrid://team-builder', 'layout': {},
+        })
         # Both windows must discard their old views when the same port serves a new team.
         context = browser.new_context()
         pages = [context.new_page(), context.new_page()]
@@ -52,7 +58,7 @@ with serve_browser_files(root) as origin, BrowserDiagnostics() as diagnostics:
             }))
             window.route('**/api/teams/providers', lambda route: route.fulfill(json={}))
             window.goto(page.url, wait_until='networkidle')
-            window.get_by_role('button', name='Build a team', exact=True).click(timeout=5000)
+            window.get_by_role('button', name='Team Builder', exact=True).click(timeout=5000)
             window.get_by_label('Team name', exact=True).fill(f"Draft{index}", timeout=5000)
         bootstrap.update(sessionToken="second", managedTeam="Second")
         for index, window in enumerate(pages):

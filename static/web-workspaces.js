@@ -1,5 +1,7 @@
 // Mount on first selection. Keeping each frame in place preserves its session.
-export function createWebWorkspaces(grid) {
+export const isBuilder = space => space.type === 'web' && space.url === 'termgrid://team-builder';
+
+export function createWebWorkspaces(grid, selectBuilder) {
   const views = new Map();
   return (space, workspaces) => {
     const web = space.type === 'web';
@@ -12,7 +14,9 @@ export function createWebWorkspaces(grid) {
         views.delete(id);
       }
     }
-    if (!web) return false;
+    const builder = isBuilder(space);
+    selectBuilder(builder, workspaces);
+    if (builder || !web) return builder;
 
     let view = views.get(space.id);
     if (!view) {

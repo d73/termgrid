@@ -35,7 +35,7 @@ from backend.paths import (
     resolve_catalog_path,
     shared_defaults_path,
 )
-from backend.web_workspace import web_url
+from backend.web_workspace import BUILDER_URL, web_url
 
 LAYOUT_SELECTORS = {"template_file", "config_file"}
 LAYOUT_FIELDS = LAYOUT_SELECTORS | {
@@ -246,6 +246,8 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
                 raise fields["maximized"].error("web workspaces have no panes to maximize")
             if fields.keys() - {"workspace", "id", "type", "url", "port", "panes", "layout", "maximized"}:
                 raise workspace.error("unsupported web workspace field")
+            if destination == BUILDER_URL and any(space.get("url") == BUILDER_URL for space in workspaces):
+                raise url.error("only one Team Builder workspace is allowed")
             page: Workspace = {"id": space_id, "name": name, "type": "web", "url": destination,
                                "layout": {}, "maximized": None}
             if host:

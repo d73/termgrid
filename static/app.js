@@ -1,6 +1,6 @@
 import { desktopWorkspace, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
-import { createWebWorkspaces } from './web-workspaces.js';
+import { createWebWorkspaces, isBuilder } from './web-workspaces.js';
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
 import { formatError, ServerTransport } from './transport.js';
@@ -21,7 +21,9 @@ const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
   const saved = checkpointTeam();
   if (saved === null) return;
-  location.hash = saved || (!team && !notice) ? 'teams' : '';
+  if (!location.hash.startsWith('#desktop=')) {
+    location.hash = saved || (!team && !notice) ? 'teams' : '';
+  }
   location.reload();
 });
 const grid = document.querySelector('.grid');
@@ -141,7 +143,7 @@ const pointer = createPointerInteractions(grid, {
   scheduleFit, scheduleSave, showNotice,
 });
 const tileView = createTileView(grid, {
-  selectWeb: createWebWorkspaces(grid),
+  selectWeb: createWebWorkspaces(grid, selectBuilder),
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace: space => { if (!desktop) tabBar.closeWorkspace(space); }, updateTabs,
@@ -149,7 +151,6 @@ const tileView = createTileView(grid, {
 const { render, tileFor, positionTiles } = tileView;
 function updateTabs() {
   (desktop || tabBar).updateTabs();
-  if (!teamPanel.hidden) clearWorkspaceSelection();
 }
 
 const styleButtons = Object.entries(layoutStyles).map(([style, [label, description]]) => {
@@ -351,6 +352,14 @@ async function start() {
     render();
   });
   store.selected = desktop?.selected ?? Math.max(0, savedIndex);
+  if (!desktop && location.hash === '#teams') {
+    const index = store.state.settings.workspaces.findIndex(isBuilder);
+    if (index >= 0) {
+      store.selected = index;
+      store.state.settings.activeWorkspaceId = workspace().id;
+    }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   if (desktop) store.state.settings.activeWorkspaceId = workspace().id;
   store.savedSettings = structuredClone(store.state.settings);
   const mode = store.state.settings.theme || 'system';
@@ -452,59 +461,39 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => dialogs.openAddPane());
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
 document.querySelector('[data-action="settings"]').addEventListener('click', dialogs.openSettings);
-const teamTab = document.querySelector('[data-action="teams"]');
 const teamPanel = document.querySelector('#team-panel');
-if (mockMode) teamTab.remove();
 const views = document.querySelector('.workspace-views');
-function clearWorkspaceSelection() {
-  tabs.querySelectorAll('[aria-selected=true]').forEach(tab => tab.setAttribute('aria-selected', 'false'));
-}
-function selectBuilder(active) {
+const reopen = el('button', { className: 'team-build', text: 'Open Team Builder', attrs: { type: 'button' } });
+reopen.onclick = () => showTeams();
+let loadingTeam = false;
+
+function selectBuilder(active, workspaces) {
   teamPanel.hidden = !active;
   views.inert = active;
-  teamTab.setAttribute('aria-selected', String(active));
-  if (active) clearWorkspaceSelection();
-  else {
-    updateTabs();
-    scheduleFit();
-  }
+  if (active) showTeams();
+  else if (!workspaces.some(isBuilder)) teamPanel.querySelector('.team-wizard')?.close();
 }
 
-// Keep the wizard mounted while other tabs are active, including unfinished form fields.
-let loadingTeam = false;
-async function showTeams(build) {
-  if (mockMode) return showNotice('Team setup requires the local TermGrid service.');
-  if (!teamPanel.hidden) return;
-  selectBuilder(true);
-  if (teamPanel.querySelector('.team-wizard') || loadingTeam) return;
+async function showTeams() {
+  if (teamPanel.hidden || loadingTeam || teamPanel.querySelector('.team-wizard')) return;
   loadingTeam = true;
   teamPanel.textContent = 'Loading teams…';
   try {
-    await openTeams(transport, build, teamPanel);
+    await openTeams(transport, false, teamPanel);
+    if (!store.state.settings.workspaces.some(isBuilder)) teamPanel.querySelector('.team-wizard')?.close();
   } catch (error) {
-    if (!teamPanel.hidden) selectBuilder(false);
     showNotice(error.message);
   } finally {
     loadingTeam = false;
     if (teamPanel.firstChild?.nodeType === Node.TEXT_NODE) teamPanel.firstChild.remove();
+    if (!teamPanel.childElementCount) teamPanel.append(reopen);
   }
 }
-teamTab.addEventListener('click', () => showTeams(false));
 teamPanel.addEventListener('close', event => {
-  if (event.target.parentElement === teamPanel && !teamPanel.hidden) {
-    selectBuilder(false);
-    teamTab.focus();
-  }
+  if (event.target.parentElement !== teamPanel) return;
+  teamPanel.append(reopen);
+  if (!teamPanel.hidden) reopen.focus();
 }, true);
-function leaveBuilder(event) {
-  if (teamPanel.hidden || !event.target.closest('.tab')) return;
-  selectBuilder(false);
-}
-tabs.addEventListener('click', leaveBuilder);
-tabs.addEventListener('keydown', event => {
-  if (event.key === 'Enter' || event.key === ' ') leaveBuilder(event);
-});
-document.addEventListener('termgrid:build-team', () => showTeams(true));
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && teamPanel.hidden && !grid.hidden && !dialog.open && !store.paneLayoutPending && store.state) {
     if (workspace().maximized) toggleMaximize(workspace().maximized);
@@ -517,9 +506,7 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
-start().then(()=>{
-  if(location.hash==='#teams')showTeams(false);
-}).catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
+start().catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
 
 const tooltip = el('div', { className: 'floating-tooltip', attrs: { hidden: '', role: 'tooltip' } });
 document.body.append(tooltip);

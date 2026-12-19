@@ -98,6 +98,16 @@ loads no embedded sites.
 > TermGrid is under active development. Agent input delivery and screen-based
 > activity detection are still being tested—keep your existing terminal setup available.
 
+To include **Team Builder** in the tab bar, add an entry to the startup JSONC
+`workspaces` array in the position you want. For example:
+
+```jsonc
+{ "workspace": "Team Builder", "type": "webview2", "url": "termgrid://team-builder" }
+```
+
+Use `"type": "web"` for the standard browser or `"chrome"` for an explicit Chrome host.
+The label can be changed. Omitting this entry leaves the builder out of the tab bar.
+
 To open only **Team Builder** from a Windows source checkout, double-click
 `team-builder.bat` or run `start.bat --team-builder`. You can save teams to
 the same directory as TermGrid without starting terminals or switching teams.
@@ -115,7 +125,7 @@ Chrome profile and loopback port 18791. Close its window to exit.
      value with `stop.bat` and `restart.bat`; `stop.bat` requires `--force` when panes are running).
 2. **Open a shell or build a team:**
    - Choose **Add Pane** to open a plain shell without `aiChat`.
-   - Choose **Build a team** to configure an AI team offline through the wizard.
+   - Select the configured **Team Builder** workspace to configure an AI team offline through the wizard.
      Running live AI agents requires the corresponding provider CLIs, `aiChat`
      wrappers, and a separately configured chat service.
 
