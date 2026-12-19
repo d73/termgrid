@@ -68,13 +68,13 @@ class PaneWorkspaceTests(unittest.TestCase):
         from backend import picker
 
         output = self.parent / "result.txt"
-        args = ["picker", "--config", str(self.layout), "--output", str(output),
-                "--decision", "launch", "--action", "none"]
-        with (patch.object(picker, "app_root", return_value=self.root),
-              patch("backend.layout_config.app_root", return_value=self.root),
-              patch.object(picker, "load_defaults_document", return_value=picker.load_defaults_document()),
+        args = ["picker", "--config", str(self.layout), "--output", str(output)]
+        with (patch.object(picker, "dashboard_port", return_value=8338),
+              patch.object(picker, "ready", return_value=True),
+              patch.object(picker, "start_chat") as start_chat,
               patch.object(sys, "argv", args)):
             self.assertEqual(0, picker.main(), output.read_text())
+        start_chat.assert_not_called()
         self.assertFalse(self.temp.exists())
 
     def test_prepares_named_ai_panes_and_preserves_workspace_guidance(self):
