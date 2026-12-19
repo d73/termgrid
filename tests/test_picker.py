@@ -2,7 +2,6 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from backend import picker
@@ -10,73 +9,68 @@ from backend import picker
 
 class PickerTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.layout = SimpleNamespace(path=self.root / "start.jsonc")
-        self.defaults = picker.load_defaults_document().object_value()
-        self.chat = picker.settings(self.defaults, {})
-        self.chat["directory"] = str(self.root)
-        self.rules = self.root / "rules.txt"
+        self.profile = Path("config/Example/start.jsonc")
+        self.messages = []
+        self.dashboard = self.enterContext(patch.object(picker, "dashboard_port", return_value=9338))
         self.ready = self.enterContext(patch.object(picker, "ready", return_value=True))
-        self.controller = self.enterContext(patch.object(picker, "run_controller"))
+        self.start = self.enterContext(patch.object(picker, "start_chat"))
+        self.enterContext(patch.object(picker.time, "sleep"))
 
-    def test_partial_override_preserves_defaults(self):
-        chat = picker.settings(self.defaults, {"launcher": {"aiChat": {"openBrowser": True}}})
-        self.assertTrue(chat["openBrowser"])
-        self.assertEqual(chat["action"], "startIfNeeded")
-        self.assertEqual(chat["url"], self.chat["url"])
-        self.assertFalse(self.chat["openBrowser"])
+    def launch(self):
+        picker.prepare(self.profile, self.messages.append)
 
-    def test_reject_invalid_settings(self):
-        for override in ({"url": "https://example.com"}, {"url": "http://localhost:1234/path"},
-                         {"enabled": "false"}, {"action": "stop"}, {"openBrower": True}):
-            with self.subTest(override=override), self.assertRaises(ValueError):
-                picker.settings(self.defaults, {"launcher": {"aiChat": override}})
+    def test_ready_room_is_reused(self):
+        self.launch()
+        self.dashboard.assert_called_once_with()
+        self.ready.assert_called_once_with(9338)
+        self.start.assert_not_called()
+        self.assertEqual(self.messages[-1], "aiChat is ready.")
 
-    def test_disabled_skips_all_chat_operations(self):
-        chat = picker.settings(self.defaults, {"launcher": {"aiChat": {"enabled": False, "openBrowser": True}}})
-        self.assertEqual(picker.prepare(chat, self.layout, "launch"), (0, ""))
-        self.ready.assert_not_called()
-        self.controller.assert_not_called()
+    def test_offline_starts_once_then_waits(self):
+        self.ready.side_effect = [False, False, None, True]
+        self.launch()
+        self.start.assert_called_once_with(picker.app_root().parent / "aiChat", self.profile.with_name("rules.txt"))
+        self.assertEqual(self.ready.call_count, 4)
+        self.assertEqual(self.messages[-1], "aiChat is ready.")
 
-    def test_reuse_and_optional_browser(self):
-        self.assertEqual(picker.prepare(self.chat, self.layout, "launch"), (0, ""))
-        self.chat["openBrowser"] = True
-        self.assertEqual(picker.prepare(self.chat, self.layout, "launch"), (0, self.chat["url"]))
-        self.controller.assert_not_called()
+    def test_pending_does_not_start_twice(self):
+        self.ready.side_effect = [None, None, True]
+        self.launch()
+        self.start.assert_not_called()
 
-    def test_active_rules_need_decision(self):
-        self.rules.write_text("profile rules")
-        self.assertEqual(picker.prepare(self.chat, self.layout, "launch")[0], 2)
-        self.assertEqual(picker.prepare(self.chat, self.layout, "reuse"), (0, ""))
-        self.controller.assert_not_called()
-        picker.prepare(self.chat, self.layout, "confirm")
-        self.controller.assert_called_once_with(self.root, "restart", self.rules)
+    def test_dashboard_offline_reports_fallback(self):
+        self.dashboard.side_effect = ConnectionRefusedError("offline")
+        self.launch()
+        self.assertIn("offline", self.messages[1])
+        self.ready.assert_called_once_with(8338)
 
-    def test_restart_even_without_rules_requires_confirmation(self):
-        self.chat["action"] = "restart"
-        self.assertEqual(picker.prepare(self.chat, self.layout, "launch")[0], 2)
-        self.controller.assert_not_called()
+    def test_timeout_blocks_launch(self):
+        self.ready.return_value = None
+        with patch.object(picker.time, "monotonic", side_effect=[0, 61]), self.assertRaisesRegex(RuntimeError, "60"):
+            self.launch()
+        self.start.assert_not_called()
 
-    def test_stopped_room_starts_and_checks_endpoint_again(self):
-        self.ready.side_effect = [False, True]
-        self.rules.write_text("profile rules")
-        picker.prepare(self.chat, self.layout, "launch")
-        self.controller.assert_called_once_with(self.root, "start", self.rules)
-        self.assertEqual(self.ready.call_count, 2)
-
-    def test_invalid_rules_and_unverified_service_block_launch(self):
-        self.rules.mkdir()
-        with self.assertRaisesRegex(ValueError, "regular rules file"):
-            picker.prepare(self.chat, self.layout, "launch")
-        self.ready.side_effect = RuntimeError("wrong service")
-        with self.assertRaisesRegex(RuntimeError, "wrong service"):
-            picker.prepare(self.chat, self.layout, "launch")
-        self.controller.assert_not_called()
-
-    def test_port_mismatch_after_start(self):
+    def test_controller_failure_blocks_launch(self):
         self.ready.return_value = False
-        with self.assertRaisesRegex(RuntimeError, "same port"):
-            picker.prepare(self.chat, self.layout, "launch")
+        self.start.side_effect = RuntimeError("startup failed")
+        with self.assertRaisesRegex(RuntimeError, "startup failed"):
+            self.launch()
+        self.assertNotIn("aiChat is ready.", self.messages)
+
+
+class DashboardTests(unittest.TestCase):
+    def test_service_list(self):
+        with patch.object(picker.http.client, "HTTPConnection") as connection:
+            client = connection.return_value
+            response = client.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"services":[{"id":"other","port":1},{"id":"aichat","port":8338}]}'
+            self.assertEqual(picker.dashboard_port(), 8338)
+            connection.assert_called_once_with("127.0.0.1", 4100, timeout=4)
+            client.request.assert_called_once_with("GET", "/api/services")
+            response.read.return_value = b'{"services":[]}'
+            with self.assertRaises(ValueError):
+                picker.dashboard_port()
 
 
 class ControllerTests(unittest.TestCase):
@@ -88,14 +82,15 @@ class ControllerTests(unittest.TestCase):
             windows.mkdir(parents=True)
             (windows / "server_ctl.ps1").write_text(
                 "param($Action, $RulesFile)\n"
-                "if ($Action -eq 'restart') { throw 'invalid rules' }\n"
+                "if (-not $RulesFile) { throw 'invalid rules' }\n"
                 "[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'args.txt'), \"$Action|$RulesFile\")\n"
             )
             rules = root / "rules.txt"
-            picker.run_controller(root, "start", rules)
+            rules.touch()
+            picker.start_chat(root, rules)
             self.assertEqual((windows / "args.txt").read_text(), f"start|{rules}")
             with self.assertRaisesRegex(RuntimeError, "invalid rules"):
-                picker.run_controller(root, "restart", None)
+                picker.start_chat(root, root / "missing.txt")
 
     def test_probe_rejects_wrong_service_and_redirects(self):
         with patch.object(picker.http.client, "HTTPConnection") as connection:
@@ -105,14 +100,16 @@ class ControllerTests(unittest.TestCase):
             for status in (200, 302, 503):
                 response.status = status
                 with self.assertRaisesRegex(RuntimeError, "occupied"):
-                    picker.ready("http://localhost:8338")
+                    picker.ready(8338)
             response.status = 200
             response.read.return_value = b'{"service":"aichat","ready":false}'
-            with self.assertRaisesRegex(RuntimeError, "occupied"):
-                picker.ready("http://localhost:8338")
+            self.assertIsNone(picker.ready(8338))
+            response.status = 503
+            self.assertIsNone(picker.ready(8338))
+            response.status = 200
             response.read.return_value = b'{"service":"aichat","ready":true}'
-            self.assertTrue(picker.ready("http://localhost:8338"))
+            self.assertTrue(picker.ready(8338))
             response.read.return_value = b'{"service":"dchatroom","ready":true}'
-            self.assertTrue(picker.ready("http://localhost:8338"))
+            self.assertTrue(picker.ready(8338))
             connection.return_value.request.side_effect = ConnectionRefusedError()
-            self.assertFalse(picker.ready("http://localhost:8338"))
+            self.assertFalse(picker.ready(8338))

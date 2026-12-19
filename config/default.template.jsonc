@@ -4,17 +4,6 @@
   // An explicit layout port is tried on its own.
   "min_port": 8791,
   "max_port": 8800,
-  // Windows picker only. Use "none" to launch TermGrid alone.
-  "launcher": {
-    "aiChat": {
-      "enabled": true,
-      "directory": "${CHATROOM_DIR}",
-      "url": "http://127.0.0.1:8338",
-      "action": "startIfNeeded",
-      "openBrowser": false,
-      "rulesFile": "${config_dir}/rules.txt"
-    }
-  },
   "settings": {
     // Application color scheme. "system", "light", or "dark".
     "theme": "system",
