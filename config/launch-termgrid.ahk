@@ -9,7 +9,7 @@ Main() {
     history := termGridDir "\logs\last-picker-profile.txt"
     last := ""
     try last := FileRead(history, "UTF-8")
-    ShowConfigPicker(configDir, PickerRequest.Bind(termGridDir), LaunchSelected, (*) => ExitApp(), true, "", last)
+    ShowConfigPicker(configDir, LaunchSelected, (*) => ExitApp(), true, "", last)
 
     LaunchSelected(profile, surface, setStatus) {
         message := DllCall("RegisterWindowMessageW", "Str", "TermGrid.Startup.SplashDisplayed.v1", "UInt")
@@ -22,23 +22,7 @@ Main() {
         try {
             batch := termGridDir "\start.bat"
             CheckLaunchFile(batch)
-            setStatus("Checking profile and aiChat settings…")
-            request := PickerRequest.Bind(termGridDir, profile)
-            result := request("launch")
-            if result.Code = 2 {
-                choice := MsgBox(result.Text Chr(10) Chr(10)
-                    . "Yes — Restart aiChat and disconnect current sessions." Chr(10)
-                    . "No — Keep the room and its current rules." Chr(10)
-                    . "Cancel — Return to the picker.", "aiChat is running", "YesNoCancel Default3 Icon!")
-                if choice = "Cancel" {
-                    failed := true
-                    restorePicker := profile.Back
-                    restorePicker()
-                    return
-                }
-                setStatus(choice = "Yes" ? "Restarting aiChat…" : "Keeping current aiChat rules…")
-                result := request(choice = "Yes" ? "confirm" : "reuse")
-            }
+            PrepareChat(termGridDir, profile, setStatus)
             setStatus("Opening TermGrid…")
             code := RunHiddenBatch(batch, profile.Path, handoff, &diagnostics)
             if code
@@ -49,13 +33,6 @@ Main() {
                 file := FileOpen(history, "w", "UTF-8-RAW")
                 file.Write(profile.RelativePath)
                 file.Close()
-            }
-            if result.Text != "" {
-                if !RegExMatch(result.Text, "^http://(localhost|127\.0\.0\.1):[0-9]{4,5}$")
-                    throw Error("Unexpected aiChat browser address.")
-                try Run result.Text
-                catch OSError as err
-                    throw Error("TermGrid started. Could not open " result.Text " — " err.Message)
             }
         } catch Error as err {
             failed := true
@@ -101,7 +78,7 @@ FindProfiles(configDir) {
     return profiles
 }
 
-ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, showOptions := "", last := "") {
+ShowConfigPicker(configDir, onLaunch, onCancel, keepLoading := false, showOptions := "", last := "") {
     profiles := FindProfiles(configDir)
     picker := Gui("-MinimizeBox", "Launch TermGrid + aiChat")
     picker.MarginX := 18
@@ -118,11 +95,6 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
     list.ModifyCol(3, "Right 270")
 
     target := picker.AddEdit("xm y+12 w540 r3 ReadOnly -TabStop -VScroll vTarget", "Target: " profiles[1].Path)
-    status := picker.AddText("xm y+10 w540 r2 vRoom", "")
-    actions := ["startIfNeeded", "restart", "none"]
-    mode := picker.AddDropDownList("xm w245 Choose1 vAction", ["Start aiChat if needed", "Restart aiChat", "TermGrid only"])
-    browser := picker.AddCheckbox("x+18 yp+3 w260 vBrowser", "Open aiChat in browser")
-    mode.OnEvent("Change", (*) => browser.Enabled := mode.Value != 3)
     hint := picker.AddText("xm y+26 w320 vHint", "1–9, ↑/↓ select · Enter launch · Esc cancel")
     cancel := picker.AddButton("x+12 yp-6 w98 h32 vCancel", "Cancel")
     launch := picker.AddButton("x+12 yp w98 h32 Default vLaunch", "Launch")
@@ -130,14 +102,13 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
     back := picker.AddButton("xm w110 Hidden vBack", "Back")
     logButton := picker.AddButton("x+12 w110 Hidden vLog", "View log")
     retry := picker.AddButton("x+12 w110 Hidden vRetry", "Retry")
-    controls := [prompt, list, target, status, mode, browser, hint, cancel, launch]
+    controls := [prompt, list, target, hint, cancel, launch]
     logPath := configDir "\..\logs\picker.log"
     back.OnEvent("Click", Restore)
     retry.OnEvent("Click", (*) => (Restore(), Confirm()))
     logButton.OnEvent("Click", (*) => Run("notepad.exe " QuoteFileArg(logPath)))
     launching := false
     failed := false
-    queuedRow := 0
 
     list.OnEvent("ItemSelect", UpdateTarget)
     list.OnEvent("DoubleClick", (control, row) => row ? Confirm() : 0)
@@ -159,39 +130,7 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
     UpdateTarget(control, row, selected) {
         if !selected || launching
             return
-        if queuedRow != row
-            queuedRow := 0
         target.Text := "Target: " profiles[row].Path
-        if !IsObject(preview)
-            return
-        mode.Enabled := browser.Enabled := launch.Enabled := false
-        status.Text := "Checking aiChat…"
-        SetTimer Refresh, -120
-    }
-
-    Refresh() {
-        row := list.GetNext()
-        if !row || launching
-            return
-        try {
-            data := StrSplit(preview(profiles[row], "preview").Text, Chr(10), Chr(13))
-            if row != list.GetNext() || launching
-                return
-            mode.Value := data[1] = "none" ? 3 : data[1] = "restart" ? 2 : 1
-            browser.Value := Integer(data[2])
-            status.Text := "aiChat    " data[3]
-            browser.Enabled := mode.Value != 3
-            mode.Enabled := launch.Enabled := true
-        } catch Error as err {
-            if row = list.GetNext() && !launching {
-                status.Text := err.Message
-                mode.Value := 3
-                browser.Value := 0
-                mode.Enabled := launch.Enabled := true
-            }
-        }
-        if queuedRow = row && launch.Enabled
-            Confirm()
     }
 
     Restore(*) {
@@ -200,7 +139,6 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
             control.Visible := false
         for control in controls
             control.Enabled := control.Visible := true
-        browser.Enabled := mode.Value != 3
         OnMessage 0x0102, SelectByDigit
         list.Focus()
     }
@@ -223,11 +161,6 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
         row := list.GetNext()
         if launching || !row
             return
-        if !launch.Enabled {
-            queuedRow := row
-            return
-        }
-        queuedRow := 0
         OnMessage 0x0102, SelectByDigit, 0
         if !keepLoading {
             picker.Destroy()
@@ -236,15 +169,12 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
         }
 
         launching := true
-        profiles[row].Action := actions[mode.Value]
-        profiles[row].Browser := browser.Value
-        profiles[row].Back := Restore
         for control in controls {
             control.Enabled := false
             control.Visible := false
         }
         feedback.Visible := true
-        feedback.Text := "Starting TermGrid…"
+        feedback.Text := "Starting…"
             . Chr(10) "Profile: " profiles[row].Name Chr(10) Chr(10)
         DllCall("UpdateWindow", "Ptr", picker.Hwnd)
         SetTimer (() => onLaunch(profiles[row], picker, SetStatus)), -1
@@ -270,7 +200,6 @@ ShowConfigPicker(configDir, preview, onLaunch, onCancel, keepLoading := false, s
         if launching && !failed
             return true
         OnMessage 0x0102, SelectByDigit, 0
-        SetTimer Refresh, 0
         picker.Destroy()
         onCancel()
         return true
@@ -284,24 +213,36 @@ PickerTempFile() {
     return StrGet(outputName, "UTF-16")
 }
 
-PickerRequest(termGridDir, profile, decision) {
-    command := RulesLookupPython(termGridDir)
+PrepareChat(termGridDir, profile, setStatus) {
+    command := PickerPython(termGridDir)
     output := PickerTempFile()
+    consumed := 0
+    ReadProgress() {
+        try {
+            text := FileRead(output, "UTF-8")
+            if StrLen(text) > consumed {
+                update := Trim(SubStr(text, consumed + 1), " `t`r`n")
+                consumed := StrLen(text)
+                if update != ""
+                    setStatus(update)
+            }
+        }
+    }
     try {
         command .= " -B -m backend.picker --config " QuoteFileArg(profile.Path)
-            . " --output " QuoteFileArg(output) " --decision " decision
-        if decision != "preview"
-            command .= " --action " profile.Action " --browser " profile.Browser
+            . " --output " QuoteFileArg(output)
+        SetTimer ReadProgress, 100
         code := RunWait(command, termGridDir, "Hide")
-        result := FileRead(output, "UTF-8")
-        if code && (code != 2 || decision != "launch" || result = "")
-            throw Error(result != "" ? result : "Profile check failed (exit " code "). Check the TermGrid Python installation.")
-        return {Code: code, Text: result}
+        ReadProgress()
+        if code
+            throw Error("Startup stopped before TermGrid (exit " code ").")
+    } finally {
+        SetTimer ReadProgress, 0
+        try FileDelete output
     }
-    finally FileDelete output
 }
 
-RulesLookupPython(termGridDir) {
+PickerPython(termGridDir) {
     for python in [EnvGet("TERMGRID_PYTHONW"), termGridDir "\data\.venv\Scripts\pythonw.exe",
         EnvGet("TERMGRID_SETUP_PYTHONW")] {
         if python != "" && FileExist(python) && !DirExist(python)
@@ -316,7 +257,7 @@ RulesLookupPython(termGridDir) {
                 return QuoteFileArg(python) (executable = "pyw.exe" ? " -3" : "")
         }
     }
-    throw Error("Could not find Python for the TermGrid profile lookup.")
+    throw Error("Could not find Python for the aiChat startup.")
 }
 
 QuoteFileArg(path) {

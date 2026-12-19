@@ -1,5 +1,5 @@
 #Requires AutoHotkey v2.0
-#Include ..\config\launch-termgrid-aichat.ahk
+#Include ..\config\launch-termgrid.ahk
 
 ; Run with AutoHotkey64.exe /ErrorStdOut tests\test_ahk_launcher.ahk <empty scratch directory>.
 try {
@@ -15,15 +15,11 @@ RunLauncherTests(root, headless) {
     termGrid := root "\TermGrid"
     configDir := termGrid "\config"
     DirCreate configDir
-    FileAppend '{"profile":"fixture","workspaces":[{"workspace":"Test","panes":[]}],"launcher":{"aiChat":{"enabled":false}}}', configDir "\default.jsonc"
+    FileAppend '{"profile":"fixture","workspaces":[{"workspace":"Test","panes":[]}]}', configDir "\default.jsonc"
     start := termGrid "\start.bat"
     trace := root "\trace.txt"
     argv := root "\argv.txt"
     rulesName := "rules.txt"
-    request := PickerRequest.Bind(A_ScriptDir "\..")
-    sample := {Path: configDir "\default.jsonc", Action: "none", Browser: 0}
-    Check(InStr(request(sample, "preview").Text, "Disabled"), "Preview disabled aiChat")
-    Check(request(sample, "launch").Text = "", "TermGrid only, no browser")
     FileAppend "
     (
     @echo off
@@ -38,19 +34,39 @@ RunLauncherTests(root, headless) {
     if not "%PICKER_TEST_START_EXIT%"=="0" echo executable not found 1>&2
     exit /b %PICKER_TEST_START_EXIT%
     )", start
-    url := ""
+    ; Exercise the real hidden progress reader against an isolated stub.
+    DirCreate termGrid "\backend"
+    FileAppend "", termGrid "\backend\__init__.py"
+    FileAppend "
+    (
+    import pathlib, sys, time
+    output = pathlib.Path(sys.argv[sys.argv.index('--output') + 1])
+    output.write_text('Waiting for aiChat', encoding='utf-8')
+    time.sleep(0.35)
+    with output.open('a', encoding='utf-8') as log:
+        log.write(' Test error')
+    sys.exit(1)
+    )", termGrid "\backend\picker.py"
+    updates := []
+    try {
+        PrepareChat(termGrid, {Path: configDir "\default.jsonc"}, (text) => updates.Push(text))
+        throw Error("Failed startup was accepted")
+    } catch Error as err {
+        Check(InStr(err.Message, "Startup stopped"), "Failure stops TermGrid handoff")
+    }
+    Check(updates.Length = 2 && updates[1] = "Waiting for aiChat" && updates[2] = "Test error",
+        "Progress and error shown during launch")
     launched := []
     cancelled := []
-    newPicker := () => ShowConfigPicker(configDir, url,
+    newPicker := () => ShowConfigPicker(configDir,
         (profile) => launched.Push(profile), () => cancelled.Push(true))
 
     confirmed := []
     wasDetectingHidden := A_DetectHiddenWindows
     DetectHiddenWindows true
     failures := []
-    testPicker := ShowConfigPicker(configDir, request, FailLaunch, () => ExitApp(1), true, "Hide")
-    Await(() => testPicker["Launch"].Enabled, "Profile preview completed")
-    Check(testPicker["Action"].Value = 3 && !testPicker["Browser"].Enabled, "TermGrid only preview")
+    testPicker := ShowConfigPicker(configDir, FailLaunch, () => ExitApp(1), true, "Hide")
+    Check(testPicker["Launch"].Enabled, "Launch enabled immediately")
     ClickButton(testPicker["Launch"])
     Await(() => failures.Length = 1, "Failure shown")
     Check(InStr(testPicker["StartupStatus"].Text, "Test failure"), "Specific error displayed")
@@ -58,7 +74,7 @@ RunLauncherTests(root, headless) {
     Await(() => failures.Length = 2, "Retry")
     ClickButton(testPicker["Back"])
     Await(() => testPicker["Launch"].Enabled, "Back to picker")
-    Check(testPicker["Action"].Value = 3, "Back preserves selection")
+    Check(testPicker["Profiles"].GetNext() = 1, "Back preserves selection")
     testPicker.Destroy()
 
     FailLaunch(profile, surface, setStatus) {
@@ -66,7 +82,7 @@ RunLauncherTests(root, headless) {
         failures.Push(profile.Name)
     }
 
-    pendingPicker := ShowConfigPicker(configDir, url, CheckImmediateFeedback,
+    pendingPicker := ShowConfigPicker(configDir, CheckImmediateFeedback,
         () => ExitApp(1), true, "Hide")
     ClickButton(pendingPicker["Launch"])
     Await(() => confirmed.Length = 1, "Launch feedback before background work")
@@ -78,7 +94,7 @@ RunLauncherTests(root, headless) {
         (hwnd = pendingPicker.Hwnd && wParam = 0 && lParam = 0) ? displayed.Push(true) : 0
     OnMessage message, receiver
     try {
-        python := RulesLookupPython(A_ScriptDir "\\..")
+        python := PickerPython(A_ScriptDir "\\..")
         notify := "import sys; from backend.launcher import picker_notifier; notify=picker_notifier(sys.argv[1]); notify() if notify else sys.exit(1)"
         context := DllCall("GetCurrentProcessId", "UInt") ":" pendingPicker.Hwnd
         command := python " -B -c " QuoteFileArg(notify)
@@ -96,10 +112,10 @@ RunLauncherTests(root, headless) {
 
     CheckImmediateFeedback(profile, surface, setStatus) {
         Check(!surface["Profiles"].Visible && !surface["Launch"].Enabled, "Picker disables extra launches")
-        Check(InStr(surface["StartupStatus"].Text, "Starting TermGrid") &&
+        Check(InStr(surface["StartupStatus"].Text, "Starting…") &&
             InStr(surface["StartupStatus"].Text, "Profile: " profile.Name), "Selected profile shown immediately")
-        setStatus("Looking up rules…")
-        Check(InStr(surface["StartupStatus"].Text, "Looking up rules…"), "Picker status updates live")
+        setStatus("Starting aiChat…")
+        Check(InStr(surface["StartupStatus"].Text, "Starting aiChat…"), "Picker status updates live")
         confirmed.Push(profile)
     }
 
@@ -143,10 +159,6 @@ RunLauncherTests(root, headless) {
 
         picker := newPicker()
         ControlSend "{Tab}", picker["Profiles"].Hwnd
-        Await(() => picker.FocusedCtrl = picker["Action"], "Tab from list to action")
-        ControlSend "{Tab}", picker["Action"].Hwnd
-        Await(() => picker.FocusedCtrl = picker["Browser"], "Tab to browser")
-        ControlSend "{Tab}", picker["Browser"].Hwnd
         Await(() => picker.FocusedCtrl = picker["Cancel"], "Tab to Cancel")
         ControlSend "{Tab}", picker["Cancel"].Hwnd
         Await(() => picker.FocusedCtrl = picker["Launch"], "Tab from Cancel to Launch")
