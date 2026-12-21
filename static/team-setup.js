@@ -1,3 +1,4 @@
+import {defaults,read} from './suite/settings.js';
 import {blank, CUSTOM, hierarchy, PAGE, agreements} from './team-model.js';
 import {autoRetile} from './grid.js';
 import {changeManager, editGroup, undoChart} from './team-reporting.js';
@@ -22,8 +23,9 @@ function unique(base, taken) {
   return name;
 }
 export function beginSetup(s) {
-  s.setup={step:0,type:0,custom:'',purpose:'',size:4,roles:[],spaces:[],places:[],approved:{},structured:false};
-  s.team=unique('Software team',s.saved);
+  const {type,size}=defaults();
+  s.setup={step:0,type,custom:'',purpose:'',size,roles:[],spaces:[],places:[],approved:{},structured:false};
+  s.team=unique(types[type][0]+(type===3?'':' team'),s.saved);
   s.setup.defaultName=s.team;
 }
 function resize(s) {
@@ -44,8 +46,8 @@ function resize(s) {
     let name=base;
     for(let j=2;used.some(v=>key(v)===key(name));j++) name=base+j;
     used.push(name);
-    const ai=Object.keys(providers).find(k=>s.detected[k])||'codex';
-    s.rows.push({...blank(name,ai),manager:g.structured && i ? 0 : -1});
+    const ai=defaults().provider||Object.keys(providers).find(k=>s.detected[k])||'codex';
+    s.rows.push({...blank(name,ai),model:read('model.'+ai,''),manager:g.structured && i ? 0 : -1});
     g.roles.push(role(g.type,i));
   }
   return true;
