@@ -103,6 +103,6 @@ def commit_layout(state: AppState, revision, edit):
     except (ValueError, TypeError) as exc:
         raise HTTPException(400, format_error("Invalid layout:", exc)) from exc
     except OSError as exc:
-        raise HTTPException(409, format_error("Could not save session selection:", exc)) from exc
+        raise HTTPException(409, format_error("Could not save profile preferences or view selection:", exc)) from exc
     sync_panes(state, runtime)
     return {"settings": runtime.settings(), "revision": runtime.revision, "catalog": editor_catalog(runtime)}

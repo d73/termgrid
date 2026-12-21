@@ -1,4 +1,4 @@
-"""Load a layout at startup and keep browser edits in the running session."""
+"""Persist profile preferences and view selection while keeping pane edits temporary."""
 
 import json
 import secrets
@@ -16,6 +16,14 @@ from backend.paths import (
 )
 from backend.state_io import write_text
 from backend.team_activation import validate_profile
+
+
+# Match the portable Settings fields in static/settings-preferences.js.
+PREFERENCE_KEYS = frozenset({
+    'theme', 'terminalPalette', 'fontFamily', 'fontSize', 'cursorStyle', 'cursorBlink',
+    'scrollback', 'copyOnSelection', 'showEmergencyStop', 'suitePreferences', 'confirmExit',
+    'multilinePasteGuard', 'rightClick', 'managedTurnAction', 'attentionAlert',
+})
 
 
 class LayoutConflict(ValueError):
@@ -87,9 +95,12 @@ class LayoutRuntime:
     def settings(self):
         return deepcopy(self.config.settings)
 
-    @staticmethod
-    def selection(config):
+    def selection(self, config):
+        # Store overrides only. Unchanged fields continue to inherit profile defaults.
+        overrides = {key: value for key, value in config.raw.get('settings', {}).items()
+                     if key in PREFERENCE_KEYS and value != self.disk_config.raw.get('settings', {}).get(key)}
         return {
+            'preferences': overrides,
             'activeWorkspaceId': config.settings['activeWorkspaceId'],
             'maximized': {space['id']: space['maximized'] for space in config.workspaces},
         }
@@ -113,6 +124,10 @@ class LayoutRuntime:
         ):
             return config
         raw = deepcopy(config.raw)
+        preferences = record.get('preferences')
+        if isinstance(preferences, dict):
+            for key in PREFERENCE_KEYS.intersection(preferences):
+                raw.setdefault('settings', {})[key] = preferences[key]
         active = record.get('activeWorkspaceId')
         if active != config.settings['activeWorkspaceId'] and any(space['id'] == active for space in config.workspaces):
             raw['activeWorkspace'] = active
@@ -126,7 +141,11 @@ class LayoutRuntime:
                     entry['maximized'] = selected
         if raw == config.raw:
             return config
-        return rebuild_layout(config, raw, allow_missing_workspaces=allow_missing_workspaces)
+        try:
+            return rebuild_layout(config, raw, allow_missing_workspaces=allow_missing_workspaces)
+        except ValueError:
+            # A broken state record must never prevent the authored profile from opening.
+            return config
 
     def check_personal_target(self, path):
         if path == layouts_dir(self.root) / PERSONAL_DEFAULT_LAYOUT and self.personal_target() != path:

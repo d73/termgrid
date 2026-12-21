@@ -230,7 +230,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(updated['settings']['workspaces'][0]['name'], 'Notes')
         self.assertNotIn('activeWorkspace', self.persisted().raw)
 
-    async def test_settings_changes_are_session_only(self):
+    async def test_preferences_survive_restart_without_pane_edits(self):
         before = (self.layout.read_bytes(), self.layout.stat().st_mtime_ns)
         async with lifespan(self.app):
             boot = await bootstrap(self.state)
@@ -249,7 +249,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((self.layout.read_bytes(), self.layout.stat().st_mtime_ns), before)
         async with lifespan(self.app):
             restarted = await bootstrap(self.state)
-            self.assertEqual(restarted['settings']['theme'], boot['settings']['theme'])
+            self.assertEqual(restarted['settings']['theme'], 'dark')
             self.assertEqual([pane['title'] for pane in restarted['panes']], ['Alpha', 'Beta'])
         self.assertEqual((self.layout.read_bytes(), self.layout.stat().st_mtime_ns), before)
 
@@ -374,16 +374,33 @@ class PersonalLayoutTests(unittest.TestCase):
         runtime = LayoutRuntime(select_layout(self.root), self.root)
         selected = runtime.config.workspaces[1]['id']
         original = (self.shipped.read_bytes(), self.shipped.stat().st_mtime_ns)
-        startup_font = runtime.settings()['fontSize']
 
         self.save(runtime, activeWorkspaceId=selected, fontSize=18)
         self.assertEqual(runtime.settings()['fontSize'], 18)
         restarted = LayoutRuntime(select_layout(self.root), self.root)
         self.assertEqual(restarted.settings()['activeWorkspaceId'], selected)
-        self.assertEqual(restarted.settings()['fontSize'], startup_font)
+        self.assertEqual(restarted.settings()['fontSize'], 18)
         self.assertEqual(restarted.path, self.shipped)
         self.assertFalse(self.personal.exists())
         self.assertEqual((self.shipped.read_bytes(), self.shipped.stat().st_mtime_ns), original)
+
+    def test_preferences_only_restart_and_reset(self):
+        layout = write_layout(self.root, [{'workspace': 'First', 'panes': []}])
+        runtime = LayoutRuntime(layout, self.root)
+        original = layout.read_bytes()
+        for mode in ('steer', 'queue'):
+            values = {
+                'managedTurnAction': mode, 'showEmergencyStop': False, 'suitePreferences': {'volume': '37'},
+                'cursorBlink': False, 'theme': 'dark', 'terminalPalette': 'light', 'fontSize': 19,
+                'fontFamily': 'monospace', 'cursorStyle': 'bar', 'scrollback': 9000,
+                'copyOnSelection': True, 'confirmExit': False, 'multilinePasteGuard': True,
+                'rightClick': 'paste', 'attentionAlert': 'bell',
+            }
+            self.save(runtime, **values)
+            runtime = LayoutRuntime(layout, self.root)
+            for key, value in values.items():
+                self.assertEqual(runtime.settings()[key], value)
+        self.assertEqual(layout.read_bytes(), original)
 
     def test_session_selection_survives_restart_separately_from_layout(self):
         layout = write_layout(self.root, [
@@ -429,12 +446,13 @@ class PersonalLayoutTests(unittest.TestCase):
         layout = write_layout(self.root, workspaces, profile='one')
         runtime = LayoutRuntime(layout, self.root)
         startup, selected = [space['id'] for space in runtime.config.workspaces]
-        self.save(runtime, activeWorkspaceId=selected)
+        self.save(runtime, activeWorkspaceId=selected, managedTurnAction='steer')
         other_root = self.root / 'other'
         other_root.mkdir()
         other = LayoutRuntime(write_layout(other_root, workspaces, profile='two'), self.root)
         self.assertNotEqual(runtime.session_path.parent, other.session_path.parent)
         self.assertEqual(other.settings()['activeWorkspaceId'], startup)
+        self.assertNotEqual(other.settings().get('managedTurnAction'), 'steer')
         revision = layout.read_bytes() + b'\n// Operator layout revision\n'
         layout.write_bytes(revision)
         self.assertEqual(LayoutRuntime(layout, self.root).settings()['activeWorkspaceId'], startup)
