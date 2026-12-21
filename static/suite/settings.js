@@ -52,6 +52,20 @@ function action(container, text, click) {
   return button;
 }
 
+// Reuse the loaded library and its event handlers across Settings sections.
+export function inlinePack(host, id) {
+  const editor = document.getElementById(id);
+  if (!editor) return;
+  for (const button of editor.querySelectorAll('button')) button.type = 'button';
+  host.append(editor);
+  editor.show();
+  editor.dispatchEvent(new Event('pack-open'));
+  return () => {
+    editor.close();
+    document.body.append(editor);
+  };
+}
+
 export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
@@ -120,11 +134,11 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     else if (id === 'advanced') cleanup = advanced(content, action, note);
     else if (id === 'appearance') {
       field(content,'theme','Display mode',theme(),[['system','System'],['light','Day'],['dark','Night']],setTheme);
-      action(content,'Theme packs').setAttribute('data-theme-packs','');
+      cleanup = inlinePack(content, 'theme-packs');
     } else if (id === 'sounds') {
       const volume = field(content,'volume','Alert volume (%)',read('volume','100'));
       Object.assign(volume,{type:'number',min:'0',max:'100',required:true});
-      action(content,'Sound packs').setAttribute('data-sound-packs','');
+      cleanup = inlinePack(content, 'sound-packs');
       note('Applies to terminal bells and aiChat alerts. Individual mute settings still apply.');
     } else if (id === 'providers') {
       note('Choose model and effort defaults for new agents. Existing assignments keep their settings.');

@@ -333,7 +333,9 @@
     document.addEventListener('click', event => {
         if (!following && event.target.closest('[data-theme-packs]')) field.showModal();
     });
-    field.addEventListener('keydown', event => event.stopPropagation());
+    field.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || field.matches(':modal')) event.stopPropagation();
+    });
     field.addEventListener('close', () => { if (pending) restore(); });
     field.querySelector('#pack-close').onclick = () => field.close();
     const find = id => field.querySelector('#pack-' + id);

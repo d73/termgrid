@@ -79,6 +79,12 @@ try:
         page.get_by_role('button', name='Team A').click()
         settings.click()
         assert page.get_by_role('button', name='System theme').get_attribute('aria-pressed') == 'true'
+        for section, editor in [('appearance', 'theme'), ('sounds', 'sound')]:
+            page.locator(f'nav [data-section={section}]').click()
+            pack = panel.locator(f'.suite-content > #{editor}-packs')
+            assert pack.is_visible() and pack.evaluate("el => getComputedStyle(el).position === 'static' && !el.matches(':modal')")
+        page.locator('nav [data-section^="app:"]').first.click()
+        assert panel.locator('section[data-section=appearance] #theme-packs').is_visible()
         header = page.locator('.suite-page > h2').bounding_box()
         for section in ('Terminal', 'Behavior', 'Shortcuts', 'Appearance'):
             page.get_by_role('tab', name=section).click()
