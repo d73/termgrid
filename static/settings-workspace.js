@@ -168,6 +168,7 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
   stage.addEventListener('load', e=>{
     if (e.target.matches?.('.web-workspace iframe')) {
       frames.delete(e.target);
+      e.target.closest('.web-workspace').classList.remove('embedded-aichat');
       hello(e.target);
     }
   },true);
@@ -180,6 +181,7 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
     const selected = active && shell.active === 'app:'+workspace().id;
     if (e.data.action === 'ready') {
       if (!['aichat','mydash'].includes(e.data.product)) return;
+      view.classList.toggle('embedded-aichat', e.data.product === 'aichat');
       frames.set(frame,null);
       sendPack(frame);
       post(frame,selected ? 'open':'preferences');

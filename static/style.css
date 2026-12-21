@@ -49,6 +49,7 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .web-workspace:not([hidden]) { display:flex; flex:1; min-height:0; flex-direction:column; }
 .web-workspace iframe { width:100%; flex:1; min-height:0; border:0; }
 .web-tools { display:flex; align-items:center; gap:12px; padding:4px 12px; font-size:13px; border-bottom:1px solid var(--border); }
+.embedded-aichat .web-tools { display:none; }
 .web-tools a { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .web-tools button { margin-left:auto; background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:4px 10px; }
 body:has(.web-workspace:not([hidden])) :is(.workspace-layout-controls,.topbar-divider,[data-action="add-pane"]) { display:none; }

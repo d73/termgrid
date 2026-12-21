@@ -23,6 +23,8 @@ def check(page, host, chat):
     page.goto(host + "/static/index.html?mock=1", wait_until="networkidle")
     frame = page.frame_locator(".web-workspace iframe")
     assert page.locator(".web-workspace iframe").bounding_box()["height"] > page.viewport_size["height"] / 2
+    tools = page.locator(".web-workspace .web-tools")
+    expect(tools).to_be_hidden()
     draft = frame.locator("#input")
     draft.evaluate("""() => appendMessage({id: 1, type: 'chat', sender: 'Tester',
         channel: 'general', time: '09:00', text: 'Check the settings panel.'}, {history: true})""")
@@ -96,7 +98,17 @@ def check(page, host, chat):
     assert dock.bounding_box()["width"] > width + 40
     page.keyboard.press("Escape")
     expect(dock).to_be_hidden()
+    expect(tools).to_be_hidden()
     expect(draft).to_have_value("keep this draft")
+
+    # A non-chat page in the same tab must still offer the original link and Reload.
+    page.route("**/ordinary", lambda route: route.fulfill(content_type="text/html", body="<p>Other page</p>"))
+    frame.locator("body").evaluate("() => location.assign('/ordinary')")
+    expect(frame.get_by_text("Other page")).to_be_visible()
+    expect(tools.get_by_role("link")).to_have_attribute("href", chat + "/static/index.html")
+    tools.get_by_role("button", name="Reload").click()
+    expect(draft).to_be_visible()
+    expect(tools).to_be_hidden()
 
 
 if __name__ == "__main__":
