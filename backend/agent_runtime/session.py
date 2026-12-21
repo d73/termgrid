@@ -155,7 +155,7 @@ class Session:
 
     def _next(self):
         item = self.followups[0]
-        self._start(item["id"], item["text"])
+        self._start(item["id"], item["text"], worker=item.get("source") == "aichat")
         self.followups.pop(0)
         self.paused = None
 
@@ -250,7 +250,16 @@ class Session:
             return
         self.change(streaming=name in ("accepted", "text", "tool", "activity"))
 
-    def command(self, data, *, worker=False):
+    def chat_action(self, preference):
+        if self.state == "idle":
+            return "send" if not self.incident and not self.followups else None
+        if self.state != "working":
+            return None
+        if preference == "steer" and "steer" in self.adapter.capabilities:
+            return None if self.requests or self.interrupting or self.incident else "steer"
+        return "queue" if len(self.followups) < 10 else None
+
+    def command(self, data, *, worker=False, turn_action="queue"):
         if (
             not isinstance(data, dict)
             or type(data.get("version")) is not int
@@ -262,16 +271,23 @@ class Session:
         key = data.get("id")
         if not isinstance(key, str) or not 1 <= len(key) <= 64:
             return "invalid"
-        digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
+        # A receipt names one human message for one recipient. Retries may
+        # have a newer snapshot or different injected rules.
+        chat = worker and data.get("action") == "chat"
+        digest = b"chat" if chat else hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
         if key in self.commands:
             return "duplicate" if self.commands[key] == (worker, digest) else "stale"
         action = data.get("action")
-        # Only appending a follow-up tolerates intervening stream output.
-        # New turns, requests, incidents and all commands invalidate it.
-        minimum = self.queue_revision if action == "queue" else self.revision
+        # Chat addresses this session, not a particular turn. Resolve its
+        # action now, even if the previous turn ended in transit.
+        minimum = 0 if chat else (self.queue_revision if action == "queue" else self.revision)
         if not minimum <= data["revision"] <= self.revision or self.state in ("connecting", "offline"):
             return "stale"
-        if worker and action != "send":
+        if chat:
+            action = self.chat_action(turn_action)
+            if not action:
+                return "busy"
+        elif worker and action != "send":
             return "denied"
         if action in ("send", "queue", "steer"):
             text = data.get("text")
@@ -284,13 +300,16 @@ class Session:
                     return "unsupported"
                 if not self.adapter.steer(key, text):
                     return "busy"
-                self._append_message("user", text[-8192:], source="terminal", steer=key)
+                self._append_message("user", text[-8192:], source="aichat" if worker else "terminal", steer=key)
             elif action == "queue":
                 if self.state != "working":
                     return "busy"
                 if len(self.followups) >= 10:
                     return "full"
-                self.followups.append({"id": key, "text": text})
+                item = {"id": key, "text": text}
+                if worker:
+                    item["source"] = "aichat"
+                self.followups.append(item)
                 if self.interrupting:
                     self._pause("interrupt")
                 elif self.incident:

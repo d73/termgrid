@@ -100,6 +100,10 @@ async def run_terminal_session(state, ws, pane):
                             host = getattr(getattr(pane, "bridge", None), "host", None)
                             result = host.command(event["managed"]) if host and pane.connections.owner is queue else "denied"
                             pane.connections.send(queue, ("managedResult", result))
+                    elif event.get("managedTurnAction") in ("queue", "steer"):
+                        async with pane.input_gate:
+                            if pane.connections.owner is queue:
+                                pane.managed_turn_action = event["managedTurnAction"]
                     elif event.get("focus") is True:
                         async with pane.input_gate:
                             pane.connections.focus(queue)

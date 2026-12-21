@@ -71,8 +71,10 @@ composer. Queue it again to append it at the end.
 
 The managed session keeps these messages in memory. Connected pane viewers
 see the same queue, and only the input owner can change it. Reloading the
-browser or taking control preserves the queue. The aiChat wrapper cannot
-read or change queued text and waits until the queue clears before sending.
+browser or taking control preserves the queue. Human aiChat mentions use the last input owner's setting (Queue by default).
+The wrapper delivers message text with its channel or Job context. It can
+append a follow-up but cannot inspect, edit or clear the queue. Agent wakes
+wait for an idle pane with an empty queue.
 A provider disconnect stops dispatch. Ending or replacing the session
 discards its queue. No follow-ups are saved to disk or replayed on restart.
 

@@ -230,9 +230,14 @@ export function managedPane(element, send, notify, paneTitle) {
       const action = value === 'steer' ? 'steer' : 'queue';
       if (turnAction === action) return;
       turnAction = action;
+      if (owner) send({ managedTurnAction: turnAction });
       paint();
     },
-    ownership(value) { owner = value; paint(); },
+    ownership(value) {
+      owner = value;
+      if (owner) send({ managedTurnAction: turnAction });
+      paint();
+    },
     disconnect() {
       if (pending) notify('Delivery unknown. Check the conversation before sending again.');
       pending = null;

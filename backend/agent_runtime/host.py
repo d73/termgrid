@@ -99,6 +99,9 @@ class Host:
         snapshot = session.snapshot(public=True)
         if self.quota and session.state != "offline":
             snapshot["quota_binding"] = self.quota.binding
+        snapshot["chatReady"] = not self.blocked() and bool(
+            session.chat_action(getattr(self.pane, "managed_turn_action", "queue"))
+        )
         if self.blocked():
             snapshot["ready"] = False
         elif session.requests and not session.interrupting:
@@ -124,7 +127,9 @@ class Host:
         ):
             return "offline"
         try:
-            result = self.session.command(data, worker=worker)
+            result = self.session.command(
+                data, worker=worker, turn_action=getattr(self.pane, "managed_turn_action", "queue")
+            )
         except (OSError, queue.Full, ValueError):
             self.stopping = True
             self.session.event("disconnect")

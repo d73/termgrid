@@ -309,6 +309,41 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.session.command(self.submit(text="start")), "queued")
         return a
 
+    def test_chat_arriving_after_completion_and_retry(self):
+        adapter = self.connect("codex")
+        data = self.submit("chat", text="arriving")
+        adapter.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+        self.assertEqual(self.session.command(data, worker=True, turn_action="steer"), "queued")
+        self.assertEqual(self.sent[-1]["method"], "session/prompt")
+        retry = dict(data, revision=self.session.revision)
+        self.assertEqual(self.session.command(retry, worker=True), "duplicate")
+        self.assertFalse(self.session.followups)
+        self.session.followups = [{"id": str(i), "text": "full"} for i in range(10)]
+        self.assertIsNone(self.session.chat_action("queue"))
+        self.assertEqual(self.session.chat_action("steer"), "steer")
+        self.session.interrupting = True
+        self.assertIsNone(self.session.chat_action("steer"))
+
+    def test_worker_chat_follows_owner_preference(self):
+        self.connect("codex")
+        change = self.submit("chat", text="change")
+        self.session.change(streaming=True)
+        self.assertEqual(self.session.command(change, worker=True, turn_action="steer"), "queued")
+        self.assertEqual(self.sent[-1]["method"], "_session/steering")
+        self.assertEqual(self.session.messages[-1]["source"], "aichat")
+        self.assertEqual(self.session.command(self.submit("steer", text="x"), worker=True), "denied")
+
+        for steering, preference in ((False, "steer"), (True, "queue")):
+            adapter = self.connect("codex", steering)
+            data = self.submit("chat", text="next")
+            self.assertEqual(self.session.command(data, worker=True, turn_action=preference), "queued")
+            self.assertEqual(self.session.command(data, worker=True, turn_action=preference), "duplicate")
+            self.assertEqual([item["text"] for item in self.session.followups], ["next"])
+            adapter.receive({"id": 3, "result": {"stopReason": "end_turn"}})
+            self.session.advance()
+            self.assertEqual(self.session.messages[-1]["source"], "aichat")
+            self.assertEqual(self.session.messages[-1]["text"], "next")
+
     def test_stream_launch_and_settings(self):
         proxy = "http://127.0.0.1:1234/mcp"
         for provider, command in (("codex", ["codex-acp"]), ("claude", ["claude-agent-acp"]), ("agy", ["agy", "acp"])):
