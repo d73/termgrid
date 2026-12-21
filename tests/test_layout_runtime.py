@@ -402,6 +402,24 @@ class PersonalLayoutTests(unittest.TestCase):
                 self.assertEqual(runtime.settings()[key], value)
         self.assertEqual(layout.read_bytes(), original)
 
+    def test_layout_edit_preserves_preferences_only(self):
+        layout = write_layout(self.root, [
+            {'workspace': 'Workers', 'panes': [{'template': 'terminal', 'name': 'Alpha'}]},
+            {'workspace': 'Notes', 'panes': []},
+        ])
+        for mode in ('steer', 'queue'):
+            runtime = LayoutRuntime(layout, self.root)
+            first, second = runtime.settings()['workspaces']
+            self.save(runtime, managedTurnAction=mode, fontSize=19, activeWorkspaceId=second['id'],
+                      workspaces=[first | {'maximized': 'Alpha'}, second])
+            with layout.open('a', encoding='utf-8') as stream:
+                stream.write('\n')
+            restored = LayoutRuntime(layout, self.root).settings()
+            self.assertEqual(restored['managedTurnAction'], mode)
+            self.assertEqual(restored['fontSize'], 19)
+            self.assertEqual(restored['activeWorkspaceId'], first['id'])
+            self.assertIsNone(restored['workspaces'][0]['maximized'])
+
     def test_session_selection_survives_restart_separately_from_layout(self):
         layout = write_layout(self.root, [
             {'workspace': 'Workers', 'panes': [{'template': 'terminal', 'name': 'Alpha'}], 'maximized': 'Alpha'},

@@ -119,8 +119,9 @@ class LayoutRuntime:
             record = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return config
+        identity = self.session_identity(config)
         if not isinstance(record, dict) or any(
-            record.get(key) != value for key, value in self.session_identity(config).items()
+            record.get(key) != value for key, value in identity.items() if key != 'layoutHash'
         ):
             return config
         raw = deepcopy(config.raw)
@@ -128,10 +129,12 @@ class LayoutRuntime:
         if isinstance(preferences, dict):
             for key in PREFERENCE_KEYS.intersection(preferences):
                 raw.setdefault('settings', {})[key] = preferences[key]
-        active = record.get('activeWorkspaceId')
+        # Only the window state depends on the exact layout revision.
+        same_layout = record.get('layoutHash') == identity['layoutHash']
+        active = record.get('activeWorkspaceId') if same_layout else None
         if active != config.settings['activeWorkspaceId'] and any(space['id'] == active for space in config.workspaces):
             raw['activeWorkspace'] = active
-        maximized = record.get('maximized')
+        maximized = record.get('maximized') if same_layout else None
         if isinstance(maximized, dict):
             for entry, workspace in zip(raw['workspaces'], config.workspaces, strict=True):
                 selected = maximized.get(workspace['id'], workspace['maximized'])
