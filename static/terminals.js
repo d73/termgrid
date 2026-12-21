@@ -156,13 +156,26 @@ export function createTerminals(grid, {
           const AudioContext = window.AudioContext || window.webkitAudioContext;
           if (!AudioContext) return;
           const audio = new AudioContext(), oscillator = audio.createOscillator(), gain = audio.createGain();
-          oscillator.frequency.value = 880;
-          gain.gain.value = 0.04;
-          oscillator.connect(gain);
+          gain.gain.value = 0.04 * (window.suiteVolume ?? 1);
           gain.connect(audio.destination);
-          oscillator.start();
-          oscillator.stop(audio.currentTime + 0.1);
-          oscillator.onended = () => audio.close();
+          const finish = () => audio.close();
+          const ring = () => {
+            oscillator.frequency.value = 880;
+            oscillator.connect(gain);
+            oscillator.onended = finish;
+            oscillator.start();
+            oscillator.stop(audio.currentTime + 0.1);
+          };
+          const clip = window.localSounds?.get('bell');
+          if (!clip) ring();
+          else audio.decodeAudioData(clip).then(buffer => {
+            if (store.state.settings.attentionAlert !== 'bell') return finish();
+            const source = audio.createBufferSource();
+            source.buffer = buffer;
+            source.connect(gain);
+            source.onended = finish;
+            source.start();
+          }, () => store.state.settings.attentionAlert === 'bell' ? ring() : finish());
         } catch { /* audio may be unavailable or blocked by the browser */ }
       }
     });

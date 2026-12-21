@@ -1,0 +1,57 @@
+.suite-settings {
+  --rail: clamp(185px,22vw,270px);
+  position:absolute; inset:0; z-index:12; width:100%; height:100%; max-width:none; max-height:none;
+  box-sizing:border-box; padding:0; margin:0; border:0; background:var(--bg); color:var(--text);
+  display:grid; grid-template-columns:var(--rail) minmax(0,1fr); overflow:hidden; text-align:left;
+}
+.suite-settings[hidden],.suite-settings dialog[hidden] {display:none}
+.suite-settings > aside {background:var(--surface); padding:clamp(10px,2vw,24px); border-right:1px solid var(--border); overflow:auto}
+.suite-settings header {display:flex;align-items:center;justify-content:space-between;font-size:20px;margin-bottom:20px}
+.suite-settings nav {display:grid;gap:4px}
+.suite-settings nav small {margin:20px 10px 6px;text-transform:uppercase;letter-spacing:.09em;font-size:11px;color:var(--muted)}
+.suite-settings :is(nav,header) button,.suite-content > button,.suite-field :is(input,select),.suite-trigger {
+  color:inherit;font:inherit;cursor:pointer;border:1px solid var(--border);border-radius:8px;
+  padding:10px 12px;background:var(--control);min-width:0;
+}
+.suite-settings :is(nav,header) button {background:transparent;text-align:left;border-color:transparent;overflow-wrap:anywhere}
+.suite-settings header button {padding:2px 9px;font-size:22px}
+.suite-settings :is(nav,header) button:hover,.suite-content > button:hover {border-color:var(--accent)}
+.suite-settings nav button[aria-current] {background:color-mix(in srgb,var(--accent) 14%,var(--surface));box-shadow:inset 3px 0 var(--accent);font-weight:600}
+.suite-page {overflow:auto;padding:clamp(14px,4vw,56px)}
+.suite-page > h2,.suite-content {max-width:760px;margin:0 auto 20px}
+.suite-content > p {color:var(--muted);line-height:1.5}
+.suite-content > button {margin:8px 8px 0 0}
+.suite-field {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--border)}
+.suite-field :is(input,select) {width:min(48%,280px)}
+.suite-content .settings-dialog {position:relative;inset:auto;max-height:none;width:100%;margin:0;border:0;padding:16px;max-width:100%}
+.suite-content .settings-dialog :is(.dialog-title,.settings-close) {display:none}
+.suite-content .settings-dialog .settings-tabs button {width:auto;gap:6px}
+.suite-content .settings-dialog .settings-tabs button::after {content:attr(aria-label)}
+.suite-trigger {flex:none;display:inline-flex;align-items:center;gap:7px;padding:6px 10px}
+.suite-trigger[aria-pressed=true] {border-color:var(--accent);background:var(--surface)}
+body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.topbar-divider,[data-action=add-pane]) {display:none}
+.workspace-stage:has(.suite-settings:not([hidden])) > :is(.workspace-views,#team-panel) {visibility:hidden}
+.workspace-stage .web-workspace.suite-frame {position:absolute;inset:0 0 0 clamp(185px,22vw,270px);z-index:13;visibility:visible;background:var(--bg)}
+.suite-frame .web-tools {display:none}
+@media(max-width:680px) {
+  .suite-settings {grid-template-columns:100%;grid-template-rows:98px 1fr}
+  .suite-settings > aside {padding:5px 10px;border-bottom:1px solid var(--border)}
+  .suite-settings header {margin-bottom:6px}
+  .suite-settings nav {display:flex;overflow:auto}
+  .suite-settings nav button {white-space:nowrap}
+  .suite-settings nav small,.suite-trigger span,.suite-content .settings-dialog .settings-tabs button::after {display:none}
+  .workspace-stage .web-workspace.suite-frame {inset:98px 0 0}
+  .suite-content .settings-dialog {min-width:0;padding:6px}
+  .suite-field {flex-wrap:wrap}
+}
+
+.suite-trigger {order:100}
+.suite-utilities .settings-tabs,.suite-utilities .settings-section,.suite-utilities .dialog-actions > button {display:none}
+.suite-utilities .settings-utilities {display:grid;gap:10px;width:100%}
+.suite-content .suite-utilities .settings-utilities .icon-button {display:flex;justify-content:flex-start;gap:12px;width:100%;padding:10px 16px;height:auto}
+.suite-utilities .icon-button::after {content:attr(aria-label)}
+.suite-content .settings-dialog {box-shadow:none}
+.suite-content .settings-dialog .settings-tabs button {min-width:0;padding-inline:4px}
+@media (max-width:900px) {
+  .suite-content .settings-dialog .settings-tabs button::after {display:none}
+}

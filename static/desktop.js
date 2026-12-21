@@ -33,11 +33,13 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
     document.querySelector('[data-action="add-workspace"]').remove();
     return {
       selected: all.indexOf(initial),
+      roster: () => ({order: hostWorkspaces(state.settings.workspaces, false).map(space=>space.id)}),
       updateTabs() {
         tabs.replaceChildren();
         for (const space of hostWorkspaces(state.settings.workspaces, false)) {
           const tab = document.createElement('button');
           tab.className = 'tab';
+          tab.dataset.workspace = space.id;
           tab.textContent = space.name;
           tab.setAttribute('aria-selected', String(space.id === state.settings.activeWorkspaceId));
           tab.onclick = () => selectChrome(state.settings.workspaces.indexOf(space));
@@ -55,6 +57,8 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
   action.textContent = 'Detach';
   action.dataset.action = 'detach';
   document.querySelector('[data-action="add-workspace"]').replaceWith(action);
+  let showSettings;
+  const intent = key => 'suite.open.' + key;
   let detached = [];
   function updateTabs() {
     const floating = detached.includes(id);
@@ -78,10 +82,22 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
     detached = data.detached;
     action.disabled = !detached.includes(id) && spaces.length - detached.length <= 1;
     updateTabs();
+    const until = Number(localStorage.getItem(intent(id)));
+    if (until) {
+      localStorage.removeItem(intent(id));
+      if (until > Date.now() && !detached.includes(id)) showSettings?.();
+    }
     requestAnimationFrame(scheduleFit);
   });
   return {
     selected, updateTabs,
+    roster: () => ({order: spaces.map(space => space.id), detached}),
+    onSettings(callback) { showSettings = callback; },
+    selectSettings(target) {
+      if (detached.includes(target) || detached.includes(id)) return;
+      localStorage.setItem(intent(target),String(Date.now()+15000));
+      send('select',target);
+    },
     ready: () => bridge.postMessage({ action: 'ready', target: id, ids: spaces.map(s => s.id) }),
   };
 }

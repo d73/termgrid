@@ -9,7 +9,11 @@ from threading import Thread
 from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+class BrowserTestServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
+
+server = BrowserTestServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
 Thread(target=server.serve_forever, daemon=True).start()
 try:
     with sync_playwright() as p:
@@ -21,7 +25,7 @@ try:
         page.get_by_role('button', name='Settings', exact=True).click()
         page.get_by_role('tab', name='Shortcuts').click()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
-            page.locator('.dialog').screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
+            page.locator('.dialog[open]').screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         assert page.get_by_text('Retile panes').is_visible()
         assert page.get_by_text('Resize focused pane').is_visible()
         with page.expect_download() as download_info:
@@ -29,9 +33,9 @@ try:
         exported = json.loads(Path(download_info.value.path()).read_text(encoding='utf-8'))
         assert exported['version'] == 1 and 'workspaces' not in exported['preferences']
         assert 'saveLayoutOnEdit' not in exported['preferences']
-        page.locator('input[type=file]').set_input_files({'name': 'bad.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"workspaces":[]}}'})
+        page.locator('.settings-dialog input[type=file]').set_input_files({'name': 'bad.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"workspaces":[]}}'})
         assert page.get_by_text('Settings file contains an unknown or invalid value.').is_visible()
-        page.locator('input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light"}}'})
+        page.locator('.settings-dialog input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light"}}'})
         page.wait_for_timeout(500)
         page.get_by_role('button', name='Settings', exact=True).click()
         assert page.get_by_label('Terminal font size').input_value() == '20'
@@ -46,7 +50,7 @@ try:
         page.get_by_role('button', name='Settings', exact=True).click()
         assert page.get_by_label('Terminal font size').input_value() == '14'
         assert page.get_by_label('Terminal palette').input_value() == 'dark-slate'
-        assert page.get_by_role('button', name='Team A').count() == 1
+        assert page.locator('.tabs').get_by_role('button', name='Team A').count() == 1
         assert not errors, errors
         browser.close()
         print('PASS: shortcuts, export, validated import and reset')

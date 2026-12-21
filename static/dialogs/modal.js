@@ -20,7 +20,8 @@ export function showModal(dialog, onClose, focus) {
     }
     onClose(result);
   }, { once: true });
-  dialog.showModal();
+  if (dialog.dataset.inline) dialog.show();
+  else dialog.showModal();
   focus?.focus();
 }
 

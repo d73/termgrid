@@ -1,0 +1,199 @@
+"""Run python -m tests.browser_packs [--chat] with the optional sibling aiChat checkout."""
+import io
+import sys
+import wave
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+from tests.browser_fixture import serve_browser_files
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def wav(seconds):
+    output = io.BytesIO()
+    with wave.open(output, "wb") as audio:
+        audio.setparams((1, 2, 8000, 0, "NONE", ""))
+        audio.writeframes(bytes(16000 * seconds))
+    return output.getvalue()
+
+
+def check(page, chat):
+    page.set_default_timeout(4500)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    root = ROOT
+    if chat:
+        root = ROOT.parent / "aiChat"
+        sys.path.insert(0, str(root / "tests/browser"))
+        from side_panels import mock_chat_routes
+        mock_chat_routes(page, lambda socket: socket.on_message(lambda _: None))
+        page.add_init_script("""window.played = [];
+            window.Audio = class {
+                constructor(src) { this.src = src; Object.seal(this); }
+                set currentTime(t) {}
+                play() { played.push(this.src.slice(0,30)); return Promise.resolve(); }
+                pause() {}
+            }""")
+    else:
+        def instrument(route):
+            source = (ROOT / "static/vendor/xterm.js").read_text(encoding="utf-8")
+            route.fulfill(content_type="application/javascript", body=source + """
+                window.Terminal = class extends window.Terminal {
+                    constructor(options) { super(options); window.testTerm = this; }
+                };
+            """)
+        page.route("**/static/vendor/xterm.js", instrument)
+        page.add_init_script("""window.played = [];
+            window.AudioContext = class {
+                createOscillator() { return {}; }
+                createGain() { return { gain: {}, connect() {} }; }
+                decodeAudioData(data) { return Promise.resolve(data.byteLength); }
+                createBufferSource() {
+                    return {connect(node) { this.node = node; },
+                        start() { played.push([this.buffer, this.node.gain.value]); this.onended(); }};
+                }
+                close() {}
+            };""")
+    with serve_browser_files(root) as url:
+        page.goto(url + "/static/index.html" + ("" if chat else "?mock=1"))
+        if chat:
+            page.locator("#settings-toggle").click()
+            page.locator('[data-section="appearance"] summary').click()
+        else:
+            page.locator('[data-action="settings"]').click()
+        page.locator("[data-theme-packs]").click()
+        target = page.locator("header" if chat else ".topbar").first
+        before = target.evaluate("el => getComputedStyle(el).backgroundImage")
+        picker = page.locator("#pack-file")
+        picker.set_input_files(ROOT / "static/design/Default.css")
+        expect(page.locator("#pack-status")).to_contain_text("Previewing")
+        page.locator("#pack-cancel").click()
+        original = page.evaluate("document.documentElement.dataset.theme")
+        day, night = ("light", "dark") if chat else ("day", "night")
+        def switch(mode):
+            page.evaluate("mode => document.documentElement.dataset.theme = mode", mode)
+        switch(day)
+        warning = page.locator("#pack-conflict")
+        pack = {"name": "Sky.css", "mimeType": "text/css",
+                "buffer": b"/* Theme-Mode: night */ header, .topbar {background-color:#123456;}"}
+        picker.set_input_files(pack)
+        expect(warning).to_contain_text("Sky theme does not support day mode")
+        warning.get_by_label("Do not ask again").check()
+        warning.get_by_text("Disable, enable later", exact=True).click()
+        page.locator("#pack-apply").click()
+        expect(page.locator("#pack-mode")).to_contain_text("Disabled")
+        switch(night)
+        expect(target).to_have_css("background-color", "rgb(18, 52, 86)")
+        switch(day)
+        expect(page.locator("#pack-mode")).to_contain_text("Disabled")
+        expect(warning).to_be_hidden()
+        page.locator("#pack-reset").click()
+        warning.get_by_text("Keep enabled", exact=True).click()
+        expect(target).to_have_css("background-color", "rgb(18, 52, 86)")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#pack-remove").click()
+        switch(night)
+        picker.set_input_files(dict(pack, name="Day.css", buffer=pack["buffer"].replace(b"night", b"day")))
+        expect(warning).to_contain_text("Day theme does not support night mode")
+        warning.get_by_text("Keep enabled", exact=True).click()
+        page.locator("#pack-cancel").click()
+        picker.set_input_files(root / "static/design/Midnight-Lake.css")
+        expect(page.locator("#pack-status")).to_contain_text("Previewing")
+        sample = page.locator("#timeline" if chat else ".terminal").first
+        assert sample.evaluate("node => getComputedStyle(node).backgroundImage.includes('data:image/webp')")
+        page.locator("#pack-cancel").click()
+        switch(original)
+
+        picker.set_input_files(ROOT / "static/design/Aurora.css")
+        expect(page.locator("#pack-status")).to_contain_text("Previewing")
+        assert "gradient" in target.evaluate("el => getComputedStyle(el).backgroundImage")
+        if chat:
+            expect(page.locator("#input")).to_have_css("background-color", "rgb(11, 28, 44)")
+        else:
+            expect(page.locator(".terminal").first).to_have_css("--terminal-base", "#0b1c2c")
+            assert page.evaluate("testTerm.options.theme.cursor") == "#74e5cc"
+            assert page.evaluate("testTerm.options.theme.brightBlue") == "#8dcaff"
+        page.locator("#pack-cancel").click()
+        expect(target).to_have_css("background-image", before)
+        png = page.evaluate("document.createElement('canvas').toDataURL()")
+        image_css = 'header, .topbar {background-image: url("' + png + '");}'
+        picker.set_input_files({"name": "image.css", "mimeType": "text/css", "buffer": image_css.encode()})
+        expect(page.locator("#pack-status")).to_contain_text("Previewing")
+        assert png in target.evaluate("el => getComputedStyle(el).backgroundImage")
+        page.locator("#pack-cancel").click()
+        for rule in ["font-size:44px", "position:fixed", "onclick:alert(1)",
+                     "background:url(https://example.org/a)", "color:var(--x)", "padding:10px"]:
+            picker.set_input_files({"name": "bad.css", "mimeType": "text/css",
+                                    "buffer": ("header, .topbar {color:red;" + rule + "}").encode()})
+            expect(page.locator("#pack-status")).not_to_be_empty()
+            expect(page.locator("#pack-apply")).to_be_hidden()
+            expect(target).to_have_css("background-image", before)
+        picker.set_input_files(ROOT / "static/design/Aurora.css")
+        page.locator("#pack-apply").click()
+        page.locator("#pack-close").click()
+        if chat:
+            page.locator('[data-section="alerts"] summary').click()
+        else:
+            page.get_by_role("tab", name="Behavior").click()
+        page.locator("[data-sound-packs]").click()
+        clip = page.locator("#sound-packs input")
+        status = page.locator("#sound-packs [role=status]")
+        if chat:
+            clip.set_input_files(root / "static/sounds/click.mp3")
+            expect(status).to_contain_text("installed")
+            page.locator("#sound-reset").click()
+            expect(page.locator("#sound-name")).to_have_text("Original sound")
+        for name, data, hint in [
+            ("big.wav", bytes(524289), "512 KiB"), ("long.wav", wav(6), "5 seconds"),
+            ("fake.mp3", wav(1), "matching extension"), ("good.wav", wav(1), "installed"),
+        ]:
+            clip.set_input_files({"name": name, "mimeType": "audio/wav", "buffer": data})
+            expect(status).to_contain_text(hint)
+        if chat:
+            page.evaluate("""() => {
+                alertControls.playNotificationSound('default');
+                alertControls.applyAwayMute({away:{on:true},ui_prefs:{mute_sounds_while_away:true}});
+                alertControls.playNotificationSound('default');
+            }""")
+            played = page.evaluate("played")
+            assert len(played) == 1 and played[0].startswith("data:audio/wav"), played
+        else:
+            page.evaluate("""async () => {
+                const { store } = await import('/static/workspace-store.js');
+                const ring = () => new Promise(resolve => testTerm.write('\\x07', resolve));
+                store.state.settings.attentionAlert = 'mute';
+                await ring();
+                store.state.settings.attentionAlert = 'bell';
+                await ring();
+            }""")
+            assert page.evaluate("played") == [[len(wav(1)), 0.04]]
+        page.reload()
+        page.wait_for_function("localSounds.get(document.querySelector('#sound-slot').value) != null")
+        assert "gradient" in target.evaluate("el => getComputedStyle(el).backgroundImage")
+        if chat:
+            if page.locator("#settings-toggle").get_attribute("aria-expanded") != "true":
+                page.locator("#settings-toggle").click()
+            if not page.locator('[data-section="appearance"][open]').count():
+                page.locator('[data-section="appearance"] summary').click()
+        else:
+            page.locator('[data-action="settings"]').click()
+        page.locator('[data-theme-packs]').click()
+        page.locator("#pack-list").select_option("")
+        expect(target).to_have_css("background-image", before)
+        page.locator("#pack-list").select_option("Aurora.css")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#pack-remove").click()
+        expect(page.locator("#pack-list option")).to_have_count(1)
+        expect(target).to_have_css("background-image", before)
+        assert not errors, errors
+        print("PASS", root.name)
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        check(browser.new_page(), False)
+        if "--chat" in sys.argv:
+            check(browser.new_page(), True)
+        browser.close()

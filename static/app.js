@@ -1,3 +1,4 @@
+import { installSettings } from './settings-workspace.js';
 import { desktopWorkspace, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
 import { createWebWorkspaces, isBuilder } from './web-workspaces.js';
@@ -272,6 +273,7 @@ function applyTheme(mode) {
   control.dataset.tooltip = `Theme: ${names[mode]}; switch to ${names[next[mode]]}`;
   control.setAttribute('aria-label', control.dataset.tooltip);
   refreshAppearance();
+  window.dispatchEvent(new Event('suite-theme'));
 }
 
 function renderPositions() {
@@ -385,6 +387,7 @@ async function start() {
     } catch { /* Diagnostics are optional at startup. */ }
   }
   render();
+  installSettings({tabs, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
   desktop?.ready?.();
   if (store.state.notice) showNotice(`${store.state.notice} (E_STARTUP)`);
   if (store.state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
@@ -460,7 +463,6 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
 });
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => dialogs.openAddPane());
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
-document.querySelector('[data-action="settings"]').addEventListener('click', dialogs.openSettings);
 const teamPanel = document.querySelector('#team-panel');
 const views = document.querySelector('.workspace-views');
 const reopen = el('button', { className: 'team-build', text: 'Open Team Builder', attrs: { type: 'button' } });

@@ -9,6 +9,7 @@
   <script src="/static/theme-init.js"></script>
   <link rel="stylesheet" href="/static/design/theme-packs.css">
   <script defer src="/static/design/theme-packs.js"></script>
+  <script defer src="/static/design/sound-packs.js"></script>
   <link rel="stylesheet" href="/static/vendor/xterm.css">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/teams.css">
@@ -22,6 +23,7 @@
   <link rel="stylesheet" href="/static/team-setup.css">
   <link rel="stylesheet" href="/static/restart-banner.css">
   <script defer src="/static/restart-banner.js"></script>
+  <link rel="stylesheet" href="/static/suite/settings.css">
 </head>
 <body>
   <header class="topbar">
@@ -35,7 +37,7 @@
     <span class="topbar-divider" aria-hidden="true"></span>
     <button class="icon-button" type="button" data-action="add-pane" aria-label="Add pane" data-tooltip="Add pane"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 9l3 3-3 3 M11 16h4 M18 10v6 M15 13h6"/></svg></button>
     <button class="icon-button" type="button" data-action="theme" aria-label="Change theme" data-tooltip="Change theme">◐</button>
-    <button class="icon-button" type="button" data-action="settings" aria-label="Settings" data-tooltip="Settings">⚙</button>
+    <button class="suite-trigger" type="button" data-action="settings" aria-label="Settings" aria-pressed="false">⚙ <span>Settings</span></button>
   </header>
   <div class="workspace-stage">
     <div class="workspace-views">

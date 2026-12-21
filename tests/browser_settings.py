@@ -25,15 +25,15 @@ try:
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&testReplay=1', wait_until='networkidle')
         settings = page.get_by_role('button', name='Settings', exact=True)
         settings.click()
-        assert page.locator('.settings-workspace').count() == 0
+        assert page.locator('.suite-settings').is_visible()
         page.get_by_role('button', name='Close settings').click()
         page.get_by_role('button', name='Team A').click()
         settings.click()
         assert page.get_by_role('button', name='System theme').get_attribute('aria-pressed') == 'true'
-        header = page.locator('.settings-dialog .dialog-title').bounding_box()
+        header = page.locator('.suite-page > h2').bounding_box()
         for section in ('Terminal', 'Behavior', 'Shortcuts', 'Appearance'):
             page.get_by_role('tab', name=section).click()
-            assert page.locator('.settings-dialog .dialog-title').bounding_box()['y'] == header['y']
+            assert page.locator('.suite-page > h2').bounding_box()['y'] == header['y']
         utilities = page.locator('.settings-utilities button')
         assert utilities.count() == 3
         bounds = [item.bounding_box() for item in utilities.all()]
@@ -70,7 +70,7 @@ try:
         assert page.get_by_role('button', name='Apply', exact=True).is_visible()
         page.get_by_role('switch', name='Confirm before closing').uncheck()
         assert page.get_by_label('Default layout preset').count() == 0
-        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('.dialog[open] button[value="confirm"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         assert 'Night' in page.locator('[data-action="theme"]').get_attribute('data-tooltip')
         page.evaluate('''() => { const original = Terminal.prototype.paste; Terminal.prototype.paste = function(text) { window.__pasted = text; return original.call(this, text); }; }''')
@@ -79,20 +79,20 @@ try:
             el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
         }''')
         assert page.get_by_text('Paste multiple lines?').is_visible()
-        page.locator('.dialog button[value="cancel"]').click()
+        page.locator('.dialog[open] button[value="cancel"]').click()
         assert not page.evaluate("(window.__termgridReplayReplies || []).includes('one\\rtwo')")
         page.wait_for_timeout(100)
         page.locator('.tile[data-pane="planner"] textarea').evaluate('''el => {
             const data = new DataTransfer(); data.setData('text/plain', 'one\\ntwo');
             el.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
         }''')
-        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('.dialog[open] button[value="confirm"]').click()
         page.wait_for_function("window.__pasted === 'one\\ntwo'", timeout=3000)
         assert 'one\rtwo' in page.evaluate('window.__termgridReplayReplies || []')
         page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: {readText: async () => 'one\\ntwo'}, configurable: true})")
         page.locator('.terminal').first.click(button='right')
         assert page.get_by_text('Paste multiple lines?').is_visible()
-        page.locator('.dialog button[value="cancel"]').click()
+        page.locator('.dialog[open] button[value="cancel"]').click()
         settings.click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         assert page.get_by_label('Terminal font family').input_value() == 'Fira Code'
@@ -110,21 +110,21 @@ try:
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
         page.get_by_role('tab', name='Appearance').click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
-            page.locator('.dialog').screenshot(path=str(root / 'settings-night.png'))
+            page.locator('.dialog[open]').screenshot(path=str(root / 'settings-night.png'))
         page.get_by_role('button', name='Day theme').click()
         page.get_by_label('Terminal font size').fill('9')
-        page.locator('.dialog button[value="confirm"]').click()
-        assert page.locator('.dialog').is_visible()
+        page.locator('.dialog[open] button[value="confirm"]').click()
+        assert page.locator('.dialog[open]').is_visible()
         page.get_by_label('Terminal font size').fill('16')
-        page.locator('.dialog button[value="cancel"]').click()
+        page.locator('.dialog[open] button[value="cancel"]').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'night'")
         settings.click()
         assert page.get_by_label('Terminal font size').input_value() == '15'
         page.get_by_role('button', name='Day theme').click()
-        page.locator('.dialog button[value="confirm"]').click()
+        page.locator('.dialog[open] button[value="confirm"]').click()
         settings.click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
-            page.locator('.dialog').screenshot(path=str(root / 'settings-day.png'))
+            page.locator('.dialog[open]').screenshot(path=str(root / 'settings-day.png'))
         assert page.get_by_label('Terminal font size').input_value() == '15'
         page.get_by_role('tab', name='Behavior').click()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
