@@ -181,7 +181,11 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
     const until = Number(localStorage.getItem(intent(id)));
     if (until) {
       localStorage.removeItem(intent(id));
-      if (until > Date.now() && !detached.includes(id)) showSettings?.();
+      if (until > Date.now() && !detached.includes(id)) {
+        const section = localStorage.getItem(intent(id)+'.section');
+        localStorage.removeItem(intent(id)+'.section');
+        showSettings?.(section);
+      }
     }
     requestAnimationFrame(scheduleFit);
   });
@@ -189,8 +193,9 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
     selected, updateTabs,
     roster: () => ({order, detached}),
     onSettings(callback) { showSettings = callback; },
-    selectSettings(target) {
+    selectSettings(target, section = '') {
       if (detached.includes(target) || detached.includes(id)) return;
+      localStorage.setItem(intent(target)+'.section',section);
       localStorage.setItem(intent(target),String(Date.now()+15000));
       send('select',target);
     },

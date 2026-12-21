@@ -22,6 +22,7 @@ export function createWebWorkspaces(grid, selectBuilder) {
     if (!view) {
       view = document.querySelector('#web-workspace-template').content.firstElementChild.cloneNode(true);
       const frame = view.querySelector('iframe');
+      frame.dataset.workspaceId = space.id;
       const link = view.querySelector('a');
       const reload = view.querySelector('button');
       const url = new URL(space.url);

@@ -67,7 +67,7 @@ export function inlinePack(host, id) {
   };
 }
 
-export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal}) {
+export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, appearance, alerts, workspaces}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
@@ -94,10 +94,53 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     p.textContent = text;
     content.append(p);
   };
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = 'Search settings      Ctrl K';
+  search.setAttribute('aria-label','Search settings');
+  if (terminal) nav.before(search);
+  function focusSearch() {
+    search.focus();
+    search.select();
+  }
+  root.addEventListener('keydown', e => {
+    if (terminal && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      focusSearch();
+    }
+  });
+  const keywords = {
+    appearance:'theme font text size color palette contrast day night',
+    sounds:'volume mute attention bell mention notifications',
+    terminal:'cursor paste copy scrollback keyboard shortcuts',
+    general:'landing', workspaces:'emergency stop confirm exit',
+    layout:'toolbar controls', away:'email smtp', server:'history data'
+  };
+  const icons = {general:'☷',appearance:'◐',sounds:'♫',workspaces:'▦',terminal:'⌨',profile:'◎',
+    layout:'▤',away:'✉',server:'▱',advanced:'⚙',providers:'◇',app:'▣'};
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    let group;
+    for (const item of nav.children) {
+      if (item.tagName === 'SMALL') {
+        group = item;
+        group.hidden = true;
+        continue;
+      }
+      const words = keywords[item.dataset.section.split(':')[0]] || '';
+      item.hidden = ![group?.textContent,item.textContent,words].join(' ').toLowerCase().includes(query);
+      if (!item.hidden && group) group.hidden = false;
+    }
+  }
+  search.oninput = filter;
+  search.onkeydown = e => {
+    if (e.key === 'Enter') nav.querySelector('button:not([hidden])')?.click();
+  };
   function draw() {
     nav.replaceChildren();
     const entry = (id, label) => {
-      const button = action(nav,label,()=>show(id));
+      const button = action(nav,label,()=>{ search.value = ''; filter(); show(id); });
+      if (terminal && roster.some(s=>s.chat)) button.dataset.icon = icons[id.split(':')[0]] || '';
       button.dataset.section = id;
       if (id === selected) button.setAttribute('aria-current','page');
     };
@@ -106,19 +149,34 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       title.textContent = text;
       nav.append(title);
     };
+    if (terminal) group('Shared');
     if (general) entry('general','General');
     entry('appearance','Appearance');
-    if (!standalone) entry('sounds','Sounds');
-    if (terminal) entry('terminal','Terminal');
-    const apps = terminal ? roster.filter(s=>s.type==='web') : roster;
+    if (!standalone) entry('sounds',terminal ? 'Alerts & sounds' : 'Sounds');
+    const chats = roster.filter(s=>s.chat);
+    if (terminal) {
+      group('TermGrid');
+      if (chats.length) entry('workspaces','Workspaces');
+      entry('terminal','Terminal');
+    }
+    for (const chat of chats) {
+      group(chats.length === 1 ? 'aiChat' : chat.name);
+      entry('profile:'+chat.id,'Profile');
+      entry('layout:'+chat.id,'Layout & controls');
+      entry('away:'+chat.id,'Away & email');
+      entry('server:'+chat.id,'Server & data');
+    }
+    const apps = terminal ? roster.filter(s=>s.type==='web' && !s.chat) : roster;
     if (apps.length) group(terminal ? 'Apps' : 'Workspaces');
     for (const space of apps) entry('app:' + space.id,space.name);
     if (roster.some(s=>s.builder) || (advanced && (terminal || roster.some(s=>s.type!=='web')))) group('Tools');
     if (roster.some(s=>s.builder)) entry('providers','AI providers');
     if (advanced && (terminal || roster.some(s=>s.type!=='web'))) entry('advanced','Advanced');
+    filter();
   }
   function show(id) {
     if (root.hidden) {
+      search.value = '';
       previousFocus = document.activeElement;
       root.hidden = false;
       if (standalone) root.showModal();
@@ -128,20 +186,31 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     cleanup = null;
     selected = id;
     draw();
-    const tab = nav.querySelector('[aria-current]');
+    const subpage = id.split(':')[0];
+    const chat = roster.find(s=>s.chat && subpage+':'+s.id === id);
+    const tab = nav.querySelector('[aria-current]') || (chat && nav.querySelector('[data-section="'+(subpage==='alerts'?'sounds':'appearance')+'"]'));
     if (!tab) return show('appearance');
     heading.textContent = tab.textContent;
     content.replaceChildren();
     root.querySelector('.suite-page').scrollTop = 0;
-    if (id === 'general') general(content,field);
+    const chats = roster.filter(s=>s.chat);
+    if (chat) cleanup = onSelect(chat,content,note,field,subpage);
+    else if (id === 'workspaces') {
+      workspaces(content,field);
+      for (const space of roster) note(space.name + ' · ' + (space.builder ? 'Team Builder' : space.type === 'web' ? 'Web' : 'Terminal'));
+    }
+    else if (id === 'general') general(content,field);
     else if (id === 'terminal') cleanup = terminal(content);
     else if (id === 'advanced') cleanup = advanced(content, action, note);
-    else if (id === 'appearance') {
+    else if (id === 'appearance' && chats.length) {
+      cleanup = appearance(content,chats,show);
+    } else if (id === 'appearance') {
       field(content,'theme','Display mode',theme(),[['system','System'],['light','Day'],['dark','Night']],setTheme);
       cleanup = inlinePack(content, 'theme-packs');
     } else if (id === 'sounds') {
       const volume = field(content,'volume','Alert volume (%)',read('volume','100'));
       Object.assign(volume,{type:'number',min:'0',max:'100',required:true});
+      if (chats.length) alerts(content,chats,show,field,action);
       cleanup = inlinePack(content, 'sound-packs');
       note('Applies to terminal bells and aiChat alerts. Individual mute settings still apply.');
     } else if (id === 'providers') {
@@ -169,10 +238,10 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
         input.value = e.detail === 'theme' ? theme() : read(e.detail,input.value);
     }
   });
-  return {show,close,root,get active(){ return !root.hidden && selected; },
+  return {show,close,root,focusSearch,get active(){ return !root.hidden && selected; },
     update(spaces) {
       const unchanged = spaces.length === roster.length && spaces.every((s,i) =>
-        ['id','name','type','builder'].every(k => s[k] === roster[i][k]));
+        ['id','name','type','builder','chat'].every(k => s[k] === roster[i][k]));
       roster = spaces;
       if (unchanged) return;
       if (root.hidden) return;

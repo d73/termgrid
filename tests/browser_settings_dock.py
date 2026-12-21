@@ -47,7 +47,8 @@ def check_labels(page, host):
 
 def check(page, host, chat):
     page.set_default_timeout(5000)
-    mock_chat_routes(page, lambda socket: socket.on_message(lambda _: None))
+    messages = []
+    mock_chat_routes(page, lambda socket: socket.on_message(lambda msg: messages.append(json.loads(msg))))
     settings = {"workspaces": [{"id": "chat", "name": "aiChat", "type": "web",
                                 "url": chat + "/static/index.html", "layout": {}}]}
     page.add_init_script(f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({json.dumps(settings)}))")
@@ -70,7 +71,32 @@ def check(page, host, chat):
     gear = page.locator('[data-action="settings"]')
     expect(frame.locator("#settings-toggle")).to_be_hidden()
     gear.click()
-    page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
+    nav = page.locator(".suite-settings nav")
+    nav.get_by_role("button", name="Appearance").click()
+    page.get_by_role("button", name="Day", exact=False).first.click()
+    expect(page.locator(".font-card")).to_have_count(2)
+    page.get_by_label("aiChat messages font size", exact=True).fill("17")
+    expect(frame.locator("#setting-font-size")).to_have_value("17")
+    page.get_by_label("TermGrid terminal font size", exact=True).fill("15")
+    expect(page.locator(".sample").first).to_have_css("font-size", "15px")
+    assert any(msg.get("data") == {"font_size": 17} for msg in messages)
+    page.wait_for_function("JSON.parse(localStorage.getItem('termgrid-mock-settings')).fontSize === 15")
+    page.set_viewport_size({"width": 390, "height": 900})
+    cards = page.locator(".font-card")
+    assert cards.last.bounding_box()["y"] > cards.first.bounding_box()["y"]
+    page.set_viewport_size({"width": 1440, "height": 900})
+    nav.get_by_role("button", name="Alerts & sounds").click()
+    page.get_by_label("Alert volume (%)").fill("45")
+    page.get_by_label("Alert volume (%)").press("Tab")
+    page.get_by_role("button", name="aiChat alerts and sounds").click()
+    expect(panel.locator("details[open]")).to_have_attribute("data-section", "alerts")
+    page.keyboard.press("Control+k")
+    search = page.get_by_role("searchbox", name="Search settings")
+    expect(search).to_be_focused()
+    search.fill("email")
+    search.press("Enter")
+    expect(panel.locator("details[open]")).to_have_attribute("data-section", "away")
+    page.locator(".suite-settings nav").get_by_role("button", name="Profile").click()
     expect(page.locator(".suite-chat")).to_be_visible()
     page.locator('[data-section="general"]').click()
     expect(panel).to_have_attribute("inert", "")
@@ -80,7 +106,7 @@ def check(page, host, chat):
     expect(draft).to_have_value("keep this draft")
 
     gear.click()
-    page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
+    page.locator(".suite-settings nav").get_by_role("button", name="Profile").click()
     expect(page.locator(".suite-frame")).to_be_visible()
     expect(panel).to_be_visible()
     expect(panel.locator(".side-panel-grip")).to_be_hidden()
@@ -91,7 +117,7 @@ def check(page, host, chat):
     expect(draft).to_have_value("keep this draft")
     expect(gear).to_be_focused()
     gear.click()
-    page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
+    page.locator(".suite-settings nav").get_by_role("button", name="Profile").click()
     expect(panel).to_have_class(re.compile("suite-panel"))
     for width in (701, 700, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
@@ -104,7 +130,7 @@ def check(page, host, chat):
     for width in (701, 700, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
         gear.click()
-        page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
+        page.locator(".suite-settings nav").get_by_role("button", name="Profile").click()
         expect(panel).to_have_class(re.compile("suite-panel"))
         panel.locator("summary").first.press("Escape")
         expect(page.locator(".suite-settings")).to_be_hidden()
@@ -136,9 +162,24 @@ def check(page, host, chat):
     expect(page.locator("#settings-toggle")).to_have_attribute("aria-expanded", "true")
 
 
+def check_terminal_first(page, host, chat):
+    page.set_default_timeout(5000)
+    mock_chat_routes(page, lambda socket: socket.on_message(lambda _: None))
+    settings = {"workspaces": [
+        {"id": "terminal", "name": "Terminals", "layout": {}},
+        {"id": "chat", "name": "aiChat", "type": "web", "url": chat + "/static/index.html", "layout": {}},
+    ]}
+    page.add_init_script(f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({json.dumps(settings)}))")
+    page.goto(host + "/static/index.html?mock=1", wait_until="networkidle")
+    page.locator('[data-action="settings"]').click()
+    page.locator(".suite-settings nav").get_by_role("button", name="Appearance").click()
+    expect(page.locator(".font-card")).to_have_count(2)
+
+
 if __name__ == "__main__":
     with serve_browser_files(ROOT) as host, serve_browser_files(CHAT) as chat, sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         check(browser.new_page(viewport={"width": 1440, "height": 900}), host, chat)
         check_labels(browser.new_page(), host)
+        check_terminal_first(browser.new_page(), host, chat)
         browser.close()

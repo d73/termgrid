@@ -1,3 +1,4 @@
+import { renderAppearance } from './suite/appearance.js';
 import {providerPreferences} from './team-choices.js';
 import { inlinePack, settingsShell, localSpaces, read } from './suite/settings.js';
 import { isBuilder } from './web-workspaces.js';
@@ -9,17 +10,20 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   const stage = document.querySelector('.workspace-stage');
   const settings = () => store.state.settings;
   const theme = () => settings().theme || 'system';
+  const chatFrame = id => [...stage.querySelectorAll('.embedded-aichat iframe')]
+    .find(frame=>frame.dataset.workspaceId === id);
   const roster = () => {
     const view = desktop?.roster?.() || {};
     return localSpaces(settings().workspaces, workspace().id, view.order, view.detached)
-      .map(s => ({...s, builder:isBuilder(s)}));
+      .map(s => ({...s, builder:isBuilder(s), chat:s.type === 'web' &&
+        (!!chatFrame(s.id) || /^aiChat$/i.test(s.name) || /^http:\/\/(localhost|127\.0\.0\.1):8338(?:\/|$)/.test(s.url))}));
   };
   const web = s => s.type === 'web' && !s.builder;
   const frames = new Map();
   const volume = () => Math.max(0,Math.min(100,Number(read('volume','100')) || 0))/100;
-  function post(frame, action) {
+  function post(frame, action, extra = {}) {
     const origin = new URL(frame.src).origin;
-    frame.contentWindow?.postMessage({suite:'settings-v1', action, theme:theme(), volume:volume()},origin);
+    frame.contentWindow?.postMessage({suite:'settings-v1', action, ...extra, theme:theme(), volume:volume()},origin);
   }
   function sendPack(frame) {
     if (!frame.isConnected || !frames.has(frame)) return;
@@ -50,23 +54,47 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     settings().suitePreferences = {...settings().suitePreferences,[name]:value};
     scheduleSave();
   });
+  function workspaceControls(content,field) {
+    toggle('brake','Show emergency stop',localStorage.getItem('showEmergencyStop') !== 'off', enabled=>{
+      settings().showEmergencyStop = enabled;
+      localStorage.setItem('showEmergencyStop',enabled?'on':'off');
+      scheduleSave();
+      window.dispatchEvent(new Event('brake-preference'));
+    },field,content);
+    toggle('exit','Confirm before closing terminals',settings().confirmExit !== false,enabled=>{
+      settings().confirmExit = enabled;
+      scheduleSave();
+    },field,content);
+  }
   const shell = settingsShell({
     mount:stage, theme, setTheme, terminal,
+    appearance(content,chats,show) {
+      const primary = chats.find(s=>s.id === workspace().id) || chats[0];
+      if (!chatFrame(primary.id) && workspace().id !== primary.id) {
+        if (desktop?.selectSettings) {
+          shell.close();
+          desktop.selectSettings(primary.id,'appearance');
+          return;
+        }
+        selectTab(primary);
+      }
+      return renderAppearance(content,chats,show,{settings,theme,setTheme,chatFrame,post,scheduleFit});
+    },
+    alerts(content,chats,show,field,action) {
+      field(content,'attentionAlert','TermGrid attention',settings().attentionAlert || 'mute',
+        [['mute','Mute'],['visual','Visual'],['bell','Bell']],value=>{
+          settings().attentionAlert = value;
+          scheduleSave();
+        });
+      for (const chat of chats) action(content,chat.name+' alerts and sounds ›',()=>show('alerts:'+chat.id));
+    },
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
     general(content,field) {
       field(content,'landing','Open Settings to',read('landing','terminal').replace(/^current$/, 'terminal'),
         [['terminal','Terminal'],['general','General'],['appearance','Appearance'],['sounds','Sounds']]);
-      toggle('brake','Show emergency stop',localStorage.getItem('showEmergencyStop') !== 'off', enabled=>{
-        settings().showEmergencyStop = enabled;
-        localStorage.setItem('showEmergencyStop',enabled?'on':'off');
-        scheduleSave();
-        window.dispatchEvent(new Event('brake-preference'));
-      },field,content);
-      toggle('exit','Confirm before closing terminals',settings().confirmExit !== false,enabled=>{
-        settings().confirmExit = enabled;
-        scheduleSave();
-      },field,content);
+      if (!roster().some(s=>s.chat)) workspaceControls(content,field);
     },
+    workspaces:workspaceControls,
     advanced(content,action,note) {
       note('TermGrid preferences include display, terminal and behavior settings. Team and chat data stay with their apps.');
       const dispose = terminal(content);
@@ -84,11 +112,11 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       renderTab();
       scheduleFit();
     },
-    onSelect(space,content,note,field) {
+    onSelect(space,content,note,field,section) {
       if (workspace().id !== space.id) {
         if (desktop?.selectSettings) {
           shell.close();
-          desktop.selectSettings(space.id);
+          desktop.selectSettings(space.id,section ? section+':'+space.id : 'app:'+space.id);
           return;
         }
         selectTab(space);
@@ -104,7 +132,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
         if (!view.classList.contains('suite-frame'))
           content.querySelector('p').textContent = 'This workspace has no connected settings panel. Reload the app to pick up updates.';
       },4500);
-      if (frames.has(frame)) post(frame,'open');
+      if (frames.has(frame)) post(frame,'open',{section});
       else post(frame,'hello');
       return () => {
         clearTimeout(timer);
@@ -178,7 +206,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     if (internal || !shell.active) return;
     parked = shell.active;
     // Release embedded panels while preserving unfinished host forms.
-    if (parked === 'app:'+workspace().id && web(workspace())) shell.close();
+    if (embedded(parked) && web(workspace())) shell.close();
     else shell.root.hidden = true;
     renderTab();
     scheduleFit();
@@ -201,6 +229,14 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       if (dialog.isConnected) shell.close();
       sync();
     },{once:true});
+    if (roster().some(space=>space.chat)) {
+      dialog.classList.add('unified-terminal');
+      dialog.querySelector('.settings-tabs [aria-label="Terminal"]')?.click();
+      return () => {
+        dialog.remove();
+        if (dialog.open) dialog.close();
+      };
+    }
     const theme = inlinePack(dialog.querySelector('section[data-section=appearance]'), 'theme-packs');
     const sound = inlinePack(dialog.querySelector('section[data-section=behavior]'), 'sound-packs');
     return () => {
@@ -227,6 +263,9 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       shell.root.querySelector('[aria-current]')?.focus({preventScroll:true});
     }
   }
+  function embedded(id) {
+    return ['app','profile','layout','away','server','alerts','palette'].some(key=>id === key+':'+workspace().id);
+  }
   function local(frame) {
     return frame.src && ['127.0.0.1','localhost','[::1]'].includes(new URL(frame.src).hostname);
   }
@@ -246,13 +285,19 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     if (!frame || !local(frame) || new URL(frame.src).origin !== e.origin) return;
     const view = frame.closest('.web-workspace');
     const active = !view.hidden && workspace().type === 'web' && !isBuilder(workspace());
-    const selected = active && shell.active === 'app:'+workspace().id;
+    const selected = active && embedded(shell.active);
+    if (e.data.action === 'typography' && frames.has(frame) && view.classList.contains('embedded-aichat')) {
+      frame.dispatchEvent(new CustomEvent('chat-font',{detail:e.data}));
+    }
+    if (selected && frames.has(frame) && e.data.action === 'search') shell.focusSearch();
     if (e.data.action === 'ready') {
       if (!['aichat','mydash'].includes(e.data.product)) return;
       view.classList.toggle('embedded-aichat', e.data.product === 'aichat');
       frames.set(frame,null);
       sendPack(frame);
-      post(frame,selected ? 'open':'preferences');
+      refresh();
+      if (e.data.product === 'aichat') document.dispatchEvent(new Event('suite-chat-ready'));
+      post(frame,selected ? 'open':'preferences',{section:selected ? shell.active.split(':')[0] : undefined});
     } else if (active && frames.has(frame)) {
       if (e.data.action === 'packs') {
         open('appearance');
@@ -308,7 +353,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       open('appearance');
     }
   },true);
-  desktop?.onSettings?.(()=>open(parked || 'terminal'));
+  desktop?.onSettings?.(section=>open(section || parked || 'terminal'));
   stage.querySelectorAll('.web-workspace iframe').forEach(hello);
   sync();
 }

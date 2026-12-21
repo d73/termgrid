@@ -60,3 +60,37 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .workspace-stage:has(.suite-settings:not([hidden])) > :is(.workspace-views,#team-panel) {
   visibility:hidden;
 }
+
+.suite-settings aside input[type=search] {
+  width:100%; min-width:0; background:var(--surface); color:inherit; border:1px solid var(--border);
+  border-radius:7px; padding:11px; font:inherit;
+}
+.suite-settings nav [hidden],.unified-terminal :is(.settings-font-row,.settings-preview,.settings-row:has(.settings-themes,.settings-alerts,#settings-brake,#settings-exit)) {display:none}
+.suite-settings:has(.font-grid) :is(.suite-page > h2,.suite-content) {max-width:940px}
+.mode-card,.font-card {background:var(--surface); border:1px solid var(--border); border-radius:12px}
+.mode-card > div,.font-controls {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
+.mode-card > div {padding:17px 21px}
+.mode-card > div + div {border-top:1px solid var(--border)}
+.mode-card small {display:block;color:var(--muted);margin-top:5px}
+.mode-card [role=group],.font-controls div {display:flex;align-items:center;border:1px solid var(--border);border-radius:8px;background:var(--bg);padding:3px}
+.mode-card button,.font-grid :is(button,input,select) {color:inherit;background:transparent;border:0;padding:9px;cursor:pointer;font:inherit;border-radius:6px}
+.mode-card button[aria-pressed=true] {color:var(--accent);background:var(--surface);box-shadow:0 1px 5px #0002}
+.mode-card [data-theme-packs] {color:var(--accent)}
+.mode-card + h3 {margin:26px 0 14px}
+.font-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:18px}
+.font-card {padding:18px;min-width:0}
+.font-card .sample {display:grid;align-content:center;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:14px;min-height:116px;margin:16px 0}
+.font-controls select {background:var(--surface);border:1px solid var(--border);min-width:0;flex:1 1 120px}
+.font-controls input {width:38px;appearance:textfield;padding:0;text-align:center}
+.font-controls input::-webkit-inner-spin-button {appearance:none}
+@media(max-width:680px) {
+  .suite-settings > aside:has(input[type=search]) {display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center}
+  .suite-settings aside input[type=search] {padding:6px}
+  .suite-settings aside nav {grid-column:1/-1}
+}
+
+.suite-settings nav button[data-icon]::before {content:attr(data-icon) / '';display:inline-block;width:1.8em;color:var(--muted)}
+.suite-settings nav button[data-icon][aria-current] {color:var(--accent)}
+.font-card strong::before {content:'◫' / '';margin-right:10px;color:var(--accent)}
+.font-grid > .font-card strong::before {content:'>_' / ''}
+.font-controls div {gap:4px}
