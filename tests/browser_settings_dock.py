@@ -25,7 +25,7 @@ def check_labels(page, host):
     nav = page.locator(".suite-settings nav")
     nav.get_by_role("button", name="Sounds").click()
     buttons = nav.get_by_role("button")
-    expect(buttons).to_have_count(6)
+    expect(buttons).to_have_count(5)  # General, Appearance, Sounds, Terminal, Advanced
     for width in (1100, 640, 390, 1440):
         page.set_viewport_size({"width": width, "height": 720})
         assert buttons.evaluate_all("""items => items.every(button => {
@@ -64,6 +64,8 @@ def check(page, host, chat):
     gear = page.locator('[data-action="settings"]')
     for button in (frame.locator("#settings-toggle"), gear):
         button.click()
+        if button is gear:
+            page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
         expect(page.locator(".suite-chat")).to_be_visible()
         page.locator('[data-section="general"]').click()
         expect(panel).to_have_attribute("inert", "")
@@ -74,41 +76,33 @@ def check(page, host, chat):
 
     for button in (frame.locator("#settings-toggle"), gear):
         button.click()
+        if button is gear:
+            page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
         expect(page.locator(".suite-frame")).to_be_visible()
         expect(panel).to_be_visible()
-        expect(frame.locator("#settings-bar .side-panel-grip")).to_be_visible()
-        panel.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
-        expect(frame.get_by_text("Check the settings panel.")).to_be_visible()
-        for item in (draft, frame.locator("#messages")):
-            box = item.bounding_box()
-            assert box["width"] > 200 and box["x"] + box["width"] <= panel.bounding_box()["x"] + 1
-        width = panel.bounding_box()["width"]
-        frame.locator("#settings-bar .side-panel-grip").press("ArrowLeft")
-        assert panel.bounding_box()["width"] > width
-        draft.click()
+        expect(panel.locator(".side-panel-grip")).to_be_hidden()
+        expect(draft).to_be_hidden()
+        expect(frame.locator("#messages")).to_be_hidden()
         page.get_by_role("button", name="Close settings").click()
         expect(panel).to_have_attribute("inert", "")
         expect(draft).to_have_value("keep this draft")
         expect(button).to_be_focused()
     gear.click()
+    page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
     expect(panel).to_have_class(re.compile("suite-panel"))
     for width in (701, 700, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
         panel.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
-        assert panel.bounding_box()["width"] <= max(260, width / 2)
-        if page.locator(".web-workspace iframe").bounding_box()["width"] >= 700:
-            assert draft.bounding_box()["x"] + draft.bounding_box()["width"] <= panel.bounding_box()["x"] + 1
+        bounds = page.locator(".web-workspace iframe").bounding_box()
+        box = panel.bounding_box()
+        assert all(abs(box[key] - bounds[key]) <= 1 for key in bounds), (box, bounds)
     panel.locator(".side-panel-close").click()
     expect(gear).to_be_focused()
     for width in (701, 700, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
         frame.locator("#settings-toggle").click()
         expect(panel).to_have_class(re.compile("suite-panel"))
-        grip = panel.locator(".side-panel-grip")
-        grip.press("End")
-        panel.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
-        assert panel.bounding_box()["width"] <= max(260, width / 2)
-        grip.press("Escape")
+        panel.locator("summary").first.press("Escape")
         expect(page.locator(".suite-settings")).to_be_hidden()
         expect(frame.locator("#settings-toggle")).to_be_focused()
         expect(draft).to_have_value("keep this draft")
