@@ -83,17 +83,19 @@ def picker_notifier(context):
                                                  ctypes.POINTER(wintypes.DWORD))
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
 
-    def current_picker():
+    def current_picker(native):
         owner = wintypes.DWORD()
         title = ctypes.create_unicode_buffer(96)
         window_class = ctypes.create_unicode_buffer(96)
         user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value != pid or not user.GetWindowTextW(hwnd, title, len(title)) or title.value != PICKER_TITLE:
+        if owner.value != pid or not user.GetWindowTextW(hwnd, title, len(title)):
             return False
-        return user.GetClassNameW(hwnd, window_class, len(window_class)) and window_class.value == "AutoHotkeyGUI"
+        if not user.GetClassNameW(hwnd, window_class, len(window_class)):
+            return False
+        if native:
+            return title.value == "Launch DTU" and window_class.value.startswith("WindowsForms10.Window.")
+        return title.value == PICKER_TITLE and window_class.value == "AutoHotkeyGUI"
 
-    if not current_picker():
-        return None
     process = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not process:
         return None
@@ -102,14 +104,17 @@ def picker_notifier(context):
         size = wintypes.DWORD(len(image))
         if not kernel.QueryFullProcessImageNameW(process, 0, image, ctypes.byref(size)):
             return None
-        if not re.fullmatch(r"autohotkey(?:ux|a32|u32|u64|32|64)?\.exe", Path(image.value).name, re.I):
+        native = Path(image.value).name.lower() == "dtu.exe"
+        if not current_picker(native):
+            return None
+        if not native and not re.fullmatch(r"autohotkey(?:ux|a32|u32|u64|32|64)?\.exe", Path(image.value).name, re.I):
             return None
     finally:
         kernel.CloseHandle(process)
 
     def notify():
         message = user.RegisterWindowMessageW(PICKER_MESSAGE)
-        if message and current_picker():
+        if message and current_picker(native):
             user.PostMessageW(hwnd, message, 0, 0)
 
     return notify
