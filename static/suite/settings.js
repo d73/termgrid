@@ -69,8 +69,8 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
     cleanup?.();
     cleanup = null;
     if (standalone) root.close();
-    onClose?.();
     previousFocus?.focus({preventScroll:true});
+    onClose?.(previousFocus);
   }
   root.querySelector('header button').onclick = close;
   root.oncancel = e => { e.preventDefault(); close(); };
@@ -141,7 +141,11 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
         field(content,'provider','Preferred provider',defaults().provider,[['','Automatic'],['codex','Codex'],['claude','Claude'],['agy','Antigravity']]);
       } else cleanup = onSelect(space,content,note,field);
     }
-    if (!root.hidden) nav.querySelector('[aria-current]')?.focus({preventScroll:true});
+    if (!root.hidden) {
+      const current = nav.querySelector('[aria-current]');
+      current?.focus({preventScroll:true});
+      current?.scrollIntoView({block:'nearest', inline:'nearest'});
+    }
   }
   window.addEventListener('suite-change', e => {
     for (const input of content.querySelectorAll('[data-preference]')) {

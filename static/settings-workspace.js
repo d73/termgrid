@@ -66,7 +66,9 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
       editor.classList.add('suite-utilities');
       return dispose;
     },
-    onClose() {
+    onClose(opener) {
+      // The iframe cannot restore its gear while another host section has focus.
+      if (frames.has(opener) && document.activeElement === opener) post(opener,'focus-trigger');
       trigger.setAttribute('aria-pressed','false');
       scheduleFit();
     },
@@ -105,11 +107,41 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
       else post(frame,'hello');
       return () => {
         clearTimeout(timer);
-        view.classList.remove('suite-frame');
+        view.classList.remove('suite-frame', 'suite-chat');
         if (frames.has(frame)) post(frame,'close');
       };
     },
   });
+  const grip = document.createElement('div');
+  grip.className = 'suite-grip';
+  grip.tabIndex = 0;
+  grip.setAttribute('role','separator');
+  grip.setAttribute('aria-orientation','vertical');
+  grip.setAttribute('aria-label','Resize settings');
+  shell.root.append(grip);
+  function resize(width) {
+    const max = Math.floor(stage.clientWidth / 2);
+    const size = Math.min(max, Math.max(320, width));
+    stage.style.setProperty('--settings-width', size + 'px');
+    scheduleFit();
+  }
+  grip.onpointerdown = event => {
+    if (event.button === 0) grip.setPointerCapture(event.pointerId);
+  };
+  grip.onpointermove = event => {
+    if (grip.hasPointerCapture(event.pointerId)) resize(stage.getBoundingClientRect().right - event.clientX);
+  };
+  grip.onkeydown = event => {
+    if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    resize(shell.root.offsetWidth + (event.key === 'ArrowLeft' ? 16 : -16));
+  };
+  new ResizeObserver(([entry]) => {
+    grip.setAttribute('aria-valuenow', Math.round(entry.contentRect.width));
+    grip.setAttribute('aria-valuemin', 320);
+    grip.setAttribute('aria-valuemax', Math.floor(stage.clientWidth / 2));
+    scheduleFit();
+  }).observe(shell.root);
   let internal = false;
   function terminal(content) {
     const dialog = document.querySelector('body > dialog.dialog').cloneNode(true);
@@ -159,7 +191,10 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
         shell.root.querySelector('[data-theme-packs]').click();
       }
       if (e.data.action === 'request') open('app:'+workspace().id);
-      if (selected && e.data.action === 'shown') view.classList.add('suite-frame');
+      if (selected && e.data.action === 'shown') {
+        view.classList.toggle('suite-chat', e.data.product === 'aichat');
+        view.classList.add('suite-frame');
+      }
       if (selected && e.data.action === 'closed') shell.close();
     }
   });

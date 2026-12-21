@@ -30,7 +30,7 @@
 .suite-trigger {flex:none;display:inline-flex;align-items:center;gap:7px;padding:6px 10px}
 .suite-trigger[aria-pressed=true] {border-color:var(--accent);background:var(--surface)}
 body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.topbar-divider,[data-action=add-pane]) {display:none}
-.workspace-stage:has(.suite-settings:not([hidden])) > :is(.workspace-views,#team-panel) {visibility:hidden}
+
 .workspace-stage .web-workspace.suite-frame {position:absolute;inset:0 0 0 clamp(185px,22vw,270px);z-index:13;visibility:visible;background:var(--bg)}
 .suite-frame .web-tools {display:none}
 @media(max-width:680px) {
@@ -54,4 +54,43 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .suite-content .settings-dialog .settings-tabs button {min-width:0;padding-inline:4px}
 @media (max-width:900px) {
   .suite-content .settings-dialog .settings-tabs button::after {display:none}
+}
+
+/* Keep the active workspace mounted beside the host controls. */
+.workspace-stage { --dock:clamp(320px,var(--settings-width,460px),50vw) }
+.workspace-stage:not(:has(.suite-frame)):has(.suite-settings:not([hidden])) > :is(.workspace-views,#team-panel) {
+  margin-right:var(--dock);
+}
+.workspace-stage:not(:has(.suite-frame)) > .suite-settings {
+  inset:0 0 0 auto; width:var(--dock); grid-template-columns:100%; grid-template-rows:auto minmax(0,1fr);
+  border-left:1px solid var(--border);
+}
+.workspace-stage:not(:has(.suite-frame)) .suite-page {padding:14px}
+.workspace-stage:not(:has(.suite-frame)) .settings-dialog {padding:0}
+.workspace-stage:not(:has(.suite-frame)) .settings-tabs button::after {display:none}
+.suite-grip {position:absolute;inset:0 auto 0 0;width:7px;cursor:ew-resize;touch-action:none;z-index:1}
+.suite-grip:is(:hover,:focus-visible) {background:var(--accent)}
+.workspace-stage:has(.suite-frame) .suite-grip {display:none}
+
+/* aiChat supplies its own right panel and grip. Keep host navigation above it. */
+.workspace-stage:has(.suite-chat) > .suite-settings {
+  position:relative;order:-1;height:auto;display:block;flex:none;
+}
+.workspace-stage:has(.suite-chat) .suite-page {display:none}
+.workspace-stage .web-workspace.suite-chat {position:static}
+.workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings aside {
+  padding:8px 12px;border-bottom:1px solid var(--border);
+}
+.workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings header {margin-bottom:6px}
+.workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings nav {display:flex;overflow:auto}
+.workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings nav button {white-space:nowrap}
+.workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings nav small {display:none}
+@media (min-width:640px) {
+  .workspace-stage:has(.suite-chat) .suite-settings aside {display:flex;align-items:center;gap:18px}
+  .workspace-stage:has(.suite-chat) .suite-settings header {margin:0;gap:12px}
+}
+@media (max-width:639px) {
+  .workspace-stage {--dock:min(320px,90vw)}
+  .workspace-stage:not(:has(.suite-frame)):has(.suite-settings:not([hidden])) > :is(.workspace-views,#team-panel) {margin-right:0}
+  .suite-grip {display:none}
 }
