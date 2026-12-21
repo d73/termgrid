@@ -190,9 +190,9 @@ class Host:
                     except queue.Empty:
                         break
                     session.adapter.receive(msg)
-                if session.adapter.catalog_reply is not None:
-                    models = acp_models(session.adapter.catalog_reply)
-                    session.adapter.catalog_reply = None
+                if session.adapter.catalog_replies:
+                    models = [model for reply in session.adapter.catalog_replies for model in acp_models(reply)]
+                    session.adapter.catalog_replies.clear()
                     await asyncio.to_thread(remember_acp, app_root(), session.provider, models)
                 self.publish()
         except Exception as exc:

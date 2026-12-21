@@ -49,7 +49,7 @@ class ACP:
         self.steers = {}
         self.setup = []
         self.session = None
-        self.catalog_reply = None
+        self.catalog_replies = []
         self.turn = None
         self.active = False
         self.capabilities = ["prompt", "interrupt", "approval"]
@@ -135,7 +135,7 @@ class ACP:
             caps = result["agentCapabilities"]
             if result["protocolVersion"] != 1 or not caps.get("mcpCapabilities", {}).get("http"):
                 raise ValueError("ACP v1 with HTTP MCP required")
-            self.catalog_reply = {}  # A successful handshake establishes availability.
+            self.catalog_replies.append(result)
             if caps.get("loadSession"):
                 self.capabilities.append("resume")
             params = dict(
@@ -153,11 +153,12 @@ class ACP:
                 self.call("session/new", **params)
         elif method in ("session/new", "session/load"):
             self.session = self.resume or result["sessionId"]
-            self.catalog_reply = result
+            self.catalog_replies.append(result)
             # Changing the model can reset the available efforts.
             self.setup = [k for k in ("mode", "model", "effort", "reasoning_effort") if k in self.options]
             self.configure()
         elif method == "session/set_config_option":
+            self.catalog_replies.append(result)
             self.configure()
         elif method == "session/prompt":
             self.primary_end = {"end_turn": "completed", "cancelled": "cancelled"}.get(result["stopReason"], "failed")
@@ -240,10 +241,15 @@ class ACP:
                     del self.pending[key]
                     self.emit("withdraw", key)
             return
-        if not self.active or method != "session/update" or p["sessionId"] != self.session:
+        if method != "session/update" or p.get("sessionId") != self.session:
             return
         u = p["update"]
         kind = u["sessionUpdate"]
+        if kind == "config_option_update":
+            self.catalog_replies.append(u)
+            return
+        if not self.active:
+            return
         self.emit("accepted", self.turn)
         if kind == "session_info_update":
             failure = u.get("_meta", {}).get("jetbrains", {}).get("air", {}).get("sessionFailure") or {}
