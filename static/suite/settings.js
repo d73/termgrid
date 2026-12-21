@@ -12,6 +12,7 @@ export function read(name, fallback) {
 }
 function save(name, value) {
   localStorage.setItem(key + name, value);
+  window.dispatchEvent(new CustomEvent('suite-save', {detail:{name,value}}));
   window.dispatchEvent(new CustomEvent('suite-change', {detail: name}));
 }
 globalThis.addEventListener?.('storage', e => {
@@ -52,7 +53,7 @@ function action(container, text, click) {
   return button;
 }
 
-export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced}) {
+export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
@@ -94,11 +95,13 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     if (general) entry('general','General');
     entry('appearance','Appearance');
     if (!standalone) entry('sounds','Sounds');
-    group('Workspaces');
-    for (const space of roster) entry('app:' + space.id,space.name);
-    if (roster.some(s=>s.builder) || (advanced && roster.some(s=>s.type!=='web'))) group('Tools');
+    if (terminal) entry('terminal','Terminal');
+    const apps = terminal ? roster.filter(s=>s.type==='web') : roster;
+    if (apps.length) group(terminal ? 'Apps' : 'Workspaces');
+    for (const space of apps) entry('app:' + space.id,space.name);
+    if (roster.some(s=>s.builder) || (advanced && (terminal || roster.some(s=>s.type!=='web')))) group('Tools');
     if (roster.some(s=>s.builder)) entry('providers','AI providers');
-    if (advanced && roster.some(s=>s.type!=='web')) entry('advanced','Advanced');
+    if (advanced && (terminal || roster.some(s=>s.type!=='web'))) entry('advanced','Advanced');
   }
   function show(id) {
     if (root.hidden) {
@@ -117,6 +120,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     content.replaceChildren();
     root.querySelector('.suite-page').scrollTop = 0;
     if (id === 'general') general(content,field);
+    else if (id === 'terminal') cleanup = terminal(content);
     else if (id === 'advanced') cleanup = advanced(content, action, note);
     else if (id === 'appearance') {
       field(content,'theme','Display mode',theme(),[['system','System'],['light','Day'],['dark','Night']],setTheme);

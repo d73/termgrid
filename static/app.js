@@ -1,3 +1,4 @@
+import { preferences, restorePreferences } from './settings-preferences.js';
 import { installSettings } from './settings-workspace.js';
 import { desktopWorkspace, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
@@ -189,6 +190,7 @@ function scheduleSave() {
 
 function applySavedSettings(settings, workspaceId = settings.activeWorkspaceId) {
   store.state.settings = structuredClone(settings);
+  restorePreferences(store.state.settings);
   const requested = store.state.settings.workspaces.findIndex(space => space.id === workspaceId);
   const saved = store.state.settings.workspaces.findIndex(space => space.id === settings.activeWorkspaceId);
   store.selected = requested >= 0 ? requested : Math.max(0, saved);
@@ -341,6 +343,7 @@ async function paneAction(pane, action) {
 
 async function start() {
   store.state = await transport.bootstrap();
+  restorePreferences(store.state.settings);
   if (!mockMode) window.suitePacks?.connect(transport.token);
   if (!mockMode) installBrake((action, tokens) => transport.request('/api/emergency', {
     method: action ? 'POST' : 'GET',
@@ -367,6 +370,24 @@ async function start() {
   store.savedSettings = structuredClone(store.state.settings);
   const mode = store.state.settings.theme || 'system';
   applyTheme(mode);
+  // Native tabs have separate documents. Refresh only shared preferences,
+  // leaving each tab's layout and its pending writes alone.
+  if (desktop) window.addEventListener('focus', async () => {
+    const pending = store.layoutWrites;
+    await pending;
+    try {
+      const latest = preferences((await transport.bootstrap()).settings);
+      if (pending !== store.layoutWrites || store.layoutConflict) return;
+      Object.assign(store.savedSettings, structuredClone(latest));
+      Object.assign(store.state.settings, latest);
+      restorePreferences(store.state.settings);
+      terminals.setScrollback(store.state.settings.scrollback || 5000);
+      applyTheme(store.state.settings.theme || 'system');
+      scheduleFit();
+    } catch (error) {
+      showNotice(formatError('Could not refresh preferences', error.message));
+    }
+  });
   const clientId = crypto.randomUUID();
   transport.connectPresence();
   let missedHeartbeats = 0;

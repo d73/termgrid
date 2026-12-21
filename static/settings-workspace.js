@@ -1,10 +1,10 @@
 import {providerPreferences} from './team-choices.js';
 import { settingsShell, localSpaces, read } from './suite/settings.js';
 import { isBuilder } from './web-workspaces.js';
-import { store, workspace, layoutStyle, layoutStyles } from './workspace-store.js';
+import { store, workspace } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
 
-export function installSettings({tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle}) {
+export function installSettings({tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs}) {
   const trigger = document.querySelector('[data-action=settings]');
   const stage = document.querySelector('.workspace-stage');
   const settings = () => store.state.settings;
@@ -46,12 +46,22 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   function toggle(name,label,value,commit,field,content) {
     field(content,name,label,value ? 'yes':'no',[['yes','On'],['no','Off']],v=>commit(v==='yes'));
   }
+  window.addEventListener('suite-save', ({detail:{name,value}})=>{
+    settings().suitePreferences = {...settings().suitePreferences,[name]:value};
+    scheduleSave();
+  });
+  window.addEventListener('brake-preference',()=>{
+    const enabled = localStorage.getItem('showEmergencyStop') !== 'off';
+    if (settings().showEmergencyStop === enabled) return;
+    settings().showEmergencyStop = enabled;
+    scheduleSave();
+  });
   const shell = settingsShell({
-    mount:stage, theme, setTheme,
+    mount:stage, theme, setTheme, terminal,
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
     general(content,field) {
-      field(content,'landing','Open Settings to',read('landing','current'),
-        [['current','Current workspace'],['general','General'],['appearance','Appearance'],['sounds','Sounds']]);
+      field(content,'landing','Open Settings to',read('landing','terminal').replace(/^current$/, 'terminal'),
+        [['terminal','Terminal'],['general','General'],['appearance','Appearance'],['sounds','Sounds']]);
       toggle('brake','Show emergency stop',localStorage.getItem('showEmergencyStop') !== 'off', enabled=>{
         localStorage.setItem('showEmergencyStop',enabled?'on':'off');
         window.dispatchEvent(new Event('brake-preference'));
@@ -86,14 +96,6 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
           return;
         }
         selectTab(space);
-      }
-      if (!web(space)) {
-        if (workspace().id === space.id) {
-          field(content,'layout','Workspace layout',layoutStyle(workspace()),
-            Object.entries(layoutStyles).map(([value,[label]])=>[value,label]),selectLayoutStyle);
-        }
-        note('Terminal preferences apply to all grids in this session.');
-        return terminal(content);
       }
       const view = stage.querySelector('.web-workspace:not([hidden])');
       const frame = view?.querySelector('iframe');
@@ -188,8 +190,8 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   function activate() {
     if (shell.active) return;
     if (owner) return desktop.selectSettings(owner);
-    const landing = read('landing','current');
-    open(parked || (landing === 'current' ? 'app:'+workspace().id : landing));
+    const landing = read('landing','terminal').replace(/^current$/, 'terminal');
+    open(parked || landing);
   }
   tab.onclick = activate;
   function terminal(content) {
@@ -303,7 +305,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       open('appearance');
     }
   },true);
-  desktop?.onSettings?.(()=>open(parked || 'app:'+workspace().id));
+  desktop?.onSettings?.(()=>open(parked || 'terminal'));
   stage.querySelectorAll('.web-workspace iframe').forEach(hello);
   sync();
 }

@@ -7,6 +7,9 @@ const allowed = {
   cursorBlink: v => typeof v === 'boolean',
   scrollback: v => Number.isInteger(v) && v >= 100 && v <= 100000,
   copyOnSelection: v => typeof v === 'boolean',
+  showEmergencyStop: v => typeof v === 'boolean',
+  suitePreferences: v => v && typeof v === 'object' && !Array.isArray(v)
+    && Object.entries(v).every(([name,value]) => /^(landing|volume|type|size|provider|(model|effort)\.[\w-]+)$/.test(name) && typeof value === 'string'),
   confirmExit: v => typeof v === 'boolean',
   multilinePasteGuard: v => typeof v === 'boolean',
   rightClick: v => ['menu', 'paste'].includes(v),
@@ -23,4 +26,18 @@ export function validatePreferences(value) {
   const entries = Object.entries(value.preferences);
   if (!entries.length || entries.some(([key, item]) => !Object.hasOwn(allowed, key) || !allowed[key](item))) throw new Error('Settings file contains an unknown or invalid value.');
   return Object.fromEntries(entries);
+}
+
+// The suite widgets also run standalone and read these compatibility keys.
+export function restorePreferences(settings) {
+  if (typeof settings.showEmergencyStop === 'boolean') {
+    localStorage.setItem('showEmergencyStop', settings.showEmergencyStop ? 'on' : 'off');
+    window.dispatchEvent(new Event('brake-preference'));
+  }
+  if (allowed.suitePreferences(settings.suitePreferences)) {
+    for (const [name,value] of Object.entries(settings.suitePreferences)) {
+      localStorage.setItem('suite.settings.v1.' + name, value);
+      window.dispatchEvent(new CustomEvent('suite-change', {detail:name}));
+    }
+  }
 }

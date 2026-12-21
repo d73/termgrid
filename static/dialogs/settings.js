@@ -1,5 +1,5 @@
 import { button, svgIcon } from '../dom.js';
-import { preferences, validatePreferences } from '../settings-preferences.js';
+import { preferences, restorePreferences, validatePreferences } from '../settings-preferences.js';
 import { formatError } from '../transport.js';
 import { store, workspace, terminalFonts, paneName } from '../workspace-store.js';
 import { showModal, closeModal } from './modal.js';
@@ -40,7 +40,8 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     const form = dialog.querySelector('form');
     form.noValidate = true;
     const save = form.querySelector('[value="confirm"]');
-    save.textContent = 'Apply';
+    save.textContent = dialog.dataset.inline ? 'Done' : 'Apply';
+    if (dialog.dataset.inline) form.querySelector('[value="cancel"]').hidden = true;
     save.classList.add('settings-save');
     body.innerHTML = `
       <div class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
@@ -106,6 +107,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     actions.prepend(utilities);
     function applyPreferences(values) {
       Object.assign(store.state.settings, values);
+      restorePreferences(store.state.settings);
       terminals.setScrollback(store.state.settings.scrollback || 5000);
       applyTheme(store.state.settings.theme || 'system');
       scheduleSave();
@@ -118,7 +120,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       reset.focus();
     });
     body.querySelector('.settings-reset-accept').addEventListener('click', () => {
-      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences({ managedTurnAction: 'queue', ...store.state.settingsDefaults }) })); }
+      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences({ showEmergencyStop: true, suitePreferences: {landing:'terminal',volume:'100',type:'0',size:'4',provider:''}, managedTurnAction: 'queue', ...store.state.settingsDefaults }) })); }
       catch (error) { utilityStatus.textContent = formatError(error.message); }
     });
     file.addEventListener('change', async () => {
@@ -252,19 +254,15 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       }
     };
     form.addEventListener('submit', validate);
-    showModal(dialog, result => {
-      settingsActive = false;
-      form.removeEventListener('submit', validate);
-      close.remove();
-      utilities.remove();
-      if (result !== 'confirm') return;
-      store.state.settings.fontSize = Number(font.value);
-      store.state.settings.scrollback = Number(scrollback.value);
+    function commit() {
+      if (font.checkValidity()) store.state.settings.fontSize = Number(font.value);
+      if (scrollback.checkValidity()) store.state.settings.scrollback = Number(scrollback.value);
       store.state.settings.fontFamily = family.value;
       store.state.settings.terminalPalette = palette.value;
       store.state.settings.cursorStyle = cursorStyle();
       store.state.settings.cursorBlink = blink.checked;
       store.state.settings.confirmExit = exitConfirm.checked;
+      store.state.settings.showEmergencyStop = brake.checked;
       localStorage.setItem('showEmergencyStop', brake.checked ? 'on' : 'off');
       window.dispatchEvent(new Event('brake-preference'));
       store.state.settings.copyOnSelection = copyOnSelection.checked;
@@ -277,6 +275,21 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       scheduleSave();
       updateTabs();
       scheduleFit();
+    }
+    if (dialog.dataset.inline) {
+      body.addEventListener('change', event => {
+        if (event.target.matches('select,input:not([type=file])')) commit();
+      });
+      body.addEventListener('click', event => {
+        if (event.target.closest('[aria-pressed], [data-adjust]')) commit();
+      });
+    }
+    showModal(dialog, result => {
+      settingsActive = false;
+      form.removeEventListener('submit', validate);
+      close.remove();
+      utilities.remove();
+      if (result === 'confirm' && !dialog.dataset.inline) commit();
     });
   }
 
