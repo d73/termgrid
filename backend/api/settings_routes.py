@@ -19,6 +19,7 @@ from backend.api.layout import (
     editor_pane,
     prune_unplaced_panes,
 )
+from backend.api.theme_packs import theme_router
 from backend.layout_config import (
     WORKSPACE_LAYOUT_OPTIONS,
     workspace_layout_option_error,
@@ -27,6 +28,13 @@ from backend.paths import managed_team
 from backend.web_workspace import frame_sources
 
 router = APIRouter()
+
+
+def theme_data_directory():
+    return ROOT / "data"
+
+
+router.include_router(theme_router(theme_data_directory))
 
 
 @router.get("/")

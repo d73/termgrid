@@ -51,6 +51,8 @@ def exercise(browser, url, kind):
         from side_panels import mock_chat_routes
 
         mock_chat_routes(page, lambda socket: socket.on_message(lambda _: None))
+    page.route("**/api/theme-packs", lambda route: route.fulfill(json=[]))
+    if chat:
         page.goto(url + "/static/index.html")
         targets = ["#app > header", "#channel-sidebar", "#messages", "#input"]
     else:

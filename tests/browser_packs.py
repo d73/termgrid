@@ -3,9 +3,14 @@ import io
 import sys
 import wave
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from playwright.sync_api import expect, sync_playwright
 
+from backend.api.theme_packs import theme_router
 from tests.browser_fixture import serve_browser_files
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,7 +61,18 @@ def check(page, chat):
                 }
                 close() {}
             };""")
-    with serve_browser_files(root) as url:
+    with serve_browser_files(root) as url, TemporaryDirectory() as directory:
+        app = FastAPI()
+        app.include_router(theme_router(lambda: Path(directory)))
+        client = TestClient(app)
+
+        def theme_request(route):
+            request = route.request
+            parts = urlsplit(request.url)
+            response = client.request(request.method, parts.path + "?" + parts.query, content=request.post_data_buffer)
+            route.fulfill(status=response.status_code, content_type="application/json", body=response.content)
+
+        page.route("**/api/theme-packs**", theme_request)
         page.goto(url + "/static/index.html" + ("" if chat else "?mock=1"))
         if chat:
             page.locator("#settings-toggle").click()
@@ -67,6 +83,43 @@ def check(page, chat):
         target = page.locator("header" if chat else ".topbar").first
         before = target.evaluate("el => getComputedStyle(el).backgroundImage")
         picker = page.locator("#pack-file")
+        # Build the boundary cases in Chromium to avoid transferring 20 MiB over Playwright.
+        def upload_large(extra):
+            picker.evaluate("""(input, extra) => {
+                const start = 'header, .topbar {background-image:url("data:image/png;base64,';
+                const end = '");}';
+                const length = 10 * 1024 * 1024 - start.length - end.length;
+                const data = new DataTransfer();
+                const png = document.createElement('canvas').toDataURL().split(',')[1].replace(/=+$/, '');
+                const parts = [start, png.padEnd(length - length % 4, 'A'), end, ' '.repeat(length % 4 + extra)];
+                data.items.add(new File(parts, 'Large.css', {type:'text/css'}));
+                input.files = data.files;
+                input.dispatchEvent(new Event('change'));
+            }""", extra)
+
+        upload_large(1)
+        expect(page.locator("#pack-status")).to_contain_text("10 MiB")
+        upload_large(0)
+        expect(page.locator("#pack-status")).to_contain_text("Previewing")
+        page.locator("#pack-apply").click()
+        expect(page.locator("#pack-list")).to_have_value("Large.css")
+        installed = Path(directory) / "theme-packs" / "Large.css"
+        assert installed.stat().st_size == 10 * 1024 * 1024
+        page.reload()
+        expect(page.locator("#pack-list")).to_have_value("Large.css")
+        assert page.evaluate("suitePacks.current().length") == 10 * 1024 * 1024
+        if chat:
+            if page.locator("#settings-toggle").get_attribute("aria-expanded") != "true":
+                page.locator("#settings-toggle").click()
+            if not page.locator('[data-section="appearance"][open]').count():
+                page.locator('[data-section="appearance"] summary').click()
+        else:
+            page.locator('[data-action="settings"]').click()
+        page.locator("[data-theme-packs]").click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#pack-remove").click()
+        expect(page.locator("#pack-list option")).to_have_count(1)
+        assert not installed.exists()
         picker.set_input_files(ROOT / "static/design/Default.css")
         expect(page.locator("#pack-status")).to_contain_text("Previewing")
         page.locator("#pack-cancel").click()
@@ -171,6 +224,7 @@ def check(page, chat):
             assert page.evaluate("played") == [[len(wav(1)), 0.04]]
         page.reload()
         page.wait_for_function("localSounds.get(document.querySelector('#sound-slot').value) != null")
+        expect(page.locator("#pack-list")).to_have_value("Aurora.css")
         assert "gradient" in target.evaluate("el => getComputedStyle(el).backgroundImage")
         if chat:
             if page.locator("#settings-toggle").get_attribute("aria-expanded") != "true":

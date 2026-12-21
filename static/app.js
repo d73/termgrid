@@ -333,6 +333,7 @@ async function paneAction(pane, action) {
 
 async function start() {
   store.state = await transport.bootstrap();
+  if (!mockMode) window.suitePacks?.connect(transport.token);
   if (!mockMode) installBrake((action, tokens) => transport.request('/api/emergency', {
     method: action ? 'POST' : 'GET',
     body: action ? JSON.stringify({ action, tokens }) : undefined,

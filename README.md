@@ -111,7 +111,10 @@ landscape for terminals, managed agents and aiChat.
 
 Install once in TermGrid to theme the grid, Settings,
 aiChat and myDash together. Preview and cancel also update connected apps.
-Standalone apps retain their own library for each browser profile and address.
+TermGrid stores installed CSS files in `data/theme-packs/`. Standalone aiChat
+uses `theme-packs/` under its configured data directory. Each browser profile
+and address remembers its selection. Selecting a legacy browser pack copies
+it into the app's folder. Removing a file affects everyone using that folder.
 The offline editor previews TermGrid and aiChat.
 
 Use `.ui-theme` for palette defaults and `.ui-header`, `.ui-panel`, `.ui-content`
@@ -128,7 +131,7 @@ Run `node scripts/sync-design.cjs` after editing the shared compiler or example
 packs to regenerate the editor and distribute the files to the sibling aiChat checkout.
 
 - Use flat rules with colors, gradients or embedded PNG, JPEG, WebP and GIF
-  backgrounds. Files can be up to 1 MiB, including up to 32 KiB of CSS outside
+  backgrounds. Files can be up to 10 MiB, including up to 32 KiB of CSS outside
   embedded images. External URLs, fonts, layout rules and scripts are rejected.
 - For terminals use six-digit hex values for the `--terminal-*` colors. Omitted
   colors follow the terminal palette. An image sits behind the terminal text.
