@@ -14,6 +14,36 @@ sys.path.insert(0, str(CHAT / "tests/browser"))
 from side_panels import mock_chat_routes  # noqa: E402
 
 
+def check_labels(page, host):
+    settings = {"theme": "dark", "workspaces": [
+        {"id": "team-a", "name": "JLA-HQ", "layout": {}},
+        {"id": "team-b", "name": "Superheroes", "layout": {}},
+    ]}
+    page.add_init_script(f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({json.dumps(settings)}))")
+    page.goto(host + "/static/index.html?mock=1", wait_until="networkidle")
+    page.locator('[data-action="settings"]').click()
+    nav = page.locator(".suite-settings nav")
+    nav.get_by_role("button", name="Sounds").click()
+    buttons = nav.get_by_role("button")
+    expect(buttons).to_have_count(6)
+    for width in (1100, 640, 390, 1440):
+        page.set_viewport_size({"width": width, "height": 720})
+        assert buttons.evaluate_all("""items => items.every(button => {
+            const text = document.createRange();
+            text.selectNodeContents(button);
+            const box = button.getBoundingClientRect();
+            return [...text.getClientRects()].every(r => r.left >= box.left && r.right <= box.right);
+        })"""), width
+        assert nav.evaluate("el => el.scrollWidth <= el.clientWidth")
+    buttons.first.focus()
+    for button in buttons.all()[1:]:
+        page.keyboard.press("Tab")
+        expect(button).to_be_focused()
+        expect(button).to_be_in_viewport(ratio=1)
+    page.keyboard.press("Escape")
+    expect(nav).to_be_hidden()
+
+
 def check(page, host, chat):
     page.set_default_timeout(5000)
     mock_chat_routes(page, lambda socket: socket.on_message(lambda _: None))
@@ -115,4 +145,5 @@ if __name__ == "__main__":
     with serve_browser_files(ROOT) as host, serve_browser_files(CHAT) as chat, sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         check(browser.new_page(viewport={"width": 1440, "height": 900}), host, chat)
+        check_labels(browser.new_page(), host)
         browser.close()

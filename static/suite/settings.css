@@ -38,7 +38,7 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
   .suite-settings > aside {padding:5px 10px;border-bottom:1px solid var(--border)}
   .suite-settings header {margin-bottom:6px}
   .suite-settings nav {display:flex;overflow:auto}
-  .suite-settings nav button {white-space:nowrap}
+  .suite-settings nav button {flex:none;white-space:nowrap}
   .suite-settings nav small,.suite-trigger span,.suite-content .settings-dialog .settings-tabs button::after {display:none}
   .workspace-stage .web-workspace.suite-frame {inset:98px 0 0}
   .suite-content .settings-dialog {min-width:0;padding:6px}
@@ -82,8 +82,18 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
   padding:8px 12px;border-bottom:1px solid var(--border);
 }
 .workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings header {margin-bottom:6px}
-.workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings nav {display:flex;overflow:auto}
-.workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings nav button {white-space:nowrap}
+.workspace-stage:has(.suite-chat) .suite-settings nav {display:flex;overflow:auto}
+.workspace-stage:has(.suite-chat) .suite-settings nav button {flex:none;white-space:nowrap}
+.workspace-stage:not(:has(.suite-frame)) .suite-settings nav {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));
+  max-height:30vh;
+  overflow:auto;
+}
+.workspace-stage:not(:has(.suite-frame)) .suite-settings nav button {
+  white-space:normal;
+  text-align:center;
+}
 .workspace-stage:not(:has(.suite-frame:not(.suite-chat))) .suite-settings nav small {display:none}
 @media (min-width:640px) {
   .workspace-stage:has(.suite-chat) .suite-settings aside {display:flex;align-items:center;gap:18px}
