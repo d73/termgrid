@@ -42,6 +42,29 @@ class LayoutRuntime:
         self.last_selection = self.selection(self.config)
         self.revision = secrets.token_urlsafe(18)
 
+    def open_chat_first(self):
+        """Apply the picker choice only to the running layout."""
+        raw = deepcopy(self.config.raw)
+        entries = raw['workspaces']
+        spaces = self.config.workspaces
+        for index, space in enumerate(spaces):
+            if space.get('url', '').rstrip('/') in ('http://127.0.0.1:8338', 'http://localhost:8338'):
+                entries.insert(0, entries.pop(index))
+                raw['activeWorkspace'] = space['id']
+                break
+        else:
+            used = {space[key].casefold() for space in spaces for key in ('id', 'name')}
+            name = 'aiChat'
+            suffix = 1
+            while name.casefold() in used:
+                suffix += 1
+                name = f'aiChat-{suffix}'
+            entries.insert(0, {'workspace': name, 'id': name, 'type': 'web',
+                               'url': 'http://127.0.0.1:8338/'})
+            raw['activeWorkspace'] = name
+        self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
+        self.last_selection = self.selection(self.config)
+
     def check_disk(self):
         path = self.disk_config.path
         self.check_personal_target(path)

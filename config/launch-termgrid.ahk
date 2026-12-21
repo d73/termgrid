@@ -24,7 +24,7 @@ Main() {
             CheckLaunchFile(batch)
             PrepareChat(termGridDir, profile, setStatus)
             setStatus("Opening TermGrid…")
-            code := RunHiddenBatch(batch, profile.Path, handoff, &diagnostics)
+            code := RunHiddenBatch(batch, profile.Path, handoff, &diagnostics, surface["ChatFirst"].Value)
             if code
                 throw Error("TermGrid failed to start (exit " code ")." Chr(10)
                     . (diagnostics != "" ? diagnostics : "No diagnostics returned. Check the TermGrid logs."))
@@ -96,6 +96,7 @@ ShowConfigPicker(configDir, onLaunch, onCancel, keepLoading := false, showOption
     list.ModifyCol(3, "Right 270")
 
     target := picker.AddEdit("xm y+12 w540 r3 ReadOnly -TabStop -VScroll vTarget")
+    chat := picker.AddCheckbox("xm y+12 w540 Checked vChatFirst", "Open aiChat as the first workspace")
     hint := picker.AddText("xm y+26 w320 vHint", "1–9, ↑/↓ select · Enter launch · Esc cancel")
     cancel := picker.AddButton("x+12 yp-6 w98 h32 vCancel", "Cancel")
     launch := picker.AddButton("x+12 yp w98 h32 Default vLaunch", "Launch")
@@ -103,7 +104,7 @@ ShowConfigPicker(configDir, onLaunch, onCancel, keepLoading := false, showOption
     back := picker.AddButton("xm w110 Hidden vBack", "Back")
     logButton := picker.AddButton("x+12 w110 Hidden vLog", "View log")
     retry := picker.AddButton("x+12 w110 Hidden vRetry", "Retry")
-    controls := [prompt, list, target, hint, cancel, launch]
+    controls := [prompt, list, target, chat, hint, cancel, launch]
     logPath := configDir "\..\logs\picker.log"
     back.OnEvent("Click", Restore)
     retry.OnEvent("Click", (*) => (Restore(), Confirm()))
@@ -281,7 +282,7 @@ CheckLaunchFile(path) {
         throw OSError(267) ; ERROR_DIRECTORY
 }
 
-RunHiddenBatch(batchPath, configPath, handoff := "", &diagnostics := "") {
+RunHiddenBatch(batchPath, configPath, handoff := "", &diagnostics := "", chatFirst := false) {
     CheckLaunchFile(batchPath)
     SplitPath batchPath, , &workingDir
     output := PickerTempFile()
@@ -292,6 +293,8 @@ RunHiddenBatch(batchPath, configPath, handoff := "", &diagnostics := "") {
     EnvSet "TERMGRID_PICKER_BATCH", batchPath
     EnvSet "TERMGRID_PICKER_CONFIG", configPath
     previousHandoff := EnvGet("TERMGRID_PICKER_WINDOW")
+    previousChat := EnvGet("TERMGRID_CHAT_FIRST")
+    EnvSet "TERMGRID_CHAT_FIRST", chatFirst ? "1" : ""
     EnvSet "TERMGRID_PICKER_WINDOW", handoff
     configArgument := configPath = "" ? "" : ' --config "%TERMGRID_PICKER_CONFIG%"'
     ; Redirect input so the batch files cannot wait for input in a hidden window.
@@ -310,6 +313,7 @@ RunHiddenBatch(batchPath, configPath, handoff := "", &diagnostics := "") {
     finally {
         EnvSet "TERMGRID_PICKER_BATCH", ""
         EnvSet "TERMGRID_PICKER_CONFIG", ""
+        EnvSet "TERMGRID_CHAT_FIRST", previousChat
         EnvSet "TERMGRID_PICKER_WINDOW", previousHandoff
         EnvSet "TERMGRID_PICKER_ERRORS", previousErrors
         try FileDelete output

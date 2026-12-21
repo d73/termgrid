@@ -64,13 +64,23 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.assertTrue((self.scratch / "codex3").is_dir())
         self.assertEqual(note.read_bytes(), b"keep")
 
+    def test_chat_first_is_session_only(self):
+        from backend.layout_runtime import LayoutRuntime
+
+        runtime = LayoutRuntime(self.layout, self.root, allow_missing_workspaces=True)
+        original = self.layout.read_bytes()
+        runtime.open_chat_first()
+        runtime.open_chat_first()
+        self.assertEqual([s["name"] for s in runtime.config.workspaces], ["aiChat", "Test"])
+        self.assertEqual(runtime.config.settings["activeWorkspaceId"], runtime.config.workspaces[0]["id"])
+        self.assertEqual(self.layout.read_bytes(), original)
+
     def test_picker_accepts_missing_workspaces_without_creating_them(self):
         from backend import picker
 
         output = self.parent / "result.txt"
         args = ["picker", "--config", str(self.layout), "--output", str(output)]
-        with (patch.object(picker, "dashboard_port", return_value=8338),
-              patch.object(picker, "ready", return_value=True) as ready,
+        with (patch.object(picker, "ready", return_value=True) as ready,
               patch.object(picker, "start_chat") as start,
               patch.object(sys, "argv", args)):
             self.assertEqual(0, picker.main(), output.read_text(encoding="utf-8"))

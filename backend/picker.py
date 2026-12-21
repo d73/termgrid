@@ -11,25 +11,6 @@ from pathlib import Path
 from backend.paths import app_root
 
 
-def dashboard_port():
-    connection = http.client.HTTPConnection("127.0.0.1", 4100, timeout=4)
-    try:
-        connection.request("GET", "/api/services")
-        response = connection.getresponse()
-        if response.status != 200:
-            raise RuntimeError(f"HTTP {response.status}")
-        data = json.loads(response.read(1048576))
-        if isinstance(data, dict) and isinstance(data.get("services"), list):
-            for service in data["services"]:
-                if isinstance(service, dict) and service.get("id") == "aichat":
-                    port = service.get("port")
-                    if type(port) is int and 1024 <= port <= 65535:
-                        return port
-        raise ValueError("no aiChat port in the service list")
-    finally:
-        connection.close()
-
-
 def ready(port):
     """Return False for stopped, None for starting, True for ready."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
@@ -74,12 +55,7 @@ def start_chat(directory, rules):
 
 
 def prepare(profile, report):
-    report("Checking myDash on port 4100…")
-    try:
-        port = dashboard_port()
-    except (OSError, ValueError, RuntimeError, http.client.HTTPException) as exc:
-        report(f"myDash check failed: {exc}. Using aiChat port 8338.")
-        port = 8338
+    port = 8338
     report(f"Checking aiChat on port {port}…")
     state = ready(port)
     if state is False:

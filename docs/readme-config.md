@@ -141,8 +141,9 @@ profile and keep secrets out of its arguments and environment.
 
 Run [launch-termgrid.ahk](../config/launch-termgrid.ahk) with AutoHotkey v2.
 Choose a profile and press Enter. The picker remembers the last successful selection.
-It looks up aiChat in myDash at `http://127.0.0.1:4100/api/services`. If that fails,
-it reports the error and uses port 8338. A ready room is reused without restarting it
+The picker checks aiChat directly on port 8338. By default it opens aiChat first,
+followed by the profile workspaces in order. Clear the checkbox to keep the
+profile layout unchanged. Both modes prepare the chat service. A ready room is reused without restarting it
 or changing its rules. A stopped room starts through the sibling aiChat controller,
 using the profile's `rules.txt` if present. The picker waits for aiChat's `/api/ready`
 before launching TermGrid. Failed launches show the error and offer Retry and View log.

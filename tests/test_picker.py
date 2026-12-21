@@ -11,7 +11,6 @@ class PickerTests(unittest.TestCase):
     def setUp(self):
         self.profile = Path("config/Example/start.jsonc")
         self.messages = []
-        self.dashboard = self.enterContext(patch.object(picker, "dashboard_port", return_value=9338))
         self.ready = self.enterContext(patch.object(picker, "ready", return_value=True))
         self.start = self.enterContext(patch.object(picker, "start_chat"))
         self.enterContext(patch.object(picker.time, "sleep"))
@@ -21,8 +20,7 @@ class PickerTests(unittest.TestCase):
 
     def test_ready_room_is_reused(self):
         self.launch()
-        self.dashboard.assert_called_once_with()
-        self.ready.assert_called_once_with(9338)
+        self.ready.assert_called_once_with(8338)
         self.start.assert_not_called()
         self.assertEqual(self.messages[-1], "aiChat is ready.")
 
@@ -38,12 +36,6 @@ class PickerTests(unittest.TestCase):
         self.launch()
         self.start.assert_not_called()
 
-    def test_dashboard_offline_reports_fallback(self):
-        self.dashboard.side_effect = ConnectionRefusedError("offline")
-        self.launch()
-        self.assertIn("offline", self.messages[1])
-        self.ready.assert_called_once_with(8338)
-
     def test_timeout_blocks_launch(self):
         self.ready.return_value = None
         with patch.object(picker.time, "monotonic", side_effect=[0, 61]), self.assertRaisesRegex(RuntimeError, "60"):
@@ -56,21 +48,6 @@ class PickerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "startup failed"):
             self.launch()
         self.assertNotIn("aiChat is ready.", self.messages)
-
-
-class DashboardTests(unittest.TestCase):
-    def test_service_list(self):
-        with patch.object(picker.http.client, "HTTPConnection") as connection:
-            client = connection.return_value
-            response = client.getresponse.return_value
-            response.status = 200
-            response.read.return_value = b'{"services":[{"id":"other","port":1},{"id":"aichat","port":8338}]}'
-            self.assertEqual(picker.dashboard_port(), 8338)
-            connection.assert_called_once_with("127.0.0.1", 4100, timeout=4)
-            client.request.assert_called_once_with("GET", "/api/services")
-            response.read.return_value = b'{"services":[]}'
-            with self.assertRaises(ValueError):
-                picker.dashboard_port()
 
 
 class ControllerTests(unittest.TestCase):

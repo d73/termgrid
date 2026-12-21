@@ -99,6 +99,7 @@ RunLauncherTests(root, headless) {
 
     pendingPicker := ShowConfigPicker(configDir, CheckImmediateFeedback,
         () => ExitApp(1), true, "Hide")
+    Check(pendingPicker["ChatFirst"].Value = 1, "aiChat defaults to first")
     ClickButton(pendingPicker["Launch"])
     Await(() => confirmed.Length = 1, "Launch feedback before background work")
     Check(WinGetClass(pendingPicker.Hwnd) = "AutoHotkeyGUI", "Picker window class for display handoff")

@@ -91,6 +91,8 @@ def serve_layout(selected, endpoint, resources, app):
                 startup_events.report('sync', 'passed')
             elif not managed_team(ROOT, selected.path):
                 selected.prepare_workspaces(selected.config)
+            if os.environ.pop('TERMGRID_CHAT_FIRST', '') == '1':
+                selected.open_chat_first()
             startup_events.report('service', 'started')
         finally:
             startup_events.close()
