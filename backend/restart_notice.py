@@ -15,4 +15,7 @@ async def countdown(state: AppState, pane_id: str | None = None, title: str = "T
             *(asyncio.wait_for(ws.send_json(frame), 0.5) for ws in tuple(state.restart_clients)),
             return_exceptions=True,
         )
-        await asyncio.sleep(max(0, deadline - (seconds - 1) - loop.time()))
+        # A timer can wake up to one clock tick early. Recheck before advancing.
+        target = deadline - (seconds - 1)
+        while (remaining := target - loop.time()) > 0:
+            await asyncio.sleep(remaining)
