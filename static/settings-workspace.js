@@ -1,9 +1,10 @@
+import {providerPreferences} from './team-choices.js';
 import { settingsShell, localSpaces, read } from './suite/settings.js';
 import { isBuilder } from './web-workspaces.js';
 import { store, workspace, layoutStyle, layoutStyles } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
 
-export function installSettings({tabs, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle}) {
+export function installSettings({tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle}) {
   const trigger = document.querySelector('[data-action=settings]');
   const stage = document.querySelector('.workspace-stage');
   const settings = () => store.state.settings;
@@ -47,6 +48,7 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
   }
   const shell = settingsShell({
     mount:stage, theme, setTheme,
+    builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
     general(content,field) {
       field(content,'landing','Open Settings to',read('landing','current'),
         [['current','Current workspace'],['general','General'],['appearance','Appearance'],['sounds','Sounds']]);

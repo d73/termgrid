@@ -1,10 +1,11 @@
-import {defaults,read} from './suite/settings.js';
+import {defaults} from './suite/settings.js';
 import {blank, CUSTOM, hierarchy, PAGE, agreements} from './team-model.js';
 import {autoRetile} from './grid.js';
 import {changeManager, editGroup, undoChart} from './team-reporting.js';
 import {draftSection} from './team-instructions.js';
 import {providers} from './team-ui.js';
-import {drawSetup,isGemini} from './team-steps.js';
+import {available,newSettings,preferred,validModel,isGemini} from './team-choices.js';
+import {drawSetup} from './team-steps.js';
 
 export const types = [
   ['Software','Build, test, and ship software.', 'Engineering lead','Frontend developer','Backend developer','QA engineer','Product designer','DevOps engineer'],
@@ -28,9 +29,6 @@ export function beginSetup(s) {
   s.team=unique(types[type][0]+(type===3?'':' team'),s.saved);
   s.setup.defaultName=s.team;
 }
-function available(s) {
-  return Object.keys(s.detected.catalog ?? s.efforts).filter(ai=>s.detected.catalog?.[ai] || s.detected[ai]);
-}
 function resize(s,ai) {
   const g=s.setup, n=Number(g.size);
   if(!g.roles.length) s.rows=[];
@@ -48,7 +46,7 @@ function resize(s,ai) {
     let name=base;
     for(let j=2;used.some(v=>key(v)===key(name));j++) name=base+j;
     used.push(name);
-    s.rows.push({...blank(name,ai),model:read('model.'+ai,''),manager:g.structured && i ? 0 : -1});
+    s.rows.push({...blank(name,ai),...newSettings(s,ai),manager:g.structured && i ? 0 : -1});
     g.roles.push(role(g.type,i));
   }
   return true;
@@ -135,8 +133,8 @@ export function setupController(wizard,ui) {
     else {
       const r=s.rows[i];
       if(bind==='ai'){
-        if((r.model||r.effort)&&!confirm('Clear model and effort overrides for the new provider?')){el.value=r.ai;return;}
-        Object.assign(r,{ai:v,model:'',effort:''});redraw();
+        if((r.model||r.effort)&&!confirm('Use the new AI’s model and effort defaults?')){el.value=r.ai;return;}
+        Object.assign(r,newSettings(s,v));redraw();
       }else {r[bind]=v; if(bind==='name')el.closest('.hire').querySelector('.face').firstChild.textContent=v.trim().split(/\s+/).slice(0,2).map(t=>t[0]).join('').toUpperCase()||'?';}
     }
   }
@@ -211,14 +209,14 @@ export function setupController(wizard,ui) {
       case 3:{
         if(!g.ais.length)throw Error('Select at least one AI.');
         const affected=g.roles.length?s.rows.slice(0,+g.size).filter(r=>!g.ais.includes(r.ai)):[];
-        const ai=g.ais.includes(defaults().provider)?defaults().provider:g.ais[0];
+        const ai=preferred(g.ais);
         if(affected.length&&!confirm('Switch '+affected.length+' agents to '+(providers[ai]||ai)+' and reset their model and effort?'))return;
         if(!resize(s,ai))return;
-        for(const r of affected)Object.assign(r,{ai,model:read('model.'+ai,''),effort:''});
+        for(const r of affected)Object.assign(r,newSettings(s,ai));
         break;
       }
       case 4:
-        if(s.rows.some(r=>r.ai==='agy'&&!isGemini(r.model||s.detected.defaults?.agy?.model)))
+        if(s.rows.some(r=>!validModel(s.detected,r)))
           throw Error('Choose a Gemini model for each Agy agent or select another AI.');
         s.rows.forEach((r,i)=>{r.name=r.name.trim();r.title=g.roles[i].trim().replace(/\s+/g,'_');delete r.position;});
         if(!g.structured)suggest(s);

@@ -1,10 +1,11 @@
+import {newSettings} from './team-choices.js';
 // Translate browser gestures into wizard operations.
 import { append, editMember, pasteRows, titleOptions } from './team-roster.js';
 import { validJobTitle, blank, CUSTOM, PAGE } from './team-model.js';
 import { changeManager, detachReports, editGroup } from './team-reporting.js';
 import { selectTemplate, editInstructions } from './team-instructions.js';
 
-export function addRow(state, { render, find }, row = blank()) {
+export function addRow(state, { render, find }, row = {...blank(),...newSettings(state)}) {
   append(state, row);
   render();
   find(`[data-row="${state.rows.length - 1}"] input:not(:disabled)`)?.focus();
@@ -109,7 +110,7 @@ export function bindEvents(state, ui) {
     state.dirty = true;
     const tr = e.target.closest('tr');
     if (tr) {
-      editMember(state.rows[tr.dataset.row], field, value);
+      editMember(state.rows[tr.dataset.row], field, value, state);
       if (field === 'ai') render();
       return;
     }

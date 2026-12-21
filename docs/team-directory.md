@@ -8,9 +8,15 @@ TermGrid uses one optional `config/teams.jsonc` per installation. The directory 
 
 ## Build a team
 
-Choose **Build a team** in an empty workspace or open **Teams** in the toolbar. When there are saved teams, choose **New team**.
+Open **Team Builder** and choose **New team** if the directory already contains teams. Choose a type, describe the purpose and set the team size.
 
-1. Choose **Use Trio preset** or enter the roster yourself. Each agent can belong to only one saved team, even while on leave. Use a new name for each agent. Existing agents cannot transfer between teams. Removed names stay reserved. Use a single role stem such as `Reviewer` or `Team_Lead`. Model is a manual override. Detection checks executable availability only.
+**Choose AIs** lists detected CLIs and providers previously connected through ACP. All are checked initially. **Hire agents** and subsequent guided drafting show only the selected AIs. Use **Settings → AI providers** to set model and effort defaults for new agents. Existing assignments keep their settings.
+
+The generated local catalog in `config/team-providers.jsonc` records available providers and model names. AI names are alphabetical. Model names with version numbers sort by descending version, then by date when present. Equal versions and unversioned names keep provider order. Agy offers Gemini models only. When a provider controls effort through its model or CLI, the separate effort control is disabled. Launch still requires the executable to be available.
+
+## Edit a roster
+
+1. Choose an AI, model and effort for each member. Choose **Default** to follow the CLI. Each agent can belong to only one saved team, even while on leave. Use a new name for each agent. Existing agents cannot transfer between teams. Removed names stay reserved. Use a single role stem such as `Reviewer` or `Team_Lead`.
 2. Keep the team flat, choose a single leader or select **Custom**. Drag a member onto a manager or choose **Reports to**. The member’s direct reports move with them. Select two or more agents and drag one of them, press **G**, or choose **Group selected**. Give the group a name, then drag it onto another group or change **Reports to**. Click a group header and press **Delete** or **Backspace** to ungroup and move its members and reporting groups up one level. Drag an agent or group far sideways until the dashed outline appears to clear its manager and release its direct reports to you. Group members stay together. **Undo** restores the previous chart.
 3. Choose a local agreement template and edit each member’s responsibilities. Expand the Markdown preview to review the content. **Approve & continue** requires no AI request.
 4. Drag or select two terminals to swap them. Select one to set its workspace or grid coordinates. **Save team** writes the directory and a new profile under `config/teams/<team name>/`. Saving works offline and leaves live workspaces alone.
@@ -19,7 +25,7 @@ To enter several members, paste one name per line or tab-separated spreadsheet r
 
 **Teams → Edit** opens the saved roster. Jump to a step, review your changes and save from Layout. Saved names are locked. Removing an agent reserves its name. To change a reporting line, use Reporting. A change to a running team takes effect on the next launch.
 
-**Draft with AI** works on the selected section only. Review the provider, roster, reporting lines and guidance before sending. New teams use the selected template. For a saved team the prompt includes its saved agreement and the selected member’s saved instructions. Unsaved agreement and responsibility edits stay local. The request runs the selected Codex or Claude CLI in a temporary folder with its default model. Review the proposed text and choose **Use suggestion** or **Discard**. Cancelling stops local generation. A submitted request may still consume quota. Navigation and saving never call an AI.
+**Draft with AI** works on the selected section only. Review the provider, roster, reporting lines and guidance before sending. New teams use the selected template. For a saved team the prompt includes its saved agreement and the selected member’s saved instructions. Unsaved agreement and responsibility edits stay local. Choose an AI, model and effort for this request. Changing any selection requires another review. Sending runs the selected CLI in a temporary folder and leaves the agent’s launch settings unchanged. Review the proposed text and choose **Use suggestion** or **Discard**. Cancelling stops local generation. A submitted request may still consume quota. Navigation and saving never call an AI.
 
 **Save draft** keeps one draft in the current browser origin. Reopen **Teams** on the same host, port and browser profile to resume. A draft does not reserve names.
 
@@ -106,13 +112,13 @@ Use the same origin and session token as other TermGrid edits. The request guard
 | GET /api/teams | None | Directory, revision, activeTeam and recoveryRequired |
 | POST /api/teams/validate | `{"directory": …}` | Current revision and affectedTeams without writing |
 | PUT /api/teams | `{"directory": …, "revision": …}` | Saved revision and affectedTeams |
-| GET /api/teams/providers | None | Local CLI availability |
+| GET /api/teams/providers | Optional `refresh=true` | CLI availability, ACP history, model catalog, effort choices and CLI defaults |
 | GET /api/teams/layouts | None | Available import sources relative to config |
 | POST /api/teams/import-preview | `{"source":"Trio/start.jsonc"}` | Verified team data, startup warning and source revision. Pass source and revision as `receipt` when creating the team. |
 | POST /api/teams/preview | `{"directory": …, "name": …}` | Rendered Markdown, provider filenames and grid rectangles |
 | POST /api/teams/create | `{"directory": …, "name": …, "revision": …}` | New profile path, members, affectedTeams and revision |
 | POST /api/teams/edit | Same as create, then repeat with the returned summary as `confirm` | Review affected files, then save |
-| POST /api/teams/draft-preview | Provider, section, roster, template and guidance | Exact provider and prompt |
+| POST /api/teams/draft-preview | AI, model, effort, section, roster, template and guidance | Reviewed AI settings and exact prompt |
 | POST /api/teams/draft | Same as draft-preview plus the review result as `approved` | Suggested text only |
 | POST /api/teams/retire | Name and revision, then repeat with `confirm`, `typedName` and optional `deleteFolders` | Review, then archive and report cleanup |
 | GET /api/teams/projects?team=… | None | Linked teams and folder availability |

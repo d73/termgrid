@@ -1,4 +1,4 @@
-import {read} from './suite/settings.js';
+import {selectors, summary} from './team-choices.js';
 import {esc,option,providers} from './team-ui.js';
 import {hierarchy} from './team-model.js';
 const steps=[
@@ -20,38 +20,16 @@ const art=[
 const btn=(op,label,i=0,attrs='')=>`<button data-op="${op}" data-index="${i}" ${attrs}>${label}</button>`;
 const field=(name,i)=>`data-bind="${name}" data-index="${i}"`;
 const initials=name=>esc(name.trim().split(/\s+/).slice(0,2).map(t=>t[0]).join('').toUpperCase()||'?');
-export function isGemini(model){
-  return /^gemini(?:[- ._]|$)/i.test(model||'');
-}
-// Providers don't consistently publish dates. Preserve their order for tied
-// versions and unversioned names, including effort variants of the same model.
-function modelVersion(name){
-  const date=name.match(/\b(20\d{2})-?(\d{2})-?(\d{2})\b/);
-  const version=name.replace(date?.[0]||'','').match(/\d+(?:[._-]\d+)*/);
-  return {parts:version?version[0].split(/[._-]/).map(Number):[],date:date?Number(date.slice(1).join('')):0};
-}
-function newestFirst(a,b){
-  const left=modelVersion(a), right=modelVersion(b);
-  for(let i=0;i<Math.max(left.parts.length,right.parts.length);i++){
-    const diff=(right.parts[i]||0)-(left.parts[i]||0);
-    if(diff)return diff;
-  }
-  return right.date-left.date;
-}
 function hires(s,g,ais){
   return '<div class="hires">'+s.rows.map((r,i)=>{
-    const defaults=s.detected.defaults?.[r.ai]??{};
-    const models=new Set([...(s.detected.catalog?.[r.ai]?.models||[]),read('model.'+r.ai,''),r.model]);
-    const useDefault=r.ai!=='agy'||isGemini(defaults.model);
-    const fallback=useDefault?option('',defaults.model?'Default ('+defaults.model+')':'CLI default',r.model)
-      :'<option value="" disabled '+(r.model?'':'selected')+'>Choose a Gemini model</option>';
+    const fields=selectors(s,r,key=>field(key,i),ais);
     return `<div class="hire">
       <span class="face" aria-hidden="true">${initials(r.name)}</span>
       <label>Name<input maxlength="80" ${field('name',i)} value="${esc(r.name)}"></label>
       <label>Position<input ${field('role',i)} value="${esc(g.roles[i])}"></label>
-      <label>AI<select ${field('ai',i)}>${ais.map(ai=>option(ai,providers[ai]||ai,r.ai)).join('')}</select></label>
-      <label>Model<select ${field('model',i)}>${fallback}${[...models].filter(m=>m&&(r.ai!=='agy'||isGemini(m))).sort(newestFirst).map(m=>option(m,m,r.model)).join('')}</select></label>
-      <label>Effort<select ${field('effort',i)} ${s.efforts[r.ai].length?'':'disabled'}>${['',...s.efforts[r.ai]].map(v=>option(v,v||defaults.effort||'Default',r.effort)).join('')}</select></label>
+      <label>AI${fields.ai}</label>
+      <label>Model${fields.model}</label>
+      <label>Effort${fields.effort}</label>
     </div>`;
   }).join('')+'</div>';
 }
@@ -59,7 +37,7 @@ function chart(s,g,picked){
   const h=hierarchy(s);
   function branch(i){
     const x=h.node(i), group=i<0, children=h.children(i);
-    const pick=btn('pick',group?'⠿ &nbsp; '+esc(x.name):`⠿ <span class="face">${initials(x.name)}</span><span>${esc(x.name)}<small>${esc(g.roles[i])}</small></span>`,i,
+    const pick=btn('pick',group?'⠿ &nbsp; '+esc(x.name):`⠿ <span class="face">${initials(x.name)}</span><span>${esc(x.name)}<small>${esc(g.roles[i])}</small><small>${esc(summary(s.detected,x))}</small></span>`,i,
       `draggable="true" data-carry="${i}" data-dest="${i}" ${group?'':'data-pair'} aria-pressed="${picked===i}"`);
     const tools=group?btn('rename','✎',i,'aria-label="Rename group"')+btn('ungroup','×',i,'aria-label="Ungroup"'):'';
     const card=`<div class="orgCard"><div class="line">${pick}${tools}</div>${btn('report',group?'+ Join group':'↓ Report to agent',i,'data-dest="'+i+'"')}</div>`;
@@ -73,7 +51,7 @@ function duties(s,g){
   return `<div class="line"><small>All entries required</small><span class="push"></span>${btn('fill','✧ Fill empty drafts')}</div>`+
     [...s.groups.map(x=>x.id),...s.rows.keys()].map(i=>{
       const x=h.node(i);
-      return `<div class="box"><label>${esc(x.name)} · ${i<0?'Group':esc(g.roles[i])}<textarea ${field('work',i)}>${esc(x.work??x.instructions??'')}</textarea></label>
+      return `<div class="box"><label>${esc(x.name)} · ${i<0?'Group':esc(g.roles[i])}${i<0?'':'<small>'+esc(summary(s.detected,x))+'</small>'}<textarea ${field('work',i)}>${esc(x.work??x.instructions??'')}</textarea></label>
         <div class="line">${btn('assist','✧ Enhance with AI',i)}<span class="push"></span>${btn('approve',g.approved[i]?'✓ OK':'OK',i)}</div></div>`;
     }).join('');
 }
@@ -81,12 +59,11 @@ function layout(s,g){
   return `<div class="line"><small>Terminal preview · No live sessions</small><span class="push"></span>${btn('space','+ Workspace')}</div>`+
   g.spaces.map((name,k)=>`<div class="box" data-dest="${k}"><div class="line"><label class="push">Workspace name (required)<input maxlength="80" ${field('space',k)} value="${esc(name)}"></label>${btn('remove','Remove',k,g.spaces.length===1?'disabled':'')}</div>
     <div class="termgrid">${s.rows.map((r,i)=>g.places[i]!==k?'':`<div class="terminal" draggable="true" data-carry="${i}"><strong>⠿ &nbsp;${esc(r.name)}</strong><code>↳ ${esc(g.roles[i])}</code>
-      <b>${esc(r.model||s.detected.defaults?.[r.ai]?.model||providers[r.ai])} · ${esc(r.effort||'Default')}</b>
+      <b>${esc(summary(s.detected,r))}</b>
       <label>Move to<select ${field('place',i)}>${g.spaces.map((v,j)=>option(j,v,k)).join('')}</select></label></div>`).join('')}</div></div>`).join('');
 }
 export function drawSetup(s,picked,types,options){
   const g=s.setup, n=g.step, [,title,intro]=steps[n];
-  options=[...options].sort((a,b)=>(providers[a]||a).localeCompare(providers[b]||b,undefined,{sensitivity:'base'}));
   const pages=[
     ()=>'<div class="choices">'+types.map(([t,sub],i)=>btn('type',`<svg viewBox="0 0 76 60" fill="none" aria-hidden="true">${art[i]}</svg><span class="radio">${i===g.type?'✓':''}</span><strong>${t}</strong><small>${sub}</small>`,i,'aria-pressed="'+(i===g.type)+'"')).join('')+'</div>'+
       (g.type===3?`<label>Team type (required)<input data-bind="custom" maxlength="64" value="${esc(g.custom)}"></label>`:''),

@@ -114,7 +114,9 @@ def project_review(store, team, path):
         extra = [command[i+1] for i, arg in enumerate(command[:-1]) if arg == "--add-dir"]
         if any(Path(path).is_relative_to(base) or base.is_relative_to(path) for base in [cwd, *map(Path, extra)]):
             raise ValueError("Choose a project outside the agent workspaces.")
-        agents.append({"name": pane["title"], "provider": command[2], "cwd": str(cwd), "extra": extra})
+        agent = directory["agents"][pane["title"]]
+        agents.append({"name": pane["title"], "provider": command[2], "cwd": str(cwd), "extra": extra,
+                       "ai": agent["ai"], "model": agent.get("model"), "effort": agent.get("effort")})
     if not agents:
         raise ValueError("No active agents. Add or return a member first.")
     return {"team": team, "name": project["name"], "path": path, "identity": identity,

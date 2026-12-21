@@ -80,7 +80,7 @@ def save_teams(store: RequestStore, body: dict):
 
 @router.get("/providers")
 def provider_status(store: RequestStore, refresh: bool = False):
-    return discover(store.root, providers(), refresh=refresh)
+    return discover(store.root, providers(), refresh=refresh) | {"efforts": EFFORTS}
 
 
 @router.get("/layouts")

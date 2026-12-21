@@ -1,3 +1,4 @@
+import {summary} from './team-choices.js';
 import { bindPanelActions, showPanel } from './dialogs/modal.js';
 
 // Retirement is separate from editing a roster. Never accept a user-supplied archive name or path.
@@ -18,7 +19,7 @@ export async function showAgents(dialog, request, snapshot, owners, esc) {
       <div class="current-agents">${names.map(([name, agent], i) => {
         const owner = owners.get(name), running = owner && activeTeam === owner;
         return `<div class="row summary"><div class="grow"><b>${esc(name)}</b>
-          <p>${esc(owner || 'Unassigned')} · ${agent.status === 'on_leave' ? 'On leave' : running ? 'Running team' : 'Active'}</p></div>
+          <p>${esc(owner || 'Unassigned')} · ${agent.status === 'on_leave' ? 'On leave' : running ? 'Running team' : 'Active'}</p><small>${esc(summary(snapshot.detected,agent))}</small></div>
           <button data-index="${i}" aria-label="Retire ${esc(name)}" ${running ? 'disabled' : ''}>Retire</button></div>`;
       }).join('') || '<p>No current agents.</p>'}</div>
       ${history.length ? '<h3>Retirement history</h3>' : ''}

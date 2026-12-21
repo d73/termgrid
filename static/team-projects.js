@@ -1,7 +1,8 @@
+import {summary} from './team-choices.js';
 import { bindPanelActions, showPanel } from './dialogs/modal.js';
 
 // A link is remembered. Directory access is selected again for each launch.
-export async function chooseProject(dialog, request, team, esc) {
+export async function chooseProject(dialog, request, team, esc, detected) {
   const panel = document.createElement('dialog');
   panel.className = 'writing projects';
   panel.setAttribute('aria-labelledby', 'project-heading');
@@ -66,7 +67,7 @@ export async function chooseProject(dialog, request, team, esc) {
       <p>Each listed agent gets this additional folder for this session. Access can include writing files.</p>
       <div class="scope"><b>${esc(project.path)}</b></div>
       <h3>Agent working folders</h3>
-      ${project.agents.map(agent => `<div class="summary"><b>${esc(agent.name)}</b> · ${esc(agent.provider)}
+      ${project.agents.map(agent => `<div class="summary"><b>${esc(agent.name)}</b> · ${esc(summary(detected,agent))}
         <small>${esc(agent.cwd)}</small>${agent.extra.map(p => '<small>Additional folder · ' + esc(p) + '</small>').join('')}</div>`).join('')}
       <p>TermGrid uses --add-dir. Provider permissions still apply. Shells receive no additional access.</p>`,
       button('back','Back') + '<div class="grow"></div>' +

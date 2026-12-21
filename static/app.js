@@ -388,7 +388,7 @@ async function start() {
     } catch { /* Diagnostics are optional at startup. */ }
   }
   render();
-  installSettings({tabs, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
+  installSettings({tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
   desktop?.ready?.();
   if (store.state.notice) showNotice(`${store.state.notice} (E_STARTUP)`);
   if (store.state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();

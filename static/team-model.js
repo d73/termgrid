@@ -1,3 +1,4 @@
+import {validModel} from './team-choices.js';
 // Wizard data and serialization. No DOM operations or requests.
 export function validJobTitle(title) {
   return typeof title === 'string' && /^[A-Za-z][A-Za-z0-9_-]*$/.test(title) &&
@@ -122,6 +123,9 @@ export function candidate(state) {
   const members = Object.create(null);
   const usedNames = new Map();
   for (const [i, row] of rows.entries()) {
+    if (!row.ai) throw new Error('Choose an AI for member ' + (i + 1) + '.');
+    if (state.detected.catalog && !validModel(state.detected,row))
+      throw new Error('Choose a Gemini model for ' + (row.name || 'member ' + (i+1)) + ' or select another AI.');
     if (!row.name || !row.title.trim()) throw new Error(`Enter a name and job title for member ${i + 1}.`);
     if (!validJobTitle(row.title.trim())) {
       throw new Error(

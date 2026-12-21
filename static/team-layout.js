@@ -1,8 +1,9 @@
+import {summary} from './team-choices.js';
 import { autoRetile, intersects } from './grid.js';
-import { button, esc, icon, providers } from './team-ui.js';
+import { button, esc, icon } from './team-ui.js';
 import { hierarchy, HUMAN_MANAGER } from './team-model.js';
 
-export function layout({ rows, preview, swap, history, imported }) {
+export function layout({ rows, preview, swap, history, imported, detected }) {
   const spaces = [...new Set(preview.map((p) => p.workspace))];
   const selected = preview[swap];
   return `<div class="row"><div><h2>Arrange terminals</h2><p>Drag or select two panes to swap. Select one to move or resize it.</p></div>
@@ -29,7 +30,7 @@ export function layout({ rows, preview, swap, history, imported }) {
           const r = rows.find((row) => row.name === p.name);
           return `<button draggable="true" data-drop="${i}" class="seat ${p.onLeave ? 'absent' : ''}" data-do="swap" data-index="${i}" aria-pressed="${swap === i}">
         <span class="row"><span class="person">${icon(r.ai)}<b>${esc(p.name)}</b><small>${esc(r.title)}</small></span>⠿</span>
-        ${p.onLeave ? '<code>On leave · Seat reserved</code>' : `<code><strong>❯</strong> ${providers[r.ai]} &nbsp;▏</code>`}</button>`;
+        ${p.onLeave ? '<code>On leave · Seat reserved</code>' : `<code><strong>❯</strong> ${esc(summary(detected,r))} &nbsp;▏</code>`}</button>`;
         })
         .join('')}</div>`,
         )

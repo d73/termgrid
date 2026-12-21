@@ -1,3 +1,4 @@
+import {newSettings} from './team-choices.js';
 import {
   AGREEMENT_TAB,
   FLAT,
@@ -48,6 +49,7 @@ export class TeamWizard {
     this.#post = post;
     this.#drafts = drafts;
     this.state = initialState(snapshot, detected, drafts.read(), build);
+    if (detected.catalog) Object.assign(this.state.rows[0],newSettings(this.state));
   }
 
   checkpoint(storage) {

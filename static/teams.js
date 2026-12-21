@@ -138,7 +138,7 @@ export async function openTeams(transport, build, panel = null) {
         break;
       case 'import': {
         if (state.dirty && !confirm('Replace your unsaved roster with an imported copy?')) return;
-        const picked = await pickLayout(dialog, request, state.directory, esc);
+        const picked = await pickLayout(dialog, request, state.directory, esc, detected);
         if (picked) wizard.importLayout(picked);
         break;
       }
@@ -153,7 +153,7 @@ export async function openTeams(transport, build, panel = null) {
         if (wizard.saveDraft(() => confirm('Replace the previously saved draft?'))) dialog.close();
         return;
       case 'refresh':
-        Object.assign(detected, await request('/providers'));
+        Object.assign(detected, await request('/providers?refresh=true'));
         break;
       case 'copy':
         return addRow(state, ui, duplicate(state.rows[rowIndex()]));

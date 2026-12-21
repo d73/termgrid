@@ -149,11 +149,31 @@ class DraftTests(unittest.TestCase):
         self.enterContext(patch("backend.team_providers.shutil.which", return_value="stub.exe"))
 
     def test_prompt_is_bound_to_provider_and_input(self):
-        for change in ({"provider": "claude"}, {"guidance": "New"}, {"approved": None}):
+        for change in ({"provider": "claude"}, {"guidance": "New"}, {"approved": None},
+                       {"model": "different"}, {"effort": "high"}):
             with self.assertRaises(ValueError):
                 draft(self.root, self.body | change, self.cancel)
         with self.assertRaises(ValueError):
             review(self.body | {"roster": [self.body["roster"][0] | {"path": "private"}]})
+
+    def test_reviewed_settings_reach_the_selected_cli(self):
+        def fake(argv, root, env, output, **kwargs):
+            output.write(b"Draft")
+            return 0
+
+        for ai, model, effort, expected in (
+            ("codex", "test-model", "high", ["--config", 'model_reasoning_effort="high"', "-"]),
+            ("claude", "test-model", "max", ["--effort", "max"]),
+            ("agy", "gemini-test", "", []),
+        ):
+            body = self.body | {"provider": ai, "model": model, "effort": effort}
+            with self.subTest(ai=ai), patch("backend.team_drafts.run_command", side_effect=fake) as run:
+                draft(self.root, body | {"approved": review(body)}, self.cancel)
+                argv = run.call_args.args[0]
+                self.assertEqual(argv[argv.index("--model"):], ["--model", model, *expected])
+        for change in ({"provider": "agy", "model": "claude-test"}, {"model": "--bad"}, {"effort": "bad"}):
+            with self.assertRaises(ValueError):
+                review(self.body | change)
 
     def test_saved_prose_is_reviewed_and_bound_to_approval(self):
         body = self.body | {"savedAgreement": "Pair up.", "savedInstructions": "Check releases."}

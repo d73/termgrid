@@ -21,7 +21,7 @@ globalThis.addEventListener?.('storage', e => {
 export function defaults() {
   const provider = read('provider', '');
   return {
-    provider: ['claude','codex','agy'].includes(provider) ? provider : '',
+    provider,
     size: Math.min(32, Math.max(1, parseInt(read('size','4'),10) || 4)),
     type: ['0','1','2','3'].includes(read('type','0')) ? Number(read('type','0')) : 0,
   };
@@ -52,7 +52,7 @@ function action(container, text, click) {
   return button;
 }
 
-export function settingsShell({mount, standalone, onSelect, onClose, theme, setTheme, general, advanced}) {
+export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
@@ -127,10 +127,8 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
       action(content,'Sound packs').setAttribute('data-sound-packs','');
       note('Applies to terminal bells and aiChat alerts. Individual mute settings still apply.');
     } else if (id === 'providers') {
-      note('Model overrides apply to new guided hires. Leave blank to use CLI defaults.');
-      for (const [p,label] of [['codex','Codex'],['claude','Claude'],['agy','Antigravity']]) {
-        field(content,'model.'+p,label,read('model.'+p,'')).placeholder = 'CLI default';
-      }
+      note('Choose model and effort defaults for new agents. Existing assignments keep their settings.');
+      builderSettings?.(content,field,true);
     } else {
       const space = roster.find(s=>'app:'+s.id === id);
       if (space.builder) {
@@ -138,7 +136,7 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
         field(content,'type','Team type',read('type','0'),[['0','Software'],['1','Marketing'],['2','Social media'],['3','Custom team']]);
         const size = field(content,'size','Number of agents',defaults().size);
         Object.assign(size,{type:'number',min:'1',max:'32',required:true});
-        field(content,'provider','Preferred provider',defaults().provider,[['','Automatic'],['codex','Codex'],['claude','Claude'],['agy','Antigravity']]);
+        builderSettings?.(content,field,false);
       } else cleanup = onSelect(space,content,note,field);
     }
     if (!root.hidden) {

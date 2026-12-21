@@ -31,12 +31,22 @@ def exercise(page, root):
         page.get_by_role("button", name=name, exact=True).click()
 
     page.set_default_timeout(5000)
+    # A legacy draft opens the roster editor directly. New teams use the guide below.
+    page.evaluate("""async () => {
+        const {initialState, draftData, draftKey} = await import('/static/team-model.js');
+        const state = initialState({directory:{agents:{},teams:{}}}, {}, null, false);
+        sessionStorage.setItem(draftKey, JSON.stringify(draftData(state)));
+    }""")
     click("Team Builder")
-    assert page.get_by_label("Model 1").input_value() == "configured-codex"
+    assert page.get_by_label("Model 1").input_value() == ""
+    assert page.locator('[data-field="model"] option:checked').first.inner_text() == "Default (configured-codex)"
+    assert page.get_by_label("AI 1", exact=True).locator("option").all_text_contents() == ["Agy", "Claude", "Codex"]
     assert page.get_by_label("Effort 1").input_value() == ""
     assert page.locator('[data-field="effort"] option:checked').first.inner_text() == "Default (high)"
     page.get_by_label("AI 1", exact=True).select_option("agy")
-    assert page.get_by_label("Model 1").input_value() == "configured-agy"
+    assert page.get_by_label("Model 1").locator("option").all_text_contents() == [
+        "Default (Gemini Example)", "gemini-test", "Gemini Example"
+    ]
     assert page.get_by_label("Effort 1").is_disabled()
     page.get_by_label("AI 1", exact=True).select_option("codex")
     page.get_by_label("Name 1", exact=True).evaluate("""el => {
@@ -59,12 +69,11 @@ def exercise(page, root):
     assert page.get_by_label("Job title 3").input_value() == "Lead"
     page.once("dialog", lambda dialog: dialog.accept())
     click("Use Trio preset")
-    page.get_by_label("Model 3").fill("gpt-6.3-astra")
+    page.get_by_label("Model 3").select_option("gpt-6.3-astra")
     page.get_by_label("Effort 3").select_option("medium")
     click("Save draft")
     page.reload()
-    page.locator(".empty-state").wait_for()
-    click("Teams")
+    click("Team Builder")
     click("Resume draft")
     assert page.locator('#team-titles option[value="QA_Lead"]').count() == 1
     assert page.locator('#team-titles option[value="Builder"]').count() == 1
@@ -117,24 +126,35 @@ def exercise(page, root):
     click("Launch without project")
     page.get_by_text("Install or add these CLIs", exact=False).wait_for()
     click("Done")
-    click("Teams")
+    click("Open Team Builder")
     page.get_by_text("Trio", exact=True).wait_for()
     click("New team")
     page.get_by_label("Team name").fill("Second")
-    assert page.get_by_label("Add existing").count() == 0
-    page.get_by_label("Name 1", exact=True).fill("claude")
-    page.get_by_label("Job title 1").fill("Lead")
-    click("Next →")
+    advance = page.locator('[data-op=next]')
+    advance.click()
+    page.locator('[data-bind=purpose]').fill("Review new work")
+    advance.click()
+    page.locator('[data-bind=size]').fill("1")
+    advance.click()
+    page.get_by_role("checkbox", name="Agy").uncheck()
+    advance.click()
+    page.locator('[data-bind=name]').fill("claude")
+    page.locator('[data-bind=role]').fill("Lead")
+    advance.click()
     page.get_by_text("Claude belongs to Trio.", exact=False).wait_for()
-    page.get_by_label("Name 1", exact=True).fill("Taylor")
-    click("Next →")
-    click("Next →")
-    click("Approve & continue →")
+    page.locator('[data-bind=name]').fill("Taylor")
+    advance.click()
+    advance.click()
+    page.locator('[data-op=assist]').click()
+    assert page.get_by_label("Draft provider").locator("option").all_text_contents() == ["Claude", "Codex"]
+    click("Discard")
+    page.locator('[data-bind=work]').fill("Coordinate the review")
+    advance.click()
     click("Save team")
     page.get_by_role("heading", name="Second is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
     click("Done")
-    click("Teams")
+    click("Open Team Builder")
     page.get_by_role("heading", name="Saved teams").wait_for()
     capture("saved")
     click("Projects for Second")
@@ -152,7 +172,7 @@ def exercise(page, root):
     page.get_by_role("heading", name="Trio is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
     click("Done")
-    click("Teams")
+    click("Open Team Builder")
     click("Edit Trio")
     click("Next →")
     page.get_by_label("Reporting structure").select_option("-2")
@@ -172,10 +192,16 @@ def exercise(page, root):
     click("Claude")
     page.get_by_label("Instructions", exact=True).fill("Private unsaved change.")
     click("Draft with AI")
+    page.get_by_label("Draft provider").select_option("agy")
+    assert page.get_by_label("Draft effort").is_disabled()
+    assert "claude-other" not in page.get_by_label("Draft model").inner_text()
     page.get_by_label("Draft provider").select_option("codex")
+    page.get_by_label("Draft model").select_option("gpt-6.3-astra")
+    page.get_by_label("Draft effort").select_option("medium")
     page.get_by_label("Guidance").fill("Keep reviews short. Mention escalation.")
     click("Review prompt")
     page.get_by_text("Prompt for Codex").wait_for()
+    page.get_by_text("Codex · gpt-6.3-astra · medium", exact=True).wait_for()
     prompt = page.locator(".writing pre").inner_text()
     assert "Check the patch before handoff." in prompt and "savedAgreement" in prompt
     assert "Private unsaved change." not in prompt
@@ -203,7 +229,7 @@ def exercise(page, root):
     assert edited["members"]["Agy"]["reportsTo"] == "Claude"
     assert edited["members"]["Claude"]["instructions"] == "Check the patch before handoff."
     click("Done")
-    click("Teams")
+    click("Open Team Builder")
     click("Edit Trio")
     page.once("dialog", lambda dialog: dialog.accept())
     click("Remove member 2")
@@ -212,7 +238,7 @@ def exercise(page, root):
     click("Save team")
     page.get_by_role("heading", name="Trio is ready").wait_for()
     click("Done")
-    click("Teams")
+    click("Open Team Builder")
     click("Edit Second")
     click("＋ Add agent")
     page.get_by_label("Name 2", exact=True).fill("AGY")
@@ -222,7 +248,7 @@ def exercise(page, root):
     page.once("dialog", lambda dialog: dialog.accept())
     click("Cancel")
     for source in ("4-Grandmasters", "5-Gods"):
-        click("Teams")
+        click("Open Team Builder")
         click("Import layout")
         page.get_by_label("Source layout").select_option(source + "/start.jsonc")
         page.get_by_label("New name for a1", exact=True).wait_for()
@@ -239,7 +265,7 @@ def exercise(page, root):
         if source == "4-Grandmasters":
             page.get_by_label("Name 1", exact=True).fill("EditedLead")
             page.get_by_label("AI 1", exact=True).select_option("codex")
-            page.get_by_label("Model 1", exact=True).fill("fixture-edited")
+            page.get_by_label("Model 1", exact=True).select_option("fixture-edited")
             page.get_by_label("Effort 1", exact=True).select_option("high")
             page.get_by_label("Job title 1", exact=True).fill("Reviewer")
         click("Next →")
@@ -254,14 +280,14 @@ def exercise(page, root):
     assert saved["4-Grandmasters"]["members"]["EditedLead"]["jobTitle"] == "Reviewer"
     assert "a1" in saved["4-Grandmasters"]["members"]
     assert "Gods-a1" in saved["5-Gods"]["members"]
-    click("Teams")
+    click("Open Team Builder")
     click("Edit 5-Gods")
     page.locator('nav [data-index="3"]').click()
     click("Save team")
     page.get_by_role("heading", name="5-Gods is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"] == saved
     click("Done")
-    click("Teams")
+    click("Open Team Builder")
     click("Edit Trio")
     page.get_by_label("Availability of Claude").select_option("on_leave")
     assert page.locator(".edit-roster td").evaluate_all(
@@ -275,7 +301,7 @@ def exercise(page, root):
     page.get_by_role("heading", name="Trio is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["agents"]["Claude"]["status"] == "on_leave"
     click("Done")
-    click("Teams")
+    click("Open Team Builder")
     click("Edit Trio")
     page.get_by_label("Availability of Claude").select_option("active")
     page.locator('nav [data-index="3"]').click()
@@ -288,7 +314,7 @@ def exercise(page, root):
         {"name": "Claude", "status": "running"}, {"name": "Codex", "status": "busy"}]}}
     with (patch.object(TeamStore, "activation", return_value=active),
           patch("backend.api.team_routes.transition", return_value=reviewed) as change):
-        click("Teams")
+        click("Open Team Builder")
         click("Edit Trio")
         page.locator('nav [data-index="3"]').click()
         click("Save team")
@@ -298,7 +324,7 @@ def exercise(page, root):
         page.locator(".shutdown .primary").wait_for()
         click("Cancel")
         click("Done")
-        click("Teams")
+        click("Open Team Builder")
         page.get_by_role("button", name="Switch team").first.click()
         page.get_by_role("button", name="Stop and switch").wait_for()
         capture("switch")
@@ -319,7 +345,7 @@ def exercise(page, root):
     files = profile_files(store.snapshot()["directory"], "Trio")
     layout = offline_layout(store, root / "config/teams/Trio", files)
     publish_instructions(store, layout, "Trio")
-    click("Teams")
+    click("Open Team Builder")
     click("Agents")
     capture("agents")
     click("Retire Codex")
@@ -443,9 +469,13 @@ def main(scenario=exercise):
         with (patch("backend.api.team_routes.draft", return_value={
                   "text": "Review each change for regressions. "
                           "Give Agy a short list of fixes. Escalate blockers to Codex before handoff."}) as draft,
-              patch("backend.team_catalog.provider_defaults", return_value={
-                  "codex": {"model": "configured-codex", "effort": "high"},
-                  "agy": {"model": "configured-agy", "effort": "medium"},
+              patch("backend.api.team_routes.discover", return_value={
+                  "codex": True, "agy": True, "claude": False,
+                  "defaults": {"codex": {"model": "configured-codex", "effort": "high"},
+                               "agy": {"model": "Gemini Example", "effort": "medium"}},
+                  "catalog": {"codex": {"models": ["fixture-edited", "gpt-6.3-astra"]},
+                              "agy": {"models": ["claude-other", "gemini-test"]},
+                              "claude": {"acp": True, "models": ["fixture"]}},
               }),
               patch("backend.team_profiles.providers", return_value={}),
               patch("backend.control.start", side_effect=AssertionError("unexpected service launch"))):

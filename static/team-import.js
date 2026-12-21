@@ -1,7 +1,8 @@
+import {aiName} from './team-choices.js';
 import { showPanel } from './dialogs/modal.js';
 
 // Inspection is local. Return the reviewed copy to the wizard without saving.
-export async function pickLayout(dialog, request, directory, esc) {
+export async function pickLayout(dialog, request, directory, esc, detected) {
   const sources=await request('/layouts');
   if(!sources.length)throw new Error('No layouts found. Choose a folder with start.jsonc and config.jsonc under config or config/layouts.');
   const panel=document.createElement('dialog');
@@ -62,14 +63,14 @@ ${codexFlags?'Codex leader and worker flags · --no-daemon --approve-for-me --ad
 ${esc(JSON.stringify(settings,null,2))}</pre></details>
         ${duplicates.length?`<div class="tools hint"><label>Prefix for taken names<input placeholder="e.g. Beta-" maxlength="32"></label>
         <button class="prefix">Preview names</button></div>`:''}
-        <div class="scroll"><table><thead><tr><th>Pane · Workspace</th><th>New agent name</th><th>Job title</th><th>Provider · Model</th><th>Effort</th></tr></thead>
+        <div class="scroll"><table><thead><tr><th>Pane · Workspace</th><th>New agent name</th><th>Job title</th><th>AI</th><th>Model</th><th>Effort</th></tr></thead>
         <tbody>${display.map(name=>{
           const agent=agents[name], binding=panes[team.paneIds[name]];
           return `<tr><td>${esc(binding.id)} · ${esc(team.positions[name].workspace)}
             ${binding.readyAfter.length?`<div>Waits for ${esc(binding.readyAfter.join(', '))}</div>`:''}</td>
             <td><input aria-label="New name for ${esc(name)}" maxlength="80" data-name="${esc(name)}" value="${esc(name)}"><small></small></td>
-            <td>${esc(team.members[name].jobTitle)}</td><td>${esc(agent.ai[0].toUpperCase()+agent.ai.slice(1))} · ${esc(agent.model||'Default')}</td>
-            <td>${esc(agent.effort||'Default')}</td></tr>`;
+            <td>${esc(team.members[name].jobTitle)}</td><td>${esc(aiName(agent.ai))}</td><td>${esc(agent.model||detected.defaults?.[agent.ai]?.model||'CLI default')}</td>
+            <td>${esc(agent.effort||detected.defaults?.[agent.ai]?.effort||'Default')}</td></tr>`;
         }).join('')}</tbody></table></div>`;
       if(duplicates.length)get('.prefix').onclick=()=>{
         for(const field of inputs())if(duplicates.includes(field.dataset.name))field.value=get('label input').value+field.dataset.name;

@@ -133,7 +133,7 @@ export async function launchAction(state, ui, action, i) {
   const name = action === 'stop' ? null : page === PAGE.COMPLETE ? team.trim() : saved[i];
   let project;
   if (action === 'projects') {
-    const choice = await chooseProject(dialog, request, name, esc);
+    const choice = await chooseProject(dialog, request, name, esc, state.detected);
     if (choice.changed && page === PAGE.SAVED && !(await refreshLinks(state, request))) return reopen();
     if (!choice.launch) return;
     project = choice.project;

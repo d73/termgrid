@@ -18,6 +18,10 @@ td select.availability:has(option[value=on_leave]:checked){color:var(--accent)}
 .seat.absent code{color:var(--accent)}
 .writing{width:min(790px,92vw);background:var(--panel);color:var(--text);padding:26px;border-radius:12px;border:1px solid var(--line)}
 .writing::backdrop{background:var(--scrim)}
+.writing .draft-options{display:grid;grid-template-columns:1fr 1.7fr 1fr;gap:12px}
+.draft-options label{display:grid;min-width:0;gap:5px}
+.draft-options select{width:100%;min-width:0}
+@media(max-width:650px){.writing .draft-options{grid-template-columns:1fr}}
 .projects{overflow-wrap:anywhere;max-height:90vh}
 .projects label,.projects small{display:block}
 .projects h3,.projects .top,.projects label{margin-top:20px}

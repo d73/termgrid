@@ -1,3 +1,4 @@
+import {summary} from './team-choices.js';
 import { button, esc, icon, option } from './team-ui.js';
 import { hierarchy, CUSTOM, FLAT, HUMAN_MANAGER } from './team-model.js';
 import { resetSeats } from './team-layout.js';
@@ -16,7 +17,7 @@ export function reporting(state) {
       : '';
     return `<div class="node ${group ? 'group-header' : ''}" ${group ? 'tabindex="0"' : ''} draggable="true" data-drop="${i}">⠿
         ${group ? '' : `<input type="checkbox" data-group-member value="${i}" aria-label="Select ${esc(row.name)}">` + icon(row.ai)}
-        <div class="grow"><b>${esc(row.name)}</b><small>${group ? 'Group · ' + count + ' direct member' + (count === 1 ? '' : 's') : esc(row.title)}</small></div>
+        <div class="grow"><b>${esc(row.name)}</b><small>${group ? 'Group · ' + count + ' direct member' + (count === 1 ? '' : 's') : esc(row.title+' · '+summary(state.detected,row))}</small></div>
         <label>Reports to <select data-field="parent" data-index="${i}" aria-label="Manager of ${esc(row.name)}">
         ${option(HUMAN_MANAGER, 'You', manager(i))}${nodes()
           .filter((j) => !excluded.has(j))
@@ -35,7 +36,7 @@ export function reporting(state) {
     return `<li>${body}${reports.length ? `<ul>${reports.map(tree).join('')}</ul>` : ''}</li>`;
   };
   const node = (r) =>
-    `<div class="node">${icon(r.ai)}<div><b>${esc(r.name)}</b><small>${esc(r.title)}</small></div></div>`;
+    `<div class="node">${icon(r.ai)}<div><b>${esc(r.name)}</b><small>${esc(r.title+' · '+summary(state.detected,r))}</small></div></div>`;
   return `<div class="row"><div><h2>Who reports to whom?</h2><p>${leader === CUSTOM ? 'Drag onto a manager to report to them. Drag far sideways to clear reporting links.' : 'Choose Custom to organize multiple groups or reporting levels.'}</p></div>
       <select data-field="leader" aria-label="Reporting structure">${option(FLAT, 'Flat team', leader)}
       ${rows.map((r, i) => option(i, 'Single leader · ' + r.name, leader)).join('')}${option(CUSTOM, 'Custom', leader)}</select></div>

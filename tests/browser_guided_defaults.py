@@ -14,12 +14,16 @@ def check(page, url):
         const {settingsShell} = await import('/static/suite/settings.js');
         const {beginSetup, setupController} = await import('/static/team-setup.js');
         const {initialState} = await import('/static/team-model.js');
-        const shell = settingsShell({mount:document.body});
+        const {providerPreferences} = await import('/static/team-choices.js');
+        const shell = settingsShell({mount:document.body, builderSettings:providerPreferences(async () => ({
+            efforts:{codex:['medium','high'], agy:[]},
+            catalog:{codex:{models:['example-model','updated-model']},agy:{models:['claude-other','gemini-test']}}
+        }))});
         shell.update([{id:'builder', name:'Team Builder', builder:true, type:'web'}]);
         shell.show('app:builder');
         window.startGuide = () => {
             const state = initialState({directory:{teams:{}, agents:{}},
-                efforts:{claude:[], codex:[], agy:[]}}, {claude:false, codex:true,
+                efforts:{claude:[], codex:['medium','high'], agy:[]}}, {claude:false, codex:true,
                 defaults:{agy:{model:'claude-other'}}, catalog:{
                     codex:{models:['manual','gpt-6.2','gpt-6.10','gpt-6.3']},
                     agy:{models:['claude-other','gemini-example']},
@@ -37,8 +41,11 @@ def check(page, url):
     page.locator('[data-preference="provider"]').select_option("codex")
     page.locator('[data-section="providers"]').click()
     model = page.locator('[data-preference="model.codex"]')
-    model.fill("example-model")
+    model.select_option("example-model")
     model.blur()
+    page.locator('[data-preference="effort.codex"]').select_option("high")
+    expect(page.locator('[data-preference="effort.agy"]')).to_be_disabled()
+    expect(page.locator('[data-preference="model.agy"] option:enabled')).to_have_text(["gemini-test"])
     page.evaluate("startGuide()")
     expect(page.get_by_label("Team name")).to_have_value("Marketing team")
     advance = page.locator('[data-op="next"]')
@@ -67,10 +74,11 @@ def check(page, url):
         "CLI default", "gpt-6.10", "gpt-6.3", "gpt-6.2", "manual", "example-model"
     ])
     for hire in page.locator(".hire").all():
+        expect(hire.locator('[data-bind="effort"]')).to_have_value("high")
         expect(hire.locator('[data-bind="ai"]')).to_have_value("codex")
         expect(hire.locator('[data-bind="model"]')).to_have_value("example-model")
     page.locator('[data-bind="model"]').first.select_option("manual")
-    model.fill("updated-model")
+    model.select_option("updated-model")
     model.blur()
     page.locator('[data-op="back"]').click()
     expect(claude).not_to_be_checked()
