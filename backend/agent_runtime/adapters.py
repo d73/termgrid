@@ -49,6 +49,7 @@ class ACP:
         self.steers = {}
         self.setup = []
         self.session = None
+        self.catalog_reply = None
         self.turn = None
         self.active = False
         self.capabilities = ["prompt", "interrupt", "approval"]
@@ -134,6 +135,7 @@ class ACP:
             caps = result["agentCapabilities"]
             if result["protocolVersion"] != 1 or not caps.get("mcpCapabilities", {}).get("http"):
                 raise ValueError("ACP v1 with HTTP MCP required")
+            self.catalog_reply = {}  # A successful handshake establishes availability.
             if caps.get("loadSession"):
                 self.capabilities.append("resume")
             params = dict(
@@ -151,6 +153,7 @@ class ACP:
                 self.call("session/new", **params)
         elif method in ("session/new", "session/load"):
             self.session = self.resume or result["sessionId"]
+            self.catalog_reply = result
             # Changing the model can reset the available efforts.
             self.setup = [k for k in ("mode", "model", "effort", "reasoning_effort") if k in self.options]
             self.configure()

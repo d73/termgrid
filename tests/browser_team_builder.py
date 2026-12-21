@@ -443,7 +443,7 @@ def main(scenario=exercise):
         with (patch("backend.api.team_routes.draft", return_value={
                   "text": "Review each change for regressions. "
                           "Give Agy a short list of fixes. Escalate blockers to Codex before handoff."}) as draft,
-              patch("backend.api.team_routes.provider_defaults", return_value={
+              patch("backend.team_catalog.provider_defaults", return_value={
                   "codex": {"model": "configured-codex", "effort": "high"},
                   "agy": {"model": "configured-agy", "effort": "medium"},
               }),

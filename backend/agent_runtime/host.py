@@ -10,6 +10,8 @@ from backend.agent_runtime.quota import ManagedQuota
 from backend.agent_runtime.session import Session
 from backend.agent_runtime.transport import Pipe
 from backend.emergency import NOTICE, Brake
+from backend.paths import app_root
+from backend.team_catalog import acp_models, remember_acp
 
 log = logging.getLogger(__name__)
 
@@ -188,6 +190,10 @@ class Host:
                     except queue.Empty:
                         break
                     session.adapter.receive(msg)
+                if session.adapter.catalog_reply is not None:
+                    models = acp_models(session.adapter.catalog_reply)
+                    session.adapter.catalog_reply = None
+                    await asyncio.to_thread(remember_acp, app_root(), session.provider, models)
                 self.publish()
         except Exception as exc:
             log.warning("Managed provider stopped (%s)", type(exc).__name__)

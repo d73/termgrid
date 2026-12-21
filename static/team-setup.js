@@ -4,7 +4,7 @@ import {autoRetile} from './grid.js';
 import {changeManager, editGroup, undoChart} from './team-reporting.js';
 import {draftSection} from './team-instructions.js';
 import {providers} from './team-ui.js';
-import {drawSetup} from './team-steps.js';
+import {drawSetup,isGemini} from './team-steps.js';
 
 export const types = [
   ['Software','Build, test, and ship software.', 'Engineering lead','Frontend developer','Backend developer','QA engineer','Product designer','DevOps engineer'],
@@ -24,13 +24,15 @@ function unique(base, taken) {
 }
 export function beginSetup(s) {
   const {type,size}=defaults();
-  s.setup={step:0,type,custom:'',purpose:'',size,roles:[],spaces:[],places:[],approved:{},structured:false};
+  s.setup={step:0,ais:available(s),type,custom:'',purpose:'',size,roles:[],spaces:[],places:[],approved:{},structured:false};
   s.team=unique(types[type][0]+(type===3?'':' team'),s.saved);
   s.setup.defaultName=s.team;
 }
-function resize(s) {
+function available(s) {
+  return Object.keys(s.detected.catalog ?? s.efforts).filter(ai=>s.detected.catalog?.[ai] || s.detected[ai]);
+}
+function resize(s,ai) {
   const g=s.setup, n=Number(g.size);
-  if(!Number.isInteger(n)||n<1||n>32) throw Error('Enter a whole number from 1 to 32.');
   if(!g.roles.length) s.rows=[];
   if(n<s.rows.length && !confirm('Remove the last '+(s.rows.length-n)+' agents and their work?')) return false;
   if(n!==s.rows.length){
@@ -46,7 +48,6 @@ function resize(s) {
     let name=base;
     for(let j=2;used.some(v=>key(v)===key(name));j++) name=base+j;
     used.push(name);
-    const ai=defaults().provider||Object.keys(providers).find(k=>s.detected[k])||'codex';
     s.rows.push({...blank(name,ai),model:read('model.'+ai,''),manager:g.structured && i ? 0 : -1});
     g.roles.push(role(g.type,i));
   }
@@ -99,7 +100,7 @@ function agreement(s) {
 }
 export function setupController(wizard,ui) {
   const s=wizard.state, d=ui.dialog;
-  let picked=null, dragging=null;
+  let picked=null, dragging=null, discovery;
   const redraw=()=>ui.render();
   function move(source,target,group){
     if(source===null || source===target){ picked=null;return redraw(); }
@@ -118,6 +119,10 @@ export function setupController(wizard,ui) {
     s.dirty=true;
     const v=el.value;
     if(bind==='team') s.team=v;
+    else if(bind==='provider'){
+      g.ais=available(s).filter(ai=>ai===v?el.checked:g.ais.includes(ai));
+      d.querySelector('[data-op=next]').disabled=!g.ais.length;
+    }
     else if(bind==='role') g.roles[i]=v;
     else if(bind==='space'){g.spaces[i]=v;d.querySelectorAll('[data-bind=place]').forEach(select=>select.options[i].textContent=v);}
     else if(bind==='place'){g.places[i]=Number(v);redraw();}
@@ -150,7 +155,7 @@ export function setupController(wizard,ui) {
     e.preventDefault();
     const id=Number(dest.dataset.dest), from=dragging;dragging=null;
     try{
-      if(s.setup.step===6){s.setup.places[from]=id;redraw();}
+      if(s.setup.step===7){s.setup.places[from]=id;redraw();}
       else move(from,id,dest.hasAttribute('data-pair'));
       s.dirty=true;
     }catch(err){ui.problem(err.message)}
@@ -180,20 +185,52 @@ export function setupController(wizard,ui) {
         s.template=g.type===0?'Software development':'General purpose';
         break;
       }
-      case 1: if(!g.purpose.trim())throw Error('Describe the team purpose.');break;
-      case 2: if(!resize(s))return;break;
-      case 3:
+      case 1:
+        if(!g.purpose.trim())throw Error('Describe the team purpose.');
+        // Overlap the CLI query with the headcount step.
+        discovery=ui.request?.('/providers?refresh=true').catch(()=>null);
+        break;
+      case 2:{
+        if(!Number.isInteger(+g.size)||+g.size<1||+g.size>32)throw Error('Enter a whole number from 1 to 32.');
+        if(ui.request){
+          const previous=available(s);
+          const button=d.querySelector('[data-op=next]');
+          const label=button.textContent;
+          button.textContent='Detecting AIs…';
+          d.inert=true;
+          try {
+            const status=await discovery ?? await ui.request('/providers?refresh=true');
+            discovery=null;
+            Object.assign(s.detected,status);
+          }
+          finally { d.inert=false;button.textContent=label; }
+          g.ais=available(s).filter(ai=>g.ais.includes(ai)||!previous.includes(ai));
+        }
+        break;
+      }
+      case 3:{
+        if(!g.ais.length)throw Error('Select at least one AI.');
+        const affected=g.roles.length?s.rows.slice(0,+g.size).filter(r=>!g.ais.includes(r.ai)):[];
+        const ai=g.ais.includes(defaults().provider)?defaults().provider:g.ais[0];
+        if(affected.length&&!confirm('Switch '+affected.length+' agents to '+(providers[ai]||ai)+' and reset their model and effort?'))return;
+        if(!resize(s,ai))return;
+        for(const r of affected)Object.assign(r,{ai,model:read('model.'+ai,''),effort:''});
+        break;
+      }
+      case 4:
+        if(s.rows.some(r=>r.ai==='agy'&&!isGemini(r.model||s.detected.defaults?.agy?.model)))
+          throw Error('Choose a Gemini model for each Agy agent or select another AI.');
         s.rows.forEach((r,i)=>{r.name=r.name.trim();r.title=g.roles[i].trim().replace(/\s+/g,'_');delete r.position;});
         if(!g.structured)suggest(s);
         s.seats=[];s.agreement=agreement(s);
         await wizard.refreshPreview();break;
-      case 4:
+      case 5:
         s.seats=hierarchy(s).ordered();s.agreement=agreement(s);
         await wizard.refreshPreview();break;
-      case 5:
+      case 6:
         for(const x of [...s.groups,...s.rows])if(!(x.work??x.instructions)?.trim())throw Error('Add responsibilities for '+x.name+'.');
         s.agreement=agreement(s);workspaces(s);break;
-      case 6:
+      case 7:
         position(s);s.agreement=agreement(s);
         await wizard.refreshPreview();
         s.page=PAGE.LAYOUT;
@@ -260,5 +297,20 @@ export function setupController(wizard,ui) {
     if(!el||d.inert)return;
     action(el.dataset.op,Number(el.dataset.index)).catch(err=>ui.problem(err.message));
   });
-  return ()=>drawSetup(s,picked,types);
+  return ()=>{
+    const g=s.setup, options=available(s);
+    // Drafts from the seven-step guide have no provider selection.
+    if(!g.ais){
+      g.ais=options;
+      if(g.step>=3)g.step++;
+    }
+    g.ais=g.ais.filter(ai=>options.includes(ai));
+    if(g.step>3&&s.rows.some(r=>!g.ais.includes(r.ai)))g.step=3;
+    for(const row of s.rows){
+      if(row.ai!=='agy')continue;
+      if(row.model&&!isGemini(row.model)){row.model='';g.step=Math.min(g.step,4);}
+      if(!row.model&&!isGemini(s.detected.defaults?.agy?.model))g.step=Math.min(g.step,4);
+    }
+    return drawSetup(s,picked,types,options);
+  };
 }

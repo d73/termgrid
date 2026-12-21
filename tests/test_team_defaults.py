@@ -47,3 +47,39 @@ token = "private"
         self.assertEqual(provider_defaults(self.home), {"codex": {}, "claude": {}, "agy": {}})
         self.write(".claude/settings.json", {"model": "haiku", "effortLevel": "low"})
         self.assertEqual(provider_defaults(self.home)["claude"], {"model": "haiku", "effort": "low"})
+
+    def test_generated_catalog_remembers_acp_without_cli(self):
+        from backend.team_catalog import acp_models, discover, remember_acp
+
+        models = acp_models({
+            "sessionId": "private",
+            "models": {"availableModels": [{"modelId": "one"}]},
+            "configOptions": [
+                {"id": "model", "options": [{"value": "one"}, {"options": [{"value": "two"}]}]},
+                {"id": "effort", "options": [{"value": "private"}]},
+            ],
+        })
+        remember_acp(self.home, "example", models)
+        remember_acp(self.home, "example", [])
+        self.write(".codex/models_cache.json", {"models": [
+            {"slug": "visible", "visibility": "list"}, {"slug": "private", "visibility": "hide"},
+        ]})
+        result = discover(self.home, {"example": False, "codex": True, "missing": False}, home=self.home)
+        self.assertEqual(result["catalog"], {
+            "example": {"acp": True, "models": ["one", "two"]},
+            "codex": {"acp": False, "models": ["visible"]},
+        })
+        self.assertEqual(json.loads((self.home / "config/team-providers.jsonc").read_text()), result["catalog"])
+
+    def test_agy_only_offers_gemini_from_acp_cli_and_defaults(self):
+        from unittest.mock import patch
+
+        from backend.team_catalog import discover, remember_acp
+
+        self.write(".gemini/antigravity-cli/settings.json", {"model": "claude-example"})
+        remember_acp(self.home, "agy", ["claude-example", "Gemini Example"])
+        path = self.home / "config/team-providers.jsonc"
+        self.assertEqual(json.loads(path.read_text())["agy"]["models"], ["Gemini Example"])
+        with patch("backend.team_catalog._agy_models", return_value=["gemini-test", "other"]):
+            status = discover(self.home, {"agy": True}, refresh=True, home=self.home)
+        self.assertEqual(status["catalog"]["agy"]["models"], ["Gemini Example", "gemini-test"])

@@ -1,10 +1,12 @@
+import {read} from './suite/settings.js';
 import {esc,option,providers} from './team-ui.js';
 import {hierarchy} from './team-model.js';
 const steps=[
  ['Team type','What kind of team are you building?','Choose a team type to tailor your suggested roles and structure.'],
  ['Team purpose','What should your team achieve?', "Describe the outcome you want and who it’s for."],
  ['Team size','How many agents do you need?','Choose a starting headcount. You can adjust it later.'],
- ['Hire agents','Meet your new hires','Edit each agent’s details below. Select the initials to change provider.'],
+ ['Choose AIs','Which AIs would you like to use?','Select one or more AIs for your team.'],
+ ['Hire agents','Meet your new hires','Choose an AI and model for each agent.'],
  ['Reporting lines','Who reports to whom?','Drag onto a teammate to group them, or onto the strip below to report to them. You can also select a card, then a destination.'],
  ['Responsibilities','What does each role own?','Define the purpose and responsibilities of every group and agent.'],
  ['Terminal layout','Where will everyone sit?','Drag terminals between workspaces or use the move menu on each terminal.']
@@ -18,14 +20,37 @@ const art=[
 const btn=(op,label,i=0,attrs='')=>`<button data-op="${op}" data-index="${i}" ${attrs}>${label}</button>`;
 const field=(name,i)=>`data-bind="${name}" data-index="${i}"`;
 const initials=name=>esc(name.trim().split(/\s+/).slice(0,2).map(t=>t[0]).join('').toUpperCase()||'?');
-function hires(s,g){
+export function isGemini(model){
+  return /^gemini(?:[- ._]|$)/i.test(model||'');
+}
+// Providers don't consistently publish dates. Preserve their order for tied
+// versions and unversioned names, including effort variants of the same model.
+function modelVersion(name){
+  const date=name.match(/\b(20\d{2})-?(\d{2})-?(\d{2})\b/);
+  const version=name.replace(date?.[0]||'','').match(/\d+(?:[._-]\d+)*/);
+  return {parts:version?version[0].split(/[._-]/).map(Number):[],date:date?Number(date.slice(1).join('')):0};
+}
+function newestFirst(a,b){
+  const left=modelVersion(a), right=modelVersion(b);
+  for(let i=0;i<Math.max(left.parts.length,right.parts.length);i++){
+    const diff=(right.parts[i]||0)-(left.parts[i]||0);
+    if(diff)return diff;
+  }
+  return right.date-left.date;
+}
+function hires(s,g,ais){
   return '<div class="hires">'+s.rows.map((r,i)=>{
     const defaults=s.detected.defaults?.[r.ai]??{};
+    const models=new Set([...(s.detected.catalog?.[r.ai]?.models||[]),read('model.'+r.ai,''),r.model]);
+    const useDefault=r.ai!=='agy'||isGemini(defaults.model);
+    const fallback=useDefault?option('',defaults.model?'Default ('+defaults.model+')':'CLI default',r.model)
+      :'<option value="" disabled '+(r.model?'':'selected')+'>Choose a Gemini model</option>';
     return `<div class="hire">
-      <label class="face" title="Provider · ${providers[r.ai]}">${initials(r.name)}<select aria-label="AI provider ${i+1}" ${field('ai',i)}>${Object.entries(providers).map(([k,v])=>option(k,v,r.ai)).join('')}</select></label>
+      <span class="face" aria-hidden="true">${initials(r.name)}</span>
       <label>Name<input maxlength="80" ${field('name',i)} value="${esc(r.name)}"></label>
       <label>Position<input ${field('role',i)} value="${esc(g.roles[i])}"></label>
-      <label>AI model<input ${field('model',i)} value="${esc(r.model)}" placeholder="${esc(defaults.model||providers[r.ai]+' default')}"></label>
+      <label>AI<select ${field('ai',i)}>${ais.map(ai=>option(ai,providers[ai]||ai,r.ai)).join('')}</select></label>
+      <label>Model<select ${field('model',i)}>${fallback}${[...models].filter(m=>m&&(r.ai!=='agy'||isGemini(m))).sort(newestFirst).map(m=>option(m,m,r.model)).join('')}</select></label>
       <label>Effort<select ${field('effort',i)} ${s.efforts[r.ai].length?'':'disabled'}>${['',...s.efforts[r.ai]].map(v=>option(v,v||defaults.effort||'Default',r.effort)).join('')}</select></label>
     </div>`;
   }).join('')+'</div>';
@@ -59,18 +84,21 @@ function layout(s,g){
       <b>${esc(r.model||s.detected.defaults?.[r.ai]?.model||providers[r.ai])} · ${esc(r.effort||'Default')}</b>
       <label>Move to<select ${field('place',i)}>${g.spaces.map((v,j)=>option(j,v,k)).join('')}</select></label></div>`).join('')}</div></div>`).join('');
 }
-export function drawSetup(s,picked,types){
+export function drawSetup(s,picked,types,options){
   const g=s.setup, n=g.step, [,title,intro]=steps[n];
+  options=[...options].sort((a,b)=>(providers[a]||a).localeCompare(providers[b]||b,undefined,{sensitivity:'base'}));
   const pages=[
     ()=>'<div class="choices">'+types.map(([t,sub],i)=>btn('type',`<svg viewBox="0 0 76 60" fill="none" aria-hidden="true">${art[i]}</svg><span class="radio">${i===g.type?'✓':''}</span><strong>${t}</strong><small>${sub}</small>`,i,'aria-pressed="'+(i===g.type)+'"')).join('')+'</div>'+
       (g.type===3?`<label>Team type (required)<input data-bind="custom" maxlength="64" value="${esc(g.custom)}"></label>`:''),
     ()=>`<label>Team purpose (required)<textarea maxlength="3500" data-bind="purpose">${esc(g.purpose)}</textarea></label><div class="line"><small>Review the prompt before sending.</small><span class="push"></span>${btn('assist','✧ Enhance with AI')}</div>`,
-    ()=>`<div class="counter">${btn('size','−',-1)}<input type="number" aria-label="Number of agents" min="1" max="32" data-bind="size" value="${esc(g.size)}">${btn('size','+ ',1)}</div><p>Choose 1–32 agents. You’ll customize their roles next.</p>`,
-    ()=>hires(s,g),()=>chart(s,g,picked),()=>duties(s,g),()=>layout(s,g)
+    ()=>`<div class="counter">${btn('size','−',-1)}<input type="number" aria-label="Number of agents" min="1" max="32" data-bind="size" value="${esc(g.size)}">${btn('size','+ ',1)}</div><p>Choose 1–32 agents.</p>`,
+    ()=>options.length?options.map(ai=>`<label class="ai-choice"><input type="checkbox" data-bind="provider" value="${esc(ai)}" ${g.ais.includes(ai)?'checked':''}>${esc(providers[ai]||ai)}</label>`).join(''):
+      '<p>No AI CLIs detected. Install a supported CLI or connect an agent via ACP, then go back and try again.</p>',
+    ()=>hires(s,g,options.filter(ai=>g.ais.includes(ai))),()=>chart(s,g,picked),()=>duties(s,g),()=>layout(s,g)
   ];
   return `<div class="guide"><div class="mast"><strong>Team Builder</strong><input aria-label="Team name" maxlength="80" data-bind="team" value="${esc(s.team)}" placeholder="New team"><span class="push"></span><button data-do="draft">Save draft</button><button data-do="cancel" aria-label="Close Team Builder">×</button></div>
     <div class="shell"><div class="rail"><small>Team setup</small><div class="progress" role="navigation" aria-label="Team setup">${steps.map(([name],i)=>btn('go',`<span>${i<n?'✓':i+1}</span><b>${name}</b>`,i,`aria-label="${name}" ${i===n?'aria-current="step"':''} ${i>n?'disabled':''}`)).join('')}</div></div>
-    <div class="sheet ${n===3||n===4?'wide':''}"><div class="phase">Step ${n+1} of 7</div><h1 id="team-heading" autofocus tabindex="-1">${title}</h1><p>${intro}</p>
+    <div class="sheet ${n===4||n===5?'wide':''}"><div class="phase">Step ${n+1} of ${steps.length}</div><h1 id="team-heading" autofocus tabindex="-1">${title}</h1><p>${intro}</p>
     <div class="fields">${pages[n]()}</div><div role="alert" tabindex="-1"></div>
-    <div class="foot">${n?btn('back','← &nbsp; Back'):''}<span class="push"></span>${btn('next',n===6?'Save team':(n===1?'OK':'Continue')+' &nbsp; →')}</div></div></div></div>`;
+    <div class="foot">${n?btn('back','← &nbsp; Back'):''}<span class="push"></span>${btn('next',n===steps.length-1?'Save team':(n===1?'OK':'Continue')+' &nbsp; →',0,n===3&&!g.ais.length?'disabled':'')}</div></div></div></div>`;
 }
