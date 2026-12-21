@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+
 from tests.browser_fixture import serve_browser_files
 
 
