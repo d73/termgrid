@@ -61,32 +61,35 @@ def check(page, host, chat):
         channel: 'general', time: '09:00', text: 'Check the settings panel.'}, {history: true})""")
     draft.fill("keep this draft")
     panel = frame.locator("#settings-bar")
+    draft.evaluate("""() => {
+        localStorage.setItem(SIDE_PANEL_KEY, 'settings');
+        restoreSidePanel();
+        localStorage.removeItem(SIDE_PANEL_KEY);
+    }""")
+    expect(panel).to_have_attribute("inert", "")
     gear = page.locator('[data-action="settings"]')
-    for button in (frame.locator("#settings-toggle"), gear):
-        button.click()
-        if button is gear:
-            page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
-        expect(page.locator(".suite-chat")).to_be_visible()
-        page.locator('[data-section="general"]').click()
-        expect(panel).to_have_attribute("inert", "")
-        page.keyboard.press("Escape")
-        expect(page.locator(".suite-settings")).to_be_hidden()
-        expect(button).to_be_focused()
-        expect(draft).to_have_value("keep this draft")
+    expect(frame.locator("#settings-toggle")).to_be_hidden()
+    gear.click()
+    page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
+    expect(page.locator(".suite-chat")).to_be_visible()
+    page.locator('[data-section="general"]').click()
+    expect(panel).to_have_attribute("inert", "")
+    page.keyboard.press("Escape")
+    expect(page.locator(".suite-settings")).to_be_hidden()
+    expect(gear).to_be_focused()
+    expect(draft).to_have_value("keep this draft")
 
-    for button in (frame.locator("#settings-toggle"), gear):
-        button.click()
-        if button is gear:
-            page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
-        expect(page.locator(".suite-frame")).to_be_visible()
-        expect(panel).to_be_visible()
-        expect(panel.locator(".side-panel-grip")).to_be_hidden()
-        expect(draft).to_be_hidden()
-        expect(frame.locator("#messages")).to_be_hidden()
-        page.get_by_role("button", name="Close settings").click()
-        expect(panel).to_have_attribute("inert", "")
-        expect(draft).to_have_value("keep this draft")
-        expect(button).to_be_focused()
+    gear.click()
+    page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
+    expect(page.locator(".suite-frame")).to_be_visible()
+    expect(panel).to_be_visible()
+    expect(panel.locator(".side-panel-grip")).to_be_hidden()
+    expect(draft).to_be_hidden()
+    expect(frame.locator("#messages")).to_be_hidden()
+    page.get_by_role("button", name="Close settings").click()
+    expect(panel).to_have_attribute("inert", "")
+    expect(draft).to_have_value("keep this draft")
+    expect(gear).to_be_focused()
     gear.click()
     page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
     expect(panel).to_have_class(re.compile("suite-panel"))
@@ -100,11 +103,12 @@ def check(page, host, chat):
     expect(gear).to_be_focused()
     for width in (701, 700, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
-        frame.locator("#settings-toggle").click()
+        gear.click()
+        page.locator(".suite-settings nav").get_by_role("button", name="aiChat").click()
         expect(panel).to_have_class(re.compile("suite-panel"))
         panel.locator("summary").first.press("Escape")
         expect(page.locator(".suite-settings")).to_be_hidden()
-        expect(frame.locator("#settings-toggle")).to_be_focused()
+        expect(gear).to_be_focused()
         expect(draft).to_have_value("keep this draft")
     gear.click()
     page.locator('[data-section="general"]').click()
@@ -125,6 +129,11 @@ def check(page, host, chat):
     tools.get_by_role("button", name="Reload").click()
     expect(draft).to_be_visible()
     expect(tools).to_be_hidden()
+    expect(frame.locator("#settings-toggle")).to_be_hidden()
+
+    page.goto(chat + "/static/index.html", wait_until="networkidle")
+    page.locator("#settings-toggle").click()
+    expect(page.locator("#settings-toggle")).to_have_attribute("aria-expanded", "true")
 
 
 if __name__ == "__main__":
