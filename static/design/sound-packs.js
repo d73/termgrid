@@ -99,7 +99,10 @@
             dialog.showModal();
         }
     });
-    dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.addEventListener('pack-open', () => refresh());
+    dialog.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || dialog.matches(':modal')) event.stopPropagation();
+    });
     dialog.querySelector('button').onclick = () => dialog.close();
     slot.onchange = () => refresh();
     dialog.querySelector('#sound-choose').onclick = () => input.click();

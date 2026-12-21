@@ -1,5 +1,5 @@
 import {providerPreferences} from './team-choices.js';
-import { settingsShell, localSpaces, read } from './suite/settings.js';
+import { inlinePack, settingsShell, localSpaces, read } from './suite/settings.js';
 import { isBuilder } from './web-workspaces.js';
 import { store, workspace } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
@@ -205,7 +205,14 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       if (dialog.isConnected) shell.close();
       sync();
     },{once:true});
-    return () => { dialog.remove(); if (dialog.open) dialog.close(); };
+    const theme = inlinePack(dialog.querySelector('section[data-section=appearance]'), 'theme-packs');
+    const sound = inlinePack(dialog.querySelector('section[data-section=behavior]'), 'sound-packs');
+    return () => {
+      theme?.();
+      sound?.();
+      dialog.remove();
+      if (dialog.open) dialog.close();
+    };
   }
   function open(id) {
     shell.update(roster());

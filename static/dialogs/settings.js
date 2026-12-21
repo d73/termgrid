@@ -47,7 +47,6 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       <div class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
       <section class="settings-section" data-section="appearance" role="tabpanel" aria-label="Appearance">
         <div class="settings-section-head"><strong>Appearance</strong><small>This session</small></div>
-        <div class="settings-row"><strong>Custom colors and backgrounds</strong><button type="button" data-theme-packs>Theme packs</button></div>
         <div class="settings-row"><div><strong>Theme</strong><small>System, Day, or Night mode</small></div><div class="settings-themes" role="group" aria-label="Theme"></div></div>
         <div class="settings-row"><label for="settings-palette"><strong>Terminal palette</strong></label><select id="settings-palette" aria-label="Terminal palette"><option value="dark-slate">Dark slate</option><option value="match-app">Match app</option><option value="high-contrast">High contrast</option><option value="light">Light</option></select></div>
         <div class="settings-font-row"><label for="settings-family"><strong>Font family</strong><select id="settings-family" aria-label="Terminal font family"></select></label>
@@ -68,7 +67,6 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
         <div class="settings-row"><div><label for="settings-brake"><strong>Show emergency stop button</strong></label><small>Esc ×5 still works when hidden</small></div><label class="settings-switch"><input id="settings-brake" type="checkbox" role="switch" aria-label="Show emergency stop button"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
-        <div class="settings-row"><strong>Terminal bell</strong><button type="button" data-sound-packs>Sound packs</button></div>
         <div class="settings-row"><div><strong>While agent is working</strong><small>Primary Ctrl+Enter action on steer-capable panes</small></div><div class="settings-turn-action" role="group" aria-label="While agent is working"></div></div>
       </section>
       <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>

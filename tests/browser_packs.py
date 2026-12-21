@@ -79,7 +79,10 @@ def check(page, chat):
             page.locator('[data-section="appearance"] summary').click()
         else:
             page.locator('[data-action="settings"]').click()
-        page.locator("[data-theme-packs]").click()
+        if chat:
+            page.locator("[data-theme-packs]").click()
+        else:
+            page.locator("nav [data-section=appearance]").click()
         target = page.locator("header" if chat else ".topbar").first
         before = target.evaluate("el => getComputedStyle(el).backgroundImage")
         picker = page.locator("#pack-file")
@@ -115,7 +118,10 @@ def check(page, chat):
                 page.locator('[data-section="appearance"] summary').click()
         else:
             page.locator('[data-action="settings"]').click()
-        page.locator("[data-theme-packs]").click()
+        if chat:
+            page.locator("[data-theme-packs]").click()
+        else:
+            page.locator("nav [data-section=appearance]").click()
         page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#pack-remove").click()
         expect(page.locator("#pack-list option")).to_have_count(1)
@@ -204,12 +210,12 @@ def check(page, chat):
             expect(target).to_have_css("background-image", before)
         picker.set_input_files(ROOT / "static/design/Aurora.css")
         page.locator("#pack-apply").click()
-        page.locator("#pack-close").click()
         if chat:
+            page.locator("#pack-close").click()
             page.locator('[data-section="alerts"] summary').click()
+            page.locator("[data-sound-packs]").click()
         else:
-            page.get_by_role("tab", name="Behavior").click()
-        page.locator("[data-sound-packs]").click()
+            page.locator("nav [data-section=sounds]").click()
         clip = page.locator("#sound-packs input")
         status = page.locator("#sound-packs [role=status]")
         if chat:
@@ -252,7 +258,10 @@ def check(page, chat):
                 page.locator('[data-section="appearance"] summary').click()
         else:
             page.locator('[data-action="settings"]').click()
-        page.locator('[data-theme-packs]').click()
+        if chat:
+            page.locator("[data-theme-packs]").click()
+        else:
+            page.locator("nav [data-section=appearance]").click()
         page.locator("#pack-list").select_option("")
         expect(target).to_have_css("background-image", before)
         page.locator("#pack-list").select_option("Aurora.css")
