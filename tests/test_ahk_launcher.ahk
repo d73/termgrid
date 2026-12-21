@@ -19,7 +19,22 @@ RunLauncherTests(root, headless) {
     start := termGrid "\start.bat"
     trace := root "\trace.txt"
     argv := root "\argv.txt"
-    rulesName := "rules.txt"
+    teams := configDir "\teams"
+    DirCreate configDir "\Legacy"
+    FileAppend "{}", configDir "\Legacy\start.jsonc"
+    FileAppend "{}", configDir "\Legacy\config.jsonc"
+    Check(!FindProfiles(configDir).Length, "Ignore default and legacy configs")
+    DirCreate teams "\Incomplete"
+    FileAppend "{}", teams "\Incomplete\start.jsonc"
+    empty := ShowConfigPicker(configDir, (*) => ExitApp(1), (*) => 0, false, "Hide")
+    Check(!empty["Profiles"].GetCount() && !empty["Launch"].Enabled, "No incomplete teams")
+    empty.Destroy()
+    AddTeam(name) {
+        DirCreate teams "\" name
+        FileAppend "{}", teams "\" name "\start.jsonc"
+        FileAppend "{}", teams "\" name "\config.jsonc"
+    }
+    AddTeam("Alpha")
     FileAppend "
     (
     @echo off
@@ -119,40 +134,37 @@ RunLauncherTests(root, headless) {
         confirmed.Push(profile)
     }
 
-    Check(FindProfiles(configDir).Length = 1, "Default-only discovery")
+    Check(FindProfiles(configDir).Length = 1, "Single team discovery")
     if !headless {
         picker := newPicker()
-        Check(picker["Profiles"].GetCount() = 1, "Default-only list")
+        Check(picker["Profiles"].GetCount() = 1, "Single team list")
         PostMessage 0x0010, 0, 0, picker.Hwnd ; WM_CLOSE is the title-bar close action.
         Await(() => cancelled.Length = 1, "Window close")
         Check(launched.Length = 0 && !FileExist(trace), "Window close ran nothing")
     }
 
     adversarial := "z & ^ %PATH% !PATH! (one)"
-    for name in ["Team - 4 Leaders", adversarial, "Team"] {
-        DirCreate configDir "\" name
-        FileAppend "{}", configDir "\" name "\start.jsonc", "UTF-8"
-        FileAppend "rules for " name, configDir "\" name "\" rulesName, "UTF-8"
-    }
-    DirCreate configDir "\Ignored\Nested"
-    FileAppend "{}", configDir "\Ignored\Nested\start.jsonc"
-    DirCreate configDir "\FolderOnly\start.jsonc"
+    for name in ["Team - 4 Leaders", adversarial, "Team", "Ignored\Nested"]
+        AddTeam(name)
+    DirCreate teams "\FolderOnly\start.jsonc"
+    FileAppend "{}", teams "\FolderOnly\config.jsonc"
 
-    expected := ["Default", "Team", "Team - 4 Leaders", adversarial]
+    expected := ["Alpha", "Team", "Team - 4 Leaders", adversarial]
+    Check(FindProfiles(configDir).Length = expected.Length, "Only complete direct team folders")
     if !headless {
         picker := newPicker()
         list := picker["Profiles"]
         Check(list.GetCount() = 4, "Immediate folders with a real start.jsonc only")
-        Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "Default selected and list focused")
+        Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "First team selected and list focused")
         for index, name in expected {
             Check(list.GetText(index, 2) = name, "Sorted entries, row " index)
-            relativePath := index = 1 ? "default.jsonc" : name "\start.jsonc"
+            relativePath := "teams\" name "\start.jsonc"
             Check(list.GetText(index, 3) = relativePath, "Relative path, row " index)
         }
         Check(picker["Hint"].Text = "1–9, ↑/↓ select · Enter launch · Esc cancel", "Number-key hint")
-        Check(picker["Target"].Text = "Target: " configDir "\default.jsonc", "Default target preview")
+        Check(picker["Target"].Text = "Target: " teams "\Alpha\start.jsonc", "First target preview")
         ControlSend "{Down}", list.Hwnd
-        Await(() => picker["Target"].Text = "Target: " configDir "\Team\start.jsonc", "Selection preview")
+        Await(() => picker["Target"].Text = "Target: " teams "\Team\start.jsonc", "Selection preview")
         ClickButton(picker["Cancel"])
         Await(() => cancelled.Length = 2, "Cancel button")
         Check(launched.Length = 0 && !FileExist(trace), "Cancel button ran nothing")
@@ -179,7 +191,7 @@ RunLauncherTests(root, headless) {
                     key := "{vk" Format("{:02X}", firstKey + digit - 1) "}"
                     target := ""
                     if digit <= expected.Length
-                        target := "Target: " configDir "\" (digit = 1 ? "default.jsonc" : expected[digit] "\start.jsonc")
+                        target := "Target: " teams "\" expected[digit] "\start.jsonc"
                     CheckDigit(picker, control, key, digit, target)
                     Check(launched.Length = 0 && cancelled.Length = 3 && !FileExist(trace),
                         "Digit did not launch or cancel from " name)
@@ -213,7 +225,7 @@ RunLauncherTests(root, headless) {
             Await(((records, count) => records.Length = count).Bind(launched, index), "Launch " name)
         }
         profile := launched[index]
-        expectedPath := configDir "\" (index = 1 ? "default.jsonc" : name "\start.jsonc")
+        expectedPath := teams "\" name "\start.jsonc"
         Check(profile.Name = name && profile.Path = expectedPath, "Selected absolute path for " name)
         Check(RunHiddenBatch(start, profile.Path, "100:200") = 0, "Launch " name)
         Check(EnvGet("TERMGRID_PICKER_WINDOW") = "", "Picker handoff is removed from the parent")
@@ -235,11 +247,8 @@ RunLauncherTests(root, headless) {
     if headless
         return
 
-    Loop 7 {
-        extraProfile := configDir "\Fixture " A_Index
-        DirCreate extraProfile
-        FileAppend "{}", extraProfile "\start.jsonc"
-    }
+    Loop 7
+        AddTeam("Fixture " A_Index)
     picker := newPicker()
     list := picker["Profiles"]
     Check(list.GetCount() = 11, "Picker with more than nine profiles")

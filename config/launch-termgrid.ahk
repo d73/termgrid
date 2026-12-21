@@ -62,16 +62,17 @@ Main() {
 }
 
 FindProfiles(configDir) {
-    profiles := [{Name: "Default", RelativePath: "default.jsonc", Path: configDir "\default.jsonc"}]
+    profiles := []
     folders := ""
-    Loop Files configDir "\*", "D" {
-        attributes := FileExist(A_LoopFileFullPath "\start.jsonc")
-        if attributes && !InStr(attributes, "D")
+    Loop Files configDir "\teams\*", "D" {
+        start := FileExist(A_LoopFileFullPath "\start.jsonc")
+        catalog := FileExist(A_LoopFileFullPath "\config.jsonc")
+        if start && catalog && !InStr(start catalog, "D")
             folders .= A_LoopFileName "`n"
     }
     if folders != "" {
         for folder in StrSplit(Sort(RTrim(folders, "`n")), "`n") {
-            relativePath := folder "\start.jsonc"
+            relativePath := "teams\" folder "\start.jsonc"
             profiles.Push({Name: folder, RelativePath: relativePath, Path: configDir "\" relativePath})
         }
     }
@@ -84,7 +85,7 @@ ShowConfigPicker(configDir, onLaunch, onCancel, keepLoading := false, showOption
     picker.MarginX := 18
     picker.MarginY := 16
     picker.SetFont("s10", "Segoe UI")
-    prompt := picker.AddText("xm", "Select a TermGrid config:")
+    prompt := picker.AddText("xm", "Select a TeamBuilder profile:")
     list := picker.AddListView("xm w540 r7 -Hdr -Multi +LV0x20 vProfiles", ["Key", "Config", "File"])
     for index, profile in profiles {
         keyLabel := index <= 9 ? String(index) : ""
@@ -94,7 +95,7 @@ ShowConfigPicker(configDir, onLaunch, onCancel, keepLoading := false, showOption
     list.ModifyCol(2, 218)
     list.ModifyCol(3, "Right 270")
 
-    target := picker.AddEdit("xm y+12 w540 r3 ReadOnly -TabStop -VScroll vTarget", "Target: " profiles[1].Path)
+    target := picker.AddEdit("xm y+12 w540 r3 ReadOnly -TabStop -VScroll vTarget")
     hint := picker.AddText("xm y+26 w320 vHint", "1–9, ↑/↓ select · Enter launch · Esc cancel")
     cancel := picker.AddButton("x+12 yp-6 w98 h32 vCancel", "Cancel")
     launch := picker.AddButton("x+12 yp w98 h32 Default vLaunch", "Launch")
@@ -121,8 +122,14 @@ ShowConfigPicker(configDir, onLaunch, onCancel, keepLoading := false, showOption
     for index, profile in profiles
         if profile.RelativePath = last
             selected := index
-    list.Modify(selected, "Select Focus Vis")
-    UpdateTarget(list, selected, true)
+    if profiles.Length {
+        list.Modify(selected, "Select Focus Vis")
+        UpdateTarget(list, selected, true)
+    } else {
+        target.Text := "No profiles found. Save a team in TeamBuilder, then reopen this launcher."
+        hint.Text := "Esc cancel"
+        launch.Enabled := false
+    }
     picker.Show(showOptions)
     list.Focus()
     return picker
