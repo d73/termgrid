@@ -281,7 +281,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     if (e.target !== tab && ['Enter',' '].includes(e.key)) park();
   },true);
   document.querySelector('[data-action=add-workspace]')?.addEventListener('click',park,true);
-  trigger.onclick = activate;
+  trigger.onclick = () => shell.active ? shell.close() : activate();
   window.addEventListener('keydown',e=>{
     if (shell.active && e.key === 'Escape' && !document.querySelector('dialog:modal')) {
       e.preventDefault();

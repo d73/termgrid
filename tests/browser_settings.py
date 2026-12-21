@@ -59,12 +59,17 @@ try:
         assert panel.bounding_box() == page.locator('.workspace-stage').bounding_box()
         assert page.locator('.grid').is_hidden()
         settings.click()
+        assert panel.is_hidden() and tab.count() == 0
+        assert page.locator('.grid').is_visible()
+        assert settings.get_attribute('aria-pressed') == 'false'
+        settings.click()
         assert tab.count() == 1 and tab.get_attribute('aria-selected') == 'true'
         assert page.locator('.tabs [aria-selected=true]').count() == 1
         page.get_by_label('Terminal font size').fill('18')
         page.locator('.tabs .tab-label').nth(1).click()
         assert panel.is_hidden() and tab.get_attribute('aria-selected') == 'false'
-        tab.click()
+        settings.click()
+        assert panel.is_visible() and tab.count() == 1
         assert page.get_by_label('Terminal font size').input_value() == '18'
         page.locator('[data-section=general]').click()
         page.locator('.tabs .tab').nth(0).press('Enter')
