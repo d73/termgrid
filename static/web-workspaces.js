@@ -28,6 +28,10 @@ export function createWebWorkspaces(grid, selectBuilder) {
       if (!['http:', 'https:'].includes(url.protocol) || url.origin === location.origin) {
         view.textContent = 'Choose a web address separate from TermGrid.';
       } else {
+        // Match open_chat_first and keep permission scoped across redirects.
+        if (['http://127.0.0.1:8338', 'http://localhost:8338'].includes(url.origin)) {
+          frame.allow = 'microphone ' + url.origin;
+        }
         link.href = url.href;
         link.textContent = url.origin + ' ↗';
         link.setAttribute('aria-label', 'Open ' + url.origin + ' in a new tab');
