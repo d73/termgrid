@@ -1,7 +1,7 @@
 import { installSettings } from './settings-workspace.js';
 import { desktopWorkspace, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
-import { createWebWorkspaces, isBuilder } from './web-workspaces.js';
+import { createWebWorkspaces } from './web-workspaces.js';
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
 import { formatError, ServerTransport } from './transport.js';
@@ -14,19 +14,11 @@ import { createDialogs } from './dialogs.js';
 import { createTabBar } from './tabs.js';
 import { createPointerInteractions } from './pointer.js';
 import { createTileView } from './tiles.js';
-import { checkpointTeam, openTeams } from './teams.js';
 import { installBrake } from './emergency.js';
 
 let desktop;
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
-const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
-  const saved = checkpointTeam();
-  if (saved === null) return;
-  if (!location.hash.startsWith('#desktop=')) {
-    location.hash = saved || (!team && !notice) ? 'teams' : '';
-  }
-  location.reload();
-});
+const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, () => location.reload());
 const grid = document.querySelector('.grid');
 const tabs = document.querySelector('.tabs');
 const dialog = document.querySelector('.dialog');
@@ -144,7 +136,7 @@ const pointer = createPointerInteractions(grid, {
   scheduleFit, scheduleSave, showNotice,
 });
 const tileView = createTileView(grid, {
-  selectWeb: createWebWorkspaces(grid, selectBuilder),
+  selectWeb: createWebWorkspaces(grid),
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace: space => { if (!desktop) tabBar.closeWorkspace(space); }, updateTabs,
@@ -354,14 +346,6 @@ async function start() {
     render();
   });
   store.selected = desktop?.selected ?? Math.max(0, savedIndex);
-  if (!desktop && location.hash === '#teams') {
-    const index = store.state.settings.workspaces.findIndex(isBuilder);
-    if (index >= 0) {
-      store.selected = index;
-      store.state.settings.activeWorkspaceId = workspace().id;
-    }
-    history.replaceState(null, '', location.pathname + location.search);
-  }
   if (desktop) store.state.settings.activeWorkspaceId = workspace().id;
   store.savedSettings = structuredClone(store.state.settings);
   const mode = store.state.settings.theme || 'system';
@@ -448,7 +432,7 @@ retileButton.addEventListener('click', () => {
   if (retileButton.getAttribute('aria-disabled') !== 'true') retile();
 });
 document.addEventListener('keydown', event => {
-  if (grid.hidden || !teamPanel.hidden) return;
+  if (grid.hidden) return;
   if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyR' && !dialog.open && !store.paneLayoutPending) {
     event.preventDefault();
     event.stopPropagation();
@@ -463,41 +447,8 @@ document.querySelector('[data-action="theme"]').addEventListener('click', () => 
 });
 document.querySelector('[data-action="add-pane"]').addEventListener('click', () => dialogs.openAddPane());
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
-const teamPanel = document.querySelector('#team-panel');
-const views = document.querySelector('.workspace-views');
-const reopen = el('button', { className: 'team-build', text: 'Open Team Builder', attrs: { type: 'button' } });
-reopen.onclick = () => showTeams();
-let loadingTeam = false;
-
-function selectBuilder(active, workspaces) {
-  teamPanel.hidden = !active;
-  views.inert = active;
-  if (active) showTeams();
-  else if (!workspaces.some(isBuilder)) teamPanel.querySelector('.team-wizard')?.close();
-}
-
-async function showTeams() {
-  if (teamPanel.hidden || loadingTeam || teamPanel.querySelector('.team-wizard')) return;
-  loadingTeam = true;
-  teamPanel.textContent = 'Loading teams…';
-  try {
-    await openTeams(transport, false, teamPanel);
-    if (!store.state.settings.workspaces.some(isBuilder)) teamPanel.querySelector('.team-wizard')?.close();
-  } catch (error) {
-    showNotice(error.message);
-  } finally {
-    loadingTeam = false;
-    if (teamPanel.firstChild?.nodeType === Node.TEXT_NODE) teamPanel.firstChild.remove();
-    if (!teamPanel.childElementCount) teamPanel.append(reopen);
-  }
-}
-teamPanel.addEventListener('close', event => {
-  if (event.target.parentElement !== teamPanel) return;
-  teamPanel.append(reopen);
-  if (!teamPanel.hidden) reopen.focus();
-}, true);
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && teamPanel.hidden && !grid.hidden && !dialog.open && !store.paneLayoutPending && store.state) {
+  if (event.key === 'Escape' && !grid.hidden && !dialog.open && !store.paneLayoutPending && store.state) {
     if (workspace().maximized) toggleMaximize(workspace().maximized);
   }
 });

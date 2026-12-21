@@ -78,22 +78,9 @@ class LayoutConfigTests(unittest.TestCase):
         with self.assertRaises(LayoutConfigError):
             self.load({"workspaces": [{"workspace": "Second", "type": "web"}]})
 
-    def test_builder_is_a_configured_workspace(self):
-        from types import SimpleNamespace
-
-        from backend.web_workspace import frame_sources
-
-        builder = {"id": "design", "workspace": "Design", "type": "webview2", "url": "termgrid://team-builder"}
-        layout = self.load({"workspaces": [{"workspace": "Shell", "panes": []}, builder],
-                            "activeWorkspace": "design"})
-        self.assertEqual(layout.workspaces[1]["host"], "webview2")
-        self.assertEqual(layout.settings["activeWorkspaceId"], "design")
-        self.assertEqual(frame_sources(SimpleNamespace(config=layout), 8791), "'none'")
-        for bad in ({"port": 80}, {"url": "termgrid://other"}, {"panes": ["fixture"]}):
-            with self.assertRaises(LayoutConfigError):
-                self.load({"workspaces": [builder | bad]})
+    def test_web_tabs_reject_internal_schemes(self):
         with self.assertRaises(LayoutConfigError):
-            self.load({"workspaces": [builder, builder | {"workspace": "Other", "id": "other"}]})
+            self.load({"workspaces": [{"workspace": "Old", "type": "webview2", "url": "termgrid://team-builder"}]})
 
     def test_explicit_hosts_for_pages_and_grids(self):
         for host in ("chrome", "webview2"):
@@ -438,7 +425,8 @@ class LayoutConfigTests(unittest.TestCase):
             ({"extends": {"services": [1]}}, "expected text"),
             ({"extends": {"pane_templates": ["missing"]}},
              "extends.pane_templates: 'missing' is not defined in config/default.template.jsonc"),
-            ({"extends": {"pane_templates": ["fixture", "fixture"]}}, "duplicate name 'fixture' in extends.pane_templates"),
+            ({"extends": {"pane_templates": ["fixture", "fixture"]}},
+             "duplicate name 'fixture' in extends.pane_templates"),
             ({"extends": {"pane_templates": {"fixture": []}}}, "expected an object"),
             ({"extends": {"pane_templates": {"fixture": {"template_type": "base"}}}},
              "template_type cannot be overridden in extends"),
@@ -478,13 +466,17 @@ class LayoutConfigTests(unittest.TestCase):
 
     def test_extends_is_rejected_in_shared_defaults(self):
         self.catalog.write_text('{"min_port":8791,"max_port":8800,"settings":{},\n  "extends": {}}', encoding="utf-8")
-        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.template.jsonc") as raised:
+        with self.assertRaisesRegex(
+            LayoutConfigError, "extends is not allowed in config/default.template.jsonc"
+        ) as raised:
             self.load({"workspaces": [{"workspace": "Tools", "panes": []}]})
         self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
         catalog = self.root / "selected.jsonc"
         catalog.write_text('{"pane_templates": {}}', encoding="utf-8")
         self.layout.write_text('{"template_file": "selected.jsonc", "workspaces": []}', encoding="utf-8")
-        with self.assertRaisesRegex(LayoutConfigError, "extends is not allowed in config/default.template.jsonc") as raised:
+        with self.assertRaisesRegex(
+            LayoutConfigError, "extends is not allowed in config/default.template.jsonc"
+        ) as raised:
             load_layout(self.layout, root=self.root, environ=self.environ)
         self.assertEqual((self.catalog, 2, 14), (raised.exception.path, raised.exception.line, raised.exception.column))
         self.assertEqual("extends is not allowed in config/default.template.jsonc", raised.exception.message)

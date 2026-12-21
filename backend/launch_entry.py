@@ -31,9 +31,7 @@ def apply_config(path, env):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--config", help="layout to select")
-    mode.add_argument("--team-builder", action="store_true", help="open only the team builder")
+    parser.add_argument("--config", help="layout to select")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--validate", action="store_true", help="validate without starting TermGrid")
     action.add_argument("--prepare-workspaces", action="store_true",
@@ -49,19 +47,8 @@ def main(argv=None):
     root = app_root()
     selected = args.config or os.environ.pop("TERMGRID_LAUNCH_CONFIG", None)
     base = None if args.config else os.environ.pop("TERMGRID_CONFIG_CALLER_DIR", None)
-    builder = args.team_builder or os.environ.pop("TERMGRID_TEAM_BUILDER", None) == "1"
-    if builder and (selected or instruction_mode or args.prepare_workspaces):
-        parser.error("team builder cannot be combined with layout options")
     config = None
     try:
-        if builder:
-            if args.validate:
-                return 0  # First-run setup may not have installed the web dependencies yet.
-            reject_recursive_launch()
-            from backend.team_builder import launch_builder
-
-            return launch_builder(root)
-
         config = select_layout(root, selected, base=base)
         if instruction_mode:
             from backend.instruction_sync import sync_instructions

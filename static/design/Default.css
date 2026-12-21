@@ -90,43 +90,6 @@
   --border: #424b53;
 }
 
-/* TEAM BUILDER */
-.team-wizard {
-  background-color: #111517;
-  color: #f4f4f5;
-  --paper: #191e22;
-  --ink: #f4f4f5;
-  --mark: #ff6427;
-  --bg: #111517;
-  --surface: #191e22;
-  --control: #262d32;
-  --border: #424b53;
-  --text: #f4f4f5;
-  --muted: #a5afb9;
-  --accent: #ff9863;
-}
-
-.team-wizard main {
-  background-color: #111517;
-  border-color: #353c43;
-}
-
-
-.rail {
-  background-color: #191e22;
-  border-color: #353c43;
-}
-
-.sheet {
-  background-color: #111517;
-  color: #f4f4f5;
-}
-
-.foot {
-  background-color: #111517;
-  border-color: #353c43;
-}
-
 /* AICHAT */
 header {
   --accent: #ff9863;
