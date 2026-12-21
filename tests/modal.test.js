@@ -13,6 +13,7 @@ test('reset the shared form before a close handler opens the next modal', () => 
     };
   }
   const dialog = Object.assign(new EventTarget(), element(), {
+    dataset: {},
     querySelector(selector) {
       if (!nodes.has(selector)) nodes.set(selector, element());
       return nodes.get(selector);
