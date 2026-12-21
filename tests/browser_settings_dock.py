@@ -11,7 +11,7 @@ from tests.browser_fixture import serve_browser_files
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = ROOT.parent / "aiChat"
 sys.path.insert(0, str(CHAT / "tests/browser"))
-from side_panels import mock_chat_routes
+from side_panels import mock_chat_routes  # noqa: E402
 
 
 def check(page, host, chat):
@@ -22,6 +22,7 @@ def check(page, host, chat):
     page.add_init_script(f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({json.dumps(settings)}))")
     page.goto(host + "/static/index.html?mock=1", wait_until="networkidle")
     frame = page.frame_locator(".web-workspace iframe")
+    assert page.locator(".web-workspace iframe").bounding_box()["height"] > page.viewport_size["height"] / 2
     draft = frame.locator("#input")
     draft.evaluate("""() => appendMessage({id: 1, type: 'chat', sender: 'Tester',
         channel: 'general', time: '09:00', text: 'Check the settings panel.'}, {history: true})""")

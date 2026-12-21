@@ -18,15 +18,6 @@ globalThis.addEventListener?.('storage', e => {
   if (e.key?.startsWith(key)) window.dispatchEvent(new CustomEvent('suite-change', {detail:e.key.slice(key.length)}));
 });
 
-export function defaults() {
-  const provider = read('provider', '');
-  return {
-    provider: ['claude','codex','agy'].includes(provider) ? provider : '',
-    size: Math.min(32, Math.max(1, parseInt(read('size','4'),10) || 4)),
-    type: ['0','1','2','3'].includes(read('type','0')) ? Number(read('type','0')) : 0,
-  };
-}
-
 function field(container, name, label, value, options, commit = v => save(name,v)) {
   const row = document.createElement('label');
   row.className = 'suite-field';
@@ -52,8 +43,8 @@ function action(container, text, click) {
   return button;
 }
 
-export function settingsShell({mount, standalone, onSelect, onClose, theme, setTheme, general, advanced}) {
-  const root = document.createElement(standalone ? 'dialog' : 'section');
+export function settingsShell({mount, onSelect, onClose, theme, setTheme, general, advanced}) {
+  const root = document.createElement('section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
   root.hidden = true;
@@ -68,7 +59,6 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
     root.hidden = true;
     cleanup?.();
     cleanup = null;
-    if (standalone) root.close();
     previousFocus?.focus({preventScroll:true});
     onClose?.(previousFocus);
   }
@@ -93,18 +83,18 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
     };
     if (general) entry('general','General');
     entry('appearance','Appearance');
-    if (!standalone) entry('sounds','Sounds');
+    entry('sounds','Sounds');
     group('Workspaces');
     for (const space of roster) entry('app:' + space.id,space.name);
-    if (roster.some(s=>s.builder) || (advanced && roster.some(s=>s.type!=='web'))) group('Tools');
-    if (roster.some(s=>s.builder)) entry('providers','AI providers');
-    if (advanced && roster.some(s=>s.type!=='web')) entry('advanced','Advanced');
+    if (advanced && roster.some(s=>s.type!=='web')) {
+      group('Tools');
+      entry('advanced','Advanced');
+    }
   }
   function show(id) {
     if (root.hidden) {
       previousFocus = document.activeElement;
       root.hidden = false;
-      if (standalone) root.showModal();
     }
     if (selected === id && nav.querySelector('[aria-current]') && !root.hidden && cleanup) return;
     cleanup?.();
@@ -126,20 +116,9 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
       Object.assign(volume,{type:'number',min:'0',max:'100',required:true});
       action(content,'Sound packs').setAttribute('data-sound-packs','');
       note('Applies to terminal bells and aiChat alerts. Individual mute settings still apply.');
-    } else if (id === 'providers') {
-      note('Model overrides apply to new guided hires. Leave blank to use CLI defaults.');
-      for (const [p,label] of [['codex','Codex'],['claude','Claude'],['agy','Antigravity']]) {
-        field(content,'model.'+p,label,read('model.'+p,'')).placeholder = 'CLI default';
-      }
     } else {
       const space = roster.find(s=>'app:'+s.id === id);
-      if (space.builder) {
-        note('Defaults for new teams. Saved teams and drafts keep their own choices.');
-        field(content,'type','Team type',read('type','0'),[['0','Software'],['1','Marketing'],['2','Social media'],['3','Custom team']]);
-        const size = field(content,'size','Number of agents',defaults().size);
-        Object.assign(size,{type:'number',min:'1',max:'32',required:true});
-        field(content,'provider','Preferred provider',defaults().provider,[['','Automatic'],['codex','Codex'],['claude','Claude'],['agy','Antigravity']]);
-      } else cleanup = onSelect(space,content,note,field);
+      cleanup = onSelect(space,content,note,field);
     }
     if (!root.hidden) {
       const current = nav.querySelector('[aria-current]');
@@ -156,7 +135,7 @@ export function settingsShell({mount, standalone, onSelect, onClose, theme, setT
   return {show,close,root,get active(){ return !root.hidden && selected; },
     update(spaces) {
       const unchanged = spaces.length === roster.length && spaces.every((s,i) =>
-        ['id','name','type','builder'].every(k => s[k] === roster[i][k]));
+        ['id','name','type'].every(k => s[k] === roster[i][k]));
       roster = spaces;
       if (unchanged) return;
       if (root.hidden) return;

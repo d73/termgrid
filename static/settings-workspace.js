@@ -1,5 +1,4 @@
 import { settingsShell, localSpaces, read } from './suite/settings.js';
-import { isBuilder } from './web-workspaces.js';
 import { store, workspace, layoutStyle, layoutStyles } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
 
@@ -10,10 +9,9 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
   const theme = () => settings().theme || 'system';
   const roster = () => {
     const view = desktop?.roster?.() || {};
-    return localSpaces(settings().workspaces, workspace().id, view.order, view.detached)
-      .map(s => ({...s, builder:isBuilder(s)}));
+    return localSpaces(settings().workspaces, workspace().id, view.order, view.detached);
   };
-  const web = s => s.type === 'web' && !s.builder;
+  const web = s => s.type === 'web';
   const frames = new Map();
   const volume = () => Math.max(0,Math.min(100,Number(read('volume','100')) || 0))/100;
   function post(frame, action) {
@@ -178,7 +176,7 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
     const frame = [...stage.querySelectorAll('.web-workspace iframe')].find(f=>f.contentWindow === e.source);
     if (!frame || !local(frame) || new URL(frame.src).origin !== e.origin) return;
     const view = frame.closest('.web-workspace');
-    const active = !view.hidden && workspace().type === 'web' && !isBuilder(workspace());
+    const active = !view.hidden && workspace().type === 'web';
     const selected = active && shell.active === 'app:'+workspace().id;
     if (e.data.action === 'ready') {
       if (!['aichat','mydash'].includes(e.data.product)) return;
@@ -232,12 +230,6 @@ export function installSettings({tabs, desktop, applyTheme, scheduleSave, schedu
     if (control) control.value = theme();
     sync();
   });
-  document.addEventListener('click',e=>{
-    if (e.target.closest('#team-panel [data-theme-packs]')) {
-      e.stopPropagation();
-      open('appearance');
-    }
-  },true);
   desktop?.onSettings?.(()=>open('app:'+workspace().id));
   stage.querySelectorAll('.web-workspace iframe').forEach(hello);
   sync();
