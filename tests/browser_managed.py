@@ -497,7 +497,7 @@ def verify_turn_action(page, view, peer, commands):
     expect(dialog.locator(".settings-utility-status")).to_have_text("Settings file contains an unknown or invalid value.")
     expect(choices.get_by_role("button", name="Steer")).to_have_attribute("aria-pressed", "true")
     expect(dialog.get_by_label("Terminal font size")).to_have_value("14")
-    dialog.get_by_role("button", name="Close settings").click()
+    page.get_by_role("button", name="Close settings").click()
     expect(primary).to_have_text("Steer")
 
     # Rebind the shortcut with a full queue and no incoming managed event.
@@ -567,14 +567,15 @@ def pending_import_trace(page):
         const inputs = new WeakMap();
         let inputSequence = 0;
         let requestSequence = 0;
-        const dialog = document.querySelector('dialog');
+        const panel = document.querySelector('.suite-settings');
         const readState = () => {
-            const input = dialog.querySelector('input[type=file]');
+            const dialog = panel.querySelector('dialog[open]');
+            const input = dialog?.querySelector('input[type=file]');
             if (input && !inputs.has(input)) inputs.set(input, ++inputSequence);
             const primary = document.querySelector('.managed-view form button[type=submit]');
             return {
-                open: dialog.open, input: inputs.get(input) ?? null,
-                status: dialog.querySelector('.settings-utility-status')?.textContent ?? '',
+                open: !!dialog, input: inputs.get(input) ?? null,
+                status: dialog?.querySelector('.settings-utility-status')?.textContent ?? '',
                 primary: primary?.textContent, disabled: primary?.disabled,
                 saveError: Array.from(document.querySelectorAll('.notice'))
                     .some(notice => notice.textContent.includes('E_SETTINGS_SAVE')),
@@ -613,8 +614,8 @@ def pending_import_trace(page):
             };
         };
         const closed = () => record('close');
-        dialog.addEventListener('change', changed, true);
-        dialog.addEventListener('close', closed);
+        panel.addEventListener('change', changed, true);
+        panel.addEventListener('close', closed, true);
         const fetch = window.fetch;
         const requests = [];
         let importing = false;
@@ -651,8 +652,8 @@ def pending_import_trace(page):
             finish() {
                 record('assertion settled');
                 observer.disconnect();
-                dialog.removeEventListener('change', changed, true);
-                dialog.removeEventListener('close', closed);
+                panel.removeEventListener('change', changed, true);
+                panel.removeEventListener('close', closed, true);
                 window.fetch = fetch;
                 return events;
             },
