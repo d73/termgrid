@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,6 +19,7 @@ from backend.app_factory import create_app
 from backend.instruction_sync import sync_instructions
 from backend.team_activation import TeamLease, validate_profile
 from backend.team_store import TeamConflict, TeamStore, check_availability
+from backend.team_titles import known_titles, remember_titles
 from tests._test_paths import ROOT, TEMP
 
 
@@ -151,7 +153,13 @@ class TeamTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "retired"):
             self.store.preview(self.value)
 
-    def test_runtime_has_no_editor_routes(self):
+    def test_concurrent_builder_titles(self):
+        titles = [f"Designer{i}" for i in range(6)]
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(lambda title: remember_titles(self.store.data, [title]), titles))
+        self.assertEqual(titles, known_titles(self.store.data))
+
+    def test_guarded_api_and_conflicts(self):
         app = create_app()
         state = app.state.termgrid
         state.layout = SimpleNamespace(root=self.root)
@@ -159,13 +167,28 @@ class TeamTests(unittest.TestCase):
         origin = "http://127.0.0.1:8791"
         client = TestClient(app, base_url=origin, client=("127.0.0.1", 12345))
         self.addCleanup(client.close)
-        self.assertEqual("new", client.get("/api/teams").json()["revision"])
+        body = {"directory": self.value, "revision": client.get("/api/teams").json()["revision"]}
+        self.assertEqual(403, client.put("/api/teams", json=body).status_code)
+        titles = "/api/teams/job-titles"
+        self.assertEqual(403, client.post(titles, json={"titles": ["Lead"]}).status_code)
         client.headers.update({"Origin": origin, "X-Termgrid-Token": state.token})
-        self.assertEqual(405, client.put("/api/teams", json={}).status_code)
-        for endpoint in ("create", "edit", "draft", "draft-preview", "job-titles", "retire",
-                         "validate", "import-preview", "preview"):
-            self.assertEqual(404, client.post("/api/teams/" + endpoint, json={}).status_code)
+        for invalid in ("../test", "NUL", "Worker1", "worker2", "Rules", "", None):
+            self.assertEqual(400, client.post(titles, json={"titles": [invalid]}).status_code)
+        self.assertEqual(["Lead"], client.post(titles, json={"titles": ["Lead", "Lead"]}).json())
+        self.assertEqual(["Lead", "QA"], client.post(titles, json={"titles": ["QA"]}).json())
+        self.assertEqual(["Lead", "QA"], client.get("/api/teams").json()["jobTitles"])
+        self.assertEqual(400, client.post("/api/teams/draft-preview", json={}).status_code)
+        self.assertEqual(400, client.post("/api/teams/draft", json={}).status_code)
+        self.assertEqual(400, client.post("/api/teams/validate", json={}).status_code)
+        self.assertEqual(200, client.post("/api/teams/validate", json=body).status_code)
         self.assertFalse(self.store.path.exists())
+        self.assertEqual(200, client.put("/api/teams", json=body).status_code)
+        for team in self.value["teams"]:
+            folder = self.store.profile_folder(team)
+            for file in ("start.jsonc", "config.jsonc", "member-1.md"):
+                self.assertTrue((folder / file).is_file())
+        self.assertEqual(409, client.put("/api/teams", json=body).status_code)
+        self.assertEqual(self.value, client.get("/api/teams").json()["directory"])
 
     def profile(self, name):
         panes = []

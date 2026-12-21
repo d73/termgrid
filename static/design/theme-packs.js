@@ -27,22 +27,27 @@
         '.tile-head': '.tile-head',
         '.terminal': '.tile .terminal',
         '.managed-view': '.managed-view',
-        // Accept legacy pack keys without applying them to any element.
-        '.team-wizard': ':not(*)',
-        '.team-wizard main': ':not(*)',
-        '.mast': ':not(*)',
-        '.rail': ':not(*)',
-        '.sheet': ':not(*)',
-        '.foot': ':not(*)',
+        '.team-wizard': '.team-wizard',
+        '.team-wizard main': '.team-wizard main',
+        '.mast': '.team-wizard .mast',
+        '.rail': '.team-wizard .rail',
+        '.sheet': '.team-wizard .sheet',
+        '.foot': '.team-wizard .foot',
     }));
-    // Only mounted products receive styles from shared packs.
+    // Public role names resolve to trusted selectors. A document may contain
+    // multiple products, including the embedded builder and settings workspace.
     const products = {
         termgrid: [
             '.topbar, .grid, .managed-view',
             '.topbar', '.grid .tile', '.grid, .managed-view',
             ':is(.topbar,.managed-view,.grid) :is(button,input,textarea,select)',
         ],
-        teambuilder: [], // Accept older packs without mounting editor styles.
+        teambuilder: [
+            '.team-wizard, .builder-home',
+            '.team-wizard .mast, .team-wizard .wrap > .row',
+            '.team-wizard .rail, .builder-home', '.team-wizard .sheet, .team-wizard .wrap > main',
+            ':is(.team-wizard,.builder-home) :is(button,input,textarea,select)',
+        ],
         settings: [
             '.suite-settings', '.suite-settings > aside > header', '.suite-settings > aside',
             '.suite-settings > .suite-page', '.suite-settings :is(button,input,textarea,select)',
@@ -60,7 +65,7 @@
         ],
     };
     const dashboard = typeof dash !== 'undefined' && dash;
-    const mounted = chat ? ['aichat'] : dashboard ? ['mydash'] : ['termgrid','settings'];
+    const mounted = chat ? ['aichat'] : dashboard ? ['mydash'] : ['termgrid','teambuilder','settings'];
     const roles = new Map();
     const shared = ['.ui-theme', '.ui-header', '.ui-panel', '.ui-content', '.ui-control'];
     shared.forEach((role, index) => {

@@ -20,12 +20,11 @@ from backend.api.control_routes import control_stop, session_review
 from backend.app_state import AppState
 from backend.instance_lock import InstanceLock, locked, service_lock_path
 from backend.panes import Pane, PaneError
-from backend.team_operations import preflight_team
+from backend.team_operations import create_team, edit_team, preflight_team
 from backend.team_profiles import preview
 from backend.team_sessions import transition
 from backend.team_store import TeamConflict, TeamStore, check_availability
 from tests._test_paths import ROOT, TEMP
-from tests.team_fixtures import create_team, edit_team
 
 
 class SessionTests(unittest.TestCase):

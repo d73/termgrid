@@ -58,7 +58,7 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 
 /* Keep the active workspace mounted beside the host controls. */
 .workspace-stage { --dock:clamp(320px,var(--settings-width,460px),50vw) }
-.workspace-stage:not(:has(.suite-frame)):has(.suite-settings:not([hidden])) > .workspace-views {
+.workspace-stage:not(:has(.suite-frame)):has(.suite-settings:not([hidden])) > :is(.workspace-views,#team-panel) {
   margin-right:var(--dock);
 }
 .workspace-stage:not(:has(.suite-frame)) > .suite-settings {
@@ -101,6 +101,6 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 }
 @media (max-width:639px) {
   .workspace-stage {--dock:min(320px,90vw)}
-  .workspace-stage:not(:has(.suite-frame)):has(.suite-settings:not([hidden])) > .workspace-views {margin-right:0}
+  .workspace-stage:not(:has(.suite-frame)):has(.suite-settings:not([hidden])) > :is(.workspace-views,#team-panel) {margin-right:0}
   .suite-grip {display:none}
 }

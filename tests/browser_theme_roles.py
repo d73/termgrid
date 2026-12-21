@@ -86,10 +86,28 @@ def exercise(browser, url, kind):
     if chat:
         page.goto(url + "/static/index.html")
         targets = ["#app > header", "#channel-sidebar", "#messages", "#input"]
+    elif kind == "standalone":
+        page.route("**/api/bootstrap", lambda r: r.fulfill(json={"sessionToken": "fixture"}))
+        page.route("**/api/teams", lambda r: r.fulfill(json=SNAPSHOT))
+        page.route("**/api/teams/providers", lambda r: r.fulfill(json={}))
+        page.goto(url + "/static/team-builder.html")
     else:
         page.goto(url + "/static/index.html?mock=1")
         page.wait_for_selector(".tile")
         targets = [".topbar", ".tile", ".grid", ".topbar button"]
+        if kind == "embedded":
+            page.evaluate(
+                """async snapshot => {
+                const {openTeams} = await import('/static/teams.js');
+                const panel = document.querySelector('#team-panel');
+                panel.hidden = false;
+                await openTeams({request: async path => path.endsWith('providers') ? {} : snapshot}, true, panel);
+            }""",
+                SNAPSHOT,
+            )
+    if kind in ("standalone", "embedded"):
+        page.wait_for_selector(".mast", state="attached")
+        targets = [".mast", ".rail", ".sheet", ".mast input"]
     for mode in ("light", "dark") if chat else ("day", "night"):
         page.evaluate("mode => document.documentElement.dataset.theme = mode", mode)
         baseline = colors(page, targets)
@@ -121,10 +139,13 @@ def exercise(browser, url, kind):
         assert colors(page, targets)[0] == "rgb(18, 52, 86)"
         install(page, """
             .app-aichat .ui-header { --ui-paper: #172839; }
+            .app-teambuilder .ui-header { --ui-paper: #394a6b; }
             .app-termgrid .ui-header { --ui-paper: #28394a; }
             .ui-header { --ui-paper: #394a5b; }
         """, chat)
         expected = "rgb(23, 40, 57)" if chat else "rgb(40, 57, 74)"
+        if kind in ("embedded", "standalone"):
+            expected = "rgb(57, 74, 107)"
         assert colors(page, targets[:1]) == [expected], kind
         for invalid in [
             ".app-other .ui-header {color: red}",
@@ -152,9 +173,9 @@ def editor_check(browser):
     page.goto((ROOT / "static/design/Theme-Editor.html").as_uri())
     page.locator("#editor").fill(PACK + "\n.app-aichat .ui-header { --ui-paper: #345678; }")
     page.wait_for_function("() => assets.packs[0].includes('#132938')", timeout=5000)
-    for i, target in enumerate([".topbar", "#app > header"]):
+    for i, target in enumerate([".topbar", ".mast", "#app > header"]):
         page.locator("nav button").nth(i).click()
-        expected = "rgb(52, 86, 120)" if i else "rgb(19, 41, 56)"
+        expected = "rgb(52, 86, 120)" if i == 2 else "rgb(19, 41, 56)"
         header = page.frame_locator("iframe").locator(target)
         expect(header).to_have_css("background-color", expected)
         page.locator("#mode").click()
@@ -167,7 +188,7 @@ def editor_check(browser):
 if __name__ == "__main__":
     with sync_playwright() as pw, serve_browser_files(ROOT) as grid, serve_browser_files(CHAT) as chat:
         browser = pw.chromium.launch()
-        for kind in ["grid", "chat"]:
+        for kind in ["grid", "embedded", "standalone", "chat"]:
             exercise(browser, chat if kind == "chat" else grid, kind)
         editor_check(browser)
         browser.close()

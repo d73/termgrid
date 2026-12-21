@@ -146,10 +146,21 @@ packs to regenerate the editor and distribute the files to the sibling aiChat ch
 > TermGrid is under active development. Agent input delivery and screen-based
 > activity detection are still being tested—keep your existing terminal setup available.
 
-Team Builder is a separate application. Run its own `start.bat` to edit teams.
-If an older layout contains a `termgrid://team-builder` workspace, remove that entry
-and point `activeWorkspace` at a remaining workspace before launching TermGrid.
-Keep the team directory and generated profiles in place.
+To include **Team Builder** in the tab bar, add an entry to the startup JSONC
+`workspaces` array in the position you want. For example:
+
+```jsonc
+{ "workspace": "Team Builder", "type": "webview2", "url": "termgrid://team-builder" }
+```
+
+Use `"type": "web"` for the standard browser or `"chrome"` for an explicit Chrome host.
+The label can be changed. Omitting this entry leaves the builder out of the tab bar.
+
+To open only **Team Builder** from a Windows source checkout, double-click
+`team-builder.bat` or run `start.bat --team-builder`. You can save teams to
+the same directory as TermGrid without starting terminals or switching teams.
+Use **Save draft** to resume later in the standalone builder. It uses its own
+Chrome profile and loopback port 18791. Close its window to exit.
 
 1. **Launch:** Run `start.bat` from a source checkout or extracted portable bundle
    to open the empty workspace in `config/default.jsonc` with built-in shell templates.
@@ -162,6 +173,7 @@ Keep the team directory and generated profiles in place.
      value with `stop.bat` and `restart.bat`; `stop.bat` requires `--force` when panes are running).
 2. **Open a shell or build a team:**
    - Choose **Add Pane** to open a plain shell without `aiChat`.
+   - Select the configured **Team Builder** workspace to configure an AI team offline through the wizard.
      Running live AI agents requires the corresponding provider CLIs, `aiChat`
      wrappers, and a separately configured chat service.
 

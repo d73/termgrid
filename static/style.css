@@ -44,8 +44,6 @@ button:focus-visible, .tile-head:focus-visible { outline:2px solid var(--accent)
 .floating-tooltip[hidden] { display:none; }
 .grid { flex:1; min-height:0; position:relative; display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); grid-auto-rows:max(20px,calc((100% - 88px) / 12)); gap:8px; padding:8px 10px 10px; overflow:auto; align-content:start; }
 .grid[hidden] { display:none; }
-.workspace-stage, .workspace-views { display:flex; flex-direction:column; flex:1; min-height:0; }
-.workspace-stage { position:relative; }
 .web-workspace:not([hidden]) { display:flex; flex:1; min-height:0; flex-direction:column; }
 .web-workspace iframe { width:100%; flex:1; min-height:0; border:0; }
 .web-tools { display:flex; align-items:center; gap:12px; padding:4px 12px; font-size:13px; border-bottom:1px solid var(--border); }

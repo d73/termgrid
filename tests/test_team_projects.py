@@ -8,11 +8,12 @@ from unittest.mock import patch
 
 from backend.panes import Pane, PaneError
 from backend.team_activation import TeamLease
-from backend.team_profiles import offline_layout, profile_files
+from backend.team_operations import create_team
+from backend.team_profiles import offline_layout, profile_files, publish_instructions
 from backend.team_projects import change_project, list_projects, project_review, verify_project
+from backend.team_retirement import retire_agent
 from backend.team_store import TeamConflict, TeamService, TeamStore
 from tests._test_paths import ROOT, TEMP
-from tests.team_fixtures import create_team
 
 
 class ProjectTests(unittest.TestCase):
@@ -100,6 +101,21 @@ class ProjectTests(unittest.TestCase):
             lease.release([])
         with self.assertRaises(TeamConflict):
             lease.acquire(layout, project=review)
+
+    def test_retirement_keeps_linked_project(self):
+        directory = self.store.snapshot()["directory"]
+        files = profile_files(directory, "Alpha")
+        layout = offline_layout(self.store, self.root / "config/teams/Alpha", files)
+        publish_instructions(self.store, layout, "Alpha")
+        folder = Path(layout.panes[0]["cwd"]) / "Project"
+        folder.mkdir()
+        self.change(path=folder, team="Beta")
+        name = layout.panes[0]["title"]
+        args = self.store, name, self.store.snapshot()["revision"]
+        review = retire_agent(*args)
+        self.assertIn("linked project", review["folders"][0]["keep"])
+        retire_agent(*args, typed_name=name, delete_folders=True, confirm=review)
+        self.assertTrue(folder.is_dir())
 
     def test_stale_review_and_protected_paths(self):
         self.change(path=self.other)
