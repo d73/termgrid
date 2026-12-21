@@ -71,7 +71,11 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     onClose(opener) {
       // The iframe cannot restore its gear while another host section has focus.
       if (frames.has(opener) && document.activeElement === opener) post(opener,'focus-trigger');
-      trigger.setAttribute('aria-pressed','false');
+      if (!parked) {
+        publishTab(false);
+        if (opener === tab) trigger.focus({preventScroll:true});
+      }
+      renderTab();
       scheduleFit();
     },
     onSelect(space,content,note,field) {
@@ -81,10 +85,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
           desktop.selectSettings(space.id);
           return;
         }
-        const index = settings().workspaces.findIndex(s=>s.id===space.id);
-        const tab = [...tabs.children].find(b=>b.dataset.workspace === space.id || b.dataset.workspaceIndex===String(index));
-        internal = true;
-        try { tab?.click(); } finally { internal = false; }
+        selectTab(space);
       }
       if (!web(space)) {
         if (workspace().id === space.id) {
@@ -114,37 +115,83 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       };
     },
   });
-  const grip = document.createElement('div');
-  grip.className = 'suite-grip';
-  grip.tabIndex = 0;
-  grip.setAttribute('role','separator');
-  grip.setAttribute('aria-orientation','vertical');
-  grip.setAttribute('aria-label','Resize settings');
-  shell.root.append(grip);
-  function resize(width) {
-    const max = Math.floor(stage.clientWidth / 2);
-    const size = Math.min(max, Math.max(320, width));
-    stage.style.setProperty('--settings-width', size + 'px');
+  // The Settings tab never enters the saved roster or attaches a terminal.
+  const tab = document.createElement('button');
+  tab.type = 'button';
+  tab.className = 'tab settings-workspace';
+  tab.setAttribute('role','tab');
+  tab.setAttribute('aria-label','Settings');
+  tab.textContent = '⚙ Settings';
+  let parked = null;
+  let internal = false;
+  // Native workspaces have separate documents. Share only the tab owner,
+  // keeping draft controls in their original WebView and out of storage.
+  const channel = desktop?.selectSettings ? new BroadcastChannel('termgrid.settings-tab') : null;
+  let owner = null;
+  function publishTab(present) {
+    channel?.postMessage({id:workspace().id, present});
+  }
+  if (channel) {
+    channel.onmessage = ({data}) => {
+      if (!roster().some(space => space.id === data.id)) return;
+      if (data.query) {
+        if (parked || shell.active) publishTab(true);
+        return;
+      }
+      if (data.present) {
+        if (parked) {
+          parked = null;
+          shell.root.hidden = false;
+          shell.close();
+        }
+        owner = data.id;
+      } else if (owner === data.id) owner = null;
+      renderTab();
+    };
+    channel.postMessage({id:workspace().id, query:true});
+    window.addEventListener('pagehide', () => publishTab(false));
+  }
+  function selectTab(space) {
+    const index = settings().workspaces.findIndex(s=>s.id===space.id);
+    const tab = [...tabs.children].find(b=>b.dataset.workspace === space.id || b.dataset.workspaceIndex===String(index));
+    internal = true;
+    try { tab?.click(); } finally { internal = false; }
+  }
+  function renderTab() {
+    const active = Boolean(shell.active);
+    trigger.setAttribute('aria-pressed', String(active));
+    if (owner && !roster().some(space => space.id === owner)) owner = null;
+    if (active || parked || owner) {
+      if (tab.parentNode !== tabs) tabs.append(tab);
+      tab.setAttribute('aria-selected', String(active));
+    } else tab.remove();
+    for (const item of tabs.children) {
+      if (item === tab) continue;
+      if (active && item.getAttribute('aria-selected') === 'true') {
+        item.dataset.behindSettings = '';
+        item.setAttribute('aria-selected','false');
+      } else if (!active && item.hasAttribute('data-behind-settings')) {
+        delete item.dataset.behindSettings;
+        item.setAttribute('aria-selected','true');
+      }
+    }
+  }
+  function park() {
+    if (internal || !shell.active) return;
+    parked = shell.active;
+    // Release embedded panels while preserving unfinished host forms.
+    if (parked === 'app:'+workspace().id && web(workspace())) shell.close();
+    else shell.root.hidden = true;
+    renderTab();
     scheduleFit();
   }
-  grip.onpointerdown = event => {
-    if (event.button === 0) grip.setPointerCapture(event.pointerId);
-  };
-  grip.onpointermove = event => {
-    if (grip.hasPointerCapture(event.pointerId)) resize(stage.getBoundingClientRect().right - event.clientX);
-  };
-  grip.onkeydown = event => {
-    if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
-    event.preventDefault();
-    resize(shell.root.offsetWidth + (event.key === 'ArrowLeft' ? 16 : -16));
-  };
-  new ResizeObserver(([entry]) => {
-    grip.setAttribute('aria-valuenow', Math.round(entry.contentRect.width));
-    grip.setAttribute('aria-valuemin', 320);
-    grip.setAttribute('aria-valuemax', Math.floor(stage.clientWidth / 2));
-    scheduleFit();
-  }).observe(shell.root);
-  let internal = false;
+  function activate() {
+    if (shell.active) return;
+    if (owner) return desktop.selectSettings(owner);
+    const landing = read('landing','current');
+    open(parked || (landing === 'current' ? 'app:'+workspace().id : landing));
+  }
+  tab.onclick = activate;
   function terminal(content) {
     const dialog = document.querySelector('body > dialog.dialog').cloneNode(true);
     dialog.removeAttribute('open');
@@ -160,8 +207,20 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   }
   function open(id) {
     shell.update(roster());
-    trigger.setAttribute('aria-pressed','true');
+    if (parked === id && id.startsWith('app:') && id !== 'app:'+workspace().id) {
+      const space = roster().find(s => 'app:'+s.id === id);
+      if (space && !space.builder && !desktop?.selectSettings) selectTab(space);
+      if (!space) id = 'general';
+    }
+    parked = null;
+    owner = null;
     shell.show(id);
+    renderTab();
+    if (shell.active) {
+      publishTab(true);
+      tab.scrollIntoView({block:'nearest',inline:'nearest'});
+      shell.root.querySelector('[aria-current]')?.focus({preventScroll:true});
+    }
   }
   function local(frame) {
     return frame.src && ['127.0.0.1','localhost','[::1]'].includes(new URL(frame.src).hostname);
@@ -204,18 +263,20 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   });
   function refresh() {
     shell.update(roster());
+    renderTab();
     for (const frame of frames.keys()) {
       if (!frame.isConnected) frames.delete(frame);
     }
   }
   new MutationObserver(refresh).observe(tabs,{childList:true});
-  tabs.addEventListener('click',()=>{ if (!internal) shell.close(); },true);
-  document.querySelector('[data-action=add-workspace]')?.addEventListener('click',()=>shell.close(),true);
-  trigger.onclick = () => {
-    if (shell.active) return shell.close();
-    const landing = read('landing','current');
-    open(landing==='current' ? 'app:'+workspace().id : landing);
-  };
+  tabs.addEventListener('click', e => {
+    if (e.target.closest('.tab') && !tab.contains(e.target)) park();
+  },true);
+  tabs.addEventListener('keydown', e => {
+    if (e.target !== tab && ['Enter',' '].includes(e.key)) park();
+  },true);
+  document.querySelector('[data-action=add-workspace]')?.addEventListener('click',park,true);
+  trigger.onclick = activate;
   window.addEventListener('keydown',e=>{
     if (shell.active && e.key === 'Escape' && !document.querySelector('dialog:modal')) {
       e.preventDefault();
@@ -242,7 +303,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       open('appearance');
     }
   },true);
-  desktop?.onSettings?.(()=>open('app:'+workspace().id));
+  desktop?.onSettings?.(()=>open(parked || 'app:'+workspace().id));
   stage.querySelectorAll('.web-workspace iframe').forEach(hello);
   sync();
 }

@@ -128,7 +128,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
       }
       return;
     }
-    const others = [...tabs.children].filter(tab => tab.dataset.workspace !== target);
+    const others = [...tabs.querySelectorAll('[data-workspace]')].filter(tab => tab.dataset.workspace !== target);
     const before = others.find(tab => {
       const rect = tab.getBoundingClientRect();
       return x < rect.left + rect.width / 2;

@@ -61,14 +61,15 @@ try:
                     return rect.top >= grid.top && rect.bottom <= grid.bottom;
                 });
             }"""), f"default tiles should fit within the workspace at {size}"
-        assert page.get_by_role("button", name="Settings").is_enabled()
-        page.get_by_role("button", name="Settings").click()
-        assert page.locator(".settings-workspace").count() == 0
+        assert page.get_by_role("button", name="Settings", exact=True).is_enabled()
+        page.get_by_role("button", name="Settings", exact=True).click()
+        assert page.locator(".settings-workspace[aria-selected=true]").count() == 1
         page.get_by_label("Terminal font size").fill("16")
-        page.locator(".dialog button[value=confirm]").click()
-        page.get_by_role("button", name="Settings").click()
+        page.locator(".dialog[open] button[value=confirm]").click()
+        page.locator(".suite-settings").wait_for(state="hidden")
+        page.get_by_role("button", name="Settings", exact=True).click()
         assert page.get_by_label("Terminal font size").input_value() == "16"
-        page.locator(".dialog button[value=cancel]").click()
+        page.locator(".dialog[open] button[value=cancel]").click()
         theme = page.locator('[data-action="theme"]')
         assert "System" in theme.get_attribute("data-tooltip")
         theme.click()
@@ -77,11 +78,11 @@ try:
         assert "Night" in theme.get_attribute("data-tooltip")
         theme.click()
         assert "System" in theme.get_attribute("data-tooltip")
-        page.get_by_role("button", name="Settings").click()
+        page.get_by_role("button", name="Settings", exact=True).click()
         page.get_by_label("Terminal font size").fill("9")
-        page.locator(".dialog button[value=confirm]").click()
-        assert page.locator(".dialog").is_visible()
-        page.locator(".dialog button[value=cancel]").click()
+        page.locator(".dialog[open] button[value=confirm]").click()
+        assert page.locator(".dialog[open]").is_visible()
+        page.locator(".dialog[open] button[value=cancel]").click()
         page.get_by_role("button", name="Add workspace").click()
         assert page.get_by_role("button", name="Add cmd").count() == 1
         assert page.locator(".dialog-body button[aria-label='Cancel']").count() == 0

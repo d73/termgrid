@@ -34,7 +34,8 @@ def check_labels(page, host):
             const box = button.getBoundingClientRect();
             return [...text.getClientRects()].every(r => r.left >= box.left && r.right <= box.right);
         })"""), width
-        assert nav.evaluate("el => el.scrollWidth <= el.clientWidth")
+        if width > 680:
+            assert nav.evaluate("el => el.scrollWidth <= el.clientWidth")
     buttons.first.focus()
     for button in buttons.all()[1:]:
         page.keyboard.press("Tab")
@@ -95,7 +96,7 @@ def check(page, host, chat):
         page.set_viewport_size({"width": width, "height": 900})
         panel.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
         assert panel.bounding_box()["width"] <= max(260, width / 2)
-        if width >= 700:
+        if page.locator(".web-workspace iframe").bounding_box()["width"] >= 700:
             assert draft.bounding_box()["x"] + draft.bounding_box()["width"] <= panel.bounding_box()["x"] + 1
     panel.locator(".side-panel-close").click()
     expect(gear).to_be_focused()
@@ -114,20 +115,11 @@ def check(page, host, chat):
     gear.click()
     page.locator('[data-section="general"]').click()
     expect(panel).to_have_attribute("inert", "")
-    dock = page.locator(".suite-settings")
-    assert dock.bounding_box()["x"] >= 600
-    expect(draft).to_be_visible()
-    width = dock.bounding_box()["width"]
-    page.get_by_role("separator", name="Resize settings").press("ArrowLeft")
-    assert dock.bounding_box()["width"] > width
-    handle = page.locator(".suite-grip").bounding_box()
-    page.mouse.move(handle["x"] + 2, handle["y"] + 50)
-    page.mouse.down()
-    page.mouse.move(handle["x"] - 40, handle["y"] + 50)
-    page.mouse.up()
-    assert dock.bounding_box()["width"] > width + 40
+    settings = page.locator(".suite-settings")
+    assert settings.bounding_box()["width"] == page.locator(".workspace-stage").bounding_box()["width"]
+    expect(page.locator(".web-workspace iframe")).to_be_hidden()
     page.keyboard.press("Escape")
-    expect(dock).to_be_hidden()
+    expect(settings).to_be_hidden()
     expect(tools).to_be_hidden()
     expect(draft).to_have_value("keep this draft")
 

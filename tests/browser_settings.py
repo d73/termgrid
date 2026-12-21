@@ -12,6 +12,35 @@ class BrowserTestServer(ThreadingHTTPServer):
     request_queue_size = 32
 
 
+def check_native_settings(browser, url):
+    # Each WebView2 workspace has a separate document in the same profile.
+    context = browser.new_context()
+    context.set_default_timeout(5000)
+    context.add_init_script("""window.chrome ??= {};
+        window.chrome.webview = {
+          addEventListener(_, fn) { window.deliver = fn; },
+          postMessage(msg) { window.lastMessage = msg; }
+        };
+        const workspaces = ['one', 'two'].map(id => ({id, name:id, host:'webview2', layout:{}}));
+        localStorage.setItem('termgrid-mock-settings', JSON.stringify({workspaces}));
+    """)
+    first, second = context.new_page(), context.new_page()
+    for view, name in ((first, 'one'), (second, 'two')):
+        view.goto(url + '#desktop=' + name)
+        view.wait_for_function("window.lastMessage?.action === 'ready'")
+    first.locator('[data-action=settings]').click()
+    first.locator('[data-section=general]').click()
+    first.locator('[data-workspace=two]').click()
+    second.locator('.settings-workspace').click()
+    assert second.evaluate('lastMessage') == {'action': 'select', 'target': 'one'}
+    first.evaluate("deliver({data:{detached:[],order:['two','one']}})")
+    assert first.locator('.suite-page h2').inner_text() == 'General'
+    assert first.locator('.tabs [aria-selected=true]').inner_text() == '⚙ Settings'
+    first.keyboard.press('Escape')
+    second.locator('.settings-workspace').wait_for(state='detached')
+    context.close()
+
+
 root = Path(__file__).resolve().parent.parent
 server = BrowserTestServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
 thread = Thread(target=server.serve_forever, daemon=True)
@@ -25,7 +54,27 @@ try:
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&testReplay=1', wait_until='networkidle')
         settings = page.get_by_role('button', name='Settings', exact=True)
         settings.click()
-        assert page.locator('.suite-settings').is_visible()
+        panel = page.locator('.suite-settings')
+        tab = page.locator('.tabs .settings-workspace')
+        assert panel.bounding_box() == page.locator('.workspace-stage').bounding_box()
+        assert page.locator('.grid').is_hidden()
+        settings.click()
+        assert tab.count() == 1 and tab.get_attribute('aria-selected') == 'true'
+        assert page.locator('.tabs [aria-selected=true]').count() == 1
+        page.get_by_label('Terminal font size').fill('18')
+        page.locator('.tabs .tab-label').nth(1).click()
+        assert panel.is_hidden() and tab.get_attribute('aria-selected') == 'false'
+        tab.click()
+        assert page.get_by_label('Terminal font size').input_value() == '18'
+        page.locator('[data-section=general]').click()
+        page.locator('.tabs .tab').nth(1).press('Enter')
+        assert panel.is_hidden()
+        tab.click()
+        assert page.locator('.suite-page h2').inner_text() == 'General'
+        page.keyboard.press('Escape')
+        assert tab.count() == 0 and page.locator('.grid').is_visible()
+        assert settings.evaluate('el => document.activeElement === el')
+        settings.click()
         page.get_by_role('button', name='Close settings').click()
         page.get_by_role('button', name='Team A').click()
         settings.click()
@@ -153,6 +202,7 @@ try:
         assert sorted((rect['x'], rect['y'], rect['w'], rect['h']) for rect in layout.values()) == [(0, 0, 6, 12), (6, 0, 6, 12)]
         assert not errors, errors
         print('PASS: settings controls, validation, cancel, save and themes')
+        check_native_settings(browser, f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1')
         browser.close()
 finally:
     server.shutdown()
