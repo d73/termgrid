@@ -154,9 +154,28 @@ def check(page, chat):
         page.locator("#pack-cancel").click()
         picker.set_input_files(root / "static/design/Midnight-Lake.css")
         expect(page.locator("#pack-status")).to_contain_text("Previewing")
-        sample = page.locator("#timeline" if chat else ".terminal").first
+        sample = page.locator("#content-area" if chat else ".terminal").first
         assert sample.evaluate("node => getComputedStyle(node).backgroundImage.includes('data:image/webp')")
+        if chat:
+            expect(sample).to_have_css("background-size", "cover, cover")
+            expect(sample).to_have_css("background-position", "50% 50%, 50% 50%")
+            panels = page.locator("#channel-sidebar, .side-panel, #chat-composer")
+            expect(panels).to_have_count(8)
+            assert panels.evaluate_all("""nodes => nodes.every(node => {
+                const style = getComputedStyle(node);
+                return style.backgroundImage === "none" && style.backgroundColor.endsWith("/ 0.53)");
+            })""")
+            viewport = page.viewport_size
+            page.set_viewport_size({"width": 640, "height": 720})
+            assert page.locator(".side-panel").evaluate_all("""nodes => nodes.every(node =>
+                getComputedStyle(node).backgroundColor.endsWith("/ 0.94)"))""")
+            page.set_viewport_size(viewport)
+            for selector in ("#timeline", "#messages", "#main-job-view"):
+                expect(page.locator(selector)).to_have_css("background-image", "none")
+                expect(page.locator(selector)).to_have_css("background-color", "rgba(0, 0, 0, 0)")
         page.locator("#pack-cancel").click()
+        if chat:
+            expect(sample).to_have_css("background-image", "none")
         switch(original)
 
         picker.set_input_files(ROOT / "static/design/Aurora.css")

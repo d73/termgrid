@@ -40,6 +40,37 @@ def colors(page, selectors):
     )
 
 
+def check_chat_controls(page):
+    page.evaluate("""() => applyAgentConfig({
+        first: {label:'First', color:'#66b9ff'}, second: {label:'Second', color:'#53dfba'}
+    })""")
+    first = page.locator('.mention-toggle[data-agent="first"]')
+    second = page.locator('.mention-toggle[data-agent="second"]')
+    everyone = page.locator("#mention-all-toggle")
+    first.click()
+    install(page, PACK + """
+        .app-aichat .ui-control { background: #36221c; color: #fff0db; border-color: #835035; }
+    """, chat=True)
+    expect(first).to_have_css("border-top-color", "rgb(102, 185, 255)")
+    expect(second).to_have_css("background-color", "rgb(54, 34, 28)")
+    expect(page.locator("#settings-bar")).to_have_css("background-color", "rgb(17, 51, 85)")
+    everyone.click()
+    expect(everyone).to_have_attribute("aria-pressed", "true")
+    expect(second).to_have_css("color", "rgb(83, 223, 186)")
+    expect(everyone).not_to_have_css("background-color", "rgb(54, 34, 28)")
+    everyone.click()
+    expect(first).to_have_css("background-color", "rgb(54, 34, 28)")
+    install(page, """
+        #channel-sidebar, .side-panel { background: #1c1312; }
+        .side-panel-header { background: #482216; }
+    """, chat=True)
+    page.evaluate("() => setSidePanelOpen('settings', true)")
+    expect(page.locator("#settings-bar")).to_be_visible()
+    expect(page.locator("#settings-bar")).to_have_css("background-color", "rgb(28, 19, 18)")
+    expect(page.locator("#settings-bar .side-panel-header")).to_have_css("background-color", "rgb(72, 34, 22)")
+    page.evaluate("() => setSidePanelOpen('settings', false)")
+
+
 def exercise(browser, url, kind):
     page = browser.new_page()
     page.set_default_timeout(4000)
@@ -62,6 +93,8 @@ def exercise(browser, url, kind):
     for mode in ("light", "dark") if chat else ("day", "night"):
         page.evaluate("mode => document.documentElement.dataset.theme = mode", mode)
         baseline = colors(page, targets)
+        if chat:
+            check_chat_controls(page)
         for name in ["Default", "Aurora"] + (["Midnight-Lake"] if mode in ("night", "dark") else []):
             install(page, (ROOT / f"static/design/{name}.css").read_text(encoding="utf-8"), chat)
             assert page.locator("#pack-list").input_value() == "test", name
