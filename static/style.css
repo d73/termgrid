@@ -269,5 +269,8 @@ body:has(.web-workspace:not([hidden])) :is(.workspace-layout-controls,.topbar-di
 .agent-error { color:var(--danger); }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto !important; } }
 .desktop-host .empty-cancel { display:none; }
-.desktop-host [data-action="detach"] { flex:none; white-space:nowrap; }
+.desktop-host .tab.movable { cursor:grab; touch-action:none; user-select:none; }
+.desktop-host .tab.movable:active { cursor:grabbing; }
+.desktop-host .tab.insert-left { box-shadow:inset 3px 0 var(--accent); }
+.desktop-host .tab.insert-right { box-shadow:inset -3px 0 var(--accent); }
 .desktop-host .tab[title] { border:1px dashed var(--muted); }

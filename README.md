@@ -92,6 +92,51 @@ loads no embedded sites.
 - [Team guide](docs/team-directory.md) — building a team, linking a project, and managing members.
 - [Documentation index](docs/README.md) — full list of guides, references, and archived design docs.
 
+## Personal themes and sounds
+
+Open **Settings → Appearance → Theme packs** in TermGrid.
+Standalone aiChat and myDash also offer **Theme packs** in Settings. Download the [theme editor](static/design/Theme-Editor.html) and open it locally.
+Start with [Default.css](static/design/Default.css), hover over its rules to find
+their targets, then edit and choose **Save CSS**. In the app, choose **Preview CSS**. Install it under a new filename to keep both
+looks, or replace the previous copy. Pick **Built-in appearance** to turn it off.
+
+Use one optional comment at the top of a pack to control when it applies.
+Choose `/* Theme-Mode: night */`, `/* Theme-Mode: day */`, or `/* Theme-Mode: both */`.
+Packs without a mode work in both. If the current mode is unsupported,
+choose whether to disable that pack temporarily or keep it visible. A disabled
+pack returns automatically in its supported mode. Check **Do not ask again** to remember either choice in this browser. Use **Forget mode
+choice for this pack** in Theme packs to clear it.
+[Midnight Lake](static/design/Midnight-Lake.css) is a night-only example with an embedded
+landscape for terminals, managed agents and aiChat.
+
+Install once in TermGrid to theme the grid, Settings,
+aiChat and myDash together. Preview and cancel also update connected apps.
+Standalone apps retain their own library for each browser profile and address.
+The offline editor previews TermGrid and aiChat.
+
+Use `.ui-theme` for palette defaults and `.ui-header`, `.ui-panel`, `.ui-content`
+or `.ui-control` for surfaces. Prefix a role with `.app-termgrid`,
+`.app-settings`, `.app-aichat` or `.app-mydash` to override only that product.
+For example, give every header the same color except aiChat's.
+
+```css
+.ui-header { --ui-paper: #192534; --ui-ink: #ffffff; }
+.app-aichat .ui-header { --ui-paper: #254b43; }
+```
+
+Run `node scripts/sync-design.cjs` after editing the shared compiler or example
+packs to regenerate the editor and distribute the files to the sibling aiChat checkout.
+
+- Use flat rules with colors, gradients or embedded PNG, JPEG, WebP and GIF
+  backgrounds. Files can be up to 1 MiB, including up to 32 KiB of CSS outside
+  embedded images. External URLs, fonts, layout rules and scripts are rejected.
+- For terminals use six-digit hex values for the `--terminal-*` colors. Omitted
+  colors follow the terminal palette. An image sits behind the terminal text.
+- Open **Sound packs** under **Sounds** in TermGrid or **Alerts & Sounds** in aiChat.
+  Choose a sound and replace its clip with an MP3, WAV or Ogg Vorbis file of
+  up to 512 KiB and five seconds. **Restore original** removes the replacement.
+  The existing alert mode, mute, volume and output device still apply.
+
 ## Quick start
 
 > [!NOTE]

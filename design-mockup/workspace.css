@@ -1,0 +1,9 @@
+@font-face{font-family:'Geist Sans';src:url('fonts/Geist-Variable.woff2') format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Geist Mono';src:url('fonts/GeistMono-Variable.woff2') format('woff2');font-weight:100 900;font-display:swap}
+:root{color-scheme:light;--bg:#fafafa;--panel:#fff;--ink:#27272a;--secondary:#52525b;--muted:#66666f;--line:#d4d4d8;--border:#969696;--chip:#f0f0f2;--accent:#ff5a00;--wash:rgba(255,90,0,.08);--shadow:4px 4px 0 rgba(150,150,150,.1);--lift:8px 8px 0 rgba(150,150,150,.12);--sans:'Geist Sans',system-ui,sans-serif;--mono:'Geist Mono',monospace;--small:13px;--tiny:12px;--pad:clamp(16px,2.25vw,40px);--od-icon-size:18px;--speed:160ms}
+:root[data-theme=night]{color-scheme:dark;--bg:#111517;--panel:#191e22;--ink:#f4f4f5;--secondary:#d8dee9;--muted:#a5afb9;--line:#363d44;--border:#667079;--chip:#262d32;--wash:rgba(255,90,0,.14);--shadow:4px 4px 0 #0003;--lift:8px 8px 0 #0004}
+
+:root{--surface:var(--panel);--fg:var(--ink);--fg-2:var(--secondary);--font-body:var(--sans);--font-display:var(--sans);--font-mono:var(--mono);--positive:#246c49;--danger:#a32131;--motion-fast:160ms}
+:root[data-theme=night]{--positive:#89dcb1;--danger:#ff9fa8}
+body{background-color:var(--bg);color:var(--ink);font:400 16px/1.55 var(--sans)}
+::selection{background:var(--accent);color:#171717}

@@ -84,7 +84,18 @@ def exercise(browser, url, kind):
         assert colors(page, targets[:3])[1:] == baseline[1:3]
         install(page, "header, .topbar, .mast {background-color: #123456}", chat)
         assert colors(page, targets)[0] == "rgb(18, 52, 86)"
+        install(page, """
+            .app-aichat .ui-header { --ui-paper: #172839; }
+            .app-termgrid .ui-header { --ui-paper: #28394a; }
+            .ui-header { --ui-paper: #394a5b; }
+        """, chat)
+        expected = "rgb(23, 40, 57)" if chat else "rgb(40, 57, 74)"
+        assert colors(page, targets[:1]) == [expected], kind
         for invalid in [
+            ".app-other .ui-header {color: red}",
+            ".app-aichat body {color: red}",
+            ".app-settings .ui-control {position:fixed}",
+            ".app-mydash .ui-panel {background:url(https://example.org)}",
             ".ui-header {--ui-paper: url(https://example.org)}",
             "body {color:red}",
             ".ui-header {color:red;\x00}",
@@ -104,14 +115,15 @@ def editor_check(browser):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto((ROOT / "static/design/Theme-Editor.html").as_uri())
-    page.locator("#editor").fill(PACK)
+    page.locator("#editor").fill(PACK + "\n.app-aichat .ui-header { --ui-paper: #345678; }")
     page.wait_for_function("() => assets.packs[0].includes('#132938')", timeout=5000)
     for i, target in enumerate([".topbar", "#app > header"]):
         page.locator("nav button").nth(i).click()
+        expected = "rgb(52, 86, 120)" if i else "rgb(19, 41, 56)"
         header = page.frame_locator("iframe").locator(target)
-        expect(header).to_have_css("background-color", "rgb(19, 41, 56)")
+        expect(header).to_have_css("background-color", expected)
         page.locator("#mode").click()
-        expect(header).to_have_css("background-color", "rgb(19, 41, 56)")
+        expect(header).to_have_css("background-color", expected)
     assert not errors, errors
     page.close()
     print("PASS offline editor")

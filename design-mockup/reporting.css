@@ -1,0 +1,65 @@
+main:has(.orgBoard){width:min(100%,1520px);padding:32px clamp(12px,2.5vw,40px)}
+main:has(.orgBoard) #body{margin-top:20px}
+.orgTools{gap:8px}
+.orgTools small{flex-basis:140px;font:12px var(--mono)}
+.orgBoard{display:block;border:1px solid var(--line);background:var(--bg);--wire:var(--border);--span:clamp(238px,21vw,300px)}
+.orgRoot{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:12px;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.orgYou{grid-column:2;background:var(--ink);color:var(--surface);padding:8px 16px;border:0;font-weight:400}
+.orgYou:disabled,.orgPad:disabled{opacity:1;cursor:default}
+.orgYou span{display:grid;place-items:center;width:28px;height:28px;background:var(--accent);color:#171717;font:700 12px var(--mono)}
+#orgHint{grid-column:1;grid-row:1;color:var(--secondary);font-size:13px;line-height:1.4}
+.orgRoot [data-act]{justify-self:end}
+.orgScroll{overflow:auto;max-height:72vh;background-image:radial-gradient(var(--line) .8px,transparent .9px);background-size:16px 16px}
+.orgTree{width:max-content;min-width:100%;padding:0 16px 28px;display:flex;justify-content:center}
+.limbs,.twig,.orgNode{display:flex;align-items:center;flex-direction:column;position:relative}
+.limbs.fan{flex-direction:row;align-items:flex-start;padding-top:20px}
+.fan:before,.fan>.twig:before,.fan>.twig:after,.rail>.twig:before,.rail>.twig:after{content:"";position:absolute;pointer-events:none}
+.fan:before,.fan>.twig:before{top:0;left:50%;height:20px;border-left:1px solid var(--wire)}
+.fan>.twig{padding:20px 8px 0}
+.fan>.twig:after{top:0;left:0;width:100%;border-top:1px solid var(--wire)}
+.fan>.twig:first-child:after{left:50%;width:50%}
+.fan>.twig:last-child:after{width:50%}
+.fan>.twig:only-child:after{display:none}
+.limbs.rail{align-items:stretch;padding-left:16px}
+.rail>.twig{align-items:start;padding-top:12px}
+.rail>.twig:before{left:-12px;top:0;height:100%;border-left:1px solid var(--wire)}
+.rail>.twig:last-child:before{height:44px}
+.rail>.twig:after{left:-12px;top:44px;width:12px;border-top:1px solid var(--wire)}
+.orgNode.teamBox{border:1px solid var(--border);padding:12px;background:var(--surface);box-shadow:var(--shadow);align-items:stretch}
+.orgFace{width:var(--span);border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow)}
+.teamBox>.orgFace{border:none;box-shadow:none;width:auto;min-width:var(--span)}
+.orgLine{display:flex;align-items:center}
+.orgHandle,.orgMore{border:none;background:transparent;padding:8px}
+.orgHandle{flex:1;gap:8px;justify-content:start;text-align:left;cursor:grab;touch-action:none;user-select:none;min-height:68px}
+.orgHandle:active{cursor:grabbing}
+.orgHandle .portrait{width:40px}
+.orgHandle .bio{gap:2px;overflow-wrap:anywhere}
+.orgHandle .bio strong{font:650 16px/1.3 var(--sans)}
+.orgHandle .bio small{font:400 13px/1.35 var(--sans);color:var(--secondary)}
+.orgMore{min-width:40px;color:var(--secondary)}
+.orgGrip{font-size:18px;color:var(--muted)}
+.groupGrip{min-height:44px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.teamBox>.orgFace>.orgLine{background:var(--chip)}
+.orgName{margin:8px 0}
+.orgBoard .orgName label{font-size:0;gap:0}
+.orgBoard .orgName input{font:650 17px var(--sans);background:var(--surface);border:1px solid transparent;border-bottom-color:var(--line);padding:6px 8px}
+.orgName input:hover{border-color:var(--border)}
+.orgEdit{padding:8px;display:grid;gap:8px}
+.orgPad{width:100%;padding:6px 8px;font:500 12px var(--mono);border:0;border-top:1px dashed var(--line);color:var(--secondary);background:var(--bg);min-height:36px}
+.orgPad.available,.orgHandle.available,.orgName.available,.orgYou.available{background:var(--wash);color:var(--ink);outline:1px dashed var(--accent);outline-offset:-2px}
+.orgHandle[aria-pressed=true],.orgBoard .aimed{outline:2px solid var(--accent);outline-offset:-2px;background:var(--chip)}
+.orgBoard .aimed{box-shadow:0 0 0 4px var(--wash)}
+.orgBoard .moving{opacity:.45}
+.orgBoard button:focus-visible,.orgScroll:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.orgFloat{pointer-events:none;position:fixed;z-index:20;width:220px;padding:12px;background:var(--ink);color:var(--surface);box-shadow:var(--lift);border-top:3px solid var(--accent)}
+.orgFloat>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}
+@media(pointer:coarse){.orgPad,.orgMore{min-height:44px}}
+@media(max-width:800px){
+.orgRoot{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#orgHint{order:3;flex-basis:100%;text-align:center}
+.orgTools small{flex-basis:100%}
+.orgBoard{--span:min(238px,65vw)}
+.orgTools button{padding:8px;font-size:13px}
+.orgTree{padding-inline:8px}
+.teamBox.orgNode{padding:8px}
+}

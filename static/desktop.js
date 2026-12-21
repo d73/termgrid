@@ -52,24 +52,116 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
   const selected = spaces.some(space => space.id === id) ? all.findIndex(space => space.id === id) : -1;
   if (selected < 0) throw new Error('Workspace unavailable. Reopen the desktop host.');
   const send = (action, target = id) => bridge.postMessage({ action, target });
-  const action = document.createElement('button');
-  action.disabled = true;
-  action.textContent = 'Detach';
-  action.dataset.action = 'detach';
-  document.querySelector('[data-action="add-workspace"]').replaceWith(action);
+  document.querySelector('[data-action="add-workspace"]').remove();
+  // Selection publishes the native order to every view, including a newly loaded one.
+  // Carry the requested section across the switch without remounting an app iframe.
   let showSettings;
   const intent = key => 'suite.open.' + key;
-  let detached = [];
+  let detached = [], order = spaces.map(space => space.id), canDrag = false;
+  const bar = tabs.closest('.topbar');
+  let drag;
+  function track(event, phase) {
+    const scale = window.devicePixelRatio;
+    bridge.postMessage({ action: phase, target: drag.id,
+      x: Math.round(event.clientX * scale), y: Math.round(event.clientY * scale) });
+  }
+  function cancel() {
+    if (drag?.moving) bridge.postMessage({ action: 'cancelDrag', target: drag.id });
+    drag?.pill?.remove();
+    drag = null;
+  }
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && drag) {
+      event.stopImmediatePropagation();
+      cancel();
+    }
+  }, true);
+  // WebView2 can blur while focus transfers between native windows.
+  // Pointer capture, not focus, determines whether the drag is still live.
+  function enableDrag(tab, space) {
+    tab.classList.add('movable');
+    let suppressClick = false;
+    tab.onpointerdown = event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      suppressClick = false;
+      tab.setPointerCapture(event.pointerId);
+      drag = { id: space.id, label: space.name, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    tab.onpointermove = event => {
+      if (drag?.pointer !== event.pointerId) return;
+      if (event.pointerType === 'mouse' && !(event.buttons & 1)) return cancel();
+      if (!drag.moving && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+      suppressClick = drag.moving = true;
+      // A separate native preview window can steal focus and cancel capture.
+      if (!drag.pill) {
+        drag.pill = document.createElement('div');
+        drag.pill.className = 'drag-pill';
+        drag.pill.textContent = drag.label;
+        document.body.append(drag.pill);
+      }
+      drag.pill.style.left = event.clientX + 12 + 'px';
+      drag.pill.style.top = event.clientY + 16 + 'px';
+      track(event, 'drag');
+    };
+    tab.onpointerup = event => {
+      if (drag?.pointer !== event.pointerId) return;
+      if (drag.moving) track(event, 'drop');
+      drag.pill?.remove();
+      drag = null;
+    };
+    tab.onlostpointercapture = tab.onpointercancel = cancel;
+    tab.addEventListener('click', event => {
+      if (suppressClick && event.detail) event.stopImmediatePropagation();
+    }, true);
+  }
+  function preview({ x, y, target, phase }) {
+    tabs.querySelectorAll('.insert-left,.insert-right').forEach(el => el.classList.remove('insert-left', 'insert-right'));
+    if (phase === 'cancelDrag') return;
+    x /= devicePixelRatio;
+    y /= devicePixelRatio;
+    const bounds = bar.getBoundingClientRect();
+    const inside = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+    if (!inside) {
+      if (phase === 'drop' && !detached.includes(target) &&
+          (x < -12 || x > bounds.right + 12 || y < -12 || y > bounds.bottom + 12)) {
+        send('tear', target);
+      }
+      return;
+    }
+    const others = [...tabs.children].filter(tab => tab.dataset.workspace !== target);
+    const before = others.find(tab => {
+      const rect = tab.getBoundingClientRect();
+      return x < rect.left + rect.width / 2;
+    });
+    if (phase === 'drop') {
+      bridge.postMessage({ action: 'dock', target, before: before?.dataset.workspace ?? null });
+    } else {
+      (before || others.at(-1))?.classList.add(before ? 'insert-left' : 'insert-right');
+    }
+  }
   function updateTabs() {
+    if (drag) return;
     const floating = detached.includes(id);
-    action.textContent = floating ? 'Return to TermGrid' : 'Detach';
-    action.onclick = () => send(floating ? 'return' : 'detach');
     tabs.replaceChildren();
-    for (const space of spaces) {
+    for (const key of order) {
+      const space = spaces.find(item => item.id === key);
       if (floating && space.id !== id) continue;
       const tab = document.createElement('button');
       const away = !floating && detached.includes(space.id);
       tab.className = 'tab';
+      tab.dataset.workspace = space.id;
+      if (!away && (floating || spaces.length - detached.length > 1)) {
+        if (canDrag) enableDrag(tab, space);
+        if (space.id === id) {
+          tab.setAttribute('aria-keyshortcuts', 'Control+Shift+D');
+          tab.onkeydown = event => {
+            if (event.ctrlKey && event.shiftKey && event.code === 'KeyD' && !event.repeat) {
+              event.preventDefault();
+              send(floating ? 'return' : 'detach');
+            }
+          };
+        }
+      }
       tab.textContent = space.name + (away ? ' ↗' : '');
       tab.setAttribute('aria-selected', String(space.id === id));
       if (away) tab.title = 'Focus detached workspace';
@@ -79,8 +171,12 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
   }
   bridge.addEventListener('message', ({ data }) => {
     if (data.error) return showNotice(data.error);
+    if (data.phase) return preview(data);
+    // A running older executable may load newer static assets after an update.
+    canDrag = Array.isArray(data.order);
+    if (canDrag) order = data.order;
+    cancel();
     detached = data.detached;
-    action.disabled = !detached.includes(id) && spaces.length - detached.length <= 1;
     updateTabs();
     const until = Number(localStorage.getItem(intent(id)));
     if (until) {
@@ -91,7 +187,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChr
   });
   return {
     selected, updateTabs,
-    roster: () => ({order: spaces.map(space => space.id), detached}),
+    roster: () => ({order, detached}),
     onSettings(callback) { showSettings = callback; },
     selectSettings(target) {
       if (detached.includes(target) || detached.includes(id)) return;

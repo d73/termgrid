@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>aiChat · Project workspace</title><style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+  /* containers */
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+  /* stacked information: each piece is its own line — never sibling inline spans */
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+
+  /* media keeps its intrinsic ratio by default; never a distorted or cropped
+     cover by accident. height:auto lets the ratio win over an <img height="…">
+     attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
+     AND add .od-media-cover together (per the core rule, only where a crop is
+     deliberate — tile thumbs, decorative fills — never on full-frame content). */
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+
+  /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+  /* data text only — authored copy is rewritten to its budget instead */
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }   /* block-level reservation for a shared baseline */
+  .od-nowrap  { white-space: nowrap; }           /* 数字+单位 · 价格+起 · 日期+星期 */
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
+
+  /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+  /* horizontal rail: the next item peeks at the edge; trailing room survives overflow */
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+             padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+
+</style><link rel="stylesheet" href="workspace.css"><style>
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+body{margin:0;background:var(--bg);background-image:linear-gradient(#9696960a 1px,transparent 1px),linear-gradient(90deg,#9696960a 1px,transparent 1px);background-size:30px 30px;color:var(--ink);font:400 16px/1.55 var(--sans);display:grid;grid-template-columns:clamp(224px,18vw,300px) minmax(0,1fr) clamp(320px,25vw,420px);height:100vh;height:100dvh}
+button,input,textarea{font:inherit;color:inherit;background:none;border:0;border-radius:0;min-width:0}
+button{cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;color:var(--secondary);min-height:44px;min-width:44px;transition:background var(--speed) ease-out}
+button:hover,summary:hover{background:var(--chip)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav,aside,main,aside>.od-screen{min-width:0;min-height:0}nav,aside,header{background:var(--panel)}nav{border-right:1px solid var(--line)}aside{border-left:1px solid var(--line)}
+header{min-height:72px;padding:12px 20px;border-bottom:1px solid var(--line);font:700 22px/1.2 var(--sans);letter-spacing:-.04em}
+.brand{font-size:26px;gap:12px}.logo{display:grid;place-items:center;background:var(--accent);color:#171717;width:36px;height:36px;--od-icon-size:26px}
+#sidebar{padding:16px 12px}.find{border:1px solid var(--line);padding:8px 12px;color:var(--secondary);font-size:14px;min-height:44px}.find input{width:100%;outline:none}.find:focus-within,#box:focus-within{border-color:var(--accent)}
+::placeholder{color:var(--muted)}
+h2,label,.day,.state,.role,#filters button,main header small{font:600 11px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--secondary)}
+h2{margin:24px 8px 8px;letter-spacing:.14em}
+.channel,.agent,.arch{width:100%;justify-content:flex-start;padding:8px 12px;gap:12px;font-size:15px;font-weight:500;text-align:left}
+.channel .od-icon,.arch{color:var(--muted)}.channel.unread{color:var(--ink);font-weight:650}
+.channel[aria-current=true]{color:var(--panel);background:var(--ink);font-weight:650}.channel[aria-current=true] .od-icon,.hash{color:var(--accent)}
+.count,.total{background:var(--chip);font:650 12px/20px var(--mono);min-width:22px;text-align:center;padding:0 4px;letter-spacing:0}
+.count{margin-left:auto;background:var(--accent);color:#171717}.arch{font-size:14px}
+hr{border:none;border-top:1px solid var(--line);margin:16px 8px}
+.agent{padding:8px;color:var(--ink)}.dot{display:inline-block;width:7px;height:7px;background:var(--accent);flex:none}.agent .dot{margin-left:auto}
+.avatar{width:40px;height:40px;background:var(--chip);color:var(--ink);border:1px solid var(--line);display:grid;place-items:center;flex:none;font:700 14px var(--mono)}
+.avatar.human{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.agent .avatar{width:28px;height:28px}.avatar svg{width:72%;height:72%}
+.user{border-top:1px solid var(--line);padding:16px 20px;font-size:15px;gap:12px}
+small,time,.meta,.jid{font:400 var(--tiny)/1.4 var(--mono);color:var(--muted);letter-spacing:0}
+main header{padding-inline:var(--pad)}.hash{display:flex;--od-icon-size:24px}
+main header small{margin-left:12px;border-left:1px solid var(--line);padding-left:16px;display:flex;align-items:center;gap:8px}
+#theme{border:1px solid var(--line);--od-icon-size:20px}
+#feed{padding:0 var(--pad) 12px;overflow-wrap:anywhere}
+.day{display:flex;align-items:center;gap:16px;margin:20px 0 8px}.day:after,.day:before{content:"";height:1px;background:var(--line);flex:1}
+article{padding:12px 0;gap:16px!important}article .od-cluster{row-gap:4px}article p{margin:4px 0 0;white-space:pre-wrap;max-width:74ch;line-height:1.6}
+article strong{letter-spacing:-.02em}.role{padding:2px 6px;background:var(--chip);font-size:10px}
+time{margin-left:4px}.reply{padding:0;--od-icon-size:16px;margin-left:auto;opacity:0;min-height:24px}article:hover .reply,.reply:focus-visible{opacity:1}
+.ref{margin-top:8px;color:var(--ink);font:500 12px/1.5 var(--mono);padding:6px 12px;--od-icon-size:16px;text-align:left;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.ref .od-icon,.state.active .od-icon{color:var(--accent)}.ref:hover,#theme:hover{border-color:var(--accent)}.mention{font-weight:600;background:var(--wash);text-decoration:underline var(--accent);text-underline-offset:3px}
+footer{padding:8px var(--pad) 24px}#box{background:var(--panel);border:1px solid var(--border);padding:16px;box-shadow:var(--shadow)}
+label{display:block;letter-spacing:.12em}
+textarea{display:block;width:100%;resize:vertical;min-height:48px;max-height:25vh;padding:8px 0;outline:none!important}
+#send{color:var(--panel);background:var(--ink);padding:8px 20px;font:700 13px var(--sans);letter-spacing:.08em;text-transform:uppercase}#send:hover:enabled{box-shadow:var(--lift)}#send:disabled{background:var(--chip);color:var(--secondary);cursor:default}
+#send span{display:flex}#to,#people button{font-size:14px;color:var(--ink);font-weight:550}#to{padding-left:4px}#people{margin-bottom:8px}
+aside header .od-icon{color:var(--secondary)}#filters{display:flex;padding:4px 12px 0;border-bottom:1px solid var(--line);justify-content:space-between;flex-wrap:wrap}
+#filters button{padding:8px 4px;letter-spacing:.04em;border-bottom:3px solid transparent}
+#filters [aria-pressed=true]{color:var(--ink);border-color:var(--accent);font-weight:750}
+#jobs{padding:0 16px 24px}details{border-bottom:1px solid var(--line)}summary{list-style:none;cursor:pointer;padding:16px 8px}summary::-webkit-details-marker{display:none}
+.jobtitle{display:block;font-size:16px;letter-spacing:-.02em;line-height:1.4;font-weight:650;margin:8px 0}
+.state{display:flex;align-items:center;gap:6px;--od-icon-size:15px}.state.active{color:var(--ink)}
+.owner{font-size:var(--small);color:var(--secondary)}.owner .avatar{width:22px;height:22px}
+details[open] summary .chev{transform:rotate(90deg)}details p,.empty{font-size:14px;color:var(--secondary);margin:0;padding:8px 8px 16px}
+@media(pointer:coarse){.reply{min-height:44px;opacity:1}}
+.mobile,.jobsToggle{display:none}
+@media(max-width:1100px){body{grid-template-columns:224px minmax(0,1fr)}aside{display:none!important}.jobsToggle{display:flex}body[data-view=jobs]{grid-template-columns:224px minmax(0,1fr) 320px}body[data-view=jobs] main .jobsToggle{display:none}body[data-view=jobs] aside{display:grid!important}body[data-view=jobs] main header small{display:none}}
+@media(max-width:960px){body[data-view=jobs]{grid-template-columns:1fr 320px}body[data-view=jobs] nav{display:none}}
+@media(max-width:767px){body,body[data-view=jobs]{grid-template-columns:100%}nav,body[data-view=jobs] main,body[data-view=channels] main,main header small{display:none}.mobile{display:flex}body[data-view=channels] nav{display:grid}header{padding:8px;min-height:60px}main header{padding:8px;gap:4px!important}.avatar{width:32px;height:32px}article{gap:8px!important}.reply{opacity:1}button{min-height:44px;min-width:44px}.role{display:none}footer{padding:4px 12px max(12px,env(safe-area-inset-bottom))}#box{padding:8px 12px}.hash{--od-icon-size:18px}#feed{padding-inline:12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+body{grid-template-rows:auto minmax(0,1fr)}
+#workspace{grid-column:1/-1;display:flex;align-items:center;gap:24px;background:var(--panel);border-bottom:1px solid var(--border);padding:0 20px;min-height:64px}
+#workspace .brand{display:flex;align-items:center;font-weight:750;letter-spacing:-.05em}
+#workspace .switch{display:flex;align-self:stretch;gap:8px}
+.switch button{font:600 15px var(--sans);border-bottom:3px solid transparent;padding:4px 16px 1px;color:var(--secondary)}
+.switch button[aria-pressed=true]{border-color:var(--accent);color:var(--ink);background:var(--wash)}
+#workspace #theme{margin-left:auto}
+#builder{grid-column:1/-1;width:100%;height:100%;min-height:0;border:0;background:var(--bg)}
+body[data-section=builder]>:is(nav,main,aside){display:none!important}
+body[data-section=builder]{grid-template-columns:minmax(0,1fr)}
+body>nav header,body>aside header,body>main header{min-height:56px;font-size:18px;padding-block:6px}
+body>nav header{letter-spacing:-.03em}
+.avatar:not(.human){background-image:url("team-avatars.png");background-size:calc(1471 / 68 * 100%) auto;background-position:var(--face);border:0;border-radius:50%}
+.agent .avatar{width:32px;height:32px}
+.state.completed{color:var(--positive)}
+@media(max-width:767px){#workspace{gap:8px;padding:0 8px;min-height:56px}#workspace .brand span+span,.switch .od-icon{display:none}#workspace .switch{gap:0}.switch button{padding-inline:8px;font-size:14px}.logo{width:32px;height:32px}}
+@media(max-width:350px){#workspace .brand{display:none}}
+</style><link rel="stylesheet" href="terminals.css"></head><body data-section="chat">
+<div id="workspace" role="navigation" aria-label="Workspace">
+<div class="brand"><span class="logo" data-icon="terminal"></span><span>aiChat</span></div>
+<div class="switch">
+<button id="showTeam" aria-pressed="false" aria-controls="builder"><span class="od-row" data-icon="team"></span>Team Builder</button>
+<button id="showChat" aria-pressed="true"><span class="od-row" data-icon="chat"></span>Agent Chat</button>
+<button id="showTerminals" aria-controls="terminals" aria-pressed="false"><span class="od-row" data-icon="terminal"></span>Terminals</button>
+</div>
+<button id="theme" aria-label="Switch theme"></button>
+</div>
+<section id="terminals" hidden aria-label="Agent terminals">
+<div class="termBar"><label>Workspace<select id="spaceList"></select></label><span class="demoNote">Local preview</span><span id="tip" role="status"></span><button id="undoLayout" type="button" title="Undo last arrangement (Ctrl+Z)" disabled>Undo</button><div id="arrange" role="group" aria-label="Terminal layout"></div></div>
+<div id="panes"></div>
+</section>
+<div id="moveGhost" hidden aria-hidden="true"></div>
+<dialog id="moveMenu" aria-labelledby="moveTitle">
+<h2 id="moveTitle">Move terminal</h2>
+<label>Placement<select id="placement"><option value="join">Group with</option><option value="left">Place to the left of</option><option value="right">Place to the right of</option><option value="above">Place above</option><option value="below">Place below</option></select></label>
+<div id="destinations"></div>
+<button id="dismissMove" type="button">Cancel</button>
+</dialog>
+<iframe id="builder" title="Team Builder" hidden></iframe>
+<nav class="od-screen" aria-label="Project channels">
+<header class="od-row"><span class="od-fill">Projects</span><button class="mobile" data-view="chat" aria-label="Close channels" data-icon="close"></button></header>
+<div id="sidebar" class="od-scroll">
+<label class="find od-row"><span data-icon="search"></span><input type="search" id="query" placeholder="Find a channel" aria-label="Find a channel"></label>
+<h2>Channels</h2><div id="channels"></div>
+<button id="archive" class="arch" aria-expanded="false"></button><div id="older" hidden></div>
+<hr><h2 class="od-row">Agents <span class="od-fill"></span>3 online</h2><div id="agents"></div></div>
+<div class="user od-row"><div id="me"></div><div class="od-field"><strong>Derek</strong><small>Workspace owner</small></div><span class="od-fill"></span><span class="dot" title="Online"></span></div></nav>
+<main class="od-screen"><header class="od-row"><button class="mobile" data-view="channels" aria-label="Open channels" data-icon="menu"></button><span class="hash" data-icon="hash"></span><span id="name" class="od-truncate"></span><small><i class="dot"></i>3 agents online</small><span class="od-fill"></span><button class="jobsToggle" data-view="jobs" aria-label="Open jobs" data-icon="jobs"></button></header>
+<section id="feed" class="od-scroll" role="log" aria-label="Project messages" tabindex="0"></section>
+<footer><div id="box"><label id="label" for="message"></label><textarea id="message" rows="2" placeholder="Type a message or @mention an agent"></textarea>
+<div id="people" class="od-cluster" hidden></div>
+<div class="od-row"><button id="to" aria-expanded="false"></button><span class="od-fill"></span><button id="send">Send <span data-icon="send"></span></button></div></div></footer></main>
+<aside class="od-screen"><header class="od-row"><span class="od-row" data-icon="jobs"></span> Jobs <span class="total" id="total"></span><span class="od-fill"></span><button class="jobsToggle" data-view="chat" aria-label="Close jobs" data-icon="close"></button></header>
+<div class="od-screen"><div id="filters"></div><section id="jobs" class="od-scroll" aria-label="Project jobs"></section></div></aside>
+<script>
+const $=id=>document.getElementById(id), paths={
+chat:'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
+team:'M15 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4a3.5 3.5 0 0 1 0 7m2 3q4 1 4 6',
+
+terminal:'M5 6l6 6-6 6M13 18h6',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',menu:'M3 6h18M3 12h18M3 18h18',close:'M5 5l14 14M19 5L5 19',hash:'M10 3L6 21M18 3l-4 18M4 9h17M3 15h17',jobs:'M9 5H5v16h14V5h-4M9 3h6v4H9zM9 14l2 2 4-5',send:'M21 3L3 10l8 3 3 8zM11 13L21 3',arrow:'M9 6l6 6-6 6',down:'M6 9l6 6 6-6',reply:'M10 5l-7 6 7 6v-4q8 0 11 6-1-10-11-10z',Active:'M12 3a9 9 0 1 1-9 9M4 8l1-2M8 4l1-.5',Completed:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',Inactive:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M10 9v6M14 9v6',at:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 8v6c0 4 6 2 6-2a10 10 0 1 0-5 9'};
+const icon=n=>'<svg class="od-icon '+(n==='arrow'?'chev':'')+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[n]+'"/></svg>';
+document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));
+paths.sun='M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5';
+paths.moon='M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z';
+const preference=matchMedia('(prefers-color-scheme: dark)');
+let mode;
+try{mode=localStorage.getItem('aichat.theme')}catch{}
+const builder=$('builder');
+function syncTheme(){
+ if(builder.hasAttribute('src'))builder.contentWindow.postMessage({workspaceTheme:document.documentElement.dataset.theme},'*');
+}
+builder.addEventListener('load',syncTheme);
+let chatScroll,chatView;
+function switchWorkspace(next){
+ const old=document.body.dataset.section;
+ if(old===next)return;
+ const terminal=$('terminals');
+ if(old==='chat'){
+  chatScroll=['feed','sidebar','jobs'].map(id=>$(id).scrollTop);
+  chatView=document.body.dataset.view||'chat';
+ }
+ if(old==='terminals')terminal.dispatchEvent(new Event('leave'));
+ document.body.dataset.view=next==='chat'?chatView:'chat';
+ document.body.dataset.section=next;
+ for(const [id,key] of [['showChat','chat'],['showTeam','builder'],['showTerminals','terminals']]){
+  $(id).setAttribute('aria-pressed',next===key);
+ }
+ builder.hidden=next!=='builder';
+ terminal.hidden=next!=='terminals';
+ if(next==='builder'){
+  if(!builder.hasAttribute('src'))builder.src='team-builder.html';
+  document.title='Team Builder · aiChat';
+ }else if(next==='terminals'){
+  document.title='Terminals · aiChat';
+  terminal.dispatchEvent(new Event('enter'));
+ }else{
+  document.title='#'+room.name+' · aiChat';
+  ['feed','sidebar','jobs'].forEach((id,i)=>$(id).scrollTop=chatScroll[i]);
+ }
+}
+$('showChat').onclick=()=>switchWorkspace('chat');
+$('showTeam').onclick=()=>switchWorkspace('builder');
+$('showTerminals').onclick=()=>switchWorkspace('terminals');
+function applyTheme(){
+ const dark=mode==='night'||(!mode&&preference.matches);
+ document.documentElement.dataset.theme=dark?'night':'day';
+ const toggle=$('theme');
+ toggle.innerHTML=icon(dark?'sun':'moon');
+ toggle.title=dark?'Switch to day mode':'Switch to night mode';
+ toggle.setAttribute('aria-label',toggle.title);syncTheme();
+}
+$('theme').onclick=()=>{
+ mode=document.documentElement.dataset.theme==='night'?'day':'night';
+ applyTheme();
+ try{localStorage.setItem('aichat.theme',mode)}catch{}
+};
+preference.addEventListener('change',applyTheme);
+applyTheme();
+const names=['Superman','Aquaman','Batman','Derek'],roles=['Architect','Developer','Reviewer','You'];
+const portraits=[[105,161],[583,283],[1062,161]];
+function av(i){
+ if(i===3)return '<span class="avatar human">DL</span>';
+ const [x,y]=portraits[i];
+ return '<span aria-hidden="true" class="avatar" style="--face:'+((x-34)/1403*100)+'% '+((y-34)/854*100)+'%"></span>';
+}
+$('me').innerHTML=av(3);
+const projects=['termgrid','aichat','d8sleep','decoflow','mydash','ai-system-tray','lolskins','dweather','pitpat','project-ballast'];
+const topics=['Workspace tabs','Message delivery','Sleep charts','Device discovery','Dashboard widgets','Usage indicators','Skin filters','Forecast refresh','Activity history','Project import'];
+const states=['All','Active','Completed','Inactive'];
+const rooms=projects.map((name,i)=>{
+const topic=topics[i],id=370-i*4;
+return {name,unread:[0,3,0,0,2][i]||0,draft:'',to:'Everyone',filter:0,
+jobs:[[id,topic+' regression tests',1,1,'Cover keyboard navigation, empty results and saved preferences.'],[id-1,topic+' layout review',2,2,'Checked the compact layout and documented the remaining edge cases.'],[id-2,topic+' export',0,3,'Waiting for a decision on the export format.']],
+messages:[[3,'Can we get an update on '+topic.toLowerCase()+'?',null,'9:12 AM'],[0,'@Aquaman How is the test coverage looking?',id,'9:14 AM'],[1,'The main flow passes. I’m adding a case for restoring saved preferences after a restart.',null,'9:17 AM'],[2,'The compact layout review is done. I left notes on the empty state.',id-1,'9:20 AM']]}})
+rooms[0].jobs=[
+[380,'Detach and restore workspace tabs',1,1,'Keep the same browser session when moving a tab to a separate window and back.'],
+[379,'Preserve unsaved form data',2,1,'Check text fields, selected files and scroll position through a full detach and return.'],
+[377,'Review keyboard shortcuts',0,1,'Resolve conflicts between workspace shortcuts and terminal input.'],
+[375,'Fix stale workspace cache',1,2,'Invalidate cached workspace entries when a tab closes.'],
+[372,'Close web workspaces',2,2,'Added a confirmation step when closing a web workspace.'],
+[368,'Sync layouts across devices',0,3,'Paused until the team chooses a storage provider.']];
+rooms[0].messages=[
+[3,'Let’s make sure detaching a tab keeps the page exactly as I left it. I don’t want to lose a half-written message.',null,'10:18 AM'],
+[0,'Agreed. We can move the existing browser view into a separate window and bring it back without reloading the page.',380,'10:19 AM'],
+[1,'@Superman I’ve got the detach flow working. The same view comes back to its original tab, and the terminal stays connected.',null,'10:23 AM'],
+[2,'I’ll check what happens to unsaved text and file selections. Those are the two cases most likely to break on return.',379,'10:25 AM'],
+[3,'@Batman Can you check scroll position too? Try it on a long conversation.',null,'10:27 AM'],
+[2,'On it. I’ll test with the chat scrolled halfway up and a draft in the composer.',null,'10:28 AM'],
+[1,'@Batman The latest build is ready for you. I also fixed the focus issue when switching back to the terminal.',null,'10:32 AM']];
+let current=0,room=rooms[0],archived=false;
+const escapeText=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+function channels(){
+let q=$('query').value.trim().toLowerCase().replace(/^#/,'');
+const group=old=>rooms.map((r,i)=>(i>=7)===old&&r.name.includes(q)?'<button class="channel '+(r.unread?'unread':'')+'" aria-current="'+(i===current)+'" data-room="'+i+'">'+icon('hash')+'<span class="od-truncate">'+r.name+'</span>'+(r.unread?'<span class="count">'+r.unread+'</span>':'')+'</button>':'').join('');
+$('channels').innerHTML=group(false);$('older').innerHTML=group(true);
+$('older').hidden=!archived&&!q;$('archive').hidden=!$('older').innerHTML;
+$('archive').innerHTML=icon($('older').hidden?'arrow':'down')+'Archived ('+$('older').childElementCount+')';
+$('archive').setAttribute('aria-expanded',!$('older').hidden);
+if(!$('channels').innerHTML&&!$('older').innerHTML)$('channels').innerHTML='<p class="empty">No matching channels. Try a shorter name.</p>'
+}
+$('query').oninput=channels;$('archive').onclick=()=>{archived=!archived;$('query').value='';channels()};
+$('agents').innerHTML=names.slice(0,3).map((n,i)=>'<button class="agent" data-to="'+n+'">'+av(i)+n+'<i class="dot" title="Online"></i></button>').join('');
+$('people').innerHTML=['Everyone',...names.slice(0,3)].map((n,i)=>'<button data-to="'+n+'">@'+n+'</button>').join('');
+function feed(){
+$('feed').innerHTML='<div class="day">Today</div>'+room.messages.map(([i,body,id,time])=>{
+const job=room.jobs.find(j=>j[0]===id);
+return '<article class="od-row-top">'+av(i)+'<div class="od-fill"><div class="od-cluster"><strong>'+names[i]+'</strong><span class="role">'+roles[i]+'</span><time>'+time+'</time>'+(i!==3?'<button class="reply" data-to="'+names[i]+'" aria-label="Reply to '+names[i]+'">'+icon('reply')+'</button>':'')+'</div><p>'+escapeText(body).replace(/@(Superman|Aquaman|Batman|Everyone)\b/gi,m=>'<span class="mention">'+m+'</span>')+'</p>'+(job?'<button class="ref" data-job="'+id+'">'+icon('jobs')+' #'+id+' · '+job[1]+'</button>':'')+'</div></article>'}).join('');
+$('feed').scrollTop=$('feed').scrollHeight}
+const input=$('message');
+function picker(on){$('people').hidden=!on;$('to').setAttribute('aria-expanded',on)}
+function compose(){input.value=room.draft;$('to').innerHTML=icon('at')+room.to+icon('down');$('send').disabled=!input.value.trim();picker(false)}
+$('to').onclick=()=>picker($('people').hidden);
+input.oninput=()=>{room.draft=input.value;$('send').disabled=!input.value.trim();picker(input.value.endsWith('@'))};
+function send(){
+let body=input.value.trim();if(!body)return;
+if(room.to!=='Everyone'&&!body.toLowerCase().includes('@'+room.to.toLowerCase()))body='@'+room.to+' '+body;
+room.messages.push([3,body,null,new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})]);room.draft='';compose();feed();input.focus()}
+$('send').onclick=send;input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+function jobs(){
+$('total').textContent=room.jobs.length;
+$('filters').innerHTML=states.map((s,i)=>'<button data-filter="'+i+'" aria-pressed="'+(i===room.filter)+'">'+s+'</button>').join('');
+$('jobs').innerHTML=room.jobs.filter(j=>!room.filter||room.filter===j[3]).map(([id,title,i,status,description])=>'<details id="job'+id+'"><summary><span class="od-row"><span class="jid od-fill">#'+id+'</span><span class="state '+states[status].toLowerCase()+'">'+icon(states[status])+states[status]+'</span></span><span class="jobtitle">'+title+'</span><span class="owner od-row">'+av(i)+'<span class="od-fill">'+names[i]+'</span>'+icon('arrow')+'</span></summary><p>'+description+'</p></details>').join('')||'<p class="empty">No jobs in this state. Choose All to see the project list.</p>';
+$('jobs').scrollTop=0}
+function render(){
+$('name').textContent=room.name;$('label').textContent='Message #'+room.name;document.title='#'+room.name+' · aiChat';channels();jobs();compose();feed()}
+function view(v){document.body.dataset.view=v;if(v==='channels')$('query').focus();else if(v==='jobs')$('filters').querySelector('[aria-pressed=true]').focus();else $('feed').focus({preventScroll:true})}
+document.addEventListener('click',e=>{
+const b=e.target.closest('button');if(!b)return;
+const d=b.dataset;
+if(d.view)view(d.view);
+if(d.room!==undefined){
+room.scroll=$('feed').scrollTop;current=Number(d.room);room=rooms[current];room.unread=0;view('chat');render();if(room.scroll!=null)$('feed').scrollTop=room.scroll;
+}
+if(d.to){
+view('chat');room.to=d.to;room.draft=room.draft.replace(/@$/,'');compose();input.focus()}
+if(d.filter!==undefined){room.filter=Number(d.filter);jobs();$('filters').children[room.filter].focus()}
+if(d.job){room.filter=0;jobs();view('jobs');const detail=$('job'+d.job);detail.open=true;detail.querySelector('summary').focus({preventScroll:true});detail.scrollIntoView({block:'nearest'})}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.dataset.section==='chat'){if(!$('people').hidden){picker(false);input.focus()}else view('chat')}});
+render();
+</script><script src="terminals.js"></script></body></html>

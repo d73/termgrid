@@ -38,22 +38,30 @@ static class Smoke
     {
         using var main = new Form { ClientSize = new Size(1280, 800) };
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(directory, "webview"));
-        var host = new WorkspaceHost(main, env, $"http://127.0.0.1:{ushort.Parse(port)}/", hidden: true);
+        bool visible = Environment.GetEnvironmentVariable("TERMGRID_VISIBLE_SMOKE") == "1";
+        if (visible)
+        {
+            main.Text = "TermGrid drag test";
+            main.Show();
+        }
+        var host = new WorkspaceHost(main, env, $"http://127.0.0.1:{ushort.Parse(port)}/", hidden: !visible);
         await host.Start();
         var shell = host.Active!;
-        const string button = "document.querySelector('[data-action=detach]')";
+        const string button = "document.querySelector('.tab[aria-selected=true]')";
+        const string shortcut = button + ".dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,shiftKey:true,code:'KeyD'}))";
+        const string floating = "document.querySelectorAll('.tab').length===1 && " + button + ".classList.contains('movable')";
         async Task Click(WorkspaceHost.View view)
         {
-            await Until(async () => await view.Web.ExecuteScriptAsync($"!{button}.disabled") == "true", "enabled");
-            await view.Web.ExecuteScriptAsync($"{button}.click()");
+            await Until(async () => await view.Web.ExecuteScriptAsync($"{button}.classList.contains('movable')") == "true", "enabled");
+            await view.Web.ExecuteScriptAsync(shortcut);
             await Until(() => Task.FromResult(view.Window != null), "detached " + view.Id);
-            await Until(async () => await view.Web.ExecuteScriptAsync($"{button}.innerText.startsWith('Return')") == "true", "return button");
+            await Until(async () => await view.Web.ExecuteScriptAsync(floating) == "true", "floating shortcut");
             if (view.Controller.ParentWindow != view.Window!.Handle) throw new Exception("wrong parent");
         }
         async Task Home(WorkspaceHost.View view)
         {
             var pop = view.Window!;
-            await view.Web.ExecuteScriptAsync($"{button}.click()");
+            await view.Web.ExecuteScriptAsync(shortcut);
             await Until(() => Task.FromResult(pop.IsDisposed && host.Active == view &&
                 view.Controller.ParentWindow == main.Handle), "return");
         }
@@ -74,7 +82,18 @@ static class Smoke
         await Click(shell);
         await Tick();
         var chat = host.Active!;
-        await Until(async () => await chat.Web.ExecuteScriptAsync($"{button}.disabled && document.querySelector('.tab').innerText.includes('↗')") == "true", "last docked");
+        async Task SettingsOrder(WorkspaceHost.View view, string expected)
+        {
+            const string open = "document.querySelector('.suite-trigger').click()";
+            await view.Web.ExecuteScriptAsync(open);
+            const string sections = "[...document.querySelectorAll('.suite-settings:not([hidden]) nav [data-section^=\"app:\"]')].map(x=>x.dataset.section.slice(4)).join(',')";
+            await Until(async () => await view.Web.ExecuteScriptAsync(sections) == JsonSerializer.Serialize(expected),
+                "Settings workspace order: " + expected);
+            await view.Web.ExecuteScriptAsync(open);
+        }
+        await SettingsOrder(shell, "tools");
+        await SettingsOrder(chat, "chat");
+        await Until(async () => await chat.Web.ExecuteScriptAsync($"!{button}.classList.contains('movable') && document.querySelector('.tab').innerText.includes('↗')") == "true", "last docked");
         await Task.WhenAll(
             shell.Web.ExecuteScriptAsync("document.querySelectorAll('.layout-styles button')[1].click()"),
             chat.Web.ExecuteScriptAsync("document.querySelector('[data-action=theme]').click()"));
@@ -94,9 +113,17 @@ static class Smoke
         await Saved("rows");
         Console.WriteLine("Concurrent layout and theme persisted across a follow-up edit");
         await Home(shell);
+        await SettingsOrder(shell, "tools,chat");
         await Tick();
         Console.WriteLine("Terminal output before, during and after Return");
-        await shell.Web.ExecuteScriptAsync("document.querySelectorAll('.tab')[1].click()");
+        var second = JsonSerializer.Deserialize<double[]>(await shell.Web.ExecuteScriptAsync("""
+            (() => { const r = document.querySelectorAll('.tab')[1].getBoundingClientRect();
+                return [r.left+r.width/2, r.top+r.height/2]; })()
+            """))!;
+        foreach (string type in new[] { "mousePressed", "mouseReleased" })
+            await shell.Web.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                JsonSerializer.Serialize(new { type, x = second[0], y = second[1], button = "left",
+                    buttons = type == "mousePressed" ? 1 : 0, clickCount = 1 }));
         await Until(() => Task.FromResult(host.Active == chat), "switch");
         var sample = Path.Combine(directory, "sample.txt");
         File.WriteAllText(sample, "sample385");
@@ -128,6 +155,66 @@ static class Smoke
             await Until(async () => await chat.Web.ExecuteScriptAsync("window.ok") == "true", "draft and File identity");
         }
         await Draft();
+        async Task Drag(WorkspaceHost.View view, Point destination, bool cancel = false, bool inactive = false)
+        {
+            var web = view.Web;
+            var start = JsonSerializer.Deserialize<double[]>(await web.ExecuteScriptAsync("""
+                (() => { const r = document.querySelector('.tab[aria-selected=true]').getBoundingClientRect();
+                    return [r.left+r.width/2, r.top+r.height/2, devicePixelRatio]; })()
+                """.Replace("selected=true", inactive ? "selected=false" : "selected=true")))!;
+            var end = (view.Window ?? main).PointToClient(main.PointToScreen(destination));
+            double x = end.X / start[2], y = end.Y / start[2];
+            Task Mouse(string type, double x, double y, int buttons) =>
+                web.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", JsonSerializer.Serialize(new {
+                    type, x, y, button = "left", buttons, clickCount = 1
+                }));
+            await Mouse("mousePressed", start[0], start[1], 1);
+            await Mouse("mouseMoved", start[0], start[1] + 20, 1);
+            if (visible) await Task.Delay(250);
+            if (await web.ExecuteScriptAsync("!!document.querySelector('.drag-pill') && !document.querySelector('[data-action=detach]')") != "true")
+                throw new Exception("Drag preview missing or old Detach button still present");
+            await Mouse("mouseMoved", x, y, 1);
+            if (visible) await Task.Delay(250);
+            if (cancel) await web.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                """{"type":"keyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27}""");
+            await Mouse("mouseReleased", x, y, 0);
+        }
+        await Drag(chat, new Point(300, 240), cancel: true);
+        await Drag(chat, new Point(14, 22));
+        await Until(async () => await chat.Web.ExecuteScriptAsync("document.querySelector('.tab').dataset.workspace") == "\"chat\"", "reorder after Escape");
+        if (chat.Window != null || host.Active != chat) throw new Exception("Escape or reorder detached the tab");
+        await SettingsOrder(chat, "chat,tools");
+        await Drag(chat, new Point(320, 22));
+        await Until(async () => await chat.Web.ExecuteScriptAsync("document.querySelector('.tab').dataset.workspace") == "\"tools\"", "reorder last");
+        await Drag(chat, new Point(300, 240));
+        await Until(() => Task.FromResult(chat.Window != null && host.Active == shell), "drag out");
+        await Until(async () => await chat.Web.ExecuteScriptAsync(floating) == "true", "floating tab");
+        await SettingsOrder(chat, "chat");
+        await SettingsOrder(shell, "tools");
+        await Draft();
+        await Drag(chat, new Point(14, 22));
+        await Until(() => Task.FromResult(chat.Window == null && host.Active == chat), "drop back");
+        await Until(async () => await chat.Web.ExecuteScriptAsync("document.querySelector('.tab').dataset.workspace") == "\"chat\"", "insert first");
+        await Draft();
+        Console.WriteLine("Dragged out and back into first position with draft and file intact");
+        await Drag(chat, new Point(310, 260), inactive: true);
+        await Until(() => Task.FromResult(shell.Window != null && host.Active == chat), "tear inactive tab");
+        if (!shell.Controller.IsVisible || !chat.Controller.IsVisible)
+            throw new Exception("Inactive tear-off left a window with a hidden WebView");
+        await Until(async () => await shell.Web.ExecuteScriptAsync(floating) == "true", "inactive return");
+        await Home(shell);
+        await Drag(shell, new Point(320, 280), inactive: true);
+        await Until(() => Task.FromResult(chat.Window != null && host.Active == shell), "tear inactive web tab");
+        if (!chat.Controller.IsVisible || !shell.Controller.IsVisible)
+            throw new Exception("Inactive web tab stayed hidden after detach");
+        await Until(async () => await chat.Web.ExecuteScriptAsync(floating) == "true", "inactive web return");
+        await Draft();
+        await Home(chat);
+        await Draft();
+        await chat.Web.ExecuteScriptAsync("document.querySelectorAll('.tab')[1].click()");
+        await Until(() => Task.FromResult(host.Active == shell), "switch to shell after web return");
+        await shell.Web.ExecuteScriptAsync("document.querySelector('.tab').click()");
+        await Until(() => Task.FromResult(host.Active == chat), "select reordered chat");
         await Click(chat);
         await Draft();
         await Home(chat);

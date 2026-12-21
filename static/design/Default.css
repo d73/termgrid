@@ -23,6 +23,12 @@
    .ui-content { --ui-canvas: #111517; }
    .ui-control { --ui-control: #262d32; } */
 
+/* OPTIONAL OVERRIDES
+   Prefix any shared role with .app-termgrid, .app-settings,
+   .app-aichat or .app-mydash. For example:
+   .app-termgrid .ui-header { --ui-paper: #254b43; }
+   .app-aichat .ui-control { --ui-control: #282444; } */
+
 /* TERMGRID */
 .topbar {
   --control: #262d32;

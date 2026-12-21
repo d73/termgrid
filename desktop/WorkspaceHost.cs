@@ -14,6 +14,8 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
 
     readonly Dictionary<string, View> views = new();
     string[] roster = [];
+    readonly List<string> order = new();
+    Point dropPoint;
     bool busy, closing;
     internal View? Active { get; private set; }
     readonly List<string> recent = new();
@@ -74,10 +76,18 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                             || (roster.Length > 0 && !roster.SequenceEqual(ids)))
                             throw new InvalidOperationException("Workspace list changed. Reopen the host.");
                         roster = ids;
+                        if (order.Count == 0) order.AddRange(ids);
                         ready.SetResult(new View(target, controller));
                     }
                     else if (ready.Task.IsCompletedSuccessfully && roster.Contains(target))
-                        _ = Dispatch(ready.Task.Result, action, target);
+                    {
+                        var sender = ready.Task.Result;
+                        if (action is "drag" or "drop" or "cancelDrag")
+                            Track(sender, action, target, root);
+                        else
+                            _ = Dispatch(sender, action, target,
+                                root.TryGetProperty("before", out var before) ? before.GetString() : null);
+                    }
                 }
                 catch (Exception ex) { ready.TrySetException(ex); }
             };
@@ -90,10 +100,24 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         catch { controller.Close(); throw; }
     }
 
+    void Track(View sender, string phase, string target, JsonElement data)
+    {
+        if (Active == null || (sender != Active && (sender.Window == null || sender.Id != target))) return;
+        var point = Point.Empty;
+        if (phase != "cancelDrag")
+        {
+            var source = sender.Window ?? main;
+            var screen = source.PointToScreen(new Point(data.GetProperty("x").GetInt32(), data.GetProperty("y").GetInt32()));
+            point = main.PointToClient(screen);
+            if (phase == "drop") dropPoint = screen;
+        }
+        Active.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { phase, target, x = point.X, y = point.Y }));
+    }
+
     void Publish()
     {
         var json = JsonSerializer.Serialize(new {
-            detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
+            order, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
         });
         foreach (var view in views.Values) view.Web.PostWebMessageAsJson(json);
     }
@@ -141,9 +165,18 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         Publish();
     }
 
-    void Detach(View view, View next)
+    void Detach(View view, View next, Point? position = null)
     {
         var window = new Form { Text = "TermGrid — " + view.Id, ClientSize = main.ClientSize };
+        if (position is Point p)
+        {
+            var area = Screen.FromPoint(p).WorkingArea;
+            window.StartPosition = FormStartPosition.Manual;
+            // Leave part of the main window accessible even when it was maximized.
+            window.Size = new Size(Math.Min(window.Width, area.Width * 4 / 5), Math.Min(window.Height, area.Height * 4 / 5));
+            window.Location = new Point(Math.Clamp(p.X - 72, area.Left, area.Right - window.Width),
+                Math.Clamp(p.Y - 42, area.Top, area.Bottom - window.Height));
+        }
         window.Resize += (_, _) => { if (view.Window == window) Resize(window, view); };
         window.Move += (_, _) => { if (view.Window == window) view.Controller.NotifyParentWindowPositionChanged(); };
         window.FormClosing += (_, e) => {
@@ -156,6 +189,9 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         {
             Move(view, window);
             view.Window = window;
+            // An inactive tab was hidden in the main window. Reparenting alone
+            // does not make its WebView visible in the new window.
+            view.Controller.IsVisible = true;
             Select(next);
             if (!hidden)
             {
@@ -174,7 +210,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         Publish();
     }
 
-    async Task Dispatch(View sender, string? action, string target)
+    async Task Dispatch(View sender, string? action, string target, string? before = null)
     {
         if (closing) return;
         if (busy)
@@ -198,11 +234,19 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                 else Select(view);
                 Publish();
             }
-            else if (sender == Active && action == "detach" && target == sender.Id)
+            else if (sender == Active && action == "dock" && before != target && (before == null || order.Contains(before)))
             {
-                var next = recent.Concat(roster).FirstOrDefault(key =>
+                order.Remove(target);
+                order.Insert(before == null ? order.Count : order.IndexOf(before), target);
+                if (views.TryGetValue(target, out var moved) && moved.Window != null) Return(moved);
+                else Publish();
+            }
+            else if (sender == Active && (action == "tear" || (action == "detach" && target == sender.Id))
+                && views.GetValueOrDefault(target)?.Window == null)
+            {
+                var next = sender.Id != target ? sender.Id : recent.Concat(roster).FirstOrDefault(key =>
                     key != target && views.GetValueOrDefault(key)?.Window == null);
-                if (next != null) Detach(sender, await Load(next));
+                if (next != null) Detach(await Load(target), await Load(next), action == "tear" ? dropPoint : null);
             }
         }
         catch (Exception) when (closing) { }

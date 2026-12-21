@@ -23,7 +23,7 @@ assets.css[0] = assets.css[0].replace('--mark:#ff5a00;', '--mark:var(--ui-mark);
 editor = editor.replace(assetsLine, () => 'const assets=' + JSON.stringify(assets).replaceAll('<', '\\u003c') + ';');
 fs.writeFileSync(path.join(source, 'Theme-Editor.html'), editor);
 for (const name of ['shared.css','Geist-Variable.woff2','GeistMono-Variable.woff2','OFL.txt',
-  'theme-packs.js','theme-packs.css','Aurora.css','Midnight-Lake.css','Default.css','Theme-Editor.html']) {
+  'theme-packs.js','sound-packs.js','theme-packs.css','Aurora.css','Midnight-Lake.css','Default.css','Theme-Editor.html']) {
   const dest = path.join(target, name);
   if (fs.existsSync(dest) && !name.endsWith('.woff2') &&
       read(name).trimEnd() === fs.readFileSync(dest, 'utf8').replaceAll('\r\n', '\n').trimEnd()) continue;

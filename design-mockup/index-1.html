@@ -1,0 +1,582 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Team Builder · aiChat</title><style>
+/* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+   Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+   Native hidden and closed-dialog states take precedence over component display rules. */
+@layer od-layout {
+  [hidden]:not([hidden="until-found" i]) { display: none !important; }
+  dialog:not([open]) { display: none !important; }
+
+  :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+  /* containers */
+  .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+  .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+  .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+  .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+  .od-fill    { flex: 1 1 0; min-width: 0; }
+  .od-fixed   { flex: none; }
+  .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+  /* stacked information: each piece is its own line — never sibling inline spans */
+  .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+  :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+  .od-tile { display: grid; grid-template-rows: auto 1fr; }
+  :where(.od-tile) > :where(*) { display: block; }
+
+  /* media keeps its intrinsic ratio by default; never a distorted or cropped
+     cover by accident. height:auto lets the ratio win over an <img height="…">
+     attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
+     AND add .od-media-cover together (per the core rule, only where a crop is
+     deliberate — tile thumbs, decorative fills — never on full-frame content). */
+  .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+  .od-media-cover { object-fit: cover; }
+
+  /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
+  .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+  /* data text only — authored copy is rewritten to its budget instead */
+  .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .od-clamp-2 { -webkit-line-clamp: 2; }
+  .od-clamp-3 { -webkit-line-clamp: 3; }
+  .od-lines-2 { min-height: calc(2 * 1.4em); }   /* block-level reservation for a shared baseline */
+  .od-nowrap  { white-space: nowrap; }           /* 数字+单位 · 价格+起 · 日期+星期 */
+  .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
+
+  /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+  .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+  /* horizontal rail: the next item peeks at the edge; trailing room survives overflow */
+  .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+             padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+  .od-rail::-webkit-scrollbar { display: none; }
+  :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+  :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+  .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+  .od-touch  { min-width: 44px; min-height: 44px; }
+}
+:root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+/* /OD-LAYOUT-PRIMITIVES v1 */
+
+</style><link rel="stylesheet" href="workspace.css"><style>
+:root{--blue:var(--ink);--tint:var(--wash);--r:0px;--card-r:0px;--card-ink:var(--ink);--card-sub:var(--secondary);--lane:var(--bg);--action-bg:var(--chip);--card-shadow:var(--shadow)}
+*{box-sizing:border-box;min-width:0}body{margin:0;color:var(--ink);font:16px/1.5 var(--sans);overflow-wrap:anywhere}button,input,textarea,select{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:0;padding:10px 12px;min-height:44px}button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:var(--small);transition:background var(--speed),border-color var(--speed)}button:hover{border-color:var(--blue);background:var(--tint);color:var(--ink)}button:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus,select:focus,textarea:focus{outline:3px solid var(--accent);outline-offset:3px}input,textarea,select{width:100%;font-weight:400;font-size:16px}textarea{resize:vertical;min-height:132px}label{font-size:var(--small);font-weight:600;--od-gap:6px}header{height:76px;padding:0 3%;border-bottom:1px solid var(--line);--od-gap:20px}.brand{font:bold 24px var(--sans);letter-spacing:-1px}.brand svg{width:36px;height:36px}.crumb{border-left:1px solid var(--line);padding-left:20px;color:var(--muted);font-size:15px}.right{margin-left:auto}small,#saved{color:var(--muted);font-size:var(--small)}.avatar,.num,.radio{border-radius:50%;display:grid;place-items:center;flex:none}.avatar{background:var(--wash);color:var(--ink);font-size:14px;font-weight:700;width:36px;height:36px}.shell{display:grid;grid-template-columns:clamp(240px,22vw,320px) minmax(0,1fr);min-height:calc(100dvh - 76px)}aside{background:var(--bg);border-right:1px solid var(--line);padding:52px 8%}aside>small,.step{display:block;font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase}aside>small{padding-left:12px;margin-bottom:24px}nav button{background:transparent;position:relative;justify-content:start;width:100%;gap:14px;border:0;padding:12px;color:var(--muted);font-size:15px;text-align:left;margin-bottom:12px;font-weight:500}.num{width:30px;height:30px;background:var(--surface);border:1px solid var(--line);font-size:14px;font-weight:600}nav button:not(:last-child):after{content:"";position:absolute;top:46px;left:26px;height:28px;border-left:1px solid var(--line)}nav .current{background:var(--wash);color:var(--ink);font-weight:650}.current .num,.primary,.selected .radio{background:var(--blue);color:var(--surface);border-color:var(--blue)}.past .num{background:var(--wash);color:var(--blue);border:none}
+main{width:min(100%,860px);padding:clamp(40px,7vh,80px) 48px;margin:0 auto}.step{color:var(--blue)}h1{font:700 clamp(30px,2.8vw,38px)/1.18 var(--sans);letter-spacing:-1.4px;margin:12px 0}h1:focus{outline:none}p{color:var(--muted);margin:0}#body{margin-top:32px;--od-gap:16px}.pair{--od-cols:2;--od-gap:16px}.choice{padding:var(--pad);display:flex;align-items:start;flex-direction:column;gap:0;text-align:left;border-radius:var(--r);border-color:var(--line);box-shadow:0 2px 4px #16274906;color:var(--ink)}.choice.selected{background:var(--wash);border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}.choice .od-row{width:100%;align-items:start}.radio{width:21px;height:21px;border:1.5px solid var(--line);background:var(--surface)}.choice strong{font-size:20px;letter-spacing:-.4px;margin:16px 0 4px}.choice small{font-weight:400;font-size:15px}.art{width:76px;height:60px}.od-icon{--od-icon-size:19px}.radio .od-icon{--od-icon-size:15px}footer{margin-top:32px;border-top:1px solid var(--line);padding-top:24px;display:flex;gap:12px;flex-wrap:wrap}.primary{padding:12px 24px;font-size:16px;gap:12px}.primary:hover{background:var(--ink);color:var(--surface)}.box{padding:20px;border-radius:var(--r);border:1px solid var(--line);--od-gap:16px}.box .pair{--od-gap:12px}.bar{justify-content:space-between;--od-gap:8px}.hint{background:var(--bg);padding:16px;border-radius:0}.counter{justify-content:center;padding:40px 0}.counter input{width:128px;text-align:center;font-size:32px;font-weight:bold}.danger,#error{color:var(--danger)}#error:empty{display:none}#error{margin-top:16px}.tree{border-left:2px solid var(--border);margin-left:8px;padding-left:12px}.tree b{display:block;padding:4px 0}.term{background:var(--ink);color:var(--surface);padding:16px;border-radius:0;cursor:grab}.term code{color:var(--border)}.term select{color:var(--ink)}.over{outline:2px dashed var(--blue);background:var(--tint)}dialog{border:0;border-radius:var(--r);width:min(440px,92vw);padding:28px;color:var(--ink)}dialog::backdrop{background:#111b3555}h2{margin:0;font-size:21px}
+@media(max-width:1000px){main{padding:40px 28px}.shell{grid-template-columns:216px minmax(0,1fr)}aside{padding:40px 8px}:root{--pad:16px}}
+@media(max-width:800px){header{height:64px;padding:0 16px}.shell{display:block}aside{padding:8px;border-bottom:1px solid var(--line)}aside>small,.navtext,nav button:after,.crumb{display:none}nav{display:flex;justify-content:space-between}nav button{width:14%;padding:0;margin:0;justify-content:center}main{padding:28px 20px}.brand{font-size:20px}#saved{font-size:12px}header{--od-gap:8px}}
+@media(max-width:560px){.pair{--od-cols:1}.choice strong{margin-top:8px}.art{height:44px;width:56px}.box{padding:14px}.tree{margin-left:2px;padding-left:6px}.choice small{font-size:14px}#body{margin-top:24px}.bar>*{max-width:100%}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+main:has(.orgBoard){width:min(100%,1040px)}
+.orgBoard,.reports,.folder,.branch{display:grid;gap:12px}
+.topzone{position:sticky;top:8px;z-index:2;background:var(--tint);border:1px dashed var(--accent);border-radius:var(--r);padding:12px 16px}
+.reports{border-left:2px solid var(--border);padding-left:16px;margin-left:24px}
+.person,.folderHead{display:grid;grid-template-columns:minmax(0,1fr) minmax(148px,38%);align-items:center;gap:12px}
+.person{padding:8px 16px 8px 4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.grab{justify-content:flex-start;text-align:left;border-color:transparent;cursor:grab;padding:8px;min-height:68px}
+.grab:active{cursor:grabbing}.grab[aria-pressed=true]{background:var(--tint);border-color:var(--blue)}
+.grab strong{font-size:16px}.grab small{font-weight:400}.grab .od-icon{color:var(--muted)}
+.folder{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.folderHead{grid-template-columns:auto minmax(0,1fr) minmax(148px,38%)}
+.folderHead>.od-icon{color:var(--blue);--od-icon-size:28px}
+.orgBoard label{font-size:12px;color:var(--muted);--od-gap:4px}
+.orgBoard select,.orgBoard input{color:var(--ink);padding:8px}
+.orgBoard input{font-weight:600}.landing{border-style:dashed;background:transparent;color:var(--ink)}
+.landing:disabled{opacity:1;pointer-events:none}
+.flat{margin:0;padding-inline:0;border-inline:0}
+[data-org].aim{outline:2px solid var(--blue);background:var(--wash)}
+.person.aim .grab small{font-size:0}.person.aim .grab small:after{content:"Create group";font-size:14px;color:var(--blue)}
+@media(max-width:980px){.reports{margin-left:4px;padding-left:8px}.folder:not(.flat){padding:8px}.person,.folderHead{grid-template-columns:1fr;padding:8px}.folderHead>.od-icon{display:none}.grab{padding:4px}.topzone{top:0}.landing{flex-basis:100%}}
+
+main:has(.hires){width:min(100%,1180px);padding:24px clamp(16px,3vw,36px)}
+main:has(.hires) #body,main:has(.hires) footer{margin-top:16px}
+main:has(.hires) footer{padding-top:16px}
+.hires{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;background:var(--lane);padding:12px;border-radius:0;container-type:inline-size}
+.hires .hire{display:grid;grid-template-columns:56px minmax(0,1fr);align-items:center;gap:16px;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--card-r);box-shadow:var(--card-shadow);color:var(--card-ink)}
+.hire:focus-within{border-color:var(--blue)}
+.hire .portrait{width:56px}
+.hireFields{display:grid;grid-template-columns:minmax(112px,1fr) minmax(148px,1.5fr) minmax(164px,1fr) minmax(112px,.7fr);gap:12px;align-items:start}
+.hireFields label{--od-gap:4px;color:var(--card-sub);font-size:14px}
+.hireFields :is(input,select){padding:8px;color:var(--card-ink);min-height:44px}
+.hireFields input[data-key=name]{font-weight:650}
+.hireFields select{cursor:pointer}
+.hireFields :is(input,select):hover{border-color:var(--blue)}
+@container (max-width:700px){
+ .hires .hire{align-items:start;padding:12px;gap:12px}
+ .hireFields{grid-template-columns:1fr 1fr}
+ .hire .portrait{width:48px}
+}
+@container (max-width:440px){
+ .hires .hire{grid-template-columns:44px minmax(0,1fr);gap:8px}
+ .hire .portrait{width:44px;align-self:center}
+ .hireFields{display:contents}
+ .hireFields label:not(:first-child){grid-column:1/-1}
+}
+.branch,.folder{container-type:inline-size}
+.profile,.person{display:flex;align-items:flex-start;gap:8px;background:var(--surface);box-shadow:var(--card-shadow);border:1px solid var(--line);border-radius:var(--card-r);padding:14px;color:var(--card-ink)}
+.profile:focus-within,.person:focus-within,.person:has([aria-pressed=true]){border-color:var(--blue)}
+.profile .identity,.person .grab{flex:1;display:flex;justify-content:flex-start;text-align:left;gap:16px;padding:2px;border:0;background:transparent;color:inherit;min-height:68px}
+.portrait{display:grid;place-items:center;flex:none;width:68px;aspect-ratio:1;border-radius:50%;background:var(--wash);color:var(--ink);font-size:20px}
+.portrait.photo{background-image:url("team-avatars.png");background-size:calc(1471 / 68 * 100%) auto;background-position:var(--face)}
+.bio{--od-gap:4px;flex:1}
+.bio strong,.grab .bio strong{font-size:21px;line-height:1.3;font-weight:700;letter-spacing:-.3px}
+.bio small,.grab .bio small{font-size:16px;line-height:1.4;font-weight:500;color:var(--card-sub)}
+.profile .tool,.person .tool{width:44px;flex:none;color:var(--card-ink);padding:0;background:var(--action-bg);border:0;border-radius:0}
+.tool .od-icon{--od-icon-size:24px}
+.profile button:hover,.person button:hover,.tool[aria-expanded=true],.person .grab[aria-pressed=true]{color:var(--blue);background:var(--tint)}
+.settings,.managerEdit{padding:16px 8px;--od-gap:12px}
+main:has(.orgBoard){width:min(100%,1400px)}
+.orgBoard,.reports,.branch{gap:14px;grid-template-columns:minmax(0,1fr)}
+.orgBoard,.orgBoard>.branch>.reports{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start;gap:20px}
+.orgBoard>.branch,.orgBoard>.branch>.reports>.branch:has(.reports){grid-column:1/-1}
+.orgBoard>.branch>.person,.orgBoard>.branch>.managerEdit{width:min(100%,420px);justify-self:center}
+.orgBoard>.branch>.reports{border:0;padding:0;margin:0}
+.folder{background:var(--lane);border:0;border-radius:0;padding:14px;grid-template-columns:minmax(0,1fr);align-content:start}
+.folderHead{display:flex;flex-wrap:wrap;gap:8px}
+.folderHead>.od-icon{display:none}
+.folderHead label{flex:1 1 124px}
+.folderHead input{background:transparent;border-color:transparent;font-size:18px;color:var(--card-ink)}
+.folderHead input:hover{border-color:var(--line)}
+.folder:has(.person.aim),.folder.aim{background:var(--wash)}
+.person.aim{box-shadow:0 4px 0 var(--blue)}
+@container (max-width:355px){
+.profile,.person{padding:10px}
+.profile .identity,.person .grab{gap:12px;min-height:56px}
+.portrait{width:54px}
+.bio strong,.grab .bio strong{font-size:18px}
+.bio small,.grab .bio small{font-size:15px}
+.settings .pair{--od-cols:1}
+.reports{margin-left:0;padding-left:6px}
+}
+@container (max-width:240px){
+.portrait{width:36px}
+.person,.profile{padding:6px;gap:4px}
+.person .grab,.profile .identity{gap:6px;flex-wrap:wrap}
+}
+
+body{background:var(--bg)}
+header.od-row{height:56px;padding:0 24px;background:var(--surface)}
+header .brand{font:700 18px var(--sans);letter-spacing:-.03em}
+header .brand svg,header .avatar{display:none}
+.shell{min-height:calc(100dvh - 56px)}
+aside,dialog{background:var(--surface);color:var(--ink)}
+aside>small,.step,#saved,.crumb{font:600 12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.step:before{display:inline-block;content:"";width:8px;height:8px;background:var(--accent);margin-right:8px}
+nav .current,.primary{background:var(--ink);color:var(--surface)}
+nav .current .num{background:var(--accent);color:#171717;border:0}
+.primary:hover:not(:disabled){background:var(--ink);color:var(--surface);box-shadow:var(--lift)}
+button:focus-visible,input:focus,select:focus,textarea:focus{outline:2px solid var(--accent)}
+button.selected,.selected:not(.radio){border-color:var(--accent)}
+h1{font-family:var(--sans);letter-spacing:-.04em}
+h2,h3,strong{color:inherit}
+button,input,textarea,select,dialog{border-radius:0}
+#saved{letter-spacing:0}
+@media(max-width:560px){header.od-row{padding:0 16px}#saved{font-size:11px}}
+
+body{background-image:linear-gradient(#9696960a 1px,transparent 1px),linear-gradient(90deg,#9696960a 1px,transparent 1px);background-size:30px 30px}
+header.od-row{height:64px;padding:0 20px;--od-gap:24px;border-color:var(--border)}
+header .brand{font:750 26px/1 var(--sans);letter-spacing:-.05em;--od-gap:12px}
+header .brand svg{display:block;width:36px;height:36px;background:var(--accent);padding:5px;color:#171717}
+header .crumb{display:flex;align-items:center;align-self:stretch;border:0;border-bottom:3px solid var(--accent);padding:3px 16px 0;font:600 15px var(--sans);color:var(--ink);background:var(--wash);text-transform:none;letter-spacing:0}
+#theme{width:44px;height:44px;padding:0;color:var(--secondary);--od-icon-size:20px}
+#theme:hover{border-color:var(--accent);background:var(--chip)}
+.shell{min-height:calc(100dvh - 64px)}
+@media(min-width:801px){.shell{grid-template-columns:clamp(224px,18vw,300px) minmax(0,1fr)}aside{padding:32px 12px}nav button{padding:10px 12px;gap:12px;font-size:14px}nav button:not(:last-child):after{left:26px;top:42px;height:28px}}
+nav .num,.radio{border-radius:0;font-family:var(--mono)}
+nav .current:hover{background:var(--ink);color:var(--surface)}
+.choice{box-shadow:var(--shadow);background:var(--surface)}
+.choice:hover{box-shadow:var(--lift);border-color:var(--accent)}
+.choice.selected{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.choice.selected .radio{background:var(--accent);color:#171717;border-color:var(--accent)}
+.choice .art [fill]:not([fill="none"]){fill:var(--ink)}
+.choice .art{stroke:var(--surface);fill:var(--ink)}
+.choice .art [stroke]:not([stroke="none"]){stroke:var(--surface)}
+.choice.selected .art{stroke:#171717;fill:var(--accent)}
+.choice.selected .art [fill]:not([fill="none"]){fill:var(--accent)}
+.choice.selected .art [stroke]:not([stroke="none"]){stroke:#171717}
+footer button,.primary{font:700 13px/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase}
+#intro,.choice small{color:var(--secondary)}
+@media(max-width:560px){header.od-row{padding:0 12px;--od-gap:12px}header .brand span{display:none}header .crumb{padding-inline:8px;font-size:14px}#saved{font-size:10px;white-space:nowrap}#saved svg{display:none}}
+</style><link rel="stylesheet" href="reporting.css"><body><header class="od-row"><div class="brand od-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l6 6-6 6M13 18h6"/></svg><span>aiChat</span></div><span class="crumb">Team Builder</span><span class="right od-row" id="saved"></span><button type="button" id="theme" aria-label="Switch theme"></button></header>
+<div class="shell"><aside><small>Team setup</small><nav aria-label="Team setup"></nav></aside><main><div class="step"></div><h1 tabindex="-1"></h1><p id="intro"></p><section id="body" class="od-stack"></section><div id="error" role="alert"></div><footer></footer></main></div>
+<dialog><div class="od-stack"><h2 id="question"></h2><p id="detail"></p><div class="od-cluster right"><button id="cancel">Cancel</button><button class="primary" id="yes">Confirm</button></div></div></dialog>
+<script>
+(()=>{
+const paths={};
+paths.sun='M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5';
+paths.moon='M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z';
+
+const control=document.getElementById('theme');
+const media=matchMedia('(prefers-color-scheme: dark)');
+let mode;
+try{mode=localStorage.getItem('aichat.theme')}catch{}
+function paint(){
+ const dark=mode==='night'||(!mode&&media.matches);
+ document.documentElement.dataset.theme=dark?'night':'day';
+ control.title=dark?'Switch to day mode':'Switch to night mode';
+ control.setAttribute('aria-label',control.title);
+ control.innerHTML='<svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[dark?'sun':'moon']+'"/></svg>';
+}
+control.onclick=()=>{
+ mode=document.documentElement.dataset.theme==='night'?'day':'night';
+ try{localStorage.setItem('aichat.theme',mode)}catch{}
+ paint();
+};
+media.addEventListener('change',paint);
+window.addEventListener('storage',e=>{if(e.key==='aichat.theme'){mode=e.newValue;paint()}});
+paint();
+})();
+
+const $=s=>document.querySelector(s), body=$('#body'), esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const paths={next:'M4 12h16m-7-7 7 7-7 7',back:'M20 12H4m7-7-7 7 7 7',tick:'M5 12l5 5L20 6',cloud:'M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 1 4.6 4.6 0 0 1-1 9z M9 13l2 2 4-4',ai:'M10 4Q10 12 2 13Q10 13 10 22Q11 13 19 13Q11 12 10 4ZM18 2v6m-3-3h6'}
+const icon=k=>'<svg class="od-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
+const steps=['Team type','Team purpose','Team size','Hire agents','Reporting lines','Responsibilities','Terminal layout']
+const titles=['What kind of team are you building?','What should your team achieve?','How many agents do you need?','Meet your new hires','Who reports to whom?','What does each role own?','Where will everyone sit?']
+const intros=['Choose a team type to tailor your suggested roles and structure.','Describe the outcome you want and who it’s for.','Choose a starting headcount. You can adjust it later.','Edit each agent’s details below. All four fields are required.','Drag onto a teammate to group them, or onto the strip below to report to them. You can also select a card, then a destination.','Define the purpose and responsibilities of every group and agent.','Drag terminals between workspaces or use the move menu on each terminal.']
+let s={page:0,type:0,custom:'',purpose:'',size:4,agents:[],groups:[],spaces:[],serial:0}
+try{s=JSON.parse(localStorage.getItem('crewform-v1'))||s}catch{}
+function save(){try{localStorage.setItem('crewform-v1',JSON.stringify(s));$('#saved').innerHTML=icon('cloud')+(s.done?'Team saved':'Draft saved')}catch{$('#saved').textContent='Session only'}}
+const all=()=>[...s.groups,...s.agents],find=id=>[...all(),...s.spaces].find(x=>x.id===id),uid=()=>'x'+(++s.serial)
+const btn=(a,t,c='')=>'<button type="button" data-act="'+a+'" class="'+c+'">'+t+'</button>'
+const field=(label,k,v,id='',multi=false)=>'<label class="od-field">'+label+(multi?'<textarea':'<input')+' data-id="'+id+'" data-key="'+k+'" '+(multi?'>'+esc(v)+'</textarea>':'value="'+esc(v)+'" maxlength="80">')+'</label>'
+const select=(label,k,x,opts)=>'<label class="od-field">'+label+'<select data-id="'+x.id+'" data-key="'+k+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+(x[k]===v?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select></label>'
+function ask(title,detail,fn){let d=$('dialog');$('#question').textContent=title;$('#detail').textContent=detail;$('#cancel').onclick=()=>d.close();$('#yes').onclick=()=>{d.close();fn()};d.showModal();$('#cancel').focus()}
+
+const types=['Software','Marketing','Social media','Custom team'],desc=['Build, test, and ship software.','Plan campaigns and grow your brand.','Create content and engage your audience.','Start from scratch with your own roles.']
+const art=[
+'<g transform="rotate(7 40 30)"><rect x="19" y="6" width="50" height="40" rx="6" fill="#a5c4ff"/></g><g transform="rotate(-6 30 30)"><rect x="5" y="11" width="54" height="41" rx="6" fill="#3268ed"/><path d="M6 22h52" stroke="#91b9ff"/><path d="M13 17h1m5 0h1m5 0h1M23 31l-6 5 6 5m17-10 6 5-6 5m-6-13-5 16"/></g>',
+'<g transform="rotate(-13 36 30)"><path fill="#c14b18" stroke="none" d="M13 33h12l4 19q-6 5-11 0z"/><rect x="4" y="17" width="30" height="21" rx="7" fill="#ff853e" stroke="none"/><path d="M22 17 54 6v43L22 38z" fill="#ffab62" stroke="none"/><ellipse cx="54" cy="27" rx="6" ry="22" fill="#eb601b" stroke="none"/><path stroke="#f47829" d="M65 17l5-4m-4 14h7m-8 10 5 4"/></g>',
+'<path fill="#8bded1" stroke="none" d="M31 18h29q11 0 11 11v10q0 9-8 10v9l-13-9H32q-10 0-10-10V28z"/><path fill="#0a998d" stroke="none" d="M15 6h28q11 0 11 11v12q0 10-11 10H25L12 49V39Q4 38 4 29V17Q4 6 15 6"/><path d="M18 23h1m9 0h1m9 0h1" stroke-width="5"/>',
+'<g fill="#a992fa" stroke="none"><rect x="11" y="5" width="22" height="22" rx="5"/><rect x="38" y="5" width="22" height="22" rx="5" fill="#7754d6"/><rect x="11" y="32" width="22" height="22" rx="5" fill="#7754d6"/></g><path d="M49 35v16m-8-8h16" stroke="#7754d6" stroke-width="4"/>']
+const roles=[['Engineering lead','Frontend developer','Backend developer','QA engineer','Product designer','DevOps engineer'],['Marketing lead','Content strategist','Copywriter','Growth analyst','Campaign manager'],['Social media lead','Content creator','Community manager','Social analyst','Video editor'],['Team lead','Specialist']]
+const goals=['deliver reliable features with automated tests and clear release notes','turn audience research into campaigns and measure qualified leads','publish a consistent calendar of posts and respond to community feedback','coordinate specialist work and deliver an agreed outcome']
+const kind=()=>s.type===3?s.custom:types[s.type],goal=()=>goals[s.type]
+function choose(){return '<div class="od-grid pair">'+types.map((t,i)=>'<button class="choice '+(s.type===i?'selected':'')+'" aria-pressed="'+(s.type===i)+'" data-act="type:'+i+'"><span class="od-row"><svg class="art" aria-hidden="true" viewBox="0 0 76 60" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+art[i]+'</svg><span class="right radio">'+(s.type===i?icon('tick'):'')+'</span></span><strong>'+t+'</strong><small>'+desc[i]+'</small></button>').join('')+'</div>'+(s.type===3?field('Team type (required)','custom',s.custom):'')}
+function mission(){return field('Team purpose (required)','purpose',s.purpose,'',true)+'<div class="od-cluster bar"><small>AI suggestions are simulated locally.</small>'+btn('enhance',icon('ai')+' Enhance with AI')+'</div>'}
+function count(){return '<div class="hint od-row counter">'+btn('minus','−','od-touch')+'<input aria-label="Number of agents" type="number" min="1" max="50" value="'+esc(s.size)+'" data-key="size">'+btn('plus','+','od-touch')+'</div><p>Choose 1–50 agents. You’ll customize their roles next.</p>'}
+function hire(){let r=roles[s.type];while(s.agents.length<s.size){let i=s.agents.length;s.agents.push({id:uid(),name:['Avery','Jordan','Sam','Morgan','Riley','Taylor','Alex','Casey'][i]||'Agent '+(i+1),role:r[i]||r[1+i%(r.length-1)]+' '+(1+Math.floor(i/r.length)),model:'GPT-5',effort:'Medium',boss:'',work:'',space:''})}}
+const pairs=a=>a.map(v=>[v,v])
+Object.assign(paths,{edit:'M15 5l4 4M4 20l5-1L21 7l-4-4L5 15z',model:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3',effort:'M4 7h6m4 0h6M4 17h10m4 0h2M10 4v6M16 14v6'})
+paths.more='M4 12h.1M12 12h.1M20 12h.1'
+function dots(){return icon('more').replace('stroke-width="2"','stroke-width="5"')}
+function reportingOptions(x){
+ return '<button type="button" class="tool" aria-label="'+esc('Change reporting line for '+x.name)+'" title="Change reporting line" aria-expanded="false" aria-controls="manager-'+x.id+'" data-manager="'+x.id+'">'+dots()+'</button></div><div class="managerEdit" id="manager-'+x.id+'" hidden>'+manager(x)+'</div>'
+}
+body.addEventListener('click',e=>{
+ const b=e.target.closest('[data-manager]');if(!b)return
+ const panel=document.getElementById(b.getAttribute('aria-controls'))
+ panel.hidden=!panel.hidden
+ b.setAttribute('aria-expanded',String(!panel.hidden))
+ if(!panel.hidden)panel.querySelector('select').focus()
+})
+function agentPortrait(x){
+ const centers=[[105,161],[583,283],[1062,161],[105,405],[105,283],[1062,406],[583,528],[105,528],[1062,528],[105,650],[583,650],[1062,650],[105,773],[583,773],[1062,773],[583,405]]
+ const point=centers[s.agents.indexOf(x)]
+ const pos=point?((point[0]-34)/1403*100)+'% '+((point[1]-34)/854*100):null
+ const face=pos?'<span aria-hidden="true" class="portrait photo" style="--face:'+pos+'"></span>':'<span aria-hidden="true" class="portrait">'+esc(Array.from(x.name.trim())[0]?.toUpperCase()||'•')+'</span>'
+ return face
+}
+function profileInfo(x,ready=false){
+ return agentPortrait(x)+'<span class="od-field bio"><strong>'+esc(x.name||'Unnamed agent')+'</strong><small>'+(ready?'Form a group':esc(x.role||'Add role'))+'</small></span>'
+}
+function roster(){
+ return '<div class="hires">'+s.agents.map((x,i)=>
+  '<article class="hire" aria-label="Agent '+(i+1)+'">'+agentPortrait(x)+'<div class="hireFields">'+
+  field('Name','name',x.name,x.id)+field('Position','role',x.role,x.id)+
+  select('AI model','model',x,pairs(['GPT-5','Claude Sonnet','Gemini Pro']))+
+  select('Effort','effort',x,pairs(['Low','Medium','High']))+
+  '</div></article>').join('')+'</div>'
+}
+function suggest(){
+s.groups=[]
+let lead=s.agents.find(x=>/lead|manager|director|head|chief/i.test(x.role))||s.agents[0]
+lead.boss=''
+for(let x of s.agents.filter(x=>x!==lead)){
+let n=/test|quality|qa\b/i.test(x.role)?'Quality':/design|video|content|copy|creative/i.test(x.role)?'Creative':/data|analy|growth/i.test(x.role)?'Insights':/engineer|developer|devops/i.test(x.role)?'Engineering':['Development','Campaigns','Community',kind()][s.type]
+let g=s.groups.find(y=>y.name===n)
+if(!g){g={id:uid(),name:n,boss:lead.id,work:''};s.groups.push(g)}
+x.boss=g.id
+}
+s.structure=true
+}
+function below(x,id){while(x){if(x.id===id)return true;x=find(x.boss)}return false}
+const label=x=>x.name+' · '+(x.role||'Group')
+const historyOrg=[]
+let picked='',orgUndo=null,notice=''
+function rememberOrg(){
+ if(orgUndo)historyOrg.push(orgUndo)
+ orgUndo=JSON.stringify([s.groups,s.agents])
+}
+function groupName(){
+ let i=1
+ while(s.groups.some(g=>g.name==='Group '+i))i++
+ return 'Group '+i
+}
+function canPlace(id,dest,mode='report'){
+ const a=find(id),b=find(dest)
+ if(!id||!a||id===dest)return false
+ if(dest==='')return !!a.boss
+ if(!b||below(b,id))return false
+ if(mode==='pair')return !!(a.role&&b.role)&&a.boss!==dest
+ return a.boss!==dest
+}
+function place(id,dest,mode='report'){
+ if(!canPlace(id,dest,mode))return
+ const a=find(id),b=find(dest)
+ rememberOrg()
+ let target='[data-pick="'+id+'"]'
+ if(mode==='pair'){
+  const g={name:groupName(),id:uid(),boss:b.boss,work:''}
+  s.groups.push(g);a.boss=b.boss=g.id
+  notice=a.name+' and '+b.name+' are peers in '+g.name+'.'
+  target=sel('name',g.id)
+ }else{
+  a.boss=dest
+  notice=a.name+' now reports to '+(b?.name||'you')+'.'
+ }
+ picked='';dragging=null;s.done=false
+ draw(target)
+ $(target)?.scrollIntoView({block:'nearest',inline:'nearest'})
+ if(mode==='pair')$(target)?.select()
+}
+function manager(x){
+ return select('Reports to','boss',x,[['','You'],...all().filter(y=>!below(y,x.id)).map(y=>[y.id,label(y)])])
+}
+const dotsHandle='<span class="orgGrip" aria-hidden="true">⠿</span>'
+function branches(parent='',depth=0){
+ const people=all().filter(x=>x.boss===parent)
+ if(!people.length)return ''
+ const vertical=depth>1||!!(parent&&!find(parent)?.role)
+ return '<div class="limbs '+(vertical?'rail':'fan')+'">'+people.map(x=>{
+  const id=x.id,person=!!x.role
+  const labelText=person?'Move '+x.name:'Move group '+x.name
+  const pick=' data-pick="'+id+'" aria-pressed="'+(picked===id)+'" title="'+esc(labelText)+'" aria-label="'+esc(labelText)+'"'
+  const members=all().filter(y=>y.boss===id).length
+  const target=' data-org="'+id+'"'
+  const more='<button type="button" class="orgMore" data-manager="'+id+'" aria-label="Reporting options for '+esc(x.name)+'" aria-controls="manager-'+id+'" aria-expanded="false">'+dots()+'</button>'
+  const top=person?'<button class="orgHandle"'+pick+target+' data-way="pair">'+dotsHandle+profileInfo(x)+'</button>':
+    '<button class="orgHandle groupGrip"'+pick+target+' data-way="report">'+dotsHandle+'<span>Group · '+members+'</span></button>'
+  const edit='<div class="orgEdit" id="manager-'+id+'" hidden>'+manager(x)+(person?'':btn('remove:'+id,'Remove group','danger'))+'</div>'
+  const pad='<button class="orgPad"'+target+' data-way="report" aria-label="'+esc(person?'Report to '+x.name:'Join '+x.name)+'">'+(person?'↓ Reports here':'+ Add here')+'</button>'
+  return '<div class="twig"><section class="orgNode '+(person?'individual':'teamBox')+'" data-node="'+id+'"><div class="orgFace"><div class="orgLine">'+top+more+'</div>'+(person?'':'<div class="orgName"'+target+' data-way="report">'+field('Group name','name',x.name,id)+'</div>')+edit+pad+'</div>'+branches(id,depth+1)+'</section></div>'
+ }).join('')+'</div>'
+}
+function org(){
+ const a=find(picked)
+ return '<div class="orgTools od-cluster"><small class="od-fill">'+s.agents.length+' agents · '+s.groups.length+' groups</small>'+(orgUndo?btn('undoOrg',icon('back')+' Undo'):'')+btn('suggest',icon('ai')+' Suggest again')+btn('addgroup','+ Add group')+'</div>'+
+ '<div class="orgBoard"><div class="orgRoot"><button data-org="" data-way="report" class="orgYou"><span>DL</span><strong>You</strong> · Hiring manager</button><div id="orgHint" role="status">'+esc(a?'Moving '+a.name+' · Choose a highlighted destination.':notice||'Drop on You to make a direct report.')+'</div>'+(a?btn('cancelPick','Cancel'):'')+'</div>'+
+ '<div class="orgScroll" tabindex="0" aria-label="Reporting hierarchy"><div class="orgTree">'+branches()+'</div></div></div>'
+}
+function draft(x){
+let r=x.role||x.name, task=[
+[/lead|director|head/i,'Set priorities, assign work and resolve blockers'],
+[/qa\b|test|quality/i,'Test critical workflows, reproduce defects and verify fixes'],
+[/frontend|design/i,'Turn requirements into accessible user interfaces and review usability'],
+[/backend|engineer|dev|software/i,'Implement features, review changes and maintain automated tests'],
+[/analy|insight|growth/i,'Track performance, investigate changes and recommend experiments'],
+[/community/i,'Respond to questions and escalate recurring feedback'],
+[/content|video|copy|creative/i,'Draft, edit and deliver audience-specific assets for review']
+].find(([re])=>re.test(r))?.[1]||'Plan the work, coordinate handoffs and review deliverables'
+return r+' — '+task+'. Report progress and risks to '+(find(x.boss)?.name||'the hiring manager')+'. Team objective: '+s.purpose
+}
+function duties(){return '<div class="od-cluster bar"><small>Local AI simulation · All entries required</small>'+btn('generate',icon('ai')+' Generate all with AI')+'</div>'+all().map(x=>'<div class="box od-stack">'+field(label(x),'work',x.work,x.id,true)+'<div class="od-cluster bar">'+btn('improve:'+x.id,icon('ai')+' Enhance with AI')+btn('ok:'+x.id,x.ok?icon('tick')+' Accepted':'OK')+'</div></div>').join('')}
+function seat(){
+for(let x of s.agents){if(find(x.space))continue
+let parent=find(x.boss);while(parent?.role)parent=find(parent.boss)
+let key=parent?.id||'main',w=s.spaces.find(y=>y.key===key)
+if(!w){w={name:parent?.name||'Main workspace',key,id:uid()};s.spaces.push(w)}
+x.space=w.id}}
+function layout(){return '<div class="od-cluster bar"><small>'+(s.done?'Layout saved in this draft':'Terminal preview · No live sessions')+'</small>'+btn('addspace','+ Workspace')+'</div>'+s.spaces.map(w=>{
+let a=s.agents.filter(x=>x.space===w.id)
+return '<section class="box od-stack" data-drop="'+w.id+'"><div class="od-cluster bar"><div class="od-fill">'+field('Workspace name (required)','name',w.name,w.id)+'</div>'+(s.spaces.length>1?btn('delete:'+w.id,'Remove','danger'):'')+'</div>'+(a.length?'<div class="od-grid pair">'+a.map(x=>'<article class="od-stack term" draggable="true" data-drag="'+x.id+'"><strong>⠿ &nbsp;'+esc(x.name)+'</strong><code>&gt; '+esc(x.role)+'</code><span>'+esc(x.model)+' · '+x.effort+'</span>'+select('Move to','space',x,s.spaces.map(y=>[y.id,y.name]))+'</article>').join('')+'</div>':'<p>Drop a terminal here.</p>')+'</section>'}).join('')}
+
+const screens=[choose,mission,count,roster,org,duties,layout],scrolls={}
+function draw(focus){
+let n=s.page
+$('nav').innerHTML=steps.map((v,i)=>'<button aria-label="'+v+'" '+(i===n?'aria-current="step"':'')+' data-act="go:'+i+'" class="'+(i===n?'current':i<n?'past':'')+'" '+(i>n?'disabled':'')+'><span class="num">'+(i<n?icon('tick'):i+1)+'</span><span class="navtext">'+v+'</span></button>').join('')
+$('.step').textContent='Step '+(n+1)+' of 7'
+$('h1').textContent=titles[n];$('#intro').textContent=intros[n];$('#error').textContent=''
+body.after($('#error'));body.innerHTML=screens[n]()
+if(n===4)markTargets(picked)
+$('footer').innerHTML=(n?btn('back',icon('back')+' Back'):'')+btn('next',n===6?(s.done?icon('tick')+' Saved':'Save team'): (n===1?'OK':'Continue')+icon('next'),'primary right')
+save()
+if(focus)$(focus)?.focus({preventScroll:true})
+}
+function go(n){picked='';notice='';orgUndo=null;historyOrg.length=0;scrolls[s.page]=window.scrollY;s.page=n;draw('h1');window.scrollTo(0,scrolls[n]||0)}
+const sel=(k,id='')=>'[data-key="'+k+'"]'+(id?'[data-id="'+id+'"]':'')
+function fail(msg,k,id){
+let el=$(sel(k,id));if(!el)return
+
+el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','error')
+let error=$('#error');el.closest('label,.counter').after(error);error.textContent=msg;el.focus()
+}
+function next(){
+let n=s.page
+if(n===2){
+if(!Number.isInteger(+s.size)||s.size<1||s.size>50)return fail('Enter a whole number from 1 to 50.','size')
+if(s.size<s.agents.length)return ask('Reduce the team?','This removes the last '+(s.agents.length-s.size)+' agents and their work. Their direct reports will report to you.',()=>{s.agents.length=+s.size;for(let x of all())if(!find(x.boss))x.boss='';go(3)})
+hire()
+}
+let missing=[...body.querySelectorAll('input,textarea')].find(el=>!el.value.trim())
+if(missing)return fail('Complete this field before continuing.',missing.dataset.key,missing.dataset.id)
+if(n===3&&!s.structure)suggest()
+if(n===5){all().forEach(x=>x.ok=true);seat()}
+if(n===6){s.done=true;draw('[data-act="next"]');return}
+go(n+1)
+}
+function resetRoles(type){s.type=type;s.structure=false;s.groups=[];s.spaces=[];s.agents.forEach((x,i)=>{x.role=roles[type][i]||roles[type][1];x.work='';x.ok=false;x.space='';x.boss=''});draw(type===3?sel('custom'):'[data-act="type:'+type+'"]')}
+function act(a){
+let [op,id]=a.split(':'),x=find(id),target='[data-act="'+a+'"]'
+if(op==='next')return next()
+if(op==='go'||op==='back')return go(op==='back'?s.page-1:+id)
+s.done=false
+switch(op){
+case 'type':
+if(+id===s.type)return
+if(s.agents.length)return ask('Change team type?','Keep names, models and effort. Replace roles and reset reporting lines, responsibilities and seating.',()=>resetRoles(+id))
+return resetRoles(+id)
+case 'enhance':{
+let extra='Review progress weekly and flag risks early.'
+s.purpose=(s.purpose.trim()||'Our '+kind()+' team will '+goal()+'.')
+if(!s.purpose.includes(extra))s.purpose+=' '+extra
+target=sel('purpose');break}
+case 'plus':case 'minus':s.size=Math.max(1,Math.min(50,Math.round(+s.size)+(op==='plus'?1:-1)));break
+case 'suggest':return ask('Replace reporting lines?','This replaces groups and their responsibilities. Individual drafts and terminal placements stay in place.',()=>{rememberOrg();picked='';notice='';suggest();draw(target)})
+case 'cancelPick':return pickPerson(picked)
+case 'undoOrg':if(orgUndo){[s.groups,s.agents]=JSON.parse(orgUndo);orgUndo=historyOrg.pop()||null;picked='';notice='Previous structure restored.';draw('[data-act=suggest]')}return
+case 'addgroup':{rememberOrg();picked='';notice='';let g={id:uid(),name:groupName(),boss:'',work:''};s.groups.push(g);target=sel('name',g.id);break}
+case 'remove':return ask('Remove '+x.name+'?','Direct reports will move to this group’s manager.',()=>{rememberOrg();picked='';notice='';all().forEach(y=>{if(y.boss===id)y.boss=x.boss});s.groups=s.groups.filter(y=>y!==x);draw('[data-act="addgroup"]')})
+case 'generate':{
+let fill=()=>{all().forEach(y=>{y.work=draft(y);y.ok=false});draw(target)}
+if(all().some(y=>y.work.trim()))return ask('Replace existing drafts?','New responsibilities will be generated for all groups and agents.',fill)
+return fill()}
+case 'improve':if(!x.work.includes(draft(x)))x.work=(x.work.trim()?x.work.trim()+'\n\n':'')+draft(x);x.ok=false;target=sel('work',id);break
+case 'ok':if(!x.work.trim())return fail('Write a responsibility or choose Enhance with AI.','work',id);x.ok=true;break
+case 'addspace':{let w={id:uid(),name:'Workspace '+(s.spaces.length+1)};s.spaces.push(w);target=sel('name',w.id);break}
+case 'delete':{let dest=s.spaces.find(w=>w!==x);return ask('Remove '+x.name+'?','All terminals here will move to '+dest.name+'.',()=>{s.agents.forEach(y=>{if(y.space===id)y.space=dest.id});s.spaces=s.spaces.filter(w=>w!==x);draw('[data-act="addspace"]')})}
+}
+draw(target);$(target)?.scrollIntoView({block:'nearest'})
+}
+document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(b&&!b.disabled)act(b.dataset.act)})
+body.addEventListener('input',e=>{
+let el=e.target,{key,id}=el.dataset;if(!key)return
+let x=id?find(id):s;if(key==='boss'){rememberOrg();picked='';notice='Reporting line updated.'}x[key]=el.value;s.done=false
+if(s.page===3&&key==='name')el.closest('.hire').querySelector('.portrait').outerHTML=agentPortrait(x)
+el.removeAttribute('aria-invalid');$('#error').textContent=''
+if(key==='work'){x.ok=false;$('[data-act="ok:'+id+'"]').textContent='OK'}
+if(key==='name'&&s.page===4){
+const handle=el.closest('.orgFace')?.querySelector('.groupGrip')
+if(handle){handle.title='Move group '+x.name;handle.setAttribute('aria-label',handle.title)}
+if(orgUndo){let old=orgUndo;let snapshot=JSON.parse(old);let group=snapshot[0].find(g=>g.id===id);if(group)group.name=x.name;orgUndo=JSON.stringify(snapshot)}
+body.querySelectorAll('option').forEach(o=>{if(o.value===id)o.textContent=label(x)})}
+if(key==='name'&&s.page===6){body.querySelectorAll('option').forEach(o=>{if(o.value===id)o.textContent=x.name});$('[data-act="next"]').textContent='Save team';body.querySelector('small').textContent='Terminal preview · No live sessions'}
+save()
+if(key==='boss'){const target='[data-manager="'+id+'"]';draw(target);$(target).scrollIntoView({block:'nearest'});return}
+if(key==='boss'||key==='space'){draw(sel(key,id));$(sel(key,id)).scrollIntoView({block:'nearest'})}
+})
+body.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&(e.target.matches('input')||e.target.matches('textarea')&&e.ctrlKey)){e.preventDefault();next()}})
+let motion=null,ignoreTap=false
+function way(el,id){
+ return el.dataset.way==='pair'&&find(id)?.role?'pair':'report'
+}
+function markTargets(id){
+ body.querySelectorAll('[data-org]').forEach(el=>{
+  const dest=el.dataset.org,mode=way(el,id)
+  const ok=canPlace(id,dest,mode)
+  el.classList.toggle('available',ok)
+  if(el.matches('.orgHandle')&&ok)el.setAttribute('aria-label',(mode==='pair'?'Group with ':'Move under ')+find(dest).name)
+  if(el.matches('.orgPad,.orgYou'))el.disabled=!ok
+  if(el.matches('.orgPad'))el.textContent=find(dest).role?'↓ Report to agent':'+ Join group'
+  if(mode==='pair'&&ok)el.querySelector('small').textContent='Group together'
+ })
+}
+function pickPerson(id){
+ picked=picked===id?'':id;notice=''
+ const scroll=$('.orgScroll'),left=scroll.scrollLeft,top=scroll.scrollTop
+ draw('[data-pick="'+id+'"]')
+ $('.orgScroll').scrollTo(left,top)
+}
+body.addEventListener('click',e=>{
+ if(s.page!==4||ignoreTap)return
+ const el=e.target.closest('[data-pick],[data-org]')
+ if(!el||e.target.closest('input,label'))return
+ if(picked&&el.dataset.org!==undefined&&canPlace(picked,el.dataset.org,way(el,picked)))return place(picked,el.dataset.org,way(el,picked))
+ if(el.dataset.pick)pickPerson(el.dataset.pick)
+})
+function clearMotion(){
+ if(!motion)return
+ const m=motion;motion=null
+ cancelAnimationFrame(m.frame)
+ m.card.remove();m.source.classList.remove('moving')
+ m.hover?.classList.remove('aimed')
+ if(m.live){ignoreTap=true;setTimeout(()=>ignoreTap=false,80)}
+}
+function cancelMotion(){
+ if(!motion)return
+ const id=motion.id,live=motion.live
+ clearMotion()
+ if(live){picked=id;pickPerson(id)}
+}
+function track(){
+ const m=motion;if(!m||!m.live)return
+ const {x,y}=m
+ const sc=$('.orgScroll');if(!sc){clearMotion();return}const r=sc.getBoundingClientRect()
+ const shift=(p,l,h)=>p<l+32?-12:p>h-32?12:0
+ if(y>=r.top&&y<=r.bottom)sc.scrollBy(shift(x,r.left,r.right),shift(y,r.top,r.bottom))
+ window.scrollBy(0,shift(y,0,innerHeight))
+ const hit=document.elementFromPoint(x,y)?.closest('[data-org]')
+ m.hover?.classList.remove('aimed')
+ m.hover=null
+ let text='Choose a highlighted destination'
+ if(hit&&canPlace(m.id,hit.dataset.org,way(hit,m.id))){
+  const dest=find(hit.dataset.org)
+  text=!dest?'Report to you':way(hit,m.id)==='pair'?'Group with '+dest.name:dest.role?'Report to '+dest.name:'Join '+dest.name
+  m.hover=hit;hit.classList.add('aimed')
+ }
+ if(m.caption.textContent!==text)m.caption.textContent=text
+ m.card.style.left=Math.max(4,Math.min(innerWidth-228,x+14))+'px'
+ m.card.style.top=Math.max(4,Math.min(innerHeight-82,y+16))+'px'
+ m.frame=requestAnimationFrame(track)
+}
+body.addEventListener('pointerdown',e=>{
+ const el=e.target.closest('[data-pick]')
+ if(!el||s.page!==4||!e.isPrimary||e.button!==0||motion)return
+ const card=document.createElement('div');card.className='orgFloat'
+ const title=document.createElement('strong'),caption=document.createElement('small')
+ title.textContent=find(el.dataset.pick).name;card.append(title,caption)
+ motion={card,caption,pointer:e.pointerId,x:e.clientX,y:e.clientY,id:el.dataset.pick,source:el.closest('.orgNode')}
+ el.setPointerCapture(e.pointerId)
+})
+body.addEventListener('pointermove',e=>{
+ const m=motion
+ if(!m||m.pointer!==e.pointerId)return
+ if(!m.live&&Math.hypot(e.clientX-m.x,e.clientY-m.y)<6)return
+ m.x=e.clientX;m.y=e.clientY
+ if(!m.live){
+  m.live=true;document.body.append(m.card);m.source.classList.add('moving')
+  markTargets(m.id);track()
+ }
+})
+body.addEventListener('pointerup',e=>{
+ const m=motion;if(!m||m.pointer!==e.pointerId)return
+ if(!m.live){clearMotion();return}
+ const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-org]')
+ if(!hit||!canPlace(m.id,hit.dataset.org,way(hit,m.id)))return cancelMotion()
+ clearMotion();place(m.id,hit.dataset.org,way(hit,m.id))
+})
+body.addEventListener('pointercancel',cancelMotion)
+window.addEventListener('blur',cancelMotion)
+document.addEventListener('keydown',e=>{
+ if(s.page!==4||$('dialog').open)return
+ if(e.key==='Escape'){if(motion)cancelMotion();else if(picked)pickPerson(picked)}
+ if(!motion&&orgUndo&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input,textarea,select')){e.preventDefault();act('undoOrg')}
+})
+let dragging
+body.ondragstart=e=>{dragging=e.target.closest('[data-drag]')?.dataset.drag;if(dragging)e.dataTransfer.setData('text/plain',dragging)}
+function clearDrop(){body.querySelectorAll('.over').forEach(el=>el.classList.remove('over'))}
+body.ondragover=e=>{let w=e.target.closest('[data-drop]');clearDrop();if(w&&dragging){e.preventDefault();w.classList.add('over')}}
+body.ondragend=()=>{dragging=null;clearDrop()}
+body.ondrop=e=>{let w=e.target.closest('[data-drop]');if(w&&dragging){e.preventDefault();find(dragging).space=w.dataset.drop;dragging=null;s.done=false;draw()}}
+draw()
+</script></body></html>
