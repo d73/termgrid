@@ -46,7 +46,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     body.innerHTML = `
       <div class="settings-tabs" role="tablist" aria-label="Settings sections"></div>
       <section class="settings-section" data-section="appearance" role="tabpanel" aria-label="Appearance">
-        <div class="settings-section-head"><strong>Appearance</strong><small>This session</small></div>
+        <div class="settings-section-head"><strong>Appearance</strong><small>All workspaces</small></div>
         <div class="settings-row"><div><strong>Theme</strong><small>System, Day, or Night mode</small></div><div class="settings-themes" role="group" aria-label="Theme"></div></div>
         <div class="settings-row"><label for="settings-palette"><strong>Terminal palette</strong></label><select id="settings-palette" aria-label="Terminal palette"><option value="dark-slate">Dark slate</option><option value="match-app">Match app</option><option value="high-contrast">High contrast</option><option value="light">Light</option></select></div>
         <div class="settings-font-row"><label for="settings-family"><strong>Font family</strong><select id="settings-family" aria-label="Terminal font family"></select></label>
@@ -56,14 +56,14 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
         <div class="settings-row"><label for="settings-blink"><strong>Cursor blink</strong></label><label class="settings-switch"><input id="settings-blink" type="checkbox" role="switch" aria-label="Cursor blink"><span aria-hidden="true"></span></label></div>
       </section>
       <section class="settings-section" data-section="terminal" role="tabpanel" aria-label="Terminal" hidden>
-        <div class="settings-section-head"><strong>Terminal</strong><small>This session</small></div>
+        <div class="settings-section-head"><strong>Terminal</strong><small>All workspaces</small></div>
         <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><button type="button" class="settings-custom" aria-controls="settings-scrollback" data-tooltip="Enter a custom scrollback value">Custom…</button><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
         <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><div><label for="settings-paste-guard"><strong>Multi-line paste guard</strong></label><small>Confirm before pasting multiple lines</small></div><label class="settings-switch"><input id="settings-paste-guard" type="checkbox" role="switch" aria-label="Multi-line paste guard"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><label for="settings-right-click"><strong>Right-click</strong></label><select id="settings-right-click" aria-label="Right-click"><option value="menu">Menu</option><option value="paste">Paste</option></select></div>
       </section>
       <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
-        <div class="settings-section-head"><strong>Behavior</strong><small>This session</small></div>
+        <div class="settings-section-head"><strong>Behavior</strong><small>All workspaces</small></div>
         <div class="settings-row"><div><label for="settings-brake"><strong>Show emergency stop button</strong></label><small>Esc ×5 still works when hidden</small></div><label class="settings-switch"><input id="settings-brake" type="checkbox" role="switch" aria-label="Show emergency stop button"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
@@ -109,7 +109,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       terminals.setScrollback(store.state.settings.scrollback || 5000);
       applyTheme(store.state.settings.theme || 'system');
       scheduleSave();
-      updateTabs();
+      if (!dialog.dataset.inline) updateTabs();
       scheduleFit();
       closeModal(dialog, 'cancel');
     }
@@ -271,12 +271,12 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       terminals.setScrollback(store.state.settings.scrollback);
       applyTheme(selectedTheme());
       scheduleSave();
-      updateTabs();
+      if (!dialog.dataset.inline) updateTabs();
       scheduleFit();
     }
     if (dialog.dataset.inline) {
       body.addEventListener('change', event => {
-        if (event.target.matches('select,input:not([type=file])')) commit();
+        if (event.target.matches('select[id^=settings-],input[id^=settings-]')) commit();
       });
       body.addEventListener('click', event => {
         if (event.target.closest('[aria-pressed], [data-adjust]')) commit();

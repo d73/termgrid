@@ -67,7 +67,7 @@ try:
         tab.click()
         assert page.get_by_label('Terminal font size').input_value() == '18'
         page.locator('[data-section=general]').click()
-        page.locator('.tabs .tab').nth(1).press('Enter')
+        page.locator('.tabs .tab').nth(0).press('Enter')
         assert panel.is_hidden()
         tab.click()
         assert page.locator('.suite-page h2').inner_text() == 'General'
@@ -83,7 +83,8 @@ try:
             page.locator(f'nav [data-section={section}]').click()
             pack = panel.locator(f'.suite-content > #{editor}-packs')
             assert pack.is_visible() and pack.evaluate("el => getComputedStyle(el).position === 'static' && !el.matches(':modal')")
-        page.locator('nav [data-section^="app:"]').first.click()
+        assert page.locator('nav [data-section^="app:"]').count() == 0
+        page.locator('nav [data-section=terminal]').click()
         assert panel.locator('section[data-section=appearance] #theme-packs').is_visible()
         header = page.locator('.suite-page > h2').bounding_box()
         for section in ('Terminal', 'Behavior', 'Shortcuts', 'Appearance'):
@@ -95,8 +96,8 @@ try:
         assert all(box['width'] == box['height'] == 32 and box['y'] == bounds[0]['y'] for box in bounds)
         assert all(item.get_attribute('data-tooltip') for item in utilities.all())
         page.get_by_role('button', name='Increase font size').click()
-        assert page.get_by_label('Terminal font size').input_value() == '15'
-        assert '15px preview' in page.locator('.settings-preview').inner_text()
+        assert page.get_by_label('Terminal font size').input_value() == '19'
+        assert '19px preview' in page.locator('.settings-preview').inner_text()
         page.get_by_label('Terminal font family').select_option('Fira Code')
         assert 'Fira Code' in page.locator('.settings-preview').evaluate('(el) => el.style.fontFamily')
         page.get_by_label('Terminal palette').select_option('light')
@@ -120,9 +121,11 @@ try:
         assert page.get_by_role('button', name='Night theme').get_attribute('aria-pressed') == 'true'
         page.get_by_role('tab', name='Behavior').click()
         page.get_by_role('button', name='visual attention alert').click()
+        page.get_by_role('button', name='Steer', exact=True).click()
+        assert page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).managedTurnAction") == 'steer'
         assert page.get_by_role('switch', name='Save layout on edit').count() == 0
-        assert page.get_by_text('This session', exact=True).filter(visible=True).count() == 1
-        assert page.get_by_role('button', name='Apply', exact=True).is_visible()
+        assert page.get_by_text('All workspaces', exact=True).filter(visible=True).count() == 1
+        assert page.get_by_role('button', name='Done', exact=True).is_visible()
         page.get_by_role('switch', name='Confirm before closing').uncheck()
         assert page.get_by_label('Default layout preset').count() == 0
         page.locator('.dialog[open] button[value="confirm"]').click()
@@ -149,7 +152,7 @@ try:
         assert page.get_by_text('Paste multiple lines?').is_visible()
         page.locator('.dialog[open] button[value="cancel"]').click()
         settings.click()
-        assert page.get_by_label('Terminal font size').input_value() == '15'
+        assert page.get_by_label('Terminal font size').input_value() == '19'
         assert page.get_by_label('Terminal font family').input_value() == 'Fira Code'
         assert page.get_by_label('Terminal palette').input_value() == 'light'
         assert page.get_by_role('button', name='bar cursor').get_attribute('aria-pressed') == 'true'
@@ -171,16 +174,16 @@ try:
         page.locator('.dialog[open] button[value="confirm"]').click()
         assert page.locator('.dialog[open]').is_visible()
         page.get_by_label('Terminal font size').fill('16')
-        page.locator('.dialog[open] button[value="cancel"]').click()
-        page.wait_for_function("document.documentElement.dataset.theme === 'night'")
+        page.get_by_role('button', name='Close settings').click()
+        page.wait_for_function("document.documentElement.dataset.theme === 'day'")
         settings.click()
-        assert page.get_by_label('Terminal font size').input_value() == '15'
+        assert page.get_by_label('Terminal font size').input_value() == '16'
         page.get_by_role('button', name='Day theme').click()
         page.locator('.dialog[open] button[value="confirm"]').click()
         settings.click()
         if os.environ.get('TERMGRID_SETTINGS_SCREENSHOTS'):
             page.locator('.dialog[open]').screenshot(path=str(root / 'settings-day.png'))
-        assert page.get_by_label('Terminal font size').input_value() == '15'
+        assert page.get_by_label('Terminal font size').input_value() == '16'
         page.get_by_role('tab', name='Behavior').click()
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
         page.get_by_role('button', name='Close settings').click()
@@ -191,6 +194,8 @@ try:
         assert page.get_by_label('Terminal palette').input_value() == 'light'
         assert page.get_by_role('button', name='bar cursor').get_attribute('aria-pressed') == 'true'
         assert not page.get_by_role('switch', name='Cursor blink').is_checked()
+        page.get_by_role('tab', name='Behavior').click()
+        assert page.get_by_role('button', name='Steer', exact=True).get_attribute('aria-pressed') == 'true'
         page.get_by_role('button', name='Close settings').click()
         page.get_by_role('button', name='Add workspace').click()
         page.get_by_label('Workspace name').fill('Tiling test')

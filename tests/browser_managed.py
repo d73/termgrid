@@ -378,7 +378,7 @@ def verify_queue(page, view, peers, commands):
 def verify_turn_action(page, view, peer, commands):
     field = view.get_by_label("Message agent")
     settings = page.get_by_role("button", name="Settings", exact=True)
-    dialog = page.get_by_role("dialog")
+    dialog = page.locator("dialog.settings-dialog[open]")
     choices = dialog.get_by_role("group", name="While agent is working")
     queue = view.get_by_role("button", name="Queue", exact=True)
     steer = view.get_by_role("button", name="Steer", exact=True)
@@ -428,7 +428,7 @@ def verify_turn_action(page, view, peer, commands):
         if captures:
             dialog.screenshot(path=Path(captures) / f"turn-action-settings-{theme}-{width}.png")
         choices.get_by_role("button", name="Steer").click()
-        dialog.get_by_role("button", name="Apply").click()
+        dialog.get_by_role("button", name="Done").click()
         expect(primary).to_have_text("Steer")
         expect(primary).to_have_attribute("aria-keyshortcuts", "Control+Enter")
         expect(queue).not_to_have_attribute("aria-keyshortcuts", "Control+Enter")
@@ -487,10 +487,10 @@ def verify_turn_action(page, view, peer, commands):
 
     open_settings()
     choices.get_by_role("button", name="Steer").click()
-    dialog.get_by_role("button", name="Apply").click()
+    dialog.get_by_role("button", name="Done").click()
     expect(primary).to_have_text("Steer")
     open_settings()
-    dialog.locator('input[type=file]').set_input_files(dict(
+    dialog.locator('.dialog-body > input[type=file]').set_input_files(dict(
         name="invalid.json", mimeType="application/json",
         buffer=b'{"version":1,"preferences":{"managedTurnAction":"send","fontSize":20}}',
     ))
@@ -519,7 +519,7 @@ def verify_turn_action(page, view, peer, commands):
 
     open_settings()
     choices.get_by_role("button", name="Steer").click()
-    dialog.get_by_role("button", name="Apply").click()
+    dialog.get_by_role("button", name="Done").click()
     expect(primary).to_have_text("Steer")
     expect(primary).to_be_enabled()
     expect(field).to_have_value(draft)
@@ -534,7 +534,7 @@ def verify_turn_action(page, view, peer, commands):
         expect(field).to_have_value(draft)
         open_settings()
         trace.evaluate("trace => trace.startImport()")
-        dialog.locator('input[type=file]').set_input_files({
+        dialog.locator('.dialog-body > input[type=file]').set_input_files({
             "name": "steer.json",
             "mimeType": "application/json",
             "buffer": b'{"version":1,"preferences":{"managedTurnAction":"steer"}}',

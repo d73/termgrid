@@ -50,12 +50,6 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     settings().suitePreferences = {...settings().suitePreferences,[name]:value};
     scheduleSave();
   });
-  window.addEventListener('brake-preference',()=>{
-    const enabled = localStorage.getItem('showEmergencyStop') !== 'off';
-    if (settings().showEmergencyStop === enabled) return;
-    settings().showEmergencyStop = enabled;
-    scheduleSave();
-  });
   const shell = settingsShell({
     mount:stage, theme, setTheme, terminal,
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
@@ -63,7 +57,9 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       field(content,'landing','Open Settings to',read('landing','terminal').replace(/^current$/, 'terminal'),
         [['terminal','Terminal'],['general','General'],['appearance','Appearance'],['sounds','Sounds']]);
       toggle('brake','Show emergency stop',localStorage.getItem('showEmergencyStop') !== 'off', enabled=>{
+        settings().showEmergencyStop = enabled;
         localStorage.setItem('showEmergencyStop',enabled?'on':'off');
+        scheduleSave();
         window.dispatchEvent(new Event('brake-preference'));
       },field,content);
       toggle('exit','Confirm before closing terminals',settings().confirmExit !== false,enabled=>{
