@@ -1,4 +1,5 @@
 import { displayMode } from './settings.js';
+import { el, svgIcon } from '../dom.js';
 import { themeScenes } from './theme-scenes.js';
 import { terminalFonts } from '../workspace-store.js';
 
@@ -45,13 +46,16 @@ function preview(title, sample, options, font, size, change) {
 
 export function renderAppearance(content,chats,show,{settings,theme,setTheme,chatFrame,post,scheduleFit}) {
   content.innerHTML = `<div class="mode-card">
-    <div><strong>Theme</strong><div role="group" aria-label="Display mode">
+    <div><strong>Themes</strong><div role="group" aria-label="Display mode">
       <button data-mode="light">Day</button><button data-mode="dark">Night</button>
     </div></div>
-    <section class="theme-options" tabindex="-1" aria-label="Theme choices"></section>
-    <section class="theme-scenes" aria-label="Theme previews"></section>
-    <button type="button" data-theme-packs>Browse themes</button>
-    <button class="edit-theme">Edit current theme</button>
+    <section class="theme-browser">
+      <section class="theme-library">
+        <section class="theme-options" tabindex="-1" aria-label="Theme choices"></section>
+        <button type="button" data-theme-packs>＋ Import theme</button>
+      </section>
+      <section class="theme-scenes" aria-label="Theme previews"></section>
+    </section>
   </div>
   <div class="font-grid"></div>
   <div class="appearance-actions"><span role="status"></span><button class="discard">Discard</button><button class="apply">Apply</button></div>`;
@@ -115,6 +119,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     try {
       const next = await packs.previewChoice(item);
       if (request !== pending || controller.signal.aborted) return;
+      if (status.textContent === 'Unable to preview this theme.') status.textContent = '';
       colors = next;
       paint();
     } catch {
@@ -124,29 +129,54 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       status.textContent = 'Unable to preview this theme.';
     }
   }
+  let editing;
+  function action(icon, label, run) {
+    const button = el('button', {className:'theme-action', attrs:{
+      type:'button', 'aria-label':label, title:label,
+    }}, svgIcon(icon));
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await run(); }
+      catch (error) { status.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+    return button;
+  }
   function themes() {
     const list = get('.theme-options');
-    list.replaceChildren();
-    for (const item of packs?.choices() || []) {
-      const button = document.createElement('button');
-      button.textContent = item.label;
-      const selected = choice ? choice.file === item.file && choice.skin === item.skin : item.selected;
-      button.setAttribute('aria-pressed',String(selected));
-      if (selected) sample(item);
-      button.onclick = ()=>{
+    const items = packs?.choices() || [];
+    const same = item => item.file === choice?.file && item.skin === choice?.skin;
+    if (choice && !items.some(same)) choice = undefined;
+    const selected = items.find(item => choice ? same(item) : item.selected) || items[0];
+    const rows = items.map(item => {
+      const button = el('button', {className:'theme-select', attrs:{
+        type:'button', 'aria-pressed':String(item === selected),
+      }}, svgIcon('check'), el('span', {text:item.label}));
+      button.onclick = () => {
         choice = item;
-        for (const other of list.children) other.setAttribute('aria-pressed',String(other === button));
+        for (const other of list.querySelectorAll('.theme-select'))
+          other.setAttribute('aria-pressed',String(other === button));
         sample(item);
       };
-      list.append(button);
-    }
+      const edit = action('edit', 'Edit ' + item.label, async () => {
+        editing?.abort();
+        editing = new AbortController();
+        await packs.editChoice(item, editing.signal);
+      });
+      const row = el('div', {className:'theme-row'}, button, edit);
+      if (item.file) row.append(action('trash', 'Delete ' + item.label, async () => {
+        if (await packs.removeTheme(item.file) === false) status.textContent = 'Unable to delete this theme.';
+      }));
+      return row;
+    });
+    list.replaceChildren(...rows);
+    if (selected) sample(selected);
   }
   get('[data-theme-packs]').onclick = () => {
     // The library can apply a theme directly. Drop any superseded preview.
     choice = undefined;
     themes();
   };
-  get('.edit-theme').onclick = ()=>document.getElementById('pack-editor')?.click();
   get('.discard').onclick = reset;
   function reset() {
     show('appearance',true);
@@ -230,5 +260,5 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
   paint();
   themes();
   document.addEventListener('suite-pack-list',themes,{signal:controller.signal});
-  return ()=>controller.abort();
+  return () => { editing?.abort(); controller.abort(); };
 }

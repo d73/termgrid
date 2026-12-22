@@ -95,14 +95,25 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .font-grid > .font-card strong::before {content:'>_' / ''}
 .font-controls div {gap:4px}
 
-.theme-scenes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;padding:16px 18px 6px}
+.mode-card {container-type:inline-size}
+.theme-browser {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;padding:0 18px 18px}
+.theme-scenes {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
 .theme-scenes figure {margin:0;min-width:0}
 .theme-scenes figcaption {font-size:14px;font-weight:600;margin-bottom:8px}
-.theme-options {display:flex;flex-wrap:wrap;gap:6px;padding:0 18px;max-height:150px;overflow:auto}
-.theme-options button {border:1px solid var(--border);background:var(--bg);overflow-wrap:anywhere}
-.theme-options button[aria-pressed=true] {border-color:var(--accent)}
-.theme-options button[aria-pressed=true]::before {content:'✓ '}
-.mode-card .edit-theme {margin:6px 10px;color:var(--accent)}
+.theme-options {max-height:28rem;overflow:auto}
+.theme-row {display:grid;grid-template-columns:minmax(0,1fr) 36px 36px;align-items:center;padding:3px 5px;border:1px solid transparent;border-bottom-color:var(--border)}
+.theme-row:has([aria-pressed=true]) {border-color:var(--accent);border-radius:8px;background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.theme-row button.theme-select {display:flex;align-items:center;gap:10px;text-align:left;min-height:42px;padding:6px;overflow-wrap:anywhere;background:transparent;box-shadow:none}
+.theme-row svg {flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.theme-select svg {border:1px solid var(--muted);border-radius:4px;stroke:none}
+.theme-select[aria-pressed=true] svg {background:var(--accent);border-color:var(--accent);stroke:var(--bg);stroke-width:2.5}
+.theme-row .theme-action {display:grid;place-items:center;color:var(--muted)}
+.theme-row button:hover {color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.theme-library [data-theme-packs] {margin-top:10px}
+@container (max-width:610px) {
+  .theme-browser {grid-template-columns:minmax(0,1fr);padding:0 12px 14px}
+  .theme-options {max-height:16rem}
+}
 .font-grid {margin-top:16px}
 .font-card .sample {background:var(--sample-bg);color:var(--sample-ink)}
 .font-card label,.appearance-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
