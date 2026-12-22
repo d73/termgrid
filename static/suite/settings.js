@@ -189,9 +189,10 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       entry('away:'+chat.id,'Away & email');
       entry('server:'+chat.id,'Server & data');
     }
-    const apps = terminal ? roster.filter(s=>s.type==='web' && !s.chat && !s.builder) : roster;
-    if (apps.length) group(terminal ? 'Apps' : 'Workspaces');
-    for (const space of apps) entry('app:' + space.id,space.name);
+    if (!terminal && roster.length) {
+      group('Workspaces');
+      for (const space of roster) entry('app:' + space.id,space.name);
+    }
     if (roster.some(s=>s.builder) || (advanced && (terminal || roster.some(s=>s.type!=='web')))) group('Tools');
     if (terminal) {
       for (const space of roster.filter(s=>s.builder)) entry('app:' + space.id,space.name);

@@ -18,6 +18,7 @@ def check_labels(page, host):
     settings = {"theme": "dark", "workspaces": [
         {"id": "team-a", "name": "JLA-HQ", "layout": {}},
         {"id": "team-b", "name": "Superheroes", "layout": {}},
+        {"id": "web", "name": "aiChat", "type": "web", "url": "https://example.invalid/", "layout": {}},
     ]}
     page.add_init_script(f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({json.dumps(settings)}))")
     page.goto(host + "/static/index.html?mock=1", wait_until="networkidle")
@@ -25,6 +26,7 @@ def check_labels(page, host):
     nav = page.locator(".suite-settings nav")
     nav.get_by_role("button", name="Sounds").click()
     expect(nav.locator('[data-section=workspaces]')).to_have_count(0)
+    expect(nav.locator('[data-group=Apps], [data-section="app:web"]')).to_have_count(0)
     expect(nav.locator('[aria-expanded=true]')).to_have_count(3)
     nav.locator('[data-group=Shared]').click()
     expect(nav.locator('[data-section=sounds]')).to_be_hidden()
