@@ -95,6 +95,9 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .font-grid > .font-card strong::before {content:'>_' / ''}
 .font-controls div {gap:4px}
 
+.theme-scenes {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;padding:16px 18px 6px}
+.theme-scenes figure {margin:0;min-width:0}
+.theme-scenes figcaption {font-size:14px;font-weight:600;margin-bottom:8px}
 .theme-options {display:flex;flex-wrap:wrap;gap:6px;padding:0 18px;max-height:150px;overflow:auto}
 .theme-options button {border:1px solid var(--border);background:var(--bg);overflow-wrap:anywhere}
 .theme-options button[aria-pressed=true] {border-color:var(--accent)}

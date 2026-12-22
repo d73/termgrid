@@ -74,6 +74,30 @@ try:
         assert tab.count() == 1 and tab.get_attribute('aria-selected') == 'true'
         assert page.locator('.tabs [aria-selected=true]').count() == 1
         select_section('appearance')
+        scenes = page.locator('.theme-scenes [role=img]')
+        assert scenes.count() == 2
+        assert scenes.first.bounding_box()['y'] == scenes.last.bounding_box()['y']
+
+        def images():
+            return [image.screenshot() for image in scenes.all()]
+
+        before = page.evaluate("document.adoptedStyleSheets.length")
+        page.locator('.theme-options').get_by_text('Blueprint', exact=True).click()
+        blueprint = images()
+        page.locator('.theme-options').get_by_text('Lagoon', exact=True).click()
+        assert all(old != new for old, new in zip(blueprint, images()))
+        assert page.evaluate("document.adoptedStyleSheets.length") == before
+        page.locator('.theme-options').get_by_text('Default', exact=True).click()
+        page.locator('[data-mode=light]').click()
+        day = images()
+        page.locator('[data-mode=dark]').click()
+        assert all(old != new for old, new in zip(day, images()))
+        page.set_viewport_size({'width': 390, 'height': 840})
+        assert scenes.first.bounding_box()['y'] < scenes.last.bounding_box()['y']
+        assert scenes.last.bounding_box()['x'] + scenes.last.bounding_box()['width'] <= 390
+        page.set_viewport_size({'width': 1100, 'height': 900})
+        page.locator('.appearance-actions .discard').click()
+        assert page.locator('.theme-options [aria-pressed=true]').inner_text() == 'Default'
         page.get_by_label('TermGrid terminal font size', exact=True).fill('18')
         page.locator('.appearance-actions .apply').click()
         page.locator('.tabs .tab-label').nth(1).click()
