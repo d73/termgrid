@@ -134,8 +134,8 @@ def check_skins(page, kind, targets):
         page.locator('[data-action="settings"]').first.click()
         settings = page.locator(".suite-settings:visible")
         settings.locator("nav button").filter(has_text="Appearance").first.click()
-        settings.locator("[data-theme-packs]").click()
-        page.locator("#pack-preset").select_option("Iris")
+        settings.locator(".theme-options").get_by_text("Iris", exact=True).click()
+        settings.locator(".appearance-actions .apply").click()
         expect(settings.locator(".suite-page")).to_have_css("background-color", "rgb(252, 248, 255)")
         page.reload()
         page.wait_for_function("window.suitePacks?.current().includes('#fcf8ff')")
@@ -210,6 +210,16 @@ def exercise(browser, url, kind):
         const s = getComputedStyle(el, '::before');
         return [s.opacity, s.filter, s.backgroundRepeat];
     }""") == ["0.43", "blur(2px)", "repeat"]
+    whole = wallpaper.replace(".wallpaper-terminals", ".wallpaper-termgrid").replace(
+        ".wallpaper-form", ".wallpaper-teambuilder")
+    install(page, whole, chat)
+    expect(page.locator(targets[0]).first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    explicit = ".ui-header { --ui-paper: #234567; } .ui-panel {background: #abcdef;}"
+    for source in (explicit + whole, whole + explicit):
+        install(page, source, chat)
+        assert colors(page, targets[:2]) == ["rgb(35, 69, 103)", "rgb(171, 205, 239)"], kind
+    install(page, whole + "header, .topbar, .mast {background-image: linear-gradient(red, blue);}", chat)
+    expect(page.locator(targets[0]).first).to_have_css("background-image", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))")
     install(page, wallpaper.replace("--blur: 2", "--blur: 999"), chat)
     assert "Could not restore" in page.locator("#pack-status").text_content()
     for mode in ("light", "dark") if chat else ("day", "night"):
