@@ -83,6 +83,26 @@ def check(page, chat):
             page.locator("[data-theme-packs]").click()
         else:
             page.locator("nav [data-section=appearance]").click()
+        if "--escape" in sys.argv:
+            for key in ['source','preview','header']:
+                if not chat and not page.locator('.edit-theme').is_visible():
+                    if not page.locator('nav [data-section=appearance]').is_visible(): page.locator('[data-action=settings]').click()
+                    page.locator('nav [data-section=appearance]').click()
+                if chat and not page.locator('#pack-editor').is_visible(): page.locator('[data-theme-packs]').click()
+                page.locator('#pack-editor' if chat else '.edit-theme').click()
+                ed=page.frame_locator('.theme-editor-view iframe')
+                expect(ed.locator('#editor')).to_be_visible()
+                if key=='source':
+                    ed.locator('#download').click()
+                    ed.locator('#theme-name').press('Escape')
+                    expect(ed.locator('#save-as')).to_be_hidden()
+                    ed.locator('#editor').press('Escape')
+                elif key=='preview':
+                    ed.frame_locator('iframe').locator('body').press('Escape')
+                else: page.locator('.theme-editor-view button').press('Escape')
+                expect(page.locator('.theme-editor-view')).to_have_count(0)
+                print('PASS',root.name,key)
+            return
         target = page.locator("header" if chat else ".topbar").first
         before = target.evaluate("el => getComputedStyle(el).backgroundImage")
         preset = page.locator("#pack-preset")

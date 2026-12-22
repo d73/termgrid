@@ -380,11 +380,13 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   document.querySelector('[data-action=add-workspace]')?.addEventListener('click',park,true);
   trigger.onclick = () => shell.active ? shell.close() : activate();
   window.addEventListener('keydown',e=>{
-    if (shell.active && e.key === 'Escape' && !document.querySelector('dialog:modal')) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      shell.close();
-    }
+    if (e.key !== 'Escape' || document.querySelector('dialog:modal')) return;
+    const editing = editor && !editor.hidden;
+    if (!editing && !shell.active) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (editing) editor.querySelector('button').click();
+    else shell.close();
   },true);
   window.addEventListener('storage',e=>{
     if (e.key==='termgrid-theme' && ['system','light','dark'].includes(e.newValue)) {
