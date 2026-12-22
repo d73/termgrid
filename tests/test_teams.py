@@ -44,6 +44,19 @@ class TeamTests(unittest.TestCase):
         self.store = TeamStore(self.root)
         self.value = directory()
 
+    def test_edit_name_and_meeting_space(self):
+        from backend.team_operations import edit_team
+        revision = self.store.save(self.value, "new")["revision"]
+        self.value["teams"]["Alpha"]["meetingSpace"] = "Commons"
+        args = self.store, self.value, "Alpha", revision
+        review = edit_team(*args, new_name="One")
+        with self.assertRaises(TeamConflict):
+            edit_team(*args, new_name="Two", confirm=review)
+        edit_team(*args, new_name="One", confirm=review)
+        teams = self.store.snapshot()["directory"]["teams"]
+        self.assertNotIn("Alpha", teams)
+        self.assertEqual("Commons", teams["One"]["meetingSpace"])
+
     def test_manage_teams(self):
         from backend.team_operations import manage_team
         self.store.save(self.value, "new")

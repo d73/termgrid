@@ -33,7 +33,9 @@ export class DraftStore {
 
   discardIfUnchanged(draft) {
     try {
-      if (JSON.stringify(this.read()) === JSON.stringify(draft)) this.storage().removeItem(draftKey);
+      if (!draft || JSON.stringify(this.read()) !== JSON.stringify(draft)) return false;
+      this.storage().removeItem(draftKey);
+      return true;
     } catch {
       // Saving the team succeeded even if browser storage is unavailable.
     }
@@ -111,6 +113,12 @@ export class TeamWizard {
     return this.state.draft.revision !== this.state.revision;
   }
 
+  deleteDraft() {
+    if (!this.#drafts.discardIfUnchanged(this.state.draft))
+      throw new Error('Could not delete the draft. Reopen Team Builder to check the latest draft.');
+    this.state.draft = null;
+  }
+
   saveDraft(approveOverwrite) {
     const current = this.#drafts.read();
     if (
@@ -158,7 +166,7 @@ export class TeamWizard {
     const payload = candidate(state);
     if (state.editingName) {
       const summary = await this.#post('/edit', payload);
-      if (summary.affectedTeams.length && !approveEdit(state.team, summary)) return;
+      if ((summary.newName || summary.affectedTeams.length) && !approveEdit(state.team, summary)) return;
       payload.confirm = summary;
     }
     const result = await this.#post(state.editingName ? '/edit' : '/create', payload);
