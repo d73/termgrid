@@ -47,25 +47,10 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     scheduleSave();
     sync();
   }
-  function toggle(name,label,value,commit,field,content) {
-    field(content,name,label,value ? 'yes':'no',[['yes','On'],['no','Off']],v=>commit(v==='yes'));
-  }
   window.addEventListener('suite-save', ({detail:{name,value}})=>{
     settings().suitePreferences = {...settings().suitePreferences,[name]:value};
     scheduleSave();
   });
-  function workspaceControls(content,field) {
-    toggle('brake','Show emergency stop',localStorage.getItem('showEmergencyStop') !== 'off', enabled=>{
-      settings().showEmergencyStop = enabled;
-      localStorage.setItem('showEmergencyStop',enabled?'on':'off');
-      scheduleSave();
-      window.dispatchEvent(new Event('brake-preference'));
-    },field,content);
-    toggle('exit','Confirm before closing terminals',settings().confirmExit !== false,enabled=>{
-      settings().confirmExit = enabled;
-      scheduleSave();
-    },field,content);
-  }
   const shell = settingsShell({
     mount:stage, theme, setTheme, terminal,
     appearance(content,chats,show) {
@@ -81,18 +66,9 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       return renderAppearance(content,chats,show,{settings,theme,setTheme,chatFrame,post,scheduleFit});
     },
     alerts(content,chats,show,field,action) {
-      field(content,'attentionAlert','TermGrid attention',settings().attentionAlert || 'mute',
-        [['mute','Mute'],['visual','Visual'],['bell','Bell']],value=>{
-          settings().attentionAlert = value;
-          scheduleSave();
-        });
       for (const chat of chats) action(content,chat.name+' alerts and sounds ›',()=>show('alerts:'+chat.id));
     },
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
-    general(content,field) {
-      if (!roster().some(s=>s.chat)) workspaceControls(content,field);
-    },
-    workspaces:workspaceControls,
     advanced(content,action,note) {
       note('TermGrid preferences include display, terminal and behavior settings. Team and chat data stay with their apps.');
       const dispose = terminal(content);
@@ -291,7 +267,6 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       if (dialog.isConnected) shell.close();
       sync();
     },{once:true});
-    dialog.classList.toggle('unified-terminal', roster().some(space=>space.chat));
     return () => {
       dialog.remove();
       if (dialog.open) dialog.close();
@@ -300,14 +275,14 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   function open(id) {
     parkEditor();
     shell.update(roster());
-    if (parked === id && id.startsWith('app:') && id !== 'app:'+workspace().id) {
+    if (parked === id && id?.startsWith('app:') && id !== 'app:'+workspace().id) {
       const space = roster().find(s => 'app:'+s.id === id);
       if (space && !space.builder && !desktop?.selectSettings) selectTab(space);
-      if (!space) id = 'general';
+      if (!space) id = 'appearance';
     }
     parked = null;
     owner = null;
-    shell.show(id || (roster().some(space=>space.chat) ? 'appearance' : 'general'));
+    shell.show(id || 'appearance');
     renderTab();
     if (shell.active) {
       publishTab(true);

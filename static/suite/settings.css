@@ -65,7 +65,7 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
   width:100%; min-width:0; background:var(--surface); color:inherit; border:1px solid var(--border);
   border-radius:7px; padding:11px; font:inherit;
 }
-.suite-settings nav [hidden],.unified-terminal :is(.settings-font-row,.settings-preview,.settings-row:has(.settings-themes,.settings-alerts,#settings-brake,#settings-exit)) {display:none}
+.suite-settings nav [hidden] {display:none}
 .suite-settings:has(.font-grid) :is(.suite-page > h2,.suite-content) {max-width:940px}
 .mode-card,.font-card {background:var(--surface); border:1px solid var(--border); border-radius:12px}
 .mode-card > div,.font-controls {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
@@ -103,7 +103,8 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .font-grid {margin-top:16px}
 .font-card .sample {background:var(--sample-bg);color:var(--sample-ink)}
 .font-card label,.appearance-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
-.font-card label select {background:var(--bg)}
+.font-card label select {background:var(--bg);max-width:65%}
+.font-card > button {color:var(--accent);margin-top:10px}
 .font-card label input {accent-color:var(--accent)}
 .appearance-actions {justify-content:flex-end;padding:12px 0}
 .appearance-actions .apply {background:var(--accent);color:var(--accent-ink,var(--bg))}
@@ -111,3 +112,14 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .appearance-actions button {font:inherit;border:1px solid var(--border);border-radius:8px;padding:9px 22px;background:var(--surface);color:inherit;cursor:pointer}
 @keyframes sample-cursor {50% {opacity:0}}
 @media(prefers-reduced-motion:no-preference) {.sample .blink::after {animation:sample-cursor 1s steps(1) infinite}}
+
+.suite-settings nav button[data-group]:not([hidden]) {
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  margin-top:12px;padding:7px 10px;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.09em;font-size:11px;
+}
+.suite-settings nav [data-group]::after {content:'›' / '';font-size:16px;line-height:12px}
+.suite-settings nav [aria-expanded=true]::after {transform:rotate(90deg)}
+@media(max-width:680px) {
+  .suite-settings nav button[data-group]:not([hidden]) {margin-top:0}
+}

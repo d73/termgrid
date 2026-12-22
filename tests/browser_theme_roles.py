@@ -134,6 +134,7 @@ def check_skins(page, kind, targets):
         page.locator('[data-action="settings"]').first.click()
         settings = page.locator(".suite-settings:visible")
         settings.locator("nav button").filter(has_text="Appearance").first.click()
+        settings.locator("[data-theme-packs]").click()
         page.locator("#pack-preset").select_option("Iris")
         expect(settings.locator(".suite-page")).to_have_css("background-color", "rgb(252, 248, 255)")
         page.reload()

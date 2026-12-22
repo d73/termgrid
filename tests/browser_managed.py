@@ -393,8 +393,10 @@ def verify_turn_action(page, view, peer, commands):
         peer.send(json.dumps({"managed": state, "managedResult": result}))
 
     def open_settings():
+        expect(page.locator(".suite-settings")).to_be_hidden()
         settings.evaluate("(button) => button.click()")
-        dialog.get_by_role("tab", name="Behavior").click()
+        page.locator("nav [data-group=TermGrid]").click()
+        page.locator("nav [data-section=terminal]").click()
 
     def reset_to_default():
         open_settings()
@@ -496,7 +498,8 @@ def verify_turn_action(page, view, peer, commands):
     ))
     expect(dialog.locator(".settings-utility-status")).to_have_text("Settings file contains an unknown or invalid value.")
     expect(choices.get_by_role("button", name="Steer")).to_have_attribute("aria-pressed", "true")
-    expect(dialog.get_by_label("Terminal font size")).to_have_value("14")
+    page.locator("nav [data-group=Shared]").click()
+    expect(page.get_by_label("TermGrid terminal font size", exact=True)).to_have_value("14")
     page.get_by_role("button", name="Close settings").click()
     expect(primary).to_have_text("Steer")
 

@@ -187,7 +187,7 @@ def check_workspace(browser):
         page.locator("[data-action=settings]").first.click()
         page.locator(".suite-settings:visible nav button").filter(has_text="Appearance").first.click()
         expect(page.locator("#theme-packs a[download]")).to_have_count(0)
-        page.locator("#pack-editor").click()
+        page.locator(".edit-theme").click()
         editor = page.frame_locator(".theme-editor-view iframe")
         expect(editor.frame_locator("iframe").locator(".terminal").first).to_be_visible()
         editor.locator("#editor").fill(".ui-header { color: pink; }")

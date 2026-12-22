@@ -29,12 +29,13 @@ def check_native_settings(browser, url):
         view.goto(url + '#desktop=' + name)
         view.wait_for_function("window.lastMessage?.action === 'ready'")
     first.locator('[data-action=settings]').click()
-    first.locator('[data-section=general]').click()
+    first.locator('[data-group=TermGrid]').click()
+    assert first.locator('.suite-page h2').inner_text() == 'Workspaces'
     first.locator('[data-workspace=two]').click()
     second.locator('.settings-workspace').click()
     assert second.evaluate('lastMessage') == {'action': 'select', 'target': 'one'}
     first.evaluate("deliver({data:{detached:[],order:['two','one']}})")
-    assert first.locator('.suite-page h2').inner_text() == 'General'
+    assert first.locator('.suite-page h2').inner_text() == 'Appearance'
     assert first.locator('.tabs [aria-selected=true]').inner_text() == '⚙ Settings'
     first.keyboard.press('Escape')
     second.locator('.settings-workspace').wait_for(state='detached')
@@ -52,6 +53,13 @@ try:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&testReplay=1', wait_until='networkidle')
+        def select_section(section):
+            item = page.locator(f'nav [data-section={section}]')
+            if item.is_hidden():
+                group = item.get_attribute('data-parent')
+                page.locator(f'nav [data-group="{group}"]').click()
+            item.click()
+
         settings = page.get_by_role('button', name='Settings', exact=True)
         settings.click()
         panel = page.locator('.suite-settings')
@@ -65,21 +73,21 @@ try:
         settings.click()
         assert tab.count() == 1 and tab.get_attribute('aria-selected') == 'true'
         assert page.locator('.tabs [aria-selected=true]').count() == 1
-        page.locator('nav [data-section=appearance]').click()
+        select_section('appearance')
         page.get_by_label('TermGrid terminal font size', exact=True).fill('18')
         page.locator('.appearance-actions .apply').click()
         page.locator('.tabs .tab-label').nth(1).click()
         assert panel.is_hidden() and tab.get_attribute('aria-selected') == 'false'
         settings.click()
         assert panel.is_visible() and tab.count() == 1
-        assert page.locator('.suite-page h2').inner_text() == 'General'
-        page.locator('nav [data-section=appearance]').click()
+        assert page.locator('.suite-page h2').inner_text() == 'Appearance'
+        select_section('appearance')
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '18'
-        page.locator('[data-section=general]').click()
+        page.locator('[data-group=TermGrid]').click()
         page.locator('.tabs .tab').nth(0).press('Enter')
         assert panel.is_hidden()
         tab.click()
-        assert page.locator('.suite-page h2').inner_text() == 'General'
+        assert page.locator('.suite-page h2').inner_text() == 'Appearance'
         page.keyboard.press('Escape')
         assert tab.count() == 0 and page.locator('.grid').is_visible()
         assert settings.evaluate('el => document.activeElement === el')
@@ -90,7 +98,7 @@ try:
         assert page.get_by_text('Open Settings to').count() == 0
         page.locator('nav [data-section=sounds]').click()
         assert panel.locator('#sound-packs').count() == 0
-        page.locator('nav [data-section=terminal]').click()
+        select_section('terminal')
         assert panel.locator('.settings-tabs').count() == 0
         assert panel.locator('.settings-turn-action').is_visible()
         utilities = page.locator('.settings-utilities button')
@@ -98,7 +106,7 @@ try:
         bounds = [item.bounding_box() for item in utilities.all()]
         assert all(box['width'] == box['height'] == 32 and box['y'] == bounds[0]['y'] for box in bounds)
         assert all(item.get_attribute('data-tooltip') for item in utilities.all())
-        page.locator('nav [data-section=appearance]').click()
+        select_section('appearance')
         page.locator('.font-controls button').last.click()
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '19'
         page.get_by_label('Terminal font family').select_option('Fira Code')
@@ -108,7 +116,7 @@ try:
         page.get_by_label('Cursor blink').uncheck()
         page.locator('[data-mode=dark]').click()
         page.locator('.appearance-actions .apply').click()
-        page.locator('nav [data-section=terminal]').click()
+        select_section('terminal')
         page.get_by_role('switch', name='Multi-line paste guard').check()
         page.get_by_label('Right-click').select_option('paste')
         assert page.get_by_label('Terminal scrollback').is_hidden()
@@ -152,23 +160,23 @@ try:
         assert page.get_by_text('Paste multiple lines?').is_visible()
         page.locator('.dialog[open] button[value="cancel"]').click()
         settings.click()
-        page.locator('nav [data-section=appearance]').click()
+        select_section('appearance')
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '19'
-        page.locator('nav [data-section=appearance]').click()
+        select_section('appearance')
         assert page.get_by_label('Terminal font family').input_value() == 'Fira Code'
         assert page.get_by_label('Terminal palette').input_value() == 'light'
         assert page.locator('[name=cursorStyle]').input_value() == 'bar'
         assert not page.get_by_label('Cursor blink').is_checked()
         assert page.locator('.terminal').first.evaluate('el => getComputedStyle(el).backgroundColor') == 'rgb(255, 255, 255)'
-        page.locator('nav [data-section=terminal]').click()
+        select_section('terminal')
         assert page.get_by_role('switch', name='Multi-line paste guard').is_checked()
         assert page.get_by_label('Right-click').input_value() == 'paste'
         assert page.get_by_label('Terminal scrollback').input_value() == '12345'
         assert page.get_by_label('Terminal scrollback').is_visible()
-        page.locator('nav [data-section=terminal]').click()
+        select_section('terminal')
         assert page.get_by_role('button', name='visual attention alert').get_attribute('aria-pressed') == 'true'
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
-        page.locator('nav [data-section=appearance]').click()
+        select_section('appearance')
         page.locator('[data-mode=light]').click()
         page.get_by_label('TermGrid terminal font size', exact=True).fill('16')
         page.locator('.discard').click()
@@ -179,32 +187,33 @@ try:
         page.get_by_role('button', name='Close settings').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'day'")
         settings.click()
-        page.locator('nav [data-section=appearance]').click()
+        select_section('appearance')
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '16'
-        page.locator('nav [data-section=terminal]').click()
+        select_section('terminal')
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
         page.get_by_role('button', name='Close settings').click()
         page.wait_for_timeout(500)
         page.reload(wait_until='networkidle')
         page.get_by_role('button', name='Settings', exact=True).click()
-        page.locator('nav [data-section=appearance]').click()
+        select_section('appearance')
         assert page.get_by_label('Terminal font family').input_value() == 'Fira Code'
         assert page.get_by_label('Terminal palette').input_value() == 'light'
         assert page.locator('[name=cursorStyle]').input_value() == 'bar'
         assert not page.get_by_label('Cursor blink').is_checked()
-        page.locator('nav [data-section=terminal]').click()
+        select_section('terminal')
         assert page.get_by_role('button', name='Steer', exact=True).get_attribute('aria-pressed') == 'true'
         page.get_by_role('button', name='Close settings').click()
         page.get_by_role('button', name='Add workspace').click()
         page.get_by_label('Workspace name').fill('Tiling test')
+        page.get_by_label('Workspace name').press('Enter')
         page.get_by_role('button', name='Add Builder').click()
         page.get_by_label('Pane name').fill('tiling-first')
-        page.get_by_label('Pane name').press('Enter')
+        page.get_by_role('button', name='Create & start').click()
         page.get_by_role('button', name='Tiling test').wait_for()
         page.get_by_role('button', name='Add pane', exact=True).click()
         page.get_by_role('button', name='Add Builder').click()
         page.get_by_label('Pane name').fill('tiling-second')
-        page.get_by_label('Pane name').press('Enter')
+        page.get_by_role('button', name='Create & start').click()
         page.wait_for_function("document.querySelectorAll('.tile').length === 2")
         page.wait_for_timeout(500)
         layout = page.evaluate("JSON.parse(localStorage.getItem('termgrid-mock-settings')).workspaces.find(w => w.name === 'Tiling test').layout")

@@ -47,6 +47,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       <button data-mode="system">System</button><button data-mode="light">Day</button><button data-mode="dark">Night</button>
     </div></div>
     <section class="theme-options" tabindex="-1" aria-label="Theme choices"></section>
+    <button type="button" data-theme-packs>Browse themes</button>
     <button class="edit-theme">Edit current theme</button>
   </div>
   <div class="font-grid"></div>
@@ -55,7 +56,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
   const grid = get('.font-grid');
   const status = get('[role=status]');
   const draft = {};
-  const fonts = new Map();
+  const chatChanges = new Map();
   let mode = theme(), choice, colors = {};
   const packs = window.suitePacks;
   const term = preview('TermGrid terminal','PS C:\\DTU> npm test\n✓ 24 tests passed',
@@ -64,12 +65,12 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       if (font) draft.fontFamily = font;
       if (size) draft.fontSize = size;
     });
-  term.insertAdjacentHTML('beforeend', `<label>Palette<select name="terminalPalette">
+  term.insertAdjacentHTML('beforeend', `<label>Terminal palette<select name="terminalPalette">
     <option value="dark-slate">Dark slate</option><option value="match-app">Match app</option>
     <option value="high-contrast">High contrast</option><option value="light">Light</option></select></label>
-    <label>Cursor<select name="cursorStyle"><option value="block">Block</option>
+    <label>Cursor style<select name="cursorStyle"><option value="block">Block</option>
     <option value="bar">Bar</option><option value="underline">Underline</option></select></label>
-    <label>Blink<input name="cursorBlink" type="checkbox"></label>`);
+    <label>Cursor blink<input name="cursorBlink" type="checkbox"></label>`);
   term.querySelector('[name=terminalPalette]').setAttribute('aria-label','Terminal palette');
   term.querySelector('[name=cursorBlink]').setAttribute('aria-label','Cursor blink');
   const cursor = document.createElement('span');
@@ -129,6 +130,11 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       list.append(button);
     }
   }
+  get('[data-theme-packs]').onclick = () => {
+    // The library can apply a theme directly. Drop any superseded preview.
+    choice = undefined;
+    themes();
+  };
   get('.edit-theme').onclick = ()=>document.getElementById('pack-editor')?.click();
   get('.discard').onclick = reset;
   function reset() {
@@ -146,8 +152,8 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     Object.assign(settings(),draft);
     setTheme(mode);
     scheduleFit();
-    for (const [frame,change] of fonts) post(frame,'typography',change);
-    fonts.clear();
+    for (const [frame,change] of chatChanges) post(frame,'typography',change);
+    chatChanges.clear();
     choice = undefined;
     status.textContent = 'Applied';
     apply.disabled = false;
@@ -172,16 +178,43 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       slot.textContent = 'Connecting to '+chat.name+'…';
       frame.addEventListener('chat-font',({detail})=>{
         if (!Array.isArray(detail.options)) return;
-        slot.replaceChildren(preview(chat.name+' messages','Forge　 9:42 AM\nAll checks passed. Ready for review.',
-          detail.options,detail.font,detail.size,change=>fonts.set(frame,{...fonts.get(frame),...change})));
-        slot.firstChild.append(link);
+        const change = update => chatChanges.set(frame,{...chatChanges.get(frame),...update});
+        const card = preview(chat.name+' messages','Forge　 9:42 AM\nAll checks passed. Ready for review.',
+          detail.options,detail.font,detail.size,change);
+        slot.replaceChildren(card);
+        // Older connected chat pages still expose these controls in their own panel.
+        if (!detail.palettes || !detail.contrasts) {
+          card.append(link);
+          return;
+        }
+        const sample = card.querySelector('.sample');
+        const sender = document.createElement('span');
+        const [first, message] = sample.textContent.split('\n');
+        sender.textContent = first;
+        sample.replaceChildren(sender, message);
+        const colors = {indigo:'#9192ff',green:'#42bf89',blue:'#61acff',amber:'#eeb347'};
+        for (const [key,title,choices] of [['palette','Chat palette',detail.palettes],['contrast','Contrast',detail.contrasts]]) {
+          const label = document.createElement('label');
+          const select = document.createElement('select');
+          select.setAttribute('aria-label',title);
+          for (const [value,text] of choices) select.add(new Option(text,value));
+          select.value = detail[key];
+          const update = () => {
+            if (key === 'palette') sender.style.color = colors[select.value] || '';
+            else sample.style.filter = select.value === 'high' ? 'contrast(1.5)' : '';
+          };
+          select.onchange = () => { change({[key]:select.value}); update(); };
+          update();
+          label.append(title,select);
+          card.append(label);
+        }
       },{once:true,signal:controller.signal});
       post(frame,'typography');
     }
     document.addEventListener('suite-chat-ready',connectFrame,{signal:controller.signal});
     connectFrame();
   }
-  grid.append(term);
+  grid.prepend(term);
   paint();
   themes();
   document.addEventListener('suite-pack-list',themes,{signal:controller.signal});

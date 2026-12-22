@@ -94,7 +94,9 @@ loads no embedded sites.
 
 ## Personal themes and sounds
 
-Open **Settings → Appearance → Theme packs** in TermGrid or standalone aiChat.
+Settings opens on **Appearance**. Expand a sidebar group to switch sections, or press **Ctrl+K** to search across groups. **TermGrid → Terminal** combines input, history, and behavior controls. **Shared → Alerts & sounds** controls volume and links to chat alerts.
+
+Use **Appearance → Browse themes** in TermGrid or **Settings → Appearance → Theme packs** in standalone aiChat. Preview display mode, fonts, palettes, and the terminal cursor in Appearance before choosing **Apply** or **Discard**. **Edit current theme** opens the Theme Editor in its own TermGrid tab.
 Choose a built-in **Look & Feel** or click **Select** beside a saved theme in **Your Themes**.
 The change takes effect immediately. Choose **Default** to return to the built-in appearance.
 

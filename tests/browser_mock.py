@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright
 
 root = Path(__file__).resolve().parent.parent
 handler = partial(SimpleHTTPRequestHandler, directory=str(root))
+ThreadingHTTPServer.request_queue_size = 32
 server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
 thread = Thread(target=server.serve_forever, daemon=True)
 thread.start()
@@ -21,6 +22,7 @@ try:
             args=["--disable-gpu"],
         )
         page = browser.new_page(viewport={"width": 1280, "height": 760})
+        page.set_default_timeout(5000)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(f"http://127.0.0.1:{server.server_port}/static/index.html?mock=1", wait_until="networkidle")
@@ -64,12 +66,13 @@ try:
         assert page.get_by_role("button", name="Settings", exact=True).is_enabled()
         page.get_by_role("button", name="Settings", exact=True).click()
         assert page.locator(".settings-workspace[aria-selected=true]").count() == 1
-        page.get_by_label("Terminal font size").fill("16")
-        page.locator(".dialog[open] button[value=confirm]").click()
+        page.get_by_label("TermGrid terminal font size", exact=True).fill("16")
+        page.locator(".appearance-actions .apply").click()
+        page.keyboard.press("Escape")
         page.locator(".suite-settings").wait_for(state="hidden")
         page.get_by_role("button", name="Settings", exact=True).click()
-        assert page.get_by_label("Terminal font size").input_value() == "16"
-        page.locator(".dialog[open] button[value=cancel]").click()
+        assert page.get_by_label("TermGrid terminal font size", exact=True).input_value() == "16"
+        page.keyboard.press("Escape")
         theme = page.locator('[data-action="theme"]')
         assert "System" in theme.get_attribute("data-tooltip")
         theme.click()
@@ -79,21 +82,22 @@ try:
         theme.click()
         assert "System" in theme.get_attribute("data-tooltip")
         page.get_by_role("button", name="Settings", exact=True).click()
-        page.get_by_label("Terminal font size").fill("9")
-        page.locator(".dialog[open] button[value=confirm]").click()
-        assert page.locator(".dialog[open]").is_visible()
-        page.locator(".dialog[open] button[value=cancel]").click()
+        page.get_by_label("TermGrid terminal font size", exact=True).fill("9")
+        assert page.get_by_label("TermGrid terminal font size", exact=True).evaluate("input => !input.validity.valid")
+        page.locator(".appearance-actions .discard").click()
+        assert page.get_by_label("TermGrid terminal font size", exact=True).input_value() == "16"
+        page.keyboard.press("Escape")
         page.get_by_role("button", name="Add workspace").click()
         assert page.get_by_role("button", name="Add cmd").count() == 1
         assert page.locator(".dialog-body button[aria-label='Cancel']").count() == 0
         page.get_by_label("Workspace name").fill("Empty")
         page.get_by_label("Workspace name").press("Enter")
         assert page.locator(".dialog").is_visible()
-        assert page.locator(".empty-choices button").first.evaluate("el => document.activeElement === el")
-        page.keyboard.press("ArrowRight")
-        assert page.locator(".empty-choices button").nth(1).evaluate("el => document.activeElement === el")
-        page.keyboard.press("ArrowLeft")
-        assert page.locator(".empty-choices button").first.evaluate("el => document.activeElement === el")
+        assert page.get_by_role("button", name="Chatroom", exact=True).evaluate("el => document.activeElement === el")
+        page.keyboard.press("Tab")
+        assert page.get_by_role("button", name="Team Builder", exact=True).evaluate("el => document.activeElement === el")
+        page.keyboard.press("Shift+Tab")
+        assert page.get_by_role("button", name="Chatroom", exact=True).evaluate("el => document.activeElement === el")
         page.get_by_role("button", name="Add Builder").click()
         page.locator(".dialog button[value=cancel]").click()
         assert page.get_by_role("button", name="Empty").count() == 0

@@ -242,8 +242,8 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     updatePresets();
     const validate = event => {
       if (event.submitter?.value === 'confirm') {
-        if (!font.checkValidity()) {
-          if (!dialog.dataset.inline) selectSection(0);
+        if (!dialog.dataset.inline && !font.checkValidity()) {
+          selectSection(0);
           font.reportValidity();
           event.preventDefault();
         }
@@ -257,12 +257,14 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     };
     form.addEventListener('submit', validate);
     function commit() {
-      if (font.checkValidity()) store.state.settings.fontSize = Number(font.value);
+      if (!dialog.dataset.inline) {
+        if (font.checkValidity()) store.state.settings.fontSize = Number(font.value);
+        store.state.settings.fontFamily = family.value;
+        store.state.settings.terminalPalette = palette.value;
+        store.state.settings.cursorStyle = cursorStyle();
+        store.state.settings.cursorBlink = blink.checked;
+      }
       if (scrollback.checkValidity()) store.state.settings.scrollback = Number(scrollback.value);
-      store.state.settings.fontFamily = family.value;
-      store.state.settings.terminalPalette = palette.value;
-      store.state.settings.cursorStyle = cursorStyle();
-      store.state.settings.cursorBlink = blink.checked;
       store.state.settings.confirmExit = exitConfirm.checked;
       store.state.settings.showEmergencyStop = brake.checked;
       localStorage.setItem('showEmergencyStop', brake.checked ? 'on' : 'off');
@@ -273,7 +275,8 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       store.state.settings.attentionAlert = attention();
       store.state.settings.managedTurnAction = managedTurnAction();
       terminals.setScrollback(store.state.settings.scrollback);
-      applyTheme(selectedTheme());
+      // Refresh managed-pane actions without restoring the detached Appearance controls.
+      applyTheme(dialog.dataset.inline ? store.state.settings.theme || 'system' : selectedTheme());
       scheduleSave();
       if (!dialog.dataset.inline) updateTabs();
       scheduleFit();

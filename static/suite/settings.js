@@ -111,20 +111,28 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
   });
   const keywords = {
     appearance:'theme font text size color palette contrast day night cursor blink',
-    sounds:'volume mute attention bell mention notifications',
-    terminal:'paste copy scrollback behavior queue steer attention',
-    general:'emergency stop confirm exit', workspaces:'emergency stop confirm exit',
+    sounds:'volume mute bell mention notifications',
+    terminal:'paste copy scrollback behavior queue steer attention emergency stop confirm exit',
+    workspaces:'workspace list',
     layout:'toolbar controls', away:'email smtp', server:'history data'
   };
   const icons = {general:'☷',appearance:'◐',sounds:'♫',workspaces:'▦',terminal:'⌨',profile:'◎',
     layout:'▤',away:'✉',server:'▱',advanced:'⚙',providers:'◇',app:'▣'};
+  const remembered = new Map();
+  let collapsed = false;
   function filter() {
     const query = search.value.trim().toLowerCase();
+    const activeGroup = nav.querySelector('[aria-current]')?.dataset.parent;
     let group;
     for (const item of nav.children) {
-      if (item.tagName === 'SMALL') {
+      if (!item.dataset.section) {
         group = item;
-        group.hidden = true;
+        group.hidden = Boolean(query);
+        if (terminal) group.setAttribute('aria-expanded',String(Boolean(query) || (!collapsed && group.dataset.group === activeGroup)));
+        continue;
+      }
+      if (terminal && !query) {
+        item.hidden = group.getAttribute('aria-expanded') === 'false';
         continue;
       }
       const words = keywords[item.dataset.section.split(':')[0]] || '';
@@ -134,45 +142,64 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
   }
   search.oninput = filter;
   search.onkeydown = e => {
-    if (e.key === 'Enter') nav.querySelector('button:not([hidden])')?.click();
+    if (e.key === 'Enter') nav.querySelector('[data-section]:not([hidden])')?.click();
   };
   function draw() {
     nav.replaceChildren();
+    let header;
     const entry = (id, label) => {
-      const button = action(nav,label,()=>{ search.value = ''; filter(); show(id); });
-      if (terminal && roster.some(s=>s.chat)) button.dataset.icon = icons[id.split(':')[0]] || '';
+      const button = action(nav,label,()=>{ search.value = ''; show(id); });
+      if (terminal) button.dataset.icon = icons[id.split(':')[0]] || '';
       button.dataset.section = id;
+      if (header) button.dataset.parent = header.dataset.group;
       if (id === selected) button.setAttribute('aria-current','page');
     };
-    const group = text => {
+    const group = (text,key = text) => {
+      if (terminal) {
+        header = action(nav,text,()=>{
+          const entries = [...nav.querySelectorAll('[data-section]')].filter(item=>
+            item.dataset.parent === key && (!search.value || !item.hidden));
+          if (!search.value && entries.some(item=>item.hasAttribute('aria-current'))) {
+            collapsed = !collapsed;
+            filter();
+          } else {
+            const last = entries.find(item=>item.dataset.section === remembered.get(key));
+            (last || entries[0])?.click();
+          }
+        });
+        header.dataset.group = key;
+        return;
+      }
       const title = document.createElement('small');
       title.textContent = text;
       nav.append(title);
     };
     if (terminal) group('Shared');
-    if (general && !roster.some(s=>s.chat)) entry('general','General');
+    if (general && !terminal) entry('general','General');
     entry('appearance','Appearance');
     if (!standalone) entry('sounds',terminal ? 'Alerts & sounds' : 'Sounds');
     const chats = roster.filter(s=>s.chat);
     if (terminal) {
       group('TermGrid');
-      if (chats.length) entry('workspaces','Workspaces');
+      entry('workspaces','Workspaces');
       entry('terminal','Terminal');
     }
     for (const chat of chats) {
-      group(chats.length === 1 ? 'aiChat' : chat.name);
+      group(chats.length === 1 ? 'aiChat' : chat.name,'chat:'+chat.id);
       entry('profile:'+chat.id,'Profile');
       entry('layout:'+chat.id,'Layout & controls');
       entry('away:'+chat.id,'Away & email');
       entry('server:'+chat.id,'Server & data');
     }
-    const apps = terminal ? roster.filter(s=>s.type==='web' && !s.chat) : roster;
+    const apps = terminal ? roster.filter(s=>s.type==='web' && !s.chat && !s.builder) : roster;
     if (apps.length) group(terminal ? 'Apps' : 'Workspaces');
     for (const space of apps) entry('app:' + space.id,space.name);
     if (roster.some(s=>s.builder) || (advanced && (terminal || roster.some(s=>s.type!=='web')))) group('Tools');
+    if (terminal) {
+      for (const space of roster.filter(s=>s.builder)) entry('app:' + space.id,space.name);
+    }
     if (roster.some(s=>s.builder)) entry('providers','AI providers');
     if (advanced && (terminal || roster.some(s=>s.type!=='web'))) entry('advanced','Advanced');
-    filter();
   }
   function show(id, force = false) {
     if (root.hidden) {
@@ -181,7 +208,12 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       root.hidden = false;
       if (standalone) root.showModal();
     }
-    if (!force && selected === id && nav.querySelector('[aria-current]') && !root.hidden && cleanup) return;
+    collapsed = false;
+    if (!force && selected === id && nav.querySelector('[aria-current]') && cleanup) {
+      filter();
+      nav.querySelector('[aria-current]').focus({preventScroll:true});
+      return;
+    }
     cleanup?.();
     cleanup = null;
     selected = id;
@@ -190,13 +222,18 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     const chat = roster.find(s=>s.chat && subpage+':'+s.id === id);
     const tab = nav.querySelector('[aria-current]') || (chat && nav.querySelector('[data-section="'+(subpage==='alerts'?'sounds':'appearance')+'"]'));
     if (!tab) return show('appearance');
+    if (terminal) {
+      tab.setAttribute('aria-current','page');
+      remembered.set(tab.dataset.parent,tab.dataset.section);
+    }
+    filter();
     heading.textContent = tab.textContent;
     content.replaceChildren();
     root.querySelector('.suite-page').scrollTop = 0;
     const chats = roster.filter(s=>s.chat);
     if (chat) cleanup = onSelect(chat,content,note,field,subpage);
     else if (id === 'workspaces') {
-      workspaces(content,field);
+      workspaces?.(content,field);
       for (const space of roster) note(space.name + ' · ' + (space.builder ? 'Team Builder' : space.type === 'web' ? 'Web' : 'Terminal'));
     }
     else if (id === 'general') general(content,field);
@@ -246,6 +283,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       if (unchanged) return;
       if (root.hidden) return;
       draw();
+      filter();
       const current = nav.querySelector('[aria-current]');
       if (!current) show('appearance');
       else heading.textContent = current.textContent;

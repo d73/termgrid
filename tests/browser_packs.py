@@ -103,6 +103,8 @@ def check(page, chat):
                 expect(page.locator('.theme-editor-view')).to_have_count(0)
                 print('PASS',root.name,key)
             return
+        if not chat:
+            page.locator('[data-theme-packs]').click()
         target = page.locator("header" if chat else ".topbar").first
         before = target.evaluate("el => getComputedStyle(el).backgroundImage")
         preset = page.locator("#pack-preset")
@@ -126,6 +128,8 @@ def check(page, chat):
         expect(editor.locator("#save-as [role=alert]")).to_contain_text("already exists")
         editor.locator("#save-as button[type=button]").click()
         page.get_by_role("button", name="Close Theme Editor").click()
+        if not chat:
+            page.locator('[data-theme-packs]').click()
         assert page.evaluate("suitePacks.current()") == graphite
         page.get_by_role("button", name="Select Graphite Night").click()
         expect(page.locator("#pack-list [aria-pressed=true]")).to_have_text("✓ Active")
@@ -136,6 +140,8 @@ def check(page, chat):
         page.locator("#pack-editor").click()
         expect(editor.locator("#editor")).to_have_value(css)
         page.get_by_role("button", name="Close Theme Editor").click()
+        if not chat:
+            page.locator('[data-theme-packs]').click()
         page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Remove Graphite Night").click()
         expect(page.locator("#pack-list li")).to_have_count(0)
@@ -177,6 +183,7 @@ def check(page, chat):
             page.locator("[data-theme-packs]").click()
         else:
             page.locator("nav [data-section=appearance]").click()
+            page.locator("[data-theme-packs]").click()
         page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#pack-list li:has([aria-pressed=true]) button:last-child").click()
         expect(page.locator("#pack-list li")).to_have_count(0)
@@ -270,7 +277,11 @@ def check(page, chat):
             page.locator('[data-section="alerts"] summary').click()
             page.locator("[data-sound-packs]").click()
         else:
+            page.locator("#pack-close").click()
             page.locator("nav [data-section=sounds]").click()
+            expect(page.locator(".suite-settings #sound-packs")).to_have_count(0)
+            # Exercise the legacy local audio service without exposing it in Settings.
+            page.locator("#sound-packs").evaluate("dialog => dialog.showModal()")
         clip = page.locator("#sound-packs input")
         status = page.locator("#sound-packs [role=status]")
         if chat:
@@ -317,6 +328,7 @@ def check(page, chat):
             page.locator("[data-theme-packs]").click()
         else:
             page.locator("nav [data-section=appearance]").click()
+            page.locator("[data-theme-packs]").click()
         page.locator("#pack-preset").select_option("")
         expect(target).to_have_css("background-image", before)
         page.get_by_role("button", name="Select Aurora").click()
