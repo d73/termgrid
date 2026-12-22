@@ -278,8 +278,7 @@ def check(page, chat):
             for width in (viewport["width"], 640):
                 page.set_viewport_size({"width": width, "height": 720})
                 assert panels.evaluate_all("""nodes => nodes.every(node =>
-                    getComputedStyle(node).backgroundColor.endsWith(' / ' +
-                        (node.id === 'chat-composer' ? 0.8 : innerWidth <= 950 ? 0.94 : 0.52) + ')'))""")
+                    getComputedStyle(node).backgroundColor === 'rgb(16, 36, 53)')""")
             page.set_viewport_size(viewport)
             for selector in ("#timeline", "#messages", "#main-job-view"):
                 expect(page.locator(selector)).to_have_css("background-image", "none")

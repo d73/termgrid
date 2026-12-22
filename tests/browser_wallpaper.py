@@ -31,16 +31,6 @@ def check(browser, path):
     page.locator("#opacity").fill("72")
     page.locator("#blur").fill("4")
 
-    def tinted(rgb, alpha):
-        return page.evaluate('''([rgb, alpha]) => {
-            const test = document.createElement('div');
-            test.style.backgroundColor = 'rgb(from ' + rgb + ' r g b / ' + alpha + ')';
-            document.body.append(test);
-            const color = getComputedStyle(test).backgroundColor;
-            test.remove();
-            return color;
-        }''', [rgb, alpha])
-
     def style(selector):
         return (
             page.frame_locator("iframe")
@@ -68,7 +58,7 @@ def check(browser, path):
         layer = style(root)
         assert layer[0] == "100% 100%" and layer[4], layer
         expect(page.frame_locator("iframe").locator(child).first).to_have_css(
-            "background-color", tinted("#345678", .52) if index else tinted("#191e22", .22)
+            "background-color", "rgb(52, 86, 120)" if index else "rgb(25, 30, 34)"
         )
         if not index:
             assert style(".terminal")[0] == "contain"
@@ -78,9 +68,9 @@ def check(browser, path):
             expect(header).to_have_css("background-color", "rgb(25, 30, 34)")
             assert page.locator("#editor").input_value() == draft
             page.locator("#wall-preview").click()
-            expect(header).to_have_css("background-color", tinted("#191e22", .8))
+            expect(header).to_have_css("background-color", "rgb(25, 30, 34)")
             page.locator("#editor").fill(draft.replace("#191e22", "#345678"))
-            expect(header).to_have_css("background-color", tinted("#345678", .8))
+            expect(header).to_have_css("background-color", "rgb(52, 86, 120)")
             assert style("body")[4]
     page.locator("nav button").nth(2).click()
     page.frame_locator("iframe").locator("#content-area").wait_for()
@@ -97,8 +87,8 @@ def check(browser, path):
     page.locator("#fit").select_option("tile")
     assert style("#app")[:2] == ["auto", "repeat"]
     assert style("#app")[4]
-    for panel, color in [("#app > header", tinted("#345678", .8)),
-                         ("#channel-bar", tinted("#20262b", .8)),
+    for panel, color in [("#app > header", "rgb(52, 86, 120)"),
+                         ("#channel-bar", "rgb(32, 38, 43)"),
                          ("#content-area", "rgba(0, 0, 0, 0)")]:
         surface = page.frame_locator("iframe").locator(panel)
         expect(surface).to_have_css("background-color", color)

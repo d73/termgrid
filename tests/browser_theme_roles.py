@@ -211,7 +211,7 @@ def exercise(browser, url, kind):
     whole = wallpaper.replace(".wallpaper-terminals", ".wallpaper-termgrid").replace(
         ".wallpaper-form", ".wallpaper-teambuilder")
     install(page, whole, chat)
-    expect(page.locator(targets[0]).first).to_have_css("--pane-alpha", "0.8")
+    assert colors(page, targets[:1])[0].endswith(" / 0.8)")
     if chat:
         page.locator('#messages').evaluate('''el => {
             const bubble = document.createElement('div');
@@ -220,21 +220,17 @@ def exercise(browser, url, kind):
         }''')
         bubble = page.locator('#messages .chat-bubble').last
         expect(bubble).to_have_css("opacity", "1")
-        expect(bubble).to_have_css("--pane-alpha", "0.95")
-        assert colors(page, ['#messages', '#messages .chat-bubble'])[1].endswith(' / 0.95)')
+        assert bubble.evaluate("el => getComputedStyle(el).backgroundColor").endswith(' / 0.95)')
+        for fill, expected in [('#123456', 'rgb(18, 52, 86)'),
+                               ('rgba(18,52,86,0.98)', 'rgba(18, 52, 86, 0.98)'),
+                               ('transparent', 'rgba(0, 0, 0, 0)')]:
+            install(page, whole + '.chat-bubble {background-color:' + fill + ';}', chat)
+            expect(bubble).to_have_css('background-color', expected)
         bubble.evaluate('el => el.remove()')
     explicit = ".ui-header { --ui-paper: #234567; } .ui-panel {background: #abcdef;}"
     for source in (explicit + whole, whole + explicit):
         install(page, source, chat)
-        expected = page.evaluate('''alpha => ['#234567', '#abcdef'].map((color, i) => {
-            const node = document.createElement('span');
-            node.style.color = 'rgb(from ' + color + ' r g b / ' + (i ? alpha : 0.8) + ')';
-            document.body.append(node);
-            const value = getComputedStyle(node).color;
-            node.remove();
-            return value;
-        })''', .22 if kind == 'grid' else .52)
-        assert colors(page, targets[:2]) == expected, (kind, colors(page, targets[:2]))
+        assert colors(page, targets[:2]) == ["rgb(35, 69, 103)", "rgb(171, 205, 239)"], kind
     install(page, whole + "header, .topbar, .mast {background-image: linear-gradient(red, blue);}", chat)
     expect(page.locator(targets[0]).first).to_have_css("background-image", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))")
     install(page, wallpaper.replace("--blur: 2", "--blur: 999"), chat)
