@@ -200,10 +200,49 @@ def check_terminal_first(page, host, chat):
     expect(page.locator(".font-card")).to_have_count(2)
 
 
+def check_editor_order(page, host, chat):
+    page.set_default_timeout(5000)
+    mock_chat_routes(page, lambda socket: socket.on_message(lambda _: None))
+    spaces = [
+        {"id": "chat", "name": "aiChat", "type": "web", "url": chat + "/static/index.html", "layout": {}},
+        {"id": "a", "name": "First", "layout": {}},
+        {"id": "b", "name": "Second", "layout": {}},
+    ]
+    page.add_init_script(f"localStorage.setItem('termgrid-mock-settings', JSON.stringify({{workspaces:{json.dumps(spaces)}}}))")
+    page.goto(host + "/static/index.html?mock=1", wait_until="networkidle")
+    page.locator('[data-action="settings"]').click()
+    page.get_by_role("button", name="Edit Default", exact=True).click()
+    editor = page.frame_locator(".theme-editor-view iframe")
+    nav = editor.locator('nav[aria-label="Sample screen"]')
+    expect(nav.locator('[aria-pressed=true]')).to_have_text("aiChat")
+    def order():
+        return nav.locator('button').evaluate_all("""buttons => buttons.sort((a,b) =>
+            a.getBoundingClientRect().left - b.getBoundingClientRect().left).map(b => b.textContent)""")
+    assert order() == ["aiChat", "TermGrid", "Team Builder"]
+    expect(editor.frame_locator("iframe").locator("#messages")).to_be_visible()
+    nav.get_by_text("aiChat", exact=True).focus()
+    page.keyboard.press("Tab")
+    expect(nav.get_by_text("TermGrid", exact=True)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(editor.frame_locator("iframe").locator(".terminal").first).to_be_visible()
+    page.evaluate("""async () => {
+        const {store} = await import('/static/workspace-store.js');
+        const spaces = store.state.settings.workspaces;
+        spaces.unshift({id:'builder',name:'Design',type:'web',url:'termgrid://team-builder',layout:{}});
+        document.querySelector('.tabs').append(document.createTextNode(''));
+    }""")
+    assert order() == ["Team Builder", "aiChat", "TermGrid"]
+    expect(nav.locator('[aria-pressed=true]')).to_have_text("TermGrid")
+    nav.get_by_text("Team Builder", exact=True).click()
+    expect(editor.frame_locator("iframe").locator(".rail").first).to_be_visible()
+    page.close()
+
+
 if __name__ == "__main__":
     with serve_browser_files(ROOT) as host, serve_browser_files(CHAT) as chat, sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         check(browser.new_page(viewport={"width": 1440, "height": 900}), host, chat)
         check_labels(browser.new_page(), host)
         check_terminal_first(browser.new_page(), host, chat)
+        check_editor_order(browser.new_page(), host, chat)
         browser.close()

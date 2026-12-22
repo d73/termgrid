@@ -142,6 +142,28 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   editorTab.setAttribute('role', 'tab');
   editorTab.textContent = 'Theme Editor';
   let editor = null, editorOwner = null;
+  function orderEditorApps(initial = false) {
+    const nav = editor?.querySelector('iframe').contentDocument?.querySelector('nav[aria-label="Sample screen"]');
+    if (!nav) return;
+    const apps = new Set();
+    for (const space of roster()) {
+      if (space.chat) apps.add('aiChat');
+      else if (space.builder) apps.add('Team Builder');
+      else if (!web(space) && (!space.sidePane || Object.keys(space.layout).length)) apps.add('TermGrid');
+      if (space.sidePane === 'builder') apps.add('Team Builder');
+      if (space.sidePane?.startsWith('chat:')) apps.add('aiChat');
+    }
+    // Preview IDs are positional in the standalone editor. Keep those IDs
+    // stable while matching visual and keyboard order to the host window.
+    const buttons = [...nav.querySelectorAll('button')];
+    const order = [...new Set([...apps, ...buttons.map(button => button.textContent)])];
+    nav.style.readingFlow = 'flex-visual';
+    for (const button of buttons) {
+      const index = order.indexOf(button.textContent);
+      button.style.order = String(index);
+      if (initial && index === 0 && button.getAttribute('aria-pressed') !== 'true') button.click();
+    }
+  }
   function parkEditor() {
     if (!editor || editor.hidden) return;
     editor.hidden = true;
@@ -153,6 +175,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     park();
     if (!editor) {
       editor = window.suitePacks.editorView(false);
+      editor.querySelector('iframe').addEventListener('load', () => orderEditorApps(true));
       stage.append(editor);
       editor.querySelector('button').onclick = () => {
         parkEditor();
@@ -165,6 +188,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       };
     }
     editor.hidden = false;
+    orderEditorApps();
     channel?.postMessage({id:workspace().id, editor:true});
     renderTab();
     editorTab.scrollIntoView({block:'nearest', inline:'nearest'});
@@ -343,6 +367,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   });
   function refresh() {
     shell.update(roster());
+    orderEditorApps();
     renderTab();
     for (const frame of frames.keys()) {
       if (!frame.isConnected) frames.delete(frame);
