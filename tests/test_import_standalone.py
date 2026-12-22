@@ -23,6 +23,7 @@ class ImportStandaloneTests(unittest.TestCase):
         self.target = TeamStore(base / "DTU" / "TermGrid")
         self.target.path.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "config/default.template.jsonc", self.target.path.parent / "default.template.jsonc")
+        self.source.path.parent.mkdir(parents=True)
         self.source.profile_folder("Alpha").mkdir(parents=True)
         self.rules = self.source.profile_folder("Alpha") / "rules.txt"
         self.rules.write_bytes(b"Keep my rules")
@@ -53,7 +54,7 @@ class ImportStandaloneTests(unittest.TestCase):
 
     def session(self, name, *, legacy=False, stale=False):
         start = self.source.profile_folder(name) / "start.jsonc"
-        start.parent.mkdir(exist_ok=True)
+        start.parent.mkdir(parents=True, exist_ok=True)
         content = CompiledTeamProfile(self.value, name).files["start.jsonc"]
         start.write_bytes(content)
         state = Path(profile_name(name)) / "layout-session.json"
@@ -65,7 +66,7 @@ class ImportStandaloneTests(unittest.TestCase):
                   "preferences": {"fontSize": 19, "cursorBlink": False,
                                   "suitePreferences": {"volume": "42"}, "unknown": True}}
         path.write_text(json.dumps(record))
-        return self.target.root / "config/state" / state
+        return self.target.profile_folder(name) / "layout-session.json"
 
     def test_restores_preferences_and_only_current_view(self):
         for file in ("scripts/wrapper.py", "aichat/wrappers/managed.py",
@@ -82,8 +83,8 @@ class ImportStandaloneTests(unittest.TestCase):
             self.assertNotIn("unknown", saved["preferences"])
             self.assertEqual("maximized" in saved, path == alpha)
             self.assertEqual("activeWorkspaceId" in saved, path == alpha)
-            layout = Path(saved["layout"])
-            self.assertTrue(layout.is_relative_to(self.target.root))
+            layout = path.parent / saved["layout"]
+            self.assertTrue(layout.is_relative_to(self.target.root.parent / "profiles"))
             runtime = LayoutRuntime(layout, self.target.root, allow_missing_workspaces=True)
             self.assertEqual(runtime.settings()["fontSize"], 19)
             self.assertFalse(runtime.settings()["cursorBlink"])

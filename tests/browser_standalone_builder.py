@@ -197,7 +197,7 @@ def main():
             command, _, env = deploy.call_args.args
             assert command == ["DTU.exe", "--deploy", "Renamed"]
             assert env["DTU_CHAT_FIRST"] == "0"
-            assert not (root / "config/teams/Renamed/start.jsonc").exists()
+            assert not list((root.parent / "profiles").glob("Renamed */TermGrid/start.jsonc"))
 
 
 class Browser:

@@ -11,6 +11,7 @@ from backend.pane_instructions import regular_file_bytes
 from backend.paths import profile_data_dir
 from backend.state_io import write_bytes
 from backend.team_catalog import remember_acp
+from backend.team_store import TeamStore
 
 
 def save(path, content, *, replace=False):
@@ -33,25 +34,28 @@ def session_paths(root, profile):
 def import_session(source, target, name):
     if not name or Path(name).name != name or name in (".", ".."):
         raise ValueError("Expected a profile folder name")
-    relative = Path("config/teams") / name / "start.jsonc"
-    old, new = source / relative, target / relative
+    old = TeamStore(source).profile_folder(name) / "start.jsonc"
+    new = TeamStore(target).profile_folder(name) / "start.jsonc"
+    if not old.exists():
+        old = source / "config/teams" / name / "start.jsonc"
     before, after = regular_file_bytes(old), regular_file_bytes(new)
     if before is None or after is None:
         return
     _, profile = load_layout_identity(old)
     if load_layout_identity(new)[1] != profile:
         return
-    destination, legacy = session_paths(target, profile)
-    if destination.exists() or legacy.exists():
+    destination = new.with_name("layout-session.json")
+    if destination.exists():
         return
     current, fallback = session_paths(source, profile)
-    data = regular_file_bytes(current if current.exists() else fallback)
+    local = old.with_name("layout-session.json")
+    data = regular_file_bytes(local if local.exists() else current if current.exists() else fallback)
     record = {}
     if data is not None:
         try:
             saved = json.loads(data)
             if (isinstance(saved, dict) and saved.get("version") == 1
-                    and isinstance(saved.get("layout"), str) and Path(saved["layout"]) == old):
+                    and isinstance(saved.get("layout"), str) and Path(saved["layout"]) in (old, Path(old.name))):
                 record = saved
         except (ValueError, RecursionError):
             pass  # As in LayoutRuntime, ignore a broken optional session.
@@ -62,7 +66,7 @@ def import_session(source, target, name):
     overrides = record.get("preferences")
     if isinstance(overrides, dict):
         prefs.update({k: v for k, v in overrides.items() if k in PREFERENCE_KEYS})
-    output = {"version": 1, "layout": str(new), "layoutHash": sha256(after).hexdigest(),
+    output = {"version": 1, "layout": new.name, "layoutHash": sha256(after).hexdigest(),
               "preferences": prefs}
     if record.get("layoutHash") == sha256(before).hexdigest():
         for key in ("activeWorkspaceId", "maximized"):

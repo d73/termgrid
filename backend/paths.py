@@ -64,7 +64,9 @@ def layouts_dir(root: Path) -> Path:
 
 def _checked_layout_exists(root: Path, path: Path) -> bool:
     """Check each component without following symbolic links or Windows junctions."""
-    if not path.is_relative_to(root):
+    if path.is_relative_to(root.parent / "profiles") and ".." not in path.parts:
+        root = root.parent
+    if not path.is_relative_to(root) or ".." in path.parts:
         raise ValueError(f"{path}: layout path escapes {root}")
     current = root
     for part in path.relative_to(root).parts:
@@ -149,7 +151,7 @@ def select_layout(root: Path, selected=None, *, base=None) -> Path:
     requested = (Path(base) if base else Path.cwd()) / selected
     path = Path(os.path.abspath(requested))
     # Canonicalize alternate app-root spellings without following junctions below it.
-    if not path.is_relative_to(root):
+    if not path.is_relative_to(root) and not path.is_relative_to(root.parent / "profiles"):
         for parent in path.parents:
             if parent.resolve() == root:
                 path = root / path.relative_to(parent)
@@ -178,8 +180,20 @@ def layout_catalog_path(root: Path, layout: Path, selector: str) -> Path:
     return resolve_catalog_path(root, layout.parent / selector)
 
 
+def team_folder(root, name, identity):
+    if not re.fullmatch(r"team-[0-9a-f]{20}", identity) or not name or Path(name).name != name:
+        raise ValueError("Invalid team folder name or profile ID")
+    return root.parent / "profiles" / f"{name} [{identity}]" / "TermGrid"
+
+
 def managed_team(root, path):
-    base = root / "config" / "teams"
-    if path.parent.parent != base or path.name.casefold() != "start.jsonc":
+    base = root.parent / "profiles"
+    if not path.is_relative_to(base):
         return None
-    return path.parent.name
+    if (path.parent.parent.parent != base or path.parent.name != "TermGrid"
+            or path.name.casefold() != "start.jsonc"):
+        raise ValueError(f"Invalid DTU team launch path: {path}")
+    match = re.fullmatch(r"(.+) \[team-[0-9a-f]{20}\]", path.parent.parent.name)
+    if not match:
+        raise ValueError(f"Missing team ID in profile directory: {path.parent}")
+    return match[1]

@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NotRequired, TypedDict
 
+from backend.chat_profile import provision
 from backend.config_expansion import environment
 from backend.layout_config import auto_tile, load_layout
 from backend.organization import TeamConflict
@@ -185,7 +186,7 @@ def offline_layout(store, folder, files):
 def preview(store, directory, name):
     directory_document(store.path, directory)
     profile = CompiledTeamProfile(directory, name)
-    folder = store.profile_folder(name)
+    folder = store.profile_folder(name, directory)
     return folder, profile.files, profile.preview_members(store, folder)
 
 
@@ -197,11 +198,13 @@ def verify_files(root, folder, files):
 
 
 @contextmanager
-def stage_profile(store, folder, files):
+def stage_profile(store, folder, files, *, renaming=False):
     # Publish a complete folder before the directory commit. Identical orphaned
     # output from an interrupted save is safe to reuse on retry.
     _checked_layout_exists(store.root, folder / "start.jsonc")
-    folder.parent.mkdir(exist_ok=True)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    if not renaming and (store.root.parent / "aiChat/config/config.toml").is_file():
+        provision(store.root, folder.parent)
     if folder.exists():
         verify_files(store.root, folder, files)
         yield

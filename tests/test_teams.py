@@ -37,8 +37,8 @@ def directory():
 
 class TeamTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP))).resolve()
-        (self.root / "config").mkdir()
+        self.root = Path(self.enterContext(TemporaryDirectory(dir=TEMP))).resolve() / "TermGrid"
+        (self.root / "config").mkdir(parents=True)
         shutil.copyfile(ROOT / "config/default.template.jsonc", self.root / "config/default.template.jsonc")
         self.store = TeamStore(self.root)
         self.value = directory()
@@ -52,6 +52,11 @@ class TeamTests(unittest.TestCase):
         folder = self.store.profile_folder("Alpha")
         identity = json.loads((folder / "start.jsonc").read_text())["profile"]
         (folder / "rules.txt").write_text("Keep")
+        self.assertEqual(folder.parent, self.root.parent / "profiles" / f"Alpha [{identity}]")
+        (folder / "layout-session.json").write_text("session")
+        room = folder.parent / "aiChat/config"
+        room.mkdir(parents=True)
+        (room / "settings.json").write_text("chat")
         request = dict(team="Alpha", action="rename", newName="One", revision=revision)
         with self.assertRaises(TeamConflict):
             manage_team(self.store, request | {"newName": "beta"})
@@ -61,7 +66,14 @@ class TeamTests(unittest.TestCase):
         with patch.object(self.store.repository, "replace", side_effect=OSError), self.assertRaises(OSError):
             manage_team(self.store, request)
         self.assertTrue((folder / "start.jsonc").exists())
+        self.assertEqual((room / "settings.json").read_text(), "chat")
         result = manage_team(self.store, request)
+        renamed = self.store.profile_folder("One")
+        self.assertEqual(renamed.parent.name, f"One [{identity}]")
+        self.assertEqual((renamed / "layout-session.json").read_text(), "session")
+        self.assertEqual((renamed.parent / "aiChat/config/settings.json").read_text(), "chat")
+        self.assertFalse(room.exists())
+        self.assertFalse(folder.parent.exists())
         self.assertFalse((folder / "start.jsonc").exists())
         self.assertEqual(identity, json.loads((self.store.profile_folder("One") / "start.jsonc").read_text())["profile"])
         self.assertEqual("Keep", (self.store.profile_folder("One") / "rules.txt").read_text())
@@ -265,7 +277,7 @@ class TeamTests(unittest.TestCase):
             panes.append({"managedAgent": ai, "title": member, "kind": "pane", "job_title": role,
                           "command": ["python", "wrapper.py", ai, "--name", member,
                                       "--role", role, "--inherit-cwd"]})
-        return SimpleNamespace(path=self.root / "config/teams" / name / "start.jsonc", panes=panes)
+        return SimpleNamespace(path=self.store.profile_folder(name) / "start.jsonc", panes=panes)
 
     def test_exclusive_across_disjoint_profiles_and_released_after_shutdown(self):
         del self.value["teams"]["Beta"]["members"]["Lee"]
@@ -345,7 +357,7 @@ class TeamTests(unittest.TestCase):
         web.mkdir()
         (web / "index.html").touch()
         self.store.save(self.value, "new")
-        directory_path = self.root / "config/teams/Alpha"
+        directory_path = self.store.profile_folder("Alpha")
         self.assertTrue(directory_path.is_dir())
         client = self.root / "aichat/wrappers/managed.py"
         client.parent.mkdir(parents=True)

@@ -80,7 +80,7 @@ class ProjectTests(unittest.TestCase):
             verify_project(self.store, "Beta", review)
         directory = self.store.snapshot()["directory"]
         files = profile_files(directory, "Alpha")
-        layout = offline_layout(self.store, self.root / "config/teams/Alpha", files)
+        layout = offline_layout(self.store, self.store.profile_folder("Alpha"), files)
         lease = TeamLease(self.root)
         lease.acquire(layout, project=review)
         try:
@@ -105,7 +105,7 @@ class ProjectTests(unittest.TestCase):
     def test_retirement_keeps_linked_project(self):
         directory = self.store.snapshot()["directory"]
         files = profile_files(directory, "Alpha")
-        layout = offline_layout(self.store, self.root / "config/teams/Alpha", files)
+        layout = offline_layout(self.store, self.store.profile_folder("Alpha"), files)
         publish_instructions(self.store, layout, "Alpha")
         folder = Path(layout.panes[0]["cwd"]) / "Project"
         folder.mkdir()

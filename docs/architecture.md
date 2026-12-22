@@ -49,7 +49,7 @@ provider nor aiChat.
 | Scope | Where it lives | What survives |
 | --- | --- | --- |
 | Team | `config/teams.jsonc` | Named agents, membership, reporting lines, approved text and project links |
-| Generated profile | `config/teams/<team>/` | Launch layout, catalog and member Markdown derived from the team |
+| Generated profile | `../profiles/<team> [<id>]/TermGrid/` | Launch layout, catalog and member Markdown derived from the team |
 | Agent | Persistent working folder | Agent files and published instructions across launches |
 | Layout | `config/state/<profile>/` | Saved view selections. |
 | Runtime | `logs/runtime/<profile>/` | Browser storage, locks and temporary control records. |

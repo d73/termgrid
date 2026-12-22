@@ -5,6 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend import picker
+from backend.team_config import profile_name
+from backend.paths import team_folder
 from backend.chat_profile import chat_environment
 
 
@@ -21,15 +23,16 @@ class PickerTests(unittest.TestCase):
         self.endpoint = dict(port=52100, mcp_port=52101, pid=1234)
 
     def team(self, name):
-        path = self.root / "config/teams" / name / "start.jsonc"
+        path = team_folder(self.root, name, profile_name(name)) / "start.jsonc"
         path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(dict(profile=name)))
+        path.write_text(json.dumps(dict(profile=profile_name(name))))
         return path
 
     def test_per_team_settings(self):
         alpha = chat_environment(self.root, self.profile)
         beta = chat_environment(self.root, self.team("beta"))
         home = Path(alpha["DTU_CHAT_HOME"])
+        self.assertEqual(home, self.profile.parent.parent / "aiChat")
         (home / "config/settings.json").write_bytes(b'{"title":"alpha"}')
         self.assertEqual((Path(beta["DTU_CHAT_HOME"]) / "config/settings.json").read_bytes(), b"{}")
         self.assertEqual(chat_environment(self.root, self.profile), alpha)
@@ -43,7 +46,7 @@ class PickerTests(unittest.TestCase):
         with patch.object(picker.http.client, "HTTPConnection") as connection:
             response = connection.return_value.getresponse.return_value
             response.status = 200
-            body = dict(self.endpoint, service="aichat", profile="alpha", ready=True)
+            body = dict(self.endpoint, service="aichat", profile=profile_name("alpha"), ready=True)
             response.read.return_value = json.dumps(body).encode()
             env, record = picker.prepare(self.profile, print, self.endpoint)
             self.assertEqual(record, self.endpoint)

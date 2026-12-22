@@ -41,6 +41,8 @@ def validate_profile(root, layout, *, directory=None):
     name = next((n for n in directory["teams"] if name_key(n) == name_key(folder)), None)
     if name is None:
         raise ValueError(f"Unknown managed team {folder!r}. Regenerate the launch profile.")
+    if layout.path.parent != TeamStore(root).profile_folder(name, directory):
+        raise ValueError("The profile folder does not match the registered team ID.")
     members = directory["teams"][name]["members"]
     agents = directory["agents"]
     expected = set(Organization(directory).team(name).launch_roster())

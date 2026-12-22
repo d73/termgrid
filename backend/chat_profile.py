@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from backend.paths import managed_team, profile_data_dir
+from backend.paths import managed_team, profile_data_dir, team_folder
 
 
 def initialize(home, chat):
@@ -15,8 +15,7 @@ def initialize(home, chat):
     (home / "config/settings.json").write_bytes(b"{}")
 
 
-def provision(root, identity):
-    parent = root.parent / "profiles" / identity
+def provision(root, parent):
     home = parent / "aiChat"
     if not home.exists():
         parent.mkdir(parents=True, exist_ok=True)
@@ -38,7 +37,10 @@ def chat_environment(root, profile):
 
     _, profile_id = load_layout_identity(profile)
     identity = profile_data_dir(root, profile_id).name
-    home = provision(root, identity)
+    parent = team_folder(root, team, identity)
+    if profile.resolve().parent != parent:
+        raise ValueError("The team folder and launch profile have different IDs")
+    home = provision(root, parent.parent)
     return {
         "DTU_CHAT_ID": identity, "DTU_CHAT_TEAM": team, "DTU_CHAT_HOME": str(home),
         "AICHAT_DATA_DIR": str(home / "data"),

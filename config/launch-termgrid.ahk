@@ -64,16 +64,21 @@ Main() {
 FindProfiles(configDir) {
     profiles := []
     folders := ""
-    Loop Files configDir "\teams\*", "D" {
-        start := FileExist(A_LoopFileFullPath "\start.jsonc")
-        catalog := FileExist(A_LoopFileFullPath "\config.jsonc")
+    SplitPath configDir, , &gridRoot
+    SplitPath gridRoot, , &dtuRoot
+    Loop Files dtuRoot "\profiles\*", "D" {
+        if !RegExMatch(A_LoopFileName, "^(.+) \[team-[0-9a-f]{20}\]$", &match)
+            continue
+        start := FileExist(A_LoopFileFullPath "\TermGrid\start.jsonc")
+        catalog := FileExist(A_LoopFileFullPath "\TermGrid\config.jsonc")
         if start && catalog && !InStr(start catalog, "D")
-            folders .= A_LoopFileName "`n"
+            folders .= match[1] "`t" A_LoopFileName "`n"
     }
     if folders != "" {
-        for folder in StrSplit(Sort(RTrim(folders, "`n")), "`n") {
-            relativePath := "teams\" folder "\start.jsonc"
-            profiles.Push({Name: folder, RelativePath: relativePath, Path: configDir "\" relativePath})
+        for line in StrSplit(Sort(RTrim(folders, "`n")), "`n") {
+            parts := StrSplit(line, "`t")
+            relativePath := "profiles\" parts[2] "\TermGrid\start.jsonc"
+            profiles.Push({Name: parts[1], RelativePath: relativePath, Path: dtuRoot "\" relativePath})
         }
     }
     return profiles

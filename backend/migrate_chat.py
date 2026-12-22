@@ -7,7 +7,8 @@ import tempfile
 
 from backend.chat_profile import initialize
 from backend.jsonc import Document
-from backend.paths import INSTALL_ROOT, profile_data_dir
+from backend.team_store import TeamStore
+from backend.paths import INSTALL_ROOT
 
 
 TEAMS = {"X-Men": ["dtu", "decoflow"],
@@ -19,12 +20,12 @@ def save(path, value):
 
 
 def migrate(root, team, channels):
-    layout = Document(root / "config/teams" / team / "start.jsonc").object_value()
-    identity = profile_data_dir(root, layout["profile"]).name
+    folder = TeamStore(root).profile_folder(team)
+    layout = Document(folder / "start.jsonc").object_value()
     members = {pane["name"].casefold() for space in layout["workspaces"] for pane in space.get("panes", [])}
     chat = root.parent / "aiChat"
     source = chat / "data"
-    target = root.parent / "profiles" / identity / "aiChat"
+    target = folder.parent / "aiChat"
     if target.exists():
         raise FileExistsError(f"Refusing to overwrite {target}")
     target.parent.mkdir(parents=True, exist_ok=True)

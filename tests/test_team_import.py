@@ -37,7 +37,7 @@ class ImportTests(unittest.TestCase):
         create_team(self.store, directory, name, state["revision"], receipt=receipt)
         saved = self.store.snapshot()["directory"]
         files = profile_files(saved, name)
-        layout = offline_layout(self.store, self.config / "teams" / name, files)
+        layout = offline_layout(self.store, self.store.profile_folder(name), files)
         self.assertEqual(name, validate_profile(self.root, layout))
         return layout
 

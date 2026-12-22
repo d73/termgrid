@@ -8,10 +8,11 @@ from pathlib import Path
 from backend.instance_lock import InstanceBusy, InstanceLock, locked
 from backend.jsonc import Document, patch
 from backend.organization import Organization, TeamConflict
-from backend.paths import _checked_layout_exists, runtime_dir
+from backend.paths import _checked_layout_exists, runtime_dir, team_folder
 from backend.state_io import write_bytes
 from backend.team_config import (
     EMPTY_DIRECTORY,
+    profile_name,
     affected_teams,
     directory_document,
     validate_directory,
@@ -145,8 +146,11 @@ class TeamStore:
         Organization(current.root.value).check_change(value, self.activation())
         return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
 
-    def profile_folder(self, name):
-        return self.path.parent / "teams" / name
+    def profile_folder(self, name, directory=None):
+        if directory is None:
+            directory = self.read()[0].root.value
+        identity = directory["teams"].get(name, {}).get("profileId", profile_name(name))
+        return team_folder(self.root, name, identity)
 
     def save(self, value, revision):
         return TeamService(self).edit(value, revision)

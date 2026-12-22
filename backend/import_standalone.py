@@ -69,11 +69,14 @@ def _import_registry(original, bundled, include_rules):
         if bundled.read()[1] != "new":
             return []
         for name in names:
-            folder = bundled.profile_folder(name)
+            folder = bundled.profile_folder(name, directory)
             profile = CompiledTeamProfile(directory, name)
             files = dict(profile.files)
             if include_rules:
-                rules = regular_file_bytes(original.profile_folder(name) / "rules.txt")
+                source = original.profile_folder(name)
+                if not source.exists():
+                    source = original.root / "config/teams" / name
+                rules = regular_file_bytes(source / "rules.txt")
                 if rules is not None:
                     files["rules.txt"] = rules
             layout = offline_layout(bundled, folder, files)

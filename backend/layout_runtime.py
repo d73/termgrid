@@ -12,6 +12,7 @@ from backend.paths import (
     PERSONAL_DEFAULT_LAYOUT,
     layout_catalog_path,
     layouts_dir,
+    managed_team,
     personal_default_layout,
 )
 from backend.state_io import write_text
@@ -46,6 +47,9 @@ class LayoutRuntime:
         self.catalog_bytes = self.config.catalog.source.encode('utf-8')
         self.check_disk()
         profile = self.config.data_dir.name
+        self.team_session = managed_team(self.root, self.path) is not None
+        if self.team_session:
+            session_dir = self.path.parent
         self.session_path = (session_dir or self.root / 'config' / 'state' / profile) / 'layout-session.json'
         self.legacy_session = None if session_dir else self.root / 'data' / profile / self.session_path.name
         self.session_bytes = self.read_session_bytes()
@@ -117,9 +121,8 @@ class LayoutRuntime:
             'maximized': {space['id']: space['maximized'] for space in config.workspaces},
         }
 
-    @staticmethod
-    def session_identity(config):
-        return {'version': 1, 'layout': str(config.path),
+    def session_identity(self, config):
+        return {'version': 1, 'layout': config.path.name if self.team_session else str(config.path),
                 'layoutHash': sha256(config.source.encode('utf-8')).hexdigest()}
 
     def read_session_bytes(self):

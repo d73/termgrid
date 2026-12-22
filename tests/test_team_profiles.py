@@ -38,6 +38,15 @@ class TeamProfileTests(unittest.TestCase):
             "Codex": {"jobTitle": "Architect", "instructions": "Review the plan."},
         }}}}
 
+    def test_save_creates_both_components(self):
+        template = self.root.parent / "aiChat/config/config.toml"
+        template.parent.mkdir(parents=True)
+        template.write_bytes(b"[server]")
+        create_team(self.store, self.value, "Trio", "new")
+        grid = self.store.profile_folder("Trio")
+        self.assertTrue((grid / "start.jsonc").is_file())
+        self.assertEqual((grid.parent / "aiChat/config/settings.json").read_bytes(), b"{}")
+
     def install_stubs(self):
         for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/managed.py",
                      "aichat/common/pty_bridge.py"):
@@ -109,7 +118,7 @@ class TeamProfileTests(unittest.TestCase):
         with patch("backend.team_store.write_bytes", side_effect=OSError("disk full")), self.assertRaises(OSError):
             create_team(self.store, self.value, "Trio", "new")
         self.assertFalse(self.store.path.exists())
-        self.assertFalse((self.root / "config/teams/Trio").exists())
+        self.assertFalse((self.store.profile_folder("Trio")).exists())
 
     def test_real_service_lifespan_has_approved_files_before_automatic_start(self):
         self.install_stubs()
@@ -155,6 +164,6 @@ class TeamProfileTests(unittest.TestCase):
         self.value["teams"]["Second"] = {"members": {"Codex": {"jobTitle": "Reviewer"}}}
         with self.assertRaisesRegex(ValueError, "Codex.*Trio.*Second"):
             create_team(self.store, self.value, "Second", result["revision"])
-        self.assertFalse((self.root / "config/teams/Second").exists())
+        self.assertFalse((self.store.profile_folder("Second")).exists())
         self.assertIn("Architect", Path(result["path"]).with_name("member-1.md").read_text(encoding="utf-8"))
         self.assertFalse(self.workspace.exists())

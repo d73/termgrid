@@ -345,7 +345,7 @@ def exercise(page, root):
     click("Done")
     store = TeamStore(root)
     files = profile_files(store.snapshot()["directory"], "Trio")
-    layout = offline_layout(store, root / "config/teams/Trio", files)
+    layout = offline_layout(store, store.profile_folder("Trio"), files)
     publish_instructions(store, layout, "Trio")
     click("Open Team Builder")
     click("Agents")

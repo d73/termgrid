@@ -8,7 +8,8 @@ from pathlib import Path
 
 from backend.organization import TeamConflict
 from backend.pane_instructions import digest, regular_file_bytes
-from backend.paths import _checked_layout_exists
+from backend.paths import _checked_layout_exists, team_folder
+from backend.instance_lock import locked
 from backend.state_io import write_bytes
 from backend.team_config import affected_teams
 from backend.team_profiles import offline_layout, preview, profile_files, stage_profile, verify_files
@@ -58,12 +59,37 @@ def _read_journal(path):
     return record
 
 
+def _rename_data(store, old_name, new_name, identity, *, commit):
+    """Carry local state with the saved ID. Replay after a committed registry write."""
+    source = team_folder(store.root, old_name, identity)
+    target = team_folder(store.root, new_name, identity)
+    pairs = [(source.parent / "aiChat", target.parent / "aiChat"),
+             (source / "rules.txt", target / "rules.txt"),
+             (source / "layout-session.json", target / "layout-session.json")]
+    for old, new in pairs:
+        for path in (old, new):
+            _checked_layout_exists(store.root, path / "config/settings.json" if path.name == "aiChat" else path)
+        if not old.exists():
+            continue
+        if new.exists():
+            raise TeamConflict(f"Cannot overwrite existing profile data at {new}.")
+        if old.name == "aiChat" and any(locked(old / "logs" / lock) for lock in ("server.lock", "launch.lock")):
+            raise TeamConflict("Wait for this team's aiChat to shut down before renaming it.")
+        if commit:
+            old.rename(new)
+
+
 def recover_edit(store):
     """Called under the directory lock. Regenerate only from the authoritative JSONC."""
     record = _read_journal(store.journal)
     doc, revision = store.read()
     if revision not in (record["before"], record["after"]):
         raise TeamConflict("The directory changed during interrupted team recovery. Check the saved profiles.")
+    identity = None
+    if revision == record["after"] and "renamed" in record:
+        target = record["renamed"]
+        identity = doc.root.value["teams"][target]["profileId"]
+        _rename_data(store, record["removed"], target, identity, commit=True)
     repairs = []
     archived = []
     for name, changes in record["changes"].items():
@@ -93,7 +119,7 @@ def recover_edit(store):
     for repair in repairs:
         _replace(store.root, *repair)
     for name in archived:
-        _remove_empty_profile(store, name)
+        _remove_empty_profile(store, team_folder(store.root, name, identity) if identity else store.profile_folder(name))
     store.journal.unlink()
 
 
@@ -107,11 +133,11 @@ class FileChange:
         return [self.before, _hash(self.content)]
 
 
-def _remove_empty_profile(store, name):
-    folder = store.profile_folder(name)
+def _remove_empty_profile(store, folder):
     _checked_layout_exists(store.root, folder / "start.jsonc")
     with suppress(OSError):  # Keep any non-managed files.
         folder.rmdir()
+        folder.parent.rmdir()
 
 
 def profile_changes(store, old, directory, name, *, deleting=False):
@@ -166,16 +192,10 @@ def publish_edits(store, old, candidate, revision, affected, reviewed, retiremen
         for name in directory["teams"].keys() - old["teams"].keys():
             if not removed and "imported" in directory["teams"][name]:
                 raise TeamConflict("Use Import layout to create a team from a saved layout.")
-            folder = store.profile_folder(name)
+            folder = store.profile_folder(name, directory)
             files = profile_files(directory, name)
-            if removed:
-                rules = store.profile_folder(removed) / "rules.txt"
-                _checked_layout_exists(store.root, rules)
-                content = regular_file_bytes(rules)
-                if content is not None:
-                    files["rules.txt"] = content
             offline_layout(store, folder, files)
-            stages.enter_context(stage_profile(store, folder, files))
+            stages.enter_context(stage_profile(store, folder, files, renaming=bool(removed)))
         with _update_profiles(store, old, candidate, revision, affected, reviewed, retirement, removed):
             yield
 
@@ -205,6 +225,12 @@ def _update_profiles(store, old, candidate, revision, affected, reviewed, retire
     archived = old["teams"].keys() - directory["teams"].keys()
     if removed:
         record["removed"] = removed
+        added = directory["teams"].keys() - old["teams"].keys()
+        if added:
+            target, = added
+            identity = directory["teams"][target]["profileId"]
+            _rename_data(store, removed, target, identity, commit=False)
+            record["renamed"] = target
     elif archived:
         record["archive"] = retirement[1]
     write_bytes(store.journal, json.dumps(record).encode(), replace=False)
@@ -215,6 +241,8 @@ def _update_profiles(store, old, candidate, revision, affected, reviewed, retire
     except Exception:
         recover_edit(store)
         raise
+    if "renamed" in record:
+        _rename_data(store, removed, target, identity, commit=True)
     for name in archived:
-        _remove_empty_profile(store, name)
+        _remove_empty_profile(store, store.profile_folder(name, old))
     store.journal.unlink()

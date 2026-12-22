@@ -19,7 +19,8 @@ RunLauncherTests(root, headless) {
     start := termGrid "\start.bat"
     trace := root "\trace.txt"
     argv := root "\argv.txt"
-    teams := configDir "\teams"
+    teams := root "\profiles"
+    suffix := " [team-1234567890abcdef1234]\TermGrid"
     DirCreate configDir "\Legacy"
     FileAppend "{}", configDir "\Legacy\start.jsonc"
     FileAppend "{}", configDir "\Legacy\config.jsonc"
@@ -30,9 +31,9 @@ RunLauncherTests(root, headless) {
     Check(!empty["Profiles"].GetCount() && !empty["Launch"].Enabled, "No incomplete teams")
     empty.Destroy()
     AddTeam(name) {
-        DirCreate teams "\" name
-        FileAppend "{}", teams "\" name "\start.jsonc"
-        FileAppend "{}", teams "\" name "\config.jsonc"
+        DirCreate teams "\" name suffix
+        FileAppend "{}", teams "\" name suffix "\start.jsonc"
+        FileAppend "{}", teams "\" name suffix "\config.jsonc"
     }
     AddTeam("Alpha")
     FileAppend "
@@ -159,13 +160,13 @@ RunLauncherTests(root, headless) {
         Check(list.GetNext() = 1 && picker.FocusedCtrl = list, "First team selected and list focused")
         for index, name in expected {
             Check(list.GetText(index, 2) = name, "Sorted entries, row " index)
-            relativePath := "teams\" name "\start.jsonc"
+            relativePath := "profiles\" name suffix "\start.jsonc"
             Check(list.GetText(index, 3) = relativePath, "Relative path, row " index)
         }
         Check(picker["Hint"].Text = "1–9, ↑/↓ select · Enter launch · Esc cancel", "Number-key hint")
-        Check(picker["Target"].Text = "Target: " teams "\Alpha\start.jsonc", "First target preview")
+        Check(picker["Target"].Text = "Target: " teams "\Alpha" suffix "\start.jsonc", "First target preview")
         ControlSend "{Down}", list.Hwnd
-        Await(() => picker["Target"].Text = "Target: " teams "\Team\start.jsonc", "Selection preview")
+        Await(() => picker["Target"].Text = "Target: " teams "\Team" suffix "\start.jsonc", "Selection preview")
         ClickButton(picker["Cancel"])
         Await(() => cancelled.Length = 2, "Cancel button")
         Check(launched.Length = 0 && !FileExist(trace), "Cancel button ran nothing")
@@ -192,7 +193,7 @@ RunLauncherTests(root, headless) {
                     key := "{vk" Format("{:02X}", firstKey + digit - 1) "}"
                     target := ""
                     if digit <= expected.Length
-                        target := "Target: " teams "\" expected[digit] "\start.jsonc"
+                        target := "Target: " teams "\" expected[digit] suffix "\start.jsonc"
                     CheckDigit(picker, control, key, digit, target)
                     Check(launched.Length = 0 && cancelled.Length = 3 && !FileExist(trace),
                         "Digit did not launch or cancel from " name)
@@ -226,7 +227,7 @@ RunLauncherTests(root, headless) {
             Await(((records, count) => records.Length = count).Bind(launched, index), "Launch " name)
         }
         profile := launched[index]
-        expectedPath := teams "\" name "\start.jsonc"
+        expectedPath := teams "\" name suffix "\start.jsonc"
         Check(profile.Name = name && profile.Path = expectedPath, "Selected absolute path for " name)
         Check(RunHiddenBatch(start, profile.Path, "100:200") = 0, "Launch " name)
         Check(EnvGet("TERMGRID_PICKER_WINDOW") = "", "Picker handoff is removed from the parent")

@@ -19,7 +19,7 @@ The generated local catalog in `config/team-providers.jsonc` records available p
 1. Choose an AI, model and effort for each member. Choose **Default** to follow the CLI. Each agent can belong to only one saved team, even while on leave. Use a new name for each agent. Existing agents cannot transfer between teams. Removed names stay reserved. Use a single role stem such as `Reviewer` or `Team_Lead`.
 2. Keep the team flat, choose a single leader or select **Custom**. Drag a member onto a manager or choose **Reports to**. The member’s direct reports move with them. Select two or more agents and drag one of them, press **G**, or choose **Group selected**. Give the group a name, then drag it onto another group or change **Reports to**. Click a group header and press **Delete** or **Backspace** to ungroup and move its members and reporting groups up one level. Drag an agent or group far sideways until the dashed outline appears to clear its manager and release its direct reports to you. Group members stay together. **Undo** restores the previous chart.
 3. Choose a local agreement template and edit each member’s responsibilities. Expand the Markdown preview to review the content. **Approve & continue** requires no AI request.
-4. Drag or select two terminals to swap them. Select one to set its workspace or grid coordinates. **Save team** writes the directory and a new profile under `config/teams/<team name>/`. Saving works offline and leaves live workspaces alone.
+4. Drag or select two terminals to swap them. Select one to set its workspace or grid coordinates. **Save team** writes the directory and a new profile under `../profiles/<team name> [<id>]/TermGrid/`. Saving works offline and leaves live workspaces alone.
 
 To enter several members, paste one name per line or tab-separated spreadsheet rows into a blank Name field. The column order is Name, AI, Model, Effort and Job title. Leave empty cells for defaults. Duplicate copies the AI settings and job title to a new row with a blank name.
 
@@ -130,7 +130,7 @@ Pass the revision originally loaded for editing. Keep edits on a 409 conflict an
 
 ## Managed launch boundary
 
-Managed launches use `config/teams/<team name>/start.jsonc` with an ordinary TermGrid catalog. This convention keeps team metadata out of the launch schema. Saving a new team also creates its launch profile. Use Import layout for imported teams. The team name comes from the folder. The layout’s profile still selects its own TermGrid runtime directory.
+Managed launches use `../profiles/<team name> [<id>]/TermGrid/start.jsonc` with an ordinary TermGrid catalog. This convention keeps team metadata out of the launch schema. Saving a new team also creates its launch profile. Use Import layout for imported teams. The team name comes from the folder. The layout’s profile still selects its own TermGrid runtime directory.
 
 The launcher, control CLI and service check the resolved active roster, job titles and stock wrapper arguments. Inactive members on leave have no launchable agent panes. While the team runs, stop it before removing one of its members or changing their employment status. Editing saved settings never restarts a process.
 
