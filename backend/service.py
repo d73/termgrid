@@ -95,8 +95,6 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
         selected.check_disk()
         handoff = None
         if managed_team(INSTALL_ROOT, selected.path):
-            if endpoint is not None:
-                selected.open_team_workspaces()
             os.environ.pop("DTU_GRID_REPORT", None)
             supplied = json.loads(os.environ.pop("DTU_CHAT_ENDPOINT", "null"))
             chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied)
@@ -130,8 +128,7 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
                     # The hook may provision workspace folders. Check the same layout again before spawning.
                     verified = LayoutRuntime(selected.path, INSTALL_ROOT)
                     selected.check_disk()
-                    if endpoint is not None and verified.team_session:
-                        verified.open_team_workspaces()
+                    verified.meeting_space = selected.meeting_space
                     verified.chat_port = selected.chat_port
                     selected = verified
                 except Exception as exc:
@@ -141,8 +138,19 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
                 startup_events.report('sync', 'passed')
             elif not managed_team(INSTALL_ROOT, selected.path):
                 selected.prepare_workspaces(selected.config)
-            if os.environ.pop('TERMGRID_CHAT_FIRST', '') == '1':
-                selected.open_chat_first()
+            builder_choice = os.environ.pop('DTU_CHAT_FIRST', None)
+            chat_first = os.environ.pop('TERMGRID_CHAT_FIRST', '') == '1'
+            if endpoint is not None and selected.team_session:
+                # A switch may only open the space reviewed for this exact team.
+                space = team.meeting_space if selected.meeting_space == team.meeting_space else None
+                selected.open_team_workspaces(space if selected.chat_port else None)
+            elif selected.chat_port and chat_first and team.meeting_space:
+                selected.open_chat_first(team.meeting_space)
+            elif builder_choice is not None:
+                selected.skip_restored_chat()
+            elif selected.chat_port and chat_first:
+                # The standalone picker still offers its explicit aiChat option.
+                selected.open_chat_first('aiChat')
             startup_events.report('service', 'started')
         finally:
             startup_events.close()

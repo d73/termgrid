@@ -70,6 +70,7 @@ def validate_profile(root, layout, *, directory=None):
 class TeamLease:
     def __init__(self, root):
         self.store = TeamStore(root)
+        self.meeting_space = None
         self.lock = None
 
     def acquire(self, layout, *, project=None):
@@ -79,7 +80,9 @@ class TeamLease:
                 raise TeamConflict("Projects require a managed team.")
             return
         with store.transaction():
-            name = validate_profile(store.root, layout)
+            directory = store.read()[0].object_value()
+            name = validate_profile(store.root, layout, directory=directory)
+            self.meeting_space = directory["teams"][name].get("meetingSpace")
             state = store.activation()
             if name in state["activeTeams"]:
                 raise TeamConflict(f"Team {name!r} is already running.")

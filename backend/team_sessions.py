@@ -34,7 +34,7 @@ def prepare_layout(store, incoming, project):
         return revision, target
 
 
-async def transition(state, store, outgoing, incoming, *, confirm=None, project=None):
+async def transition(state, store, outgoing, incoming, *, confirm=None, project=None, chat_first=True):
     if outgoing == incoming or (incoming is not None and not isinstance(incoming, str)):
         raise ValueError("Select a different team or stop the active team.")
     if outgoing != managed_team(store.root, state.layout.path):
@@ -43,14 +43,19 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
     # No suspension between checking the reviewed sessions and freezing new starts.
     with store.transaction():
         current = store.activation()
+        directory, current_revision = store.read()
         if (state.lifecycle.phase is not Phase.RUNNING or incoming in current["recoveryTeams"]
                 or incoming in current["activeTeams"]
                 or (outgoing is not None and outgoing not in current["activeTeams"])
-                or store.read()[1] != revision):
+                or current_revision != revision):
             raise TeamConflict("The active team or directory changed. Reopen Teams.")
         review = session_review(state)
         summary = {"outgoing": outgoing, "incoming": incoming, "instance": state.instance_id,
                    "directory": revision, "sessions": review, "project": project}
+        if incoming and chat_first:
+            target.meeting_space = directory.root.value["teams"][incoming].get("meetingSpace")
+            if target.meeting_space:
+                summary["meetingSpace"] = target.meeting_space
         if confirm is None:
             return summary
         if confirm != summary:

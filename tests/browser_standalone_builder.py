@@ -38,6 +38,8 @@ def exercise(url, profile):
             for label in ("Refresh", "Create team"):
                 control = wizard.get_by_role("button", name=label, exact=True)
                 assert control.locator("svg").count() == 1 and control.get_attribute("title") == label
+            assert wizard.get_by_role("checkbox", name="Open meeting space as the first workspace tab",
+                                      exact=True).is_checked()
             assert wizard.locator(".team-entry").last.bounding_box()["y"] < wizard.locator(".chat-first").bounding_box()["y"]
             assert wizard.locator("footer button").all_text_contents() == ["Exit"]
             with page.expect_response("**/api/teams"):

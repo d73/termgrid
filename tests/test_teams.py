@@ -315,6 +315,22 @@ class TeamTests(unittest.TestCase):
                                       "--role", role, "--inherit-cwd"]})
         return SimpleNamespace(path=self.store.profile_folder(name) / "start.jsonc", panes=panes)
 
+    def test_deploy_uses_only_selected_teams_saved_meeting_space(self):
+        from backend.team_builder import deploy_team
+
+        self.value["teams"]["Alpha"]["meetingSpace"] = "Alpha Hall"
+        snapshot = dict(directory=self.value, revision="r", activeTeams=[], recoveryTeams=[])
+        with (patch.object(self.store, "snapshot", return_value=snapshot),
+              patch("backend.team_operations.preflight_team") as preflight,
+              patch("backend.team_builder.start_deployment") as start,
+              patch.dict(os.environ, TERMGRID_CHAT_FIRST="1", DTU_CHAT_FIRST="1")):
+            preflight.return_value.path = "start.jsonc"
+            for team, checked, expected in [("Alpha", True, "1"), ("Alpha", False, "0"), ("Beta", True, "0")]:
+                deploy_team(self.store, dict(team=team, revision="r", chatFirst=checked, meetingSpace="Forged"))
+                env = start.call_args.args[2]
+                self.assertEqual(env["DTU_CHAT_FIRST"], expected)
+                self.assertEqual(env["TERMGRID_CHAT_FIRST"], expected)
+
     def test_concurrent_disjoint_profiles_and_released_after_shutdown(self):
         del self.value["teams"]["Beta"]["members"]["Lee"]
         saved = self.store.save(self.value, "new")

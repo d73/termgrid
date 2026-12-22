@@ -34,10 +34,12 @@ class LayoutConflict(ValueError):
 
 class LayoutRuntime:
     chat_port = None
+    meeting_space = None
 
     def __init__(self, path, root, *, allow_missing_workspaces: bool | None = False, session_dir=None, restore=True):
         self.root = Path(root).resolve()
         self.project = None
+        self.hidden_chat = None
         self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)
         # The control record identifies the launch path for the lifespan of the instance.
         self.path = self.config.path
@@ -58,14 +60,41 @@ class LayoutRuntime:
         self.last_selection = self.selection(self.config)
         self.revision = secrets.token_urlsafe(18)
 
-    def open_chat_first(self):
-        """Apply the picker choice only to the running layout."""
+    def skip_restored_chat(self):
+        """Ignore session-added chat tabs for this launch. Preserve authored tabs."""
+        authored = {s['id'] for s in self.disk_config.workspaces if s.get('url') == CHAT_URL}
+        keep = [s for s in self.config.workspaces if s.get('url') != CHAT_URL or s['id'] in authored]
+        if not keep or len(keep) == len(self.config.workspaces):
+            return
+        raw = deepcopy(self.config.raw)
+        original = self.raw_workspaces()
+        hidden = next(s for s in self.config.workspaces if s.get('url') == CHAT_URL and s['id'] not in authored)
+        self.hidden_chat = dict(original[hidden['id']], id=hidden['id'], workspace=hidden['name'])
+        raw['workspaces'] = [original[s['id']] for s in keep]
+        if self.config.settings['activeWorkspaceId'] not in {s['id'] for s in keep}:
+            raw['activeWorkspace'] = keep[0]['id']
+        self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
+        self.last_selection = self.selection(self.config)
+
+    def open_chat_first(self, meeting_space):
+        """Use the profile-bound endpoint, never a URL supplied as the meeting name."""
+        title = meeting_space.strip()
+        if not title or '${' in title:
+            return
         raw = deepcopy(self.config.raw)
         entries = raw['workspaces']
         spaces = self.config.workspaces
+        taken = {s['name'].casefold() for s in spaces if s.get('url') != CHAT_URL}
+        suffix = 1
+        while title.casefold() in taken:
+            suffix += 1
+            title = f'{meeting_space.strip()}-{suffix}'
         for index, space in enumerate(spaces):
             if space.get('url') == CHAT_URL:
                 entries.insert(0, entries.pop(index))
+                # Preserve a user rename saved in the profile session.
+                if space['name'].casefold() == 'aichat':
+                    entries[0].update(workspace=title, id=space['id'])
                 raw['activeWorkspace'] = space['id']
                 break
         else:
@@ -75,15 +104,16 @@ class LayoutRuntime:
             while name.casefold() in used:
                 suffix += 1
                 name = f'aiChat-{suffix}'
-            entries.insert(0, {'workspace': name, 'id': name, 'type': 'web',
+            entries.insert(0, {'workspace': title, 'id': name, 'type': 'web',
                                'url': CHAT_URL})
             raw['activeWorkspace'] = name
         self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         self.last_selection = self.selection(self.config)
 
-    def open_team_workspaces(self):
-        """Keep management first and select chat while the team starts."""
-        self.open_chat_first()
+    def open_team_workspaces(self, meeting_space):
+        """Keep management available even when the team has no meeting tab."""
+        if not meeting_space:
+            self.skip_restored_chat()
         raw = deepcopy(self.config.raw)
         entries = raw["workspaces"]
         spaces = self.config.workspaces
@@ -100,6 +130,8 @@ class LayoutRuntime:
             entries.insert(0, {"workspace": name, "id": key, "type": "web", "url": BUILDER_URL})
         self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         self.last_selection = self.selection(self.config)
+        if meeting_space:
+            self.open_chat_first(meeting_space)
 
     def check_disk(self):
         path = self.disk_config.path
@@ -129,8 +161,16 @@ class LayoutRuntime:
                      if key in PREFERENCE_KEYS and value != self.disk_config.raw.get('settings', {}).get(key)}
         # Keep layout-dependent fields separate from portable preferences.
         saved = {}
-        if config.raw['workspaces'] != self.disk_config.raw['workspaces']:
-            saved['workspaces'] = deepcopy(config.raw['workspaces'])
+        workspaces = config.raw['workspaces']
+        # The checkbox controls visibility for this launch. Keep the renamed tab in
+        # the session unless a visible workspace has since claimed its name or ID.
+        hidden = self.hidden_chat
+        if hidden and not any(s['name'].casefold() == hidden['workspace'].casefold()
+                              or s['id'].casefold() == hidden['id'].casefold()
+                              or s.get('url') == CHAT_URL for s in config.workspaces):
+            workspaces = [*workspaces, hidden]
+        if workspaces != self.disk_config.raw['workspaces']:
+            saved['workspaces'] = deepcopy(workspaces)
             saved['catalogHash'] = sha256(self.catalog_bytes).hexdigest()
         if config.settings.get('paneNicknames') != self.disk_config.settings.get('paneNicknames'):
             saved['paneNicknames'] = deepcopy(config.settings.get('paneNicknames', {}))
