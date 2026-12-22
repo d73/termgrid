@@ -142,6 +142,7 @@ async def transition_team(state: ServiceState, store: RequestStore, body: dict):
 @router.post("/edit")
 def edit_profile(store: RequestStore, body: dict):
     return edit_team(store, body.get("directory"), body.get("name"), body.get("revision"),
+                     new_name=body.get("newName"),
                      confirm=body.get("confirm"))
 
 

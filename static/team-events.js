@@ -109,6 +109,9 @@ export function bindEvents(state, ui) {
       return;
     }
     switch (field) {
+      case 'meetingSpace':
+        state.meetingSpace = value;
+        break;
       case 'team':
         state.team = value;
         break;

@@ -359,3 +359,14 @@ test('sideways drag releases both reporting directions but keeps group members t
   assert.deepEqual(chart(), [-1, -3, -4, -4, -1, 4, -1]);
   assert.throws(() => editGroup(state, 'createGroup', undefined, [0, 4], 'Review', 1), /cannot report/);
 });
+test('saved team edits keep the original key for review and preserve meeting space in drafts', () => {
+  const state = wizard(candidate(trio()).directory);
+  openSavedTeam(state, 'Trio');
+  assert.match(roster({...state, detected: {}}), /data-field="team" value="Trio"[\s\S]*Meeting space/);
+  state.team = 'Quartet';
+  state.meetingSpace = 'Commons';
+  const payload = candidate(state);
+  assert.equal(payload.newName, 'Quartet');
+  assert.equal(payload.directory.teams.Trio.meetingSpace, 'Commons');
+  assert.equal(draftData(state).meetingSpace, 'Commons');
+});
