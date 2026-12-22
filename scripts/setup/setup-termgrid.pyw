@@ -53,7 +53,9 @@ def main():
                     raise RuntimeError(f'Existing environment is incomplete; inspect {VENV} before retrying.')
                 if not MARKER.is_file():
                     MARKER.write_text('Termgrid setup in progress\n', encoding='utf-8')
-                notice('Installing Termgrid dependencies. This may take a few minutes.')
+                setup_only = os.environ.get("DTU_SETUP_ONLY") == "1"
+                if not setup_only:
+                    notice('Installing Termgrid dependencies. This may take a few minutes.')
                 python = Path(sys.executable).with_name('python.exe')
                 clean_env = os.environ.copy()
                 clean_env['PYTHONDONTWRITEBYTECODE'] = '1'
@@ -67,6 +69,8 @@ def main():
                                check=True, env=clean_env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=log, creationflags=FLAGS)
                 MARKER.unlink()
+                if setup_only:
+                    return 0
                 subprocess.Popen([str(target_windowless), '-m', 'backend.launch_entry'],
                                  cwd=ROOT, env=clean_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL,

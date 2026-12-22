@@ -97,6 +97,12 @@ def builder_app(root, port):
 async def serve_builder(root, sock):
     port = sock.getsockname()[1]
     app = builder_app(root, port)
+    launch_id = os.environ.pop("DTU_BUILDER_ID", None)
+    if launch_id:
+        @app.get("/api/builder-ready")
+        def ready():
+            return {"launch": launch_id}
+
     server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
     task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
@@ -105,6 +111,10 @@ async def serve_builder(root, sock):
                 await task
                 raise RuntimeError("Team builder could not start")
             await asyncio.sleep(0.02)
+        if launch_id:
+            # DTU owns the window. Its input pipe closes even on a launcher crash.
+            await asyncio.to_thread(sys.stdin.buffer.read, 1)
+            return
         browser = open_desktop(desktop_executable(root), port, builder=True)
         if await asyncio.to_thread(browser.wait):
             raise RuntimeError("Team Builder could not open in WebView2")
