@@ -325,7 +325,7 @@ class TeamTests(unittest.TestCase):
               patch("backend.team_builder.start_deployment") as start,
               patch.dict(os.environ, TERMGRID_CHAT_FIRST="1", DTU_CHAT_FIRST="1")):
             preflight.return_value.path = "start.jsonc"
-            for team, checked, expected in [("Alpha", True, "1"), ("Alpha", False, "0"), ("Beta", True, "0")]:
+            for team, checked, expected in [("Alpha", True, "1"), ("Alpha", False, "0"), ("Beta", True, "1")]:
                 deploy_team(self.store, dict(team=team, revision="r", chatFirst=checked, meetingSpace="Forged"))
                 env = start.call_args.args[2]
                 self.assertEqual(env["DTU_CHAT_FIRST"], expected)

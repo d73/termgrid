@@ -295,8 +295,8 @@ class SessionTests(unittest.TestCase):
                             self.assertEqual(payload["chatPort"], [52041, 52042, None][index - int(dtu)])
                             if dtu:
                                 spaces = payload["settings"]["workspaces"]
-                                if named and index == 1:
-                                    self.assertEqual(spaces[0]["name"], "Alpha Hall")
+                                if index == 1 or (index == 2 and not named):
+                                    self.assertEqual(spaces[0]["name"], "Alpha Hall" if named else "aiChat")
                                     self.assertEqual(spaces[0]["url"], "termgrid://aichat")
                                     self.assertEqual(spaces[0]["id"], payload["settings"]["activeWorkspaceId"])
                                     self.assertEqual(spaces[1]["name"], "Team Builder")

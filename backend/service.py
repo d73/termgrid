@@ -142,15 +142,16 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
             chat_first = os.environ.pop('TERMGRID_CHAT_FIRST', '') == '1'
             if endpoint is not None and selected.team_session:
                 # A switch may only open the space reviewed for this exact team.
-                space = team.meeting_space if selected.meeting_space == team.meeting_space else None
-                selected.open_team_workspaces(space if selected.chat_port else None)
-            elif selected.chat_port and chat_first and team.meeting_space:
-                selected.open_chat_first(team.meeting_space)
+                space = team.meeting_space or "aiChat"
+                if selected.meeting_space and selected.meeting_space != space:
+                    selected.open_team_workspaces(None)
+                elif selected.config.startup_cmd:
+                    # Rebuilding after the hook discarded the prepared tabs.
+                    selected.open_team_workspaces(selected.meeting_space)
+            elif selected.chat_port and chat_first:
+                selected.open_chat_first(team.meeting_space or "aiChat")
             elif builder_choice is not None:
                 selected.skip_restored_chat()
-            elif selected.chat_port and chat_first:
-                # The standalone picker still offers its explicit aiChat option.
-                selected.open_chat_first('aiChat')
             startup_events.report('service', 'started')
         finally:
             startup_events.close()

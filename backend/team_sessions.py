@@ -53,9 +53,8 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
         summary = {"outgoing": outgoing, "incoming": incoming, "instance": state.instance_id,
                    "directory": revision, "sessions": review, "project": project}
         if incoming and chat_first:
-            target.meeting_space = directory.root.value["teams"][incoming].get("meetingSpace")
-            if target.meeting_space:
-                summary["meetingSpace"] = target.meeting_space
+            target.meeting_space = directory.root.value["teams"][incoming].get("meetingSpace") or "aiChat"
+            summary["meetingSpace"] = target.meeting_space
         if confirm is None:
             return summary
         if confirm != summary:
@@ -64,5 +63,9 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
             raise TeamConflict("Start TermGrid with the launcher to switch teams.")
         if any(p.action_gate.locked() for p in state.panes.values()):
             raise TeamConflict("A terminal operation is in progress. Wait and recheck.")
+        # Build the incoming tabs before the service starts aiChat. A layout
+        # error here leaves the outgoing team connected.
+        if incoming:
+            target.open_team_workspaces(target.meeting_space)
         state.lifecycle.disconnect(state, target)
         return {"disconnecting": True}

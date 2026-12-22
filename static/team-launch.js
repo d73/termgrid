@@ -157,10 +157,9 @@ export async function launchAction(state, ui, action, i) {
   }
   const payload = await reviewStop(ui, activeTeam, name, project, chatFirst);
   if (!payload) return;
-  await post('/transition', payload);
   dialog.inert = true;
   const pending = document.createElement('button');
-  if (name && !activeTeam && payload.confirm.meetingSpace) {
+  if (name && payload.confirm.meetingSpace) {
     pending.className = 'tab';
     pending.disabled = true;
     pending.setAttribute('aria-busy', 'true');
@@ -170,6 +169,7 @@ export async function launchAction(state, ui, action, i) {
   const status = dialog.querySelector('[role=alert]');
   if (status) status.textContent = name ? 'Starting ' + name + '…' : 'Stopping team…';
   try {
+    await post('/transition', payload);
     // The listener stays on this port while the service drains the previous layout.
     const deadline = Date.now() + 150000;
     while (Date.now() < deadline) {
