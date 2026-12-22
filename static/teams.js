@@ -234,6 +234,12 @@ export async function openTeams(transport, build, panel = null) {
       case 'back':
         await wizard.goTo(state.page - 1);
         break;
+      case 'renameWorkspace': {
+        const workspace = prompt('Workspace name', state.preview[i].workspace);
+        if (workspace === null) return;
+        await arrange(state, action, i, { workspace }, () => wizard.refreshPreview());
+        break;
+      }
       case 'reset':
       case 'undo':
       case 'place':

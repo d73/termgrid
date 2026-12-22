@@ -23,7 +23,8 @@ export function layout({ rows, preview, swap, history, imported, detected }) {
       }
       ${spaces
         .map(
-          (space) => `<div class="hint"><b>${esc(space)}</b></div>
+          (space) => `<div class="hint"><b>${esc(space)}</b>
+        ${button('renameWorkspace', 'Rename', '', `data-index="${preview.findIndex(p => p.workspace === space)}" aria-label="Rename workspace ${esc(space)}"`)}</div>
       <div class="seats">${preview
         .map((p, i) => {
           if (p.workspace !== space) return '';
@@ -72,6 +73,7 @@ function tile(rows, group, workspace) {
 function restore(state, prior) {
   state.seats = prior.seats;
   state.manual = prior.manual;
+  state.imported = prior.imported;
   state.rows.forEach((row, index) => (row.position = prior.positions[index]));
 }
 function swapSeats(state, index, position) {
@@ -96,9 +98,30 @@ export async function arrange(state, action, i, position, refreshPreview) {
     state.swap = swap === null ? i : null;
     return;
   }
-  const before = { manual, seats: [...seats], positions: rows.map((r) => r.position) };
+  const before = { manual, imported: state.imported, seats: [...seats], positions: rows.map((r) => r.position) };
   try {
     switch (action) {
+      case 'renameWorkspace': {
+        const current = state.preview[i].workspace;
+        const workspace = position.workspace.trim();
+        if (workspace === current) return;
+        const spaces = [...state.preview, ...(state.imported?.workspaces ?? [])];
+        if (!workspace || workspace.length > 80) throw Error('Enter a workspace name of 1 to 80 characters.');
+        if (spaces.some(s => s.workspace !== current && s.workspace.toLowerCase() === workspace.toLowerCase()))
+          throw Error('Give each workspace a unique name.');
+        rememberPositions(state);
+        const rename = item => {
+          if (item.workspace === current) item.workspace = workspace;
+        };
+        rows.forEach(row => rename(row.position));
+        if (state.imported) {
+          state.imported = structuredClone(state.imported);
+          state.imported.workspaces.forEach(rename);
+          state.imported.shells.forEach(shell => rename(shell.position));
+        }
+        state.manual = true;
+        break;
+      }
       case 'undo':
         restore(state, history.at(-1));
         break;

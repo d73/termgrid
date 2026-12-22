@@ -370,3 +370,23 @@ test('saved team edits keep the original key for review and preserve meeting spa
   assert.equal(payload.directory.teams.Trio.meetingSpace, 'Commons');
   assert.equal(draftData(state).meetingSpace, 'Commons');
 });
+
+test('workspace rename keeps panes together, rejects collisions and undoes imported settings', async () => {
+  const state = trio();
+  state.preview = state.rows.map((row, x) => ({
+    name: row.name, workspace: x === 2 ? 'Other' : 'AI', rect: { x, y: 0, w: 1, h: 1 },
+  }));
+  const imported = state.imported = { workspaces: [{ workspace: 'AI' }], shells: [{ position: { workspace: 'AI' } }] };
+  const rename = workspace => arrange(state, 'renameWorkspace', 0, { workspace }, async () => {});
+  await assert.rejects(rename(' other '), /unique/);
+  await assert.rejects(rename(' '), /name/);
+  await rename(' Dev ');
+  assert.deepEqual(state.rows.map(r => r.position.workspace), ['Dev', 'Dev', 'Other']);
+  assert.equal(state.imported.workspaces[0].workspace, 'Dev');
+  assert.equal(state.imported.shells[0].position.workspace, 'Dev');
+  await arrange(state, 'undo', 0, null, async () => {});
+  assert.equal(state.imported, imported);
+  assert.equal(imported.workspaces[0].workspace, 'AI');
+  assert.equal(state.history.length, 0);
+  assert.ok(state.rows.every(r => !r.position));
+});
