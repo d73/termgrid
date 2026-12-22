@@ -23,8 +23,8 @@ dialog.team-wizard.onboarding {
   .mast, .line, .foot, .counter { display:flex; gap:12px; align-items:center; }
   .mast { height:56px; padding:0 24px; background:var(--paper); border-bottom:1px solid var(--border); gap:20px; }
   .mast strong { font-size:18px; letter-spacing:-.03em; white-space:nowrap; }
-  .guide .mast :is(input,button), .rail>small, .phase { font:600 12px/1.5 var(--ui-mono); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
-  .guide .mast input { width:30%; min-height:0; border:0; border-left:1px solid var(--border); padding:0 0 0 20px; }
+  .guide .mast :is(.team-name,button), .rail>small, .phase { font:600 12px/1.5 var(--ui-mono); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .guide .mast .team-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; border-left:1px solid var(--border); padding:0 0 0 20px; }
   .guide .mast button { border:none; padding:4px; letter-spacing:0; }
   .guide .mast button:last-child { font-size:20px; }
   .push { flex:1; }
@@ -44,7 +44,7 @@ dialog.team-wizard.onboarding {
   .sheet.wide { grid-column:auto; width:min(100%,1180px); padding:24px clamp(16px,3vw,36px); }
   .phase { color:var(--ink); }
   .phase::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; background:var(--mark); }
-  .guide h1 { font:700 clamp(30px,2.8vw,38px)/1.18 var(--ui-sans); letter-spacing:-.04em; margin:12px 0; outline:none; }
+  .guide h1 { overflow-wrap:anywhere; font:700 clamp(30px,2.8vw,38px)/1.18 var(--ui-sans); letter-spacing:-.04em; margin:12px 0; outline:none; }
   .guide p,.guide small { margin:0; color:var(--muted); }
   .guide small { font-size:13px; }
   .fields, .box, .terminal { display:grid; gap:16px; }
@@ -127,7 +127,7 @@ dialog.team-wizard.onboarding {
     .guide .choices small { font-size:14px; }
     .mast strong { display:none; }
     .guide .mast input { min-width:0; }
-    .guide .mast input { padding-left:4px; flex:1; }
+    .guide .mast .team-name { padding-left:4px; flex:1; }
     .mast .push { display:none; }
     .fields { margin-top:24px; }
     .box { padding:14px; }

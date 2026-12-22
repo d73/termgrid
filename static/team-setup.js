@@ -25,9 +25,8 @@ function unique(base, taken) {
 }
 export function beginSetup(s) {
   const {type,size}=defaults();
-  s.setup={step:0,ais:available(s),type,custom:'',purpose:'',size,roles:[],spaces:[],places:[],approved:{},structured:false};
-  s.team=unique(types[type][0]+(type===3?'':' team'),s.saved);
-  s.setup.defaultName=s.team;
+  s.setup={step:0,version:2,ais:available(s),type,custom:'',purpose:'',size,roles:[],spaces:[],places:[],approved:{},structured:false};
+  s.team='';
 }
 function resize(s,ai) {
   const g=s.setup, n=Number(g.size);
@@ -153,13 +152,13 @@ export function setupController(wizard,ui) {
     e.preventDefault();
     const id=Number(dest.dataset.dest), from=dragging;dragging=null;
     try{
-      if(s.setup.step===7){s.setup.places[from]=id;redraw();}
+      if(s.setup.step===8){s.setup.places[from]=id;redraw();}
       else move(from,id,dest.hasAttribute('data-pair'));
       s.dirty=true;
     }catch(err){ui.problem(err.message)}
   });
   function assist(i) {
-    const g=s.setup, purpose=g.step===1, group=i<0?hierarchy(s).node(i):null;
+    const g=s.setup, purpose=g.step===2, group=i<0?hierarchy(s).node(i):null;
     const current=purpose?g.purpose:group?group.work:s.rows[i].instructions;
     const temp={...s,rows:purpose?[blank('Lead','codex','Lead')]:structuredClone(s.rows),
       groups:purpose?[]:s.groups,leader:purpose?-1:s.leader,agreement:current||'',tab:purpose||group?-1:i};
@@ -176,19 +175,22 @@ export function setupController(wizard,ui) {
   async function next(){
     const g=s.setup;
     switch(g.step){
-      case 0:{
+      case 0:
+        s.team=s.team.trim();
+        if(!s.team)throw Error('Enter a team name.');
+        if(s.saved.some(name=>key(name)===key(s.team)))throw Error('Choose a unique team name.');
+        break;
+      case 1:{
         if(g.type===3&&!g.custom.trim())throw Error('Enter the team type.');
-        const base=g.type===3?g.custom.trim():types[g.type][0];
-        if(s.team===g.defaultName)s.team=g.defaultName=unique(base.slice(0,68)+' team',s.saved);
         s.template=g.type===0?'Software development':'General purpose';
         break;
       }
-      case 1:
+      case 2:
         if(!g.purpose.trim())throw Error('Describe the team purpose.');
         // Overlap the CLI query with the headcount step.
         discovery=ui.request?.('/providers?refresh=true').catch(()=>null);
         break;
-      case 2:{
+      case 3:{
         if(!Number.isInteger(+g.size)||+g.size<1||+g.size>32)throw Error('Enter a whole number from 1 to 32.');
         if(ui.request){
           const previous=available(s);
@@ -206,7 +208,7 @@ export function setupController(wizard,ui) {
         }
         break;
       }
-      case 3:{
+      case 4:{
         if(!g.ais.length)throw Error('Select at least one AI.');
         const affected=g.roles.length?s.rows.slice(0,+g.size).filter(r=>!g.ais.includes(r.ai)):[];
         const ai=preferred(g.ais);
@@ -215,20 +217,20 @@ export function setupController(wizard,ui) {
         for(const r of affected)Object.assign(r,newSettings(s,ai));
         break;
       }
-      case 4:
+      case 5:
         if(s.rows.some(r=>!validModel(s.detected,r)))
           throw Error('Choose a Gemini model for each Agy agent or select another AI.');
         s.rows.forEach((r,i)=>{r.name=r.name.trim();r.title=g.roles[i].trim().replace(/\s+/g,'_');delete r.position;});
         if(!g.structured)suggest(s);
         s.seats=[];s.agreement=agreement(s);
         await wizard.refreshPreview();break;
-      case 5:
+      case 6:
         s.seats=hierarchy(s).ordered();s.agreement=agreement(s);
         await wizard.refreshPreview();break;
-      case 6:
+      case 7:
         for(const x of [...s.groups,...s.rows])if(!(x.work??x.instructions)?.trim())throw Error('Add responsibilities for '+x.name+'.');
         s.agreement=agreement(s);workspaces(s);break;
-      case 7:
+      case 8:
         position(s);s.agreement=agreement(s);
         await wizard.refreshPreview();
         s.page=PAGE.LAYOUT;
@@ -302,12 +304,17 @@ export function setupController(wizard,ui) {
       g.ais=options;
       if(g.step>=3)g.step++;
     }
+    // Older drafts started at team type.
+    if(!g.version){
+      g.step=s.team.trim()?g.step+1:0;
+      g.version=2;
+    }
     g.ais=g.ais.filter(ai=>options.includes(ai));
-    if(g.step>3&&s.rows.some(r=>!g.ais.includes(r.ai)))g.step=3;
+    if(g.step>4&&s.rows.some(r=>!g.ais.includes(r.ai)))g.step=4;
     for(const row of s.rows){
       if(row.ai!=='agy')continue;
-      if(row.model&&!isGemini(row.model)){row.model='';g.step=Math.min(g.step,4);}
-      if(!row.model&&!isGemini(s.detected.defaults?.agy?.model))g.step=Math.min(g.step,4);
+      if(row.model&&!isGemini(row.model)){row.model='';g.step=Math.min(g.step,5);}
+      if(!row.model&&!isGemini(s.detected.defaults?.agy?.model))g.step=Math.min(g.step,5);
     }
     return drawSetup(s,picked,types,options);
   };

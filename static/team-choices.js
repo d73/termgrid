@@ -6,7 +6,7 @@ export const aiName = ai => providers[ai] || ai;
 export function available({detected, efforts, setup}) {
   const ids = Object.keys(detected.catalog ?? efforts ?? {});
   return ids.filter(ai => (detected.catalog?.[ai] || detected[ai]) &&
-    (!setup?.ais || setup.step < 4 || setup.ais.includes(ai)))
+    (!setup?.ais || setup.step < 5 || setup.ais.includes(ai)))
     .sort((a,b) => aiName(a).localeCompare(aiName(b), undefined, {sensitivity:'base'}));
 }
 

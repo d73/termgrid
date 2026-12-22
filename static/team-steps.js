@@ -2,7 +2,8 @@ import {selectors, summary} from './team-choices.js';
 import {esc,option,providers} from './team-ui.js';
 import {hierarchy} from './team-model.js';
 const steps=[
- ['Team type','What kind of team are you building?','Choose a team type to tailor your suggested roles and structure.'],
+ ['Team name',"What's the name of your team?",''],
+ ['Team type',name=>`What kind of team will ${esc(name)} be?`,'Choose a team type to tailor your suggested roles and structure.'],
  ['Team purpose','What should your team achieve?', "Describe the outcome you want and who it’s for."],
  ['Team size','How many agents do you need?','Choose a starting headcount. You can adjust it later.'],
  ['Choose AIs','Which AIs would you like to use?','Select one or more AIs for your team.'],
@@ -65,6 +66,7 @@ function layout(s,g){
 export function drawSetup(s,picked,types,options){
   const g=s.setup, n=g.step, [,title,intro]=steps[n];
   const pages=[
+    ()=>`<label>Team name<input required maxlength="80" data-bind="team" value="${esc(s.team)}"></label>`,
     ()=>'<div class="choices">'+types.map(([t,sub],i)=>btn('type',`<svg viewBox="0 0 76 60" fill="none" aria-hidden="true">${art[i]}</svg><span class="radio">${i===g.type?'✓':''}</span><strong>${t}</strong><small>${sub}</small>`,i,'aria-pressed="'+(i===g.type)+'"')).join('')+'</div>'+
       (g.type===3?`<label>Team type (required)<input data-bind="custom" maxlength="64" value="${esc(g.custom)}"></label>`:''),
     ()=>`<label>Team purpose (required)<textarea maxlength="3500" data-bind="purpose">${esc(g.purpose)}</textarea></label><div class="line"><small>Review the prompt before sending.</small><span class="push"></span>${btn('assist','✧ Enhance with AI')}</div>`,
@@ -73,9 +75,9 @@ export function drawSetup(s,picked,types,options){
       '<p>No AI CLIs detected. Install a supported CLI or connect an agent via ACP, then go back and try again.</p>',
     ()=>hires(s,g,options.filter(ai=>g.ais.includes(ai))),()=>chart(s,g,picked),()=>duties(s,g),()=>layout(s,g)
   ];
-  return `<div class="guide"><div class="mast"><strong>Team Builder</strong><input aria-label="Team name" maxlength="80" data-bind="team" value="${esc(s.team)}" placeholder="New team"><span class="push"></span><button data-do="manage">Manage Teams</button><button data-do="draft">Save draft</button><button data-do="cancel" aria-label="Close Team Builder">×</button></div>
-    <div class="shell"><div class="rail"><small>Team setup</small><div class="progress" role="navigation" aria-label="Team setup">${steps.map(([name],i)=>btn('go',`<span>${i<n?'✓':i+1}</span><b>${name}</b>`,i,`aria-label="${name}" ${i===n?'aria-current="step"':''} ${i>n?'disabled':''}`)).join('')}</div></div>
-    <div class="sheet ${n===4||n===5?'wide':''}"><div class="phase">Step ${n+1} of ${steps.length}</div><h1 id="team-heading" autofocus tabindex="-1">${title}</h1><p>${intro}</p>
+  return `<div class="guide"><div class="mast"><strong>Team Builder</strong>${n?`<span class="team-name">${esc(s.team)}</span>`:''}<span class="push"></span><button data-do="manage">Manage Teams</button><button data-do="draft">Save draft</button><button data-do="cancel" aria-label="Close Team Builder">×</button></div>
+    <div class="shell"><div class="rail"><small>Team setup</small><div class="progress" role="navigation" aria-label="Team setup">${steps.map(([name],i)=>btn('go',`<span>${i<n?'✓':i+1}</span><b>${name}</b>`,i,`aria-label="${i===0?'Name your team':name}" ${i===n?'aria-current="step"':''} ${i>n?'disabled':''}`)).join('')}</div></div>
+    <div class="sheet ${n===5||n===6?'wide':''}"><div class="phase">Step ${n+1} of ${steps.length}</div><h1 id="team-heading" autofocus tabindex="-1">${typeof title==='function'?title(s.team):title}</h1>${intro?`<p>${intro}</p>`:''}
     <div class="fields">${pages[n]()}</div><div role="alert" tabindex="-1"></div>
-    <div class="foot">${n?btn('back','← &nbsp; Back'):''}<span class="push"></span>${btn('next',n===steps.length-1?'Save team':(n===1?'OK':'Continue')+' &nbsp; →',0,n===3&&!g.ais.length?'disabled':'')}</div></div></div></div>`;
+    <div class="foot">${n?btn('back','← &nbsp; Back'):''}<span class="push"></span>${btn('next',n===steps.length-1?'Save team':(n===2?'OK':'Continue')+' &nbsp; →',0,n===4&&!g.ais.length?'disabled':'')}</div></div></div></div>`;
 }
