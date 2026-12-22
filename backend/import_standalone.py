@@ -1,9 +1,11 @@
 """Bootstrap a fresh bundled installation from the sibling TermGrid registry."""
 
+import sys
 from contextlib import ExitStack
 from copy import deepcopy
 from pathlib import Path
 
+from backend.import_settings import import_settings
 from backend.jsonc import Document, patch
 from backend.pane_instructions import regular_file_bytes
 from backend.paths import app_root
@@ -31,6 +33,17 @@ def relocate(value, source, target):
 
 def import_profiles(source, target, *, include_rules=True):
     original, bundled = TeamStore(source), TeamStore(target)
+    names = _import_registry(original, bundled, include_rules)
+    if bundled.path.exists() and original.path.exists():
+        with bundled.transaction():
+            if names or not (bundled.root / "config/state/.standalone-settings-v1").exists():
+                # Also upgrade installations bootstrapped before preferences were imported.
+                common = bundled.read()[0].root.value["teams"].keys() & original.read()[0].root.value["teams"].keys()
+                import_settings(original.root, bundled.root, sorted(common))
+    return names
+
+
+def _import_registry(original, bundled, include_rules):
     if bundled.path.exists() or not original.path.exists():
         return []
     document, revision = original.read()
@@ -75,4 +88,9 @@ def import_profiles(source, target, *, include_rules=True):
 
 if __name__ == "__main__":
     root = app_root()
-    import_profiles(root.parent.parent / "TermGrid", root)
+    source = root.parent.parent / "TermGrid"
+    if sys.argv[1:]:
+        with TeamStore(root).transaction():
+            import_settings(source, root, sys.argv[1:])
+    else:
+        import_profiles(source, root)
