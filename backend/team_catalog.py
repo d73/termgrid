@@ -6,7 +6,6 @@ import os
 import re
 import sqlite3
 import subprocess
-import time
 from contextlib import closing
 from pathlib import Path
 
@@ -59,16 +58,7 @@ def _update(root, change):
     catalog = {}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        deadline = time.monotonic() + 2
-        while True:
-            try:
-                lock = InstanceLock(path.with_suffix(".lock"), record_owner=False)
-                break
-            except InstanceBusy:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(.02)
-        with closing(lock):
+        with closing(InstanceLock.wait(path.with_suffix(".lock"), 2, record_owner=False)):
             if path.exists():
                 catalog = Document(path).object_value()
             updated = change(catalog)

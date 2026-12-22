@@ -3,6 +3,7 @@
 import json
 import msvcrt
 import os
+import time
 from contextlib import closing, contextmanager
 
 from backend.paths import DATA_LOCK_NAME, runtime_dir
@@ -56,6 +57,18 @@ class InstanceLock:
         except OSError:
             self.close()
             raise
+
+    @classmethod
+    def wait(cls, path, timeout, owner=None, *, record_owner=True, interval=0.02):
+        """Retry until the lock is free, raising InstanceBusy once *timeout* seconds have passed."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return cls(path, owner, record_owner=record_owner)
+            except InstanceBusy:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(interval)
 
     def close(self):
         if self.file:

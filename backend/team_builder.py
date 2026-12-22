@@ -12,9 +12,7 @@ from backend.api import team_routes
 from backend.app_factory import guard
 from backend.app_state import AppState
 from backend.browser_window import open_app
-from backend.error_report import format_error
 from backend.paths import STATIC_ROOT, runtime_dir
-from backend.team_store import TeamStore
 
 # Drafts live in Chrome local storage, so the origin must survive restarts.
 BUILDER_PORT = 18791
@@ -37,12 +35,7 @@ def builder_app(root, port):
 
     # Share the directory with TermGrid, without constructing a LayoutRuntime.
     def store():
-        try:
-            yield TeamStore(root)
-        except (RuntimeError, OSError) as exc:
-            raise HTTPException(409, format_error(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(400, format_error(exc)) from exc
+        yield from team_routes.open_team_store(root)
 
     app.dependency_overrides[team_routes.team_store] = store
     app.include_router(team_routes.router, dependencies=[Depends(builder_operation)])

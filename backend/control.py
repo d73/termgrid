@@ -58,20 +58,16 @@ def startup_failure(reason: str, path: Path, offset: int) -> RuntimeError:
 def operation_lock(profile):
     profile.data.mkdir(parents=True, exist_ok=True)
     path = profile.data / ".termgrid-operation.lock"
-    deadline = time.monotonic() + profile.startup_timeout
-    while True:
-        try:
-            return InstanceLock(path, {"layoutPath": str(profile.layout)})
-        except InstanceBusy:
-            if time.monotonic() >= deadline:
-                # Use the service's identity if its lifetime lock is already held.
-                if locked(profile.lock):
-                    profile.find(deadline=deadline)
-                raise RuntimeError(
-                    f"TermGrid profile {profile.name!r} ({profile.layout}): "
-                    f"another operation did not finish within {profile.startup_timeout} seconds."
-                ) from None
-            time.sleep(0.1)
+    try:
+        return InstanceLock.wait(path, profile.startup_timeout, {"layoutPath": str(profile.layout)}, interval=0.1)
+    except InstanceBusy:
+        # Use the service's identity if its lifetime lock is already held.
+        if locked(profile.lock):
+            profile.find(deadline=time.monotonic())
+        raise RuntimeError(
+            f"TermGrid profile {profile.name!r} ({profile.layout}): "
+            f"another operation did not finish within {profile.startup_timeout} seconds."
+        ) from None
 
 
 STARTUP_EVENTS = frozenset((b'sync:started', b'sync:passed', b'sync:failed', b'sync:timeout', b'service:started'))

@@ -1,10 +1,9 @@
 """Shared Team Builder suggestions, independent of team revisions and drafts."""
 
 import json
-import time
 from contextlib import closing
 
-from backend.instance_lock import InstanceBusy, InstanceLock
+from backend.instance_lock import InstanceLock
 from backend.pane_workspace import WORKER_TITLE_ALIAS, valid_role_stem
 from backend.state_io import write_text
 
@@ -28,16 +27,7 @@ def remember_titles(data, titles):
         raise ValueError("Enter valid job titles for up to 32 members.")
     data.mkdir(parents=True, exist_ok=True)
     # Two builder windows can commit fields at the same time.
-    deadline = time.monotonic() + 1
-    while True:
-        try:
-            lock = InstanceLock(data / ".team-job-titles.lock")
-            break
-        except InstanceBusy:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.02)
-    with closing(lock):
+    with closing(InstanceLock.wait(data / ".team-job-titles.lock", 1)):
         current = known_titles(data)
         merged = sorted(set(current).union(titles), key=lambda t: (t.casefold(), t))
         if merged != current:

@@ -24,13 +24,18 @@ from backend.team_titles import known_titles, remember_titles
 router = APIRouter(prefix="/api/teams")
 
 
-def team_store(state: ServiceState):
+def open_team_store(root):
+    """Yield the team directory store, reporting its failures as HTTP conflicts or bad requests."""
     try:
-        yield TeamStore(layout_runtime(state).root)
+        yield TeamStore(root)
     except (RuntimeError, OSError) as exc:
         raise HTTPException(409, format_error(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, format_error(exc)) from exc
+
+
+def team_store(state: ServiceState):
+    yield from open_team_store(layout_runtime(state).root)
 
 
 RequestStore = Annotated[TeamStore, Depends(team_store)]
