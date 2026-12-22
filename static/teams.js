@@ -179,6 +179,10 @@ export async function openTeams(transport, build, panel = null) {
       case 'edit':
         wizard.edit(i);
         break;
+      case 'delete-draft':
+        if (!confirm('Delete the saved draft? This cannot be undone. Saved teams will be kept.')) return;
+        wizard.deleteDraft();
+        break;
       case 'resume':
         if (wizard.resume())
           notice = 'The directory changed since this draft. Review the roster before continuing.';

@@ -20,6 +20,24 @@ import { arrange, resetSeats } from '../static/team-layout.js';
 import { TeamWizard, DraftStore } from '../static/team-wizard.js';
 import { list, finish } from '../static/team-launch.js';
 
+test('delete only the displayed draft and hide both draft actions', () => {
+  let value = JSON.stringify({ rows: [], seats: [], team: 'First' });
+  const drafts = new DraftStore(() => ({
+    getItem: () => value,
+    removeItem: () => { value = null; },
+  }));
+  const open = () => new TeamWizard(wizard(), {}, false, null, drafts);
+  const stale = open();
+  assert.match(list(stale.state), /Delete draft/);
+  value = JSON.stringify({ rows: [], seats: [], team: 'Second' });
+  assert.throws(() => stale.deleteDraft(), /Could not delete/);
+  assert.equal(drafts.read().team, 'Second');
+  const current = open();
+  current.deleteDraft();
+  assert.equal(value, null);
+  assert.doesNotMatch(list(current.state), /Resume draft|Delete draft/);
+});
+
 function wizard(directory = { teams: {}, agents: {} }) {
   const efforts = { codex: ['medium'], claude: ['high'], agy: [] };
   return initialState({ directory, revision: 'v1', efforts }, {}, null, false);

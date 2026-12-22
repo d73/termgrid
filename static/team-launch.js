@@ -88,7 +88,7 @@ export function list({ draft, saved, directory, activeTeam, activeTeams = [activ
   }
   const create = iconButton('new', 'Create team', 'M12 5v14M5 12h14', 'primary');
   return `<div class="row"><h2>Saved teams</h2>${create}</div>
-      ${draft ? button('resume', 'Resume draft') : ''}
+      ${draft ? button('resume', 'Resume draft') + ' ' + button('delete-draft', 'Delete draft', 'quiet') : ''}
       ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team to get started.</p>'}
       <label class="chat-first"><input type="checkbox" checked data-chat-first> Open meeting space as the first workspace tab</label>`;
 }
