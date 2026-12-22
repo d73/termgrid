@@ -6,6 +6,9 @@ namespace TermGrid;
 
 internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environment, string url, bool hidden = false)
 {
+    internal static string WindowTitle(string? team) =>
+        string.IsNullOrWhiteSpace(team) ? "Derek's TeamUp" : $"Derek's TeamUp - {team}";
+
     internal sealed record View(string Id, CoreWebView2Controller Controller)
     {
         public Form? Window;
@@ -75,6 +78,8 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                         if (ids == null || !ids.Contains(target) || (id != "" && id != target)
                             || (roster.Length > 0 && !roster.SequenceEqual(ids)))
                             throw new InvalidOperationException("Workspace list changed. Reopen the host.");
+                        if (id == "")
+                            main.Text = WindowTitle(root.TryGetProperty("team", out var team) ? team.GetString() : null);
                         roster = ids;
                         if (order.Count == 0) order.AddRange(ids);
                         ready.SetResult(new View(target, controller));
@@ -167,7 +172,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
 
     void Detach(View view, View next, Point? position = null)
     {
-        var window = new Form { Text = "TermGrid — " + view.Id, ClientSize = main.ClientSize };
+        var window = new Form { Text = main.Text, ClientSize = main.ClientSize };
         if (position is Point p)
         {
             var area = Screen.FromPoint(p).WorkingArea;

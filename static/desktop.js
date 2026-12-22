@@ -173,7 +173,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
       localStorage.setItem(intent(target),String(Date.now()+15000));
       send('select',target);
     },
-    ready: () => bridge.postMessage({ action: 'ready', target: id, ids: spaces.map(s => s.id) }),
+    ready: () => bridge.postMessage({ action: 'ready', target: id, team: state.managedTeam, ids: spaces.map(s => s.id) }),
   };
 }
 

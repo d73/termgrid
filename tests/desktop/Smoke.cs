@@ -46,6 +46,8 @@ static class Smoke
         }
         var host = new WorkspaceHost(main, env, $"http://127.0.0.1:{ushort.Parse(port)}/", hidden: !visible);
         await host.Start();
+        if (main.Text != "Derek's TeamUp" || WorkspaceHost.WindowTitle("X-Men") != "Derek's TeamUp - X-Men")
+            throw new Exception("Unexpected desktop title");
         var initial = host.Active!;
         await initial.Web.ExecuteScriptAsync("""
             window.chrome.webview.postMessage({action:'sessionChanged',

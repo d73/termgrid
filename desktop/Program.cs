@@ -11,7 +11,7 @@ static class Program
         bool builder = args.Length == 2 && args[1] == "--builder";
         if ((!builder && args.Length != 1) || !ushort.TryParse(args[0], out var port) || port == 0) return 2;
         ApplicationConfiguration.Initialize();
-        using var main = new Form { Text = "TermGrid", ClientSize = new Size(1280, 800) };
+        using var main = new Form { Text = WorkspaceHost.WindowTitle(null), ClientSize = new Size(1280, 800) };
         if (builder)
         {
             main.Text = "DTU • Team Builder";
