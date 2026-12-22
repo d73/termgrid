@@ -3,7 +3,7 @@ import { place, swap, snapEdge, clampViewport, fitsDrop } from './grid.js';
 import { store, workspace, layoutStyle, paneName, addPaneToWorkspace, removePaneFromWorkspace } from './workspace-store.js';
 
 export function createPointerInteractions(grid, {
-  changeRect, flush, render, renderPositions, scheduleFit, scheduleSave, showNotice,
+  changeRect, flush, render, renderPositions, scheduleFit, scheduleSave, showNotice, afterPaneMove,
 }) {
   function pixels(value) {
     const first = value.split(/\s+/, 1)[0];
@@ -173,6 +173,7 @@ export function createPointerInteractions(grid, {
           const space = store.state.settings.workspaces[target.index];
           removePaneFromWorkspace(workspace(), pane.id);
           addPaneToWorkspace(space, pane.id);
+          if (afterPaneMove()) return;
           scheduleSave();
           render();
         } else {

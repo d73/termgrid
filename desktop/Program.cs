@@ -17,6 +17,7 @@ static class Program
             main.Text = "DTU • Team Builder";
             main.WindowState = FormWindowState.Maximized;
         }
+        WorkspaceHost? host = null;
         bool running = false;
         main.Shown += async (_, _) => {
             try
@@ -41,7 +42,8 @@ static class Program
                     running = true;
                     return;
                 }
-                await new WorkspaceHost(main, env, url).Start();
+                host = new WorkspaceHost(main, env, url);
+                await host.Start();
                 running = true;
             }
             catch (Exception ex)
@@ -52,7 +54,7 @@ static class Program
             }
         };
         main.FormClosing += (_, e) => {
-            if (!builder && running && e.CloseReason == CloseReason.UserClosing)
+            if (!builder && running && host?.Empty != true && e.CloseReason == CloseReason.UserClosing)
                 e.Cancel = MessageBox.Show(main, "Close all workspaces, including detached windows? Unsaved drafts will be lost.",
                     "Exit TermGrid", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes;

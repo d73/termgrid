@@ -2,7 +2,7 @@ import { button, el } from './dom.js';
 import { store, workspace, addPaneToWorkspace, removePaneFromWorkspace } from './workspace-store.js';
 
 export function createTabBar(tabs, {
-  confirmAction, dismissNotice, render, scheduleSave, showNotice,
+  confirmAction, dismissNotice, render, scheduleSave, showNotice, afterPaneMove,
 }) {
   function selectWorkspace(index) {
     store.revealedWorkspaceId = null;
@@ -103,6 +103,7 @@ export function createTabBar(tabs, {
         if (web || !id || !workspace().layout[id] || index === store.selected) return;
         removePaneFromWorkspace(workspace(), id);
         addPaneToWorkspace(space, id);
+        if (afterPaneMove()) return;
         scheduleSave();
         render();
       });
@@ -174,7 +175,7 @@ export function createTabBar(tabs, {
     input.select();
   }
 
-  function closeWorkspace(space) {
+  function closeWorkspace(space, automatic = false) {
     const spaces = store.state.settings.workspaces;
     if (!spaces.includes(space)) return;
     if (spaces.length === 1) {
@@ -207,6 +208,7 @@ export function createTabBar(tabs, {
         };
       }
     };
+    if (automatic) return remove();
     if (space.type === 'web') {
       confirmAction(`Close tab “${space.name}”?`, 'This closes the page and removes its workspace from this session.', remove, { destructiveLabel: 'Close tab' });
     } else if (Object.keys(space.layout).length) confirmAction(`Close tab “${space.name}”?`, 'The tab and layout will be removed. Its panes will no longer appear in a tab.', remove, { destructiveLabel: 'Close tab', enterConfirms: true });

@@ -245,6 +245,32 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         Publish();
     }
 
+    internal bool Empty => order.Count == 0;
+
+    async Task CloseEmpty(View view)
+    {
+        if (order.Count == 1)
+        {
+            order.Clear();
+            main.Close();
+            return;
+        }
+        if (Active == view)
+        {
+            var remaining = recent.Concat(order).Where(id => id != view.Id && order.Contains(id));
+            var next = await Load(remaining.FirstOrDefault(id => views.GetValueOrDefault(id)?.Window == null)
+                ?? remaining.First());
+            if (next.Window != null) Return(next);
+            else Select(next);
+        }
+        order.Remove(view.Id);
+        recent.Remove(view.Id);
+        views.Remove(view.Id);
+        view.Controller.Close();
+        view.Window?.Dispose();
+        Publish();
+    }
+
     async Task Dispatch(View sender, string? action, string target, string? before = null)
     {
         if (closing) return;
@@ -256,7 +282,14 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         busy = true;
         try
         {
-            if (action == "sessionChanged" && views.GetValueOrDefault(sender.Id) == sender)
+            if (!order.Contains(target)) return;
+            if (action == "closeEmpty" && sender.Id == target && views.GetValueOrDefault(target) == sender)
+            {
+                // Leave the message callback before disposing its controller.
+                await Task.Yield();
+                if (!closing) await CloseEmpty(sender);
+            }
+            else if (action == "sessionChanged" && views.GetValueOrDefault(sender.Id) == sender)
                 await ReplaceSession();
             else if (action == "return" && sender.Window != null && target == sender.Id)
                 Return(sender);
@@ -281,7 +314,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             else if (sender == Active && (action == "tear" || (action == "detach" && target == sender.Id))
                 && views.GetValueOrDefault(target)?.Window == null)
             {
-                var next = sender.Id != target ? sender.Id : recent.Concat(roster).FirstOrDefault(key =>
+                var next = sender.Id != target ? sender.Id : recent.Concat(order).FirstOrDefault(key =>
                     key != target && views.GetValueOrDefault(key)?.Window == null);
                 if (next != null) Detach(await Load(target), await Load(next), action == "tear" ? dropPoint : null);
             }

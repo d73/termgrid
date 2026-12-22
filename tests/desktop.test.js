@@ -68,3 +68,21 @@ test('a cross-host revision race retries only a settings write and keeps the oth
   }, base, null, 'one'), { code: 'layout_conflict' });
   assert.equal(calls, 1);
 });
+
+test('native close targets only the current workspace and preserves the bootstrap roster', async t => {
+  const { desktopWorkspace } = await import('../static/desktop.js');
+  const sent = [];
+  const bridge = { postMessage: message => sent.push(message), addEventListener() {} };
+  globalThis.window = { chrome: { webview: bridge }, addEventListener() {} };
+  globalThis.location = { hash: '#desktop=two' };
+  globalThis.document = { body: { classList: { add() {} } }, querySelector: () => ({ remove() {} }) };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.location;
+    delete globalThis.document;
+  });
+  const host = desktopWorkspace({ closest: () => ({}) }, { settings: structuredClone(base) });
+  host.closeWorkspace();
+  assert.deepEqual(sent, [{ action: 'closeEmpty', target: 'two' }]);
+  assert.deepEqual(host.roster().order, ['one', 'two']);
+});

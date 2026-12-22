@@ -152,11 +152,11 @@ const dialogs = createDialogs(dialog, {
 });
 const tabBar = createTabBar(tabs, {
   confirmAction: dialogs.confirmAction, dismissNotice,
-  render: () => tileView.render(), scheduleSave, showNotice,
+  render: () => tileView.render(), scheduleSave, showNotice, afterPaneMove,
 });
 const pointer = createPointerInteractions(grid, {
   changeRect, flush, render: () => tileView.render(), renderPositions,
-  scheduleFit, scheduleSave, showNotice,
+  scheduleFit, scheduleSave, showNotice, afterPaneMove,
 });
 const selectSide = createSidePanes(grid, scheduleSave, scheduleFit);
 const selectPage = createWebWorkspaces(grid, selectBuilder);
@@ -362,6 +362,7 @@ async function paneAction(pane, action) {
   disposePaneView(pane.id);
   if (action === 'stop' && store.state.settings.workspaces.includes(space)) {
     removePaneFromWorkspace(space, pane.id);
+    if (!space.sidePane && !Object.keys(space.layout).length) return closeEmptyWorkspace(space);
     scheduleSave();
   }
   render();
@@ -536,6 +537,27 @@ async function showTeams() {
     if (!teamPanel.childElementCount) teamPanel.append(reopen);
   }
 }
+function afterPaneMove() {
+  const space = workspace();
+  if (desktop || space.sidePane || Object.keys(space.layout).length) return false;
+  closeEmptyWorkspace(space);
+  return true;
+}
+
+function closeEmptyWorkspace(space) {
+  if (!desktop) return tabBar.closeWorkspace(space, true);
+  store.layoutWrites.then(() => desktop.closeWorkspace());
+}
+
+teamPanel.addEventListener('builder-exit', () => {
+  const space = workspace();
+  if (isBuilder(space)) return closeEmptyWorkspace(space);
+  if (space.sidePane !== 'builder') return;
+  delete space.sidePane;
+  if (!Object.keys(space.layout).length) return closeEmptyWorkspace(space);
+  scheduleSave();
+  render();
+});
 teamPanel.addEventListener('close', event => {
   if (event.target.parentElement !== teamPanel) return;
   teamPanel.append(reopen);

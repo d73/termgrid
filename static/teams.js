@@ -117,7 +117,11 @@ export async function openTeams(transport, build, panel = null) {
     dialog.close();
   }
   function exitBuilder() {
-    if (!state.standalone) return dialog.close();
+    if (!state.standalone) {
+      dialog.close();
+      panel?.dispatchEvent(new Event('builder-exit'));
+      return;
+    }
     if (window.chrome?.webview) window.chrome.webview.postMessage('exit-team-builder');
     else window.close();
   }
