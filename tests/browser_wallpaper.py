@@ -62,6 +62,13 @@ def check(browser, path):
         )
         if not index:
             assert style(".terminal")[0] == "contain"
+            draft = page.locator("#editor").input_value()
+            page.locator("#wall-preview").click()
+            header = page.frame_locator("iframe").locator(".topbar")
+            expect(header).to_have_css("background-color", "rgb(25, 30, 34)")
+            assert page.locator("#editor").input_value() == draft
+            page.locator("#wall-preview").click()
+            expect(header).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     page.locator("nav button").nth(2).click()
     page.frame_locator("iframe").locator("#content-area").wait_for()
     page.frames[1].evaluate(
@@ -110,6 +117,13 @@ def check(browser, path):
     assert ".wallpaper-room" in page.locator("#editor").input_value()
     page.locator("#upload").set_input_files(dict(name="bad.png", mimeType="image/png", buffer=b"bad"))
     expect(page.locator("#msg")).to_contain_text("decode")
+    # Edit directly with the keyboard while another product is visible.
+    code = page.locator("#editor")
+    code.fill(".status-label { color: #112233; }")
+    page.locator("nav button").first.click()
+    code.evaluate("el => { el.focus(); const i = el.value.indexOf('112233'); el.setSelectionRange(i, i+6); }")
+    page.keyboard.insert_text("ff1122")
+    expect(page.frame_locator("iframe").locator(".status-label").first).to_have_css("color", "rgb(255, 17, 34)")
     assert not errors, errors
     page.close()
     print("PASS", path)
