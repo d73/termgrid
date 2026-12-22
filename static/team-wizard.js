@@ -163,6 +163,7 @@ export class TeamWizard {
     }
     const result = await this.#post(state.editingName ? '/edit' : '/create', payload);
     state.path = result.path;
+    state.revision = result.revision;
     state.dirty = false;
     if (state.resumed) this.#drafts.discardIfUnchanged(state.draft);
     this.#show(PAGE.COMPLETE);

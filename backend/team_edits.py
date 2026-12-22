@@ -72,8 +72,9 @@ def recover_edit(store):
             approved = profile_files(directory, name)
         else:
             archive = directory["agents"].get(record.get("archive"), {})
-            if (revision != record["after"] or archive.get("lastTeam") != name
-                    or "archivedTeam" not in archive or Path(name).name != name or name in {".", ".."}):
+            retired = archive.get("lastTeam") == name and "archivedTeam" in archive
+            if (revision != record["after"] or not (retired or record.get("removed") == name)
+                    or Path(name).name != name or name in {".", ".."}):
                 raise TeamConflict("Recovery references a missing team.")
             # Directory committed only after all managed files were removed.
             # Never delete files recreated since then.
@@ -153,30 +154,36 @@ def review_profile(store, old, directory, name):
 
 
 @contextmanager
-def publish_edits(store, old, candidate, revision, affected, reviewed, retirement):
+def publish_edits(store, old, candidate, revision, affected, reviewed, retirement, *, removed=None):
     """Plan all existing profile edits under the directory lock, then publish one journal."""
     directory = candidate.root.value
     with ExitStack() as stages:
         for name in directory["teams"].keys() - old["teams"].keys():
-            if "imported" in directory["teams"][name]:
+            if not removed and "imported" in directory["teams"][name]:
                 raise TeamConflict("Use Import layout to create a team from a saved layout.")
             folder = store.profile_folder(name)
             files = profile_files(directory, name)
+            if removed:
+                rules = store.profile_folder(removed) / "rules.txt"
+                _checked_layout_exists(store.root, rules)
+                content = regular_file_bytes(rules)
+                if content is not None:
+                    files["rules.txt"] = content
             offline_layout(store, folder, files)
             stages.enter_context(stage_profile(store, folder, files))
-        with _update_profiles(store, old, candidate, revision, affected, reviewed, retirement):
+        with _update_profiles(store, old, candidate, revision, affected, reviewed, retirement, removed):
             yield
 
 
 @contextmanager
-def _update_profiles(store, old, candidate, revision, affected, reviewed, retirement):
+def _update_profiles(store, old, candidate, revision, affected, reviewed, retirement, removed):
     directory = candidate.root.value
     writes = []
     changes = {}
     for name in affected:
         if name not in old["teams"]:
             continue
-        if not retirement and directory["teams"][name].get("imported") != old["teams"][name].get("imported"):
+        if name != removed and not retirement and directory["teams"][name].get("imported") != old["teams"][name].get("imported"):
             raise TeamConflict("Keep imported pane mappings and console definitions intact.")
         edits = profile_changes(store, old, directory, name)
         if reviewed and (name, summary(store, old, directory, name, edits)) != reviewed:
@@ -190,7 +197,9 @@ def _update_profiles(store, old, candidate, revision, affected, reviewed, retire
         return
     record = {"before": revision, "after": digest(candidate.source.encode()), "changes": changes}
     archived = old["teams"].keys() - directory["teams"].keys()
-    if archived:
+    if removed:
+        record["removed"] = removed
+    elif archived:
         record["archive"] = retirement[1]
     write_bytes(store.journal, json.dumps(record).encode(), replace=False)
     try:

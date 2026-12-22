@@ -43,6 +43,37 @@ class TeamTests(unittest.TestCase):
         self.store = TeamStore(self.root)
         self.value = directory()
 
+    def test_manage_teams(self):
+        from backend.team_operations import manage_team
+        self.store.save(self.value, "new")
+        self.value["projects"] = [{"name": "Example", "path": str(self.root), "teams": ["Alpha", "Beta"]}]
+        self.store.path.write_text(json.dumps(self.value))
+        revision = self.store.snapshot()["revision"]
+        folder = self.store.profile_folder("Alpha")
+        identity = json.loads((folder / "start.jsonc").read_text())["profile"]
+        (folder / "rules.txt").write_text("Keep")
+        request = dict(team="Alpha", action="rename", newName="One", revision=revision)
+        with self.assertRaises(TeamConflict):
+            manage_team(self.store, request | {"newName": "beta"})
+        with patch.object(self.store, "activation", return_value=dict(activeTeam="Alpha", recoveryRequired=False)):
+            with self.assertRaises(TeamConflict):
+                manage_team(self.store, request)
+        with patch.object(self.store.repository, "replace", side_effect=OSError), self.assertRaises(OSError):
+            manage_team(self.store, request)
+        self.assertTrue((folder / "start.jsonc").exists())
+        result = manage_team(self.store, request)
+        self.assertFalse((folder / "start.jsonc").exists())
+        self.assertEqual(identity, json.loads((self.store.profile_folder("One") / "start.jsonc").read_text())["profile"])
+        self.assertEqual("Keep", (self.store.profile_folder("One") / "rules.txt").read_text())
+        self.assertEqual(["One", "Beta"], self.store.snapshot()["directory"]["projects"][0]["teams"])
+        with self.assertRaises(TeamConflict):
+            manage_team(self.store, dict(team="One", action="delete", revision=revision))
+        manage_team(self.store, dict(team="One", action="delete", revision=result["revision"]))
+        saved = self.store.snapshot()["directory"]
+        self.assertEqual(["Beta"], list(saved["teams"]))
+        self.assertEqual(["Beta"], saved["projects"][0]["teams"])
+        self.assertEqual(self.value["agents"], saved["agents"])
+
     def test_offline_preview_and_idempotent_save(self):
         self.assertEqual({"revision": "new", "affectedTeams": ["Alpha", "Beta"]}, self.store.preview(self.value))
         self.assertFalse(self.store.path.exists())
@@ -302,6 +333,8 @@ class TeamTests(unittest.TestCase):
             raise RuntimeError("fixture failure")
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(path)}),
+              patch.dict(os.environ, {"DTU_CHAT_ENDPOINT": "{}"}),
+              patch("backend.picker.prepare", return_value=({"AICHAT_PORT": "8338", "DTU_CHAT_TEAM": "Alpha"}, {})),
               patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=web),
               patch.object(service, "run_startup_hook", side_effect=check_hook) as hook):
             other = TeamLease(self.root)

@@ -112,5 +112,5 @@ export async function chooseProject(dialog, request, team, esc, detected) {
   });
   list();
   await showPanel(dialog, panel);
-  return {changed, launch, project};
+  return {changed, launch, project, revision: state.revision};
 }

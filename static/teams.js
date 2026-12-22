@@ -63,6 +63,7 @@ export async function openTeams(transport, build, panel = null) {
   };
   const wizard = new TeamWizard(snapshot, detected, build, post);
   const { state } = wizard;
+  state.standalone = Boolean(document.querySelector('.builder-home'));
   const ui = { dialog, transport, request, post, find, render, problem, reopen };
 
   const drawSetup = setupController(wizard, ui);
@@ -86,11 +87,11 @@ export async function openTeams(transport, build, panel = null) {
     }
     const { page, editingName, activeTeam, preview, rows, tab } = state;
     const editing = wizard.editing;
-    dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page === PAGE.SAVED ? 'Teams' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
+    dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page === PAGE.SAVED ? 'Manage Teams' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
       ${activeTeam ? `<span class="tag">${esc(activeTeam)} active</span>` : '<small>No active team</small>'}</div>
       ${page === PAGE.SAVED || page === PAGE.COMPLETE ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
       <main><article>${page === PAGE.SAVED ? list(state) : screens[page](state)}<div role="alert" tabindex="-1"></div></article>
-      <footer>${button('cancel', editing ? 'Cancel' : 'Done', 'quiet')}<div class="grow"></div>
+      <footer>${button('cancel', editing ? 'Cancel' : 'Done', 'quiet') + (page === PAGE.SAVED ? button('manage', 'Refresh', 'quiet') : button('manage', 'Manage Teams', 'quiet'))}<div class="grow"></div>
       ${editing ? button('draft', 'Save draft', 'quiet') + (page !== PAGE.MEMBERS ? button('back', 'Back') : '') + button('next', ['Next →', 'Next →', 'Approve & continue →', 'Save team'][page], 'primary') : ''}</footer></main></div>`;
     dialog.querySelectorAll('.seat').forEach((el) => {
       const { x, y, w, h } = preview[el.dataset.index].rect;
@@ -141,6 +142,22 @@ export async function openTeams(transport, build, panel = null) {
         const picked = await pickLayout(dialog, request, state.directory, esc, detected);
         if (picked) wizard.importLayout(picked);
         break;
+      }
+      case 'manage':
+        if (!state.dirty || confirm('Discard unsaved team changes?')) await reopen();
+        return;
+      case 'rename':
+      case 'delete': {
+        const team = state.saved[i];
+        const body = { team, action, revision: state.revision };
+        if (action === 'rename') {
+          const name = prompt('Rename ' + team + ' to', team);
+          if (name === null || name.trim() === team) return;
+          body.newName = name.trim();
+        } else if (!confirm('Delete ' + team + ' and remove its project links? Agent records, workspaces and project folders will be kept.')) return;
+        await post('/manage', body);
+        await reopen();
+        return;
       }
       case 'edit':
         wizard.edit(i);
@@ -206,13 +223,15 @@ export async function openTeams(transport, build, panel = null) {
       case 'next':
         await wizard.advance(approveEdit);
         break;
+      case 'deploy':
       case 'launch':
       case 'stop':
       case 'projects':
         if (document.body.classList.contains('desktop-host') && action !== 'projects') {
           return problem('Use the standard launcher to start, stop or switch teams.');
         }
-        return launchAction(state, ui, action, i);
+        await launchAction(state, ui, action, i);
+        return;
       default:
         return;
     }

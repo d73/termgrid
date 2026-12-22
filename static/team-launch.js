@@ -64,14 +64,16 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
   return result ? { ...payload, confirm: result } : null;
 }
 
-function launchControls(name, index, activeTeam, allOnLeave) {
+function launchControls(name, index, activeTeam, allOnLeave, standalone) {
   const running = activeTeam === name;
+  if (running && standalone) return '<span class="tag">Running</span>';
   if (running) return '<span class="tag">Running here</span>' + button('stop', 'Stop team');
   if (allOnLeave) return '<small>All members on leave</small>';
-  return button('launch', activeTeam ? 'Switch team' : 'Launch', '', `data-index="${index}"`);
+  if (standalone && activeTeam) return '<small>Close the running team to deploy</small>';
+  return button('deploy', 'Deploy', 'primary', `data-index="${index}" aria-label="Deploy ${esc(name)}"`);
 }
 
-export function list({ draft, saved, directory, activeTeam, recoveryRequired }) {
+export function list({ draft, saved, directory, activeTeam, recoveryRequired, standalone }) {
   function teamRow(name, index) {
     const { members } = directory.teams[name];
     const count = Object.keys(members).length;
@@ -84,20 +86,23 @@ export function list({ draft, saved, directory, activeTeam, recoveryRequired }) 
       `data-index="${index}" aria-label="Projects for ${label}"`,
     );
     const edit = button('edit', 'Edit', '', `data-index="${index}" aria-label="Edit ${label}"`);
-    return `<div class="row summary">
+    const manage = activeTeam === name ? '' : ['Rename', 'Delete'].map(action =>
+      button(action.toLowerCase(), action, 'quiet', `data-index="${index}" aria-label="${action} ${label}"`)).join('');
+    return `<div class="row summary team-entry">
       <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
-      <div class="tools">${projects}${edit}${launchControls(name, index, activeTeam, allOnLeave)}</div>
+      <div class="tools">${standalone ? "" : projects}${edit}${manage}${launchControls(name, index, activeTeam, allOnLeave, standalone)}</div>
     </div>`;
   }
   const actions =
-    button('agents', 'Agents') + button('import', 'Import layout') + button('new', 'New team', 'primary');
+    button('agents', 'Agents') + button('import', 'Import layout') + button('new', 'Create team', 'primary');
   return `<div class="row"><h2>Saved teams</h2><div class="tools">${actions}</div></div>
       ${recoveryRequired ? '<p role="alert">Previous team shutdown unverified. Check its sessions before launching agents or editing teams.</p>' : ''}
       ${draft ? button('resume', 'Resume draft') : ''}
-      ${saved.map(teamRow).join('')}`;
+      ${standalone ? '<label class="chat-first"><input type="checkbox" checked data-chat-first> Open aiChat as the first workspace</label>' : ''}
+      ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team or import a layout to get started.</p>'}`;
 }
 
-export function finish({ preview, imported, team, rows, activeTeam, path }) {
+export function finish({ standalone, preview, imported, team, rows, activeTeam, path }) {
   if (activeTeam === team.trim()) {
     return `<div class="center"><h2>${esc(team)} saved</h2>
       <p>Stop this team, then launch it again to apply changes.</p>
@@ -112,7 +117,7 @@ export function finish({ preview, imported, team, rows, activeTeam, path }) {
   ]).size;
   return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
       <p>${rows.length} member${rows.length === 1 ? '' : 's'} · ${count} workspace${count === 1 ? '' : 's'} · No project required</p>
-      <div class="tools">${button('projects', 'Open project')}${button('launch', activeTeam && activeTeam !== team.trim() ? 'Switch team' : 'Launch without project', 'primary')}</div><small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
+      <div class="tools">${standalone ? button('deploy', 'Deploy', 'primary') : ''}${button('projects', 'Open project')}${button('launch', activeTeam && activeTeam !== team.trim() ? 'Switch team' : 'Launch without project', 'primary')}</div><small title="${esc(path)}">Saved to config/teams/${esc(team.trim())}/start.jsonc</small></div>`;
 }
 
 async function refreshLinks(state, request) {
@@ -132,14 +137,23 @@ export async function launchAction(state, ui, action, i) {
   const { page, team, saved } = state;
   const name = action === 'stop' ? null : page === PAGE.COMPLETE ? team.trim() : saved[i];
   let project;
-  if (action === 'projects') {
+  if (action === 'projects' || action === 'deploy') {
     const choice = await chooseProject(dialog, request, name, esc, state.detected);
     if (choice.changed && page === PAGE.SAVED && !(await refreshLinks(state, request))) return reopen();
+    if (choice.changed && page === PAGE.COMPLETE) state.revision = choice.revision;
     if (!choice.launch) return;
     project = choice.project;
   }
   const { activeTeam } = state;
   if (name === activeTeam) return dialog.close();
+  if (state.standalone) {
+    const status = ui.find('[role=alert]');
+    status.textContent = 'Starting ' + name + '…';
+    await post('/deploy', { team: name, project, revision: state.revision,
+      chatFirst: ui.find('[data-chat-first]')?.checked ?? true });
+    status.textContent = 'Launch requested for ' + name + '. Refresh to check its status.';
+    return;
+  }
   const payload = await reviewStop(ui, activeTeam, name, project);
   if (!payload) return;
   await post('/transition', payload);

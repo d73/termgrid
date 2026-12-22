@@ -44,7 +44,7 @@ test('rosters omit the runtime selector and discard obsolete draft fields', () =
 
 test('wizard starts on the correct page and preserves draft reporting values', () => {
   const state = wizard();
-  assert.equal(state.page, PAGE.MEMBERS);
+  assert.equal(state.page, PAGE.SAVED);
   assert.equal(state.tab, AGREEMENT_TAB);
   assert.equal(state.leader, FLAT);
   const saved = wizard(candidate(trio()).directory);
@@ -154,7 +154,7 @@ test('saving an active team offers a reviewed stop instead of a duplicate launch
 test('the saved team list offers stop and switch in the current window', () => {
   const state = wizard(candidate(trio()).directory);
   state.activeTeam = 'Second';
-  assert.match(list(state), /Switch team/);
+  assert.match(list(state), /Deploy/);
   state.activeTeam = 'Trio';
   assert.match(list(state), /Stop team/);
   assert.match(list(state), /Running here/);
@@ -182,6 +182,7 @@ test('navigation rejects skipped setup and preserves state on failed preview', a
     throw new Error('invalid layout');
   });
   const wizard = create();
+  wizard.start();
   useTrio(wizard.state);
   const before = structuredClone(wizard.state);
   await assert.rejects(wizard.goTo(PAGE.LAYOUT), /available setup step/);

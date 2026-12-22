@@ -125,7 +125,8 @@ dialog.team-wizard.onboarding {
     .choices strong { margin-top:8px; }
     .choices svg { width:56px; height:44px; }
     .guide .choices small { font-size:14px; }
-    .mast strong { font-size:14px; }
+    .mast strong { display:none; }
+    .guide .mast input { min-width:0; }
     .guide .mast input { padding-left:4px; flex:1; }
     .mast .push { display:none; }
     .fields { margin-top:24px; }

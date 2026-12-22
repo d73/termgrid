@@ -130,6 +130,8 @@ class TeamProfileTests(unittest.TestCase):
                 await asyncio.sleep(0)
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": result["path"]}),
+              patch.dict(os.environ, {"DTU_CHAT_ENDPOINT": "{}"}),
+              patch("backend.picker.prepare", return_value=({"AICHAT_PORT": "8338"}, {})),
               patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=ROOT / "static"),
               patch.object(service, "claim_port") as port, patch("uvicorn.Server") as server,
               patch.object(app_factory, "start_automatic", side_effect=automatic)):

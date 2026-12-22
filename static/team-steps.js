@@ -73,7 +73,7 @@ export function drawSetup(s,picked,types,options){
       '<p>No AI CLIs detected. Install a supported CLI or connect an agent via ACP, then go back and try again.</p>',
     ()=>hires(s,g,options.filter(ai=>g.ais.includes(ai))),()=>chart(s,g,picked),()=>duties(s,g),()=>layout(s,g)
   ];
-  return `<div class="guide"><div class="mast"><strong>Team Builder</strong><input aria-label="Team name" maxlength="80" data-bind="team" value="${esc(s.team)}" placeholder="New team"><span class="push"></span><button data-do="draft">Save draft</button><button data-do="cancel" aria-label="Close Team Builder">×</button></div>
+  return `<div class="guide"><div class="mast"><strong>Team Builder</strong><input aria-label="Team name" maxlength="80" data-bind="team" value="${esc(s.team)}" placeholder="New team"><span class="push"></span><button data-do="manage">Manage Teams</button><button data-do="draft">Save draft</button><button data-do="cancel" aria-label="Close Team Builder">×</button></div>
     <div class="shell"><div class="rail"><small>Team setup</small><div class="progress" role="navigation" aria-label="Team setup">${steps.map(([name],i)=>btn('go',`<span>${i<n?'✓':i+1}</span><b>${name}</b>`,i,`aria-label="${name}" ${i===n?'aria-current="step"':''} ${i>n?'disabled':''}`)).join('')}</div></div>
     <div class="sheet ${n===4||n===5?'wide':''}"><div class="phase">Step ${n+1} of ${steps.length}</div><h1 id="team-heading" autofocus tabindex="-1">${title}</h1><p>${intro}</p>
     <div class="fields">${pages[n]()}</div><div role="alert" tabindex="-1"></div>

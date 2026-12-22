@@ -4,10 +4,54 @@ from backend import team_profiles
 from backend.layout_config import load_layout
 from backend.organization import TeamConflict
 from backend.team_activation import check_sessions, validate_profile
-from backend.team_edits import review_profile
+from backend.team_config import name_key, profile_name
+from backend.team_edits import publish_edits, review_profile
 from backend.team_import import verify_import
 from backend.team_profiles import CompiledTeamProfile, preview, stage_profile
 from backend.team_store import TeamService
+
+
+def manage_team(store, body):
+    """Derive a single rename or removal from the saved directory, never a client roster."""
+    snapshot = store.snapshot()
+    if snapshot["revision"] != body.get("revision"):
+        raise TeamConflict("The directory changed. Refresh Manage Teams before continuing.")
+    directory = snapshot["directory"]
+    teams = directory["teams"]
+    name, action, revision = body.get("team"), body.get("action"), body.get("revision")
+    if not isinstance(name, str) or name not in teams:
+        raise ValueError("Select a saved team.")
+    target = None
+    if action == "rename":
+        target = body.get("newName")
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError("Enter a team name.")
+        if any(name_key(other) == name_key(target) for other in teams):
+            raise TeamConflict("Choose a distinct team name. Capitalization alone cannot change the profile folder.")
+        teams[target] = teams[name]
+        teams[target].setdefault("profileId", profile_name(name))
+    elif action != "delete":
+        raise ValueError("Choose rename or delete.")
+    del teams[name]
+    for project in directory.get("projects", [])[:]:
+        links = project["teams"]
+        if name in links:
+            if target:
+                links[links.index(name)] = target
+            else:
+                links.remove(name)
+                if not links:
+                    directory["projects"].remove(project)
+
+    def check(organization, proposed, activation):
+        if activation["recoveryRequired"] or activation["activeTeam"] == name:
+            raise TeamConflict("Verify the team has stopped before renaming or deleting it.")
+        check_sessions(store, organization.team(name).members)
+
+    def publish(before, candidate, changed):
+        return publish_edits(store, before, candidate, revision, changed, None, None, removed=name)
+
+    return TeamService(store).transaction.commit(directory, revision, check, publish)
 
 
 def create_team(store, directory, name, revision, *, receipt=None):

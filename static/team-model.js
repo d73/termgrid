@@ -43,7 +43,7 @@ export function initialState(snapshot, detected, draft, build) {
     owners,
     template,
     agreement: agreements[template],
-    page: build || (!saved.length && !Object.keys(directory.agents).length && !draft) ? PAGE.MEMBERS : PAGE.SAVED,
+    page: build ? PAGE.MEMBERS : PAGE.SAVED,
     editingName: null,
     manual: false,
     imported: null,
@@ -158,6 +158,7 @@ export function candidate(state) {
   const order = (seats.length ? seats : indices()).map((i) => rows[i].name);
   const original = editingName && directory.teams[editingName];
   const profile = { members };
+  if (original?.profileId) profile.profileId = original.profileId;
   if (state.groups?.length) {
     profile.groups = Object.fromEntries(state.groups.map((g) => [g.name, { reportsTo: parentName(g.id) }]));
   }

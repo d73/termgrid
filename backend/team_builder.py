@@ -1,7 +1,11 @@
-"""Standalone team editor. No layout, terminal service, control socket or session transitions."""
+"""Manage teams and hand deployment to a separate launcher process."""
 
 import asyncio
+import json
+import os
 import socket
+import subprocess
+import sys
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -24,8 +28,42 @@ def builder_operation(request: Request):
         team_routes.preview_import, team_routes.review_draft, team_routes.generate_draft,
         team_routes.validate_teams, team_routes.preview_team, team_routes.create_profile,
         team_routes.edit_profile, team_routes.retire_member, team_routes.add_job_titles,
+        team_routes.manage_profile, team_routes.projects, team_routes.update_project, team_routes.review_project,
     }:
         raise HTTPException(404, "Unavailable in the standalone team builder")
+
+
+def deploy_team(store, body):
+    from backend.team_operations import preflight_team
+    from backend.team_projects import verify_project
+    from backend.team_store import TeamConflict
+
+    name, project = body.get("team"), body.get("project")
+    with store.transaction():
+        snapshot = store.snapshot()
+        if not isinstance(name, str) or name not in snapshot["directory"]["teams"]:
+            raise ValueError("Select a saved team.")
+        if snapshot["activeTeam"] or snapshot["recoveryRequired"]:
+            raise TeamConflict("Close the running team and verify shutdown before deploying.")
+        if body.get("revision") != snapshot["revision"]:
+            raise TeamConflict("The directory changed. Refresh Manage Teams before deploying.")
+        layout = preflight_team(store, name)
+        if project is not None:
+            verify_project(store, name, project)
+    env = os.environ.copy()
+    env["DTU_DEPLOY_PROJECT"] = json.dumps(project, ensure_ascii=False)
+    env["DTU_CHAT_FIRST"] = "0" if body.get("chatFirst") is False else "1"
+    launcher = env.pop("DTU_BUILDER_LAUNCHER", None)
+    if launcher:
+        command = [launcher, "--deploy", name]
+    else:
+        command = [sys.executable, "-m", "backend.launch_entry", "--config", str(layout.path)]
+    start_deployment(command, store.root, env)
+    return {"starting": name}
+
+
+def start_deployment(command, root, env):
+    subprocess.Popen(command, cwd=root, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def builder_app(root, port):
@@ -40,6 +78,10 @@ def builder_app(root, port):
     app.dependency_overrides[team_routes.team_store] = store
     app.include_router(team_routes.router, dependencies=[Depends(builder_operation)])
     app.mount("/static", StaticFiles(directory=STATIC_ROOT))
+
+    @app.post("/api/teams/deploy")
+    def deploy(body: dict, directory: team_routes.RequestStore):
+        return deploy_team(directory, body)
 
     @app.get("/")
     def index():

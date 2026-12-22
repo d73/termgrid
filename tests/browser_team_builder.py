@@ -35,9 +35,10 @@ def exercise(page, root):
     page.evaluate("""async () => {
         const {initialState, draftData, draftKey} = await import('/static/team-model.js');
         const state = initialState({directory:{agents:{},teams:{}}}, {}, null, false);
-        sessionStorage.setItem(draftKey, JSON.stringify(draftData(state)));
+        localStorage.setItem(draftKey, JSON.stringify(draftData(state)));
     }""")
     click("Team Builder")
+    click("Resume draft")
     assert page.get_by_label("Model 1").input_value() == ""
     assert page.locator('[data-field="model"] option:checked').first.inner_text() == "Default (configured-codex)"
     assert page.get_by_label("AI 1", exact=True).locator("option").all_text_contents() == ["Agy", "Claude", "Codex"]
@@ -128,7 +129,7 @@ def exercise(page, root):
     click("Done")
     click("Open Team Builder")
     page.get_by_text("Trio", exact=True).wait_for()
-    click("New team")
+    click("Create team")
     page.get_by_label("Team name").fill("Second")
     advance = page.locator('[data-op=next]')
     advance.click()
@@ -417,6 +418,7 @@ def exercise_tab(page, root):
     page.set_default_timeout(4500)
     tab = page.get_by_role("button", name="Team Builder", exact=True)
     tab.click()
+    page.get_by_role("button", name="Create team", exact=True).click()
     name = page.get_by_label("Team name", exact=True)
     name.fill("Retained team")
     assert not page.locator("dialog:modal").count()
@@ -433,6 +435,7 @@ def exercise_tab(page, root):
     page.get_by_label("Close Team Builder").click()
     page.get_by_role("button", name="Open Team Builder").wait_for()
     page.locator(".team-build").first.click()
+    page.get_by_role("button", name="Create team", exact=True).click()
     name.wait_for()
     page.locator('[data-op=next]').click()
     page.locator('[data-op=assist]').click()

@@ -1,5 +1,4 @@
 import { openTeams } from './teams.js';
-import { DraftStore } from './team-wizard.js';
 import { ServerTransport } from './transport.js';
 
 const transport = new ServerTransport();
@@ -18,4 +17,4 @@ async function open(build) {
 
 document.querySelector('#new-team').onclick = () => open(true);
 document.querySelector('#saved-teams').onclick = () => open(false);
-open(!new DraftStore().read());
+open(false);

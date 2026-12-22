@@ -11,6 +11,8 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 
 from backend.team_builder import serve_builder
+from backend.team_store import TeamStore
+from tests.test_teams import directory
 from tests._test_paths import ROOT, TEMP
 
 
@@ -29,6 +31,43 @@ def exercise(url, profile):
             page.get_by_role("button", name=name, exact=True).click()
 
         try:
+            page.get_by_role("heading", name="Manage Teams").wait_for()
+            click("Create team")
+            page.get_by_label("Team name").wait_for()
+            click("Manage Teams")
+            click("Edit Alpha")
+            page.get_by_label("Name 1", exact=True).wait_for()
+            click("Manage Teams")
+            page.once("dialog", lambda dialog: dialog.accept("Renamed"))
+            click("Rename Alpha")
+            page.locator("[data-chat-first]").uncheck()
+            click("Deploy Renamed")
+            with page.expect_response("**/api/teams/deploy") as response:
+                click("Continue without project")
+            assert response.value.ok, response.value.text()
+            click("Deploy Renamed")
+            click("Open existing folder")
+            project = Path(profile).parents[2] / "project"
+            project.mkdir()
+            page.get_by_label("Folder path").fill(str(project))
+            click("Link folder")
+            click("Review access")
+            with page.expect_response("**/api/teams/deploy") as response:
+                click("Launch with project")
+            assert response.value.ok, response.value.text()
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            click("Delete Renamed")
+            page.once("dialog", lambda dialog: dialog.accept())
+            click("Delete Renamed")
+            page.get_by_role("button", name="Deploy Renamed").wait_for(state="detached")
+            assert not errors, errors
+            page.evaluate("""async () => {
+                const {initialState, draftData, draftKey} = await import('/static/team-model.js');
+                const state = initialState({directory:{agents:{},teams:{}}}, {}, null, true);
+                localStorage.setItem(draftKey, JSON.stringify(draftData(state)));
+            }""")
+            page.reload()
+            click("Resume draft")
             page.get_by_label("Name 1", exact=True).wait_for()
             assert not page.locator(".grid, .topbar, .xterm").count()
             assert page.request.get(url + "api/panes").status == 404
@@ -71,7 +110,7 @@ def exercise(url, profile):
             page.get_by_role("heading", name="Trio is ready").wait_for()
             assert not page.locator('[data-do="launch"]:visible, [data-do="projects"]:visible').count()
             click("Done")
-            click("Saved teams and drafts")
+            click("Manage Teams")
             page.get_by_role("button", name="Edit Trio").wait_for()
             assert not page.locator('[data-do="launch"]:visible, [data-do="stop"]:visible').count()
             click("Edit Trio")
@@ -88,8 +127,13 @@ def exercise(url, profile):
                 assert groups.evaluate_all("""groups => groups.every(group => {
                     const box = group.getBoundingClientRect();
                     const style = getComputedStyle(group);
+                    const probe = document.createElement('span');
+                    probe.style.color = 'var(--ui-edge)';
+                    group.append(probe);
+                    const edge = getComputedStyle(probe).color;
+                    probe.remove();
                     return group.querySelectorAll('[data-group-member]').length === 2 &&
-                        style.borderStyle === 'solid' && style.borderColor === 'rgb(0, 0, 0)' &&
+                        style.borderStyle === 'solid' && style.borderColor === edge &&
                         [...group.querySelectorAll('.node')].every(node => {
                             const row = node.getBoundingClientRect();
                             return row.left >= box.left && row.right <= box.right && row.bottom <= box.bottom;
@@ -126,17 +170,32 @@ def main():
         root = Path(tmp) / "TermGrid"
         shutil.copytree(ROOT / "tests/fixtures/onboarding", root / "config")
         shutil.copyfile(ROOT / "config/default.template.jsonc", root / "config/default.template.jsonc")
+        for relative in ("scripts/wrapper.py", "aichat/wrappers/managed.py", "aichat/common/pty_bridge.py",
+                         ".venv/Scripts/python.exe"):
+            path = root.parent / "aiChat" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        TeamStore(root).save(directory(), "new")
         sock.bind(("127.0.0.1", 0))
         with (
             patch("backend.team_builder.open_app") as launch,
-            patch("backend.api.team_routes.providers", return_value={}),
+            patch("backend.api.team_routes.discover", return_value={"codex": True, "claude": True, "agy": True}),
+            patch("backend.team_profiles.providers", return_value={"codex": True}),
+            patch.dict(os.environ, DTU_BUILDER_LAUNCHER="DTU.exe"),
+            patch("backend.team_builder.start_deployment") as deploy,
             patch("backend.control.start") as service,
         ):
             launch.side_effect = lambda url, profile: Browser(url, profile)
             with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
                 runner.run(serve_builder(root, sock))
             service.assert_not_called()
-            assert (root / "config/teams/Trio/start.jsonc").is_file()
+            assert deploy.call_count == 2
+            assert deploy.call_args_list[0].args[2]["DTU_DEPLOY_PROJECT"] == "null"
+            assert "project" in deploy.call_args.args[2]["DTU_DEPLOY_PROJECT"]
+            command, _, env = deploy.call_args.args
+            assert command == ["DTU.exe", "--deploy", "Renamed"]
+            assert env["DTU_CHAT_FIRST"] == "0"
+            assert not (root / "config/teams/Renamed/start.jsonc").exists()
 
 
 class Browser:

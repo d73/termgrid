@@ -183,7 +183,10 @@ class Organization:
                    != after["agents"][n].get("status", "active") for n in previous):
                 raise TeamConflict(f"Stop {active!r} before removing members or changing employment status.")
         for team, roster in after["teams"].items():
-            previous_members = before["teams"].get(team, {}).get("members", {})
+            previous = before["teams"].get(team, {})
+            if roster.get("profileId") != previous.get("profileId"):
+                raise TeamConflict("Cannot change the team profile ID.")
+            previous_members = previous.get("members", {})
             for name in roster["members"]:
                 if name in before["agents"] and name not in previous_members:
                     raise TeamConflict(f"{name!r} is already registered. Choose a new name for {team!r}.")

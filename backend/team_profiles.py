@@ -2,7 +2,6 @@
 
 import json
 from contextlib import contextmanager
-from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NotRequired, TypedDict
@@ -14,7 +13,7 @@ from backend.pane_catalog import Catalog
 from backend.pane_instructions import Instruction, digest, regular_file_bytes, update
 from backend.pane_workspace import check_workspace_directory, pane_workspace_paths
 from backend.paths import _checked_layout_exists
-from backend.team_config import directory_document, generation_for
+from backend.team_config import profile_name, directory_document, generation_for
 from backend.team_folders import prepare_folders
 from backend.team_instructions import InstructionGenerator
 from backend.team_providers import PROVIDERS
@@ -34,10 +33,6 @@ def seating(team, panes):
             layout[key] = rect | {"y": 6 + rect["y"] // 2, "h": rect["h"] // 2}
         return layout
     return auto_tile(ids)
-
-
-def profile_name(name):
-    return "team-" + sha256(name.encode()).hexdigest()[:20]
 
 
 class CompiledTeamProfile:
@@ -172,7 +167,7 @@ def _build_files(directory, name, generator):
         maximized = group.get("maximized")
         if maximized and maximized not in group["layout"]:
             group["maximized"] = None
-    layout = {"profile": profile_name(name), "config_file": "config.jsonc",
+    layout = {"profile": team.get("profileId", profile_name(name)), "config_file": "config.jsonc",
               "workspaces": list(spaces.values())}
     if imported:
         layout.update(settings=imported["settings"], activeWorkspace=imported["activeWorkspace"])

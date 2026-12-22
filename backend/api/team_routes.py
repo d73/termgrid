@@ -12,7 +12,7 @@ from backend.team_catalog import discover
 from backend.team_drafts import draft, review
 from backend.team_import import inspect_source, sources
 from backend.team_instructions import InstructionGenerator
-from backend.team_operations import create_team, edit_team
+from backend.team_operations import create_team, edit_team, manage_team
 from backend.team_profiles import preview, providers
 from backend.team_projects import change_project, list_projects, project_review
 from backend.team_providers import EFFORTS
@@ -66,6 +66,11 @@ def get_teams(store: RequestStore):
     directory = snapshot["directory"]
     generated = {name: InstructionGenerator(directory, name).generated_sections() for name in directory["teams"]}
     return snapshot | {"efforts": EFFORTS, "generatedSections": generated, "jobTitles": known_titles(store.data)}
+
+
+@router.post("/manage")
+def manage_profile(store: RequestStore, body: dict):
+    return manage_team(store, body)
 
 
 @router.post("/job-titles")

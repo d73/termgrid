@@ -15,6 +15,10 @@ from backend.team_providers import PROVIDERS, TEMPLATES
 EMPTY_DIRECTORY = '{"version": 1, "agents": {}, "teams": {}}\n'
 
 
+def profile_name(name):
+    return "team-" + sha256(name.encode()).hexdigest()[:20]
+
+
 def name_key(name):
     return normalize("NFKC", name).casefold()
 
@@ -162,7 +166,9 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "groups", "agreement", "order", "positions", "paneIds", "imported"})
+    check_keys(fields, {"members", "groups", "agreement", "order", "positions", "paneIds", "imported", "profileId"})
+    if "profileId" in fields and not re.fullmatch(r"team-[0-9a-f]{20}", fields["profileId"].text()):
+        raise entry.error("Invalid managed profile ID.")
     if "agreement" in fields:
         fields["agreement"].text(allow_empty=True, multiline=True)
     roster = require(fields, "members", entry)
@@ -277,10 +283,15 @@ def validate_directory(document):
         validate_agent(entry)
         agents[name_key(name)] = (name, entry.value)
     owners = {}
+    profiles = set()
     if "projects" in fields:
         validate_projects(fields["projects"], require(fields, "teams", root).members())
     for team_name, team in named_entries(require(fields, "teams", root)):
         validate_team(team, agents)
+        identity = team.value.get("profileId", profile_name(team_name))
+        if identity in profiles:
+            raise team.error("That profile already belongs to a saved team. Choose another name.")
+        profiles.add(identity)
         for name, member in team.members()["members"].members().items():
             if name in owners:
                 raise member.error(f"{name!r} already belongs to {owners[name]!r}. "

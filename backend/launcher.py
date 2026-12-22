@@ -237,6 +237,8 @@ def main(layout):
     window_opened = False
     picker = picker_notifier(os.environ.pop(PICKER_CONTEXT, None))
     try:
+        project = json.loads(os.environ.pop("DTU_DEPLOY_PROJECT", "null"))
+        options = {"project": project} if project is not None else {}
         profile = Profile.for_launch(app_root(), layout)
         data = profile.data
         data.mkdir(parents=True, exist_ok=True)
@@ -253,7 +255,7 @@ def main(layout):
         hosts = {space.get("host", "chrome") for space in getattr(layout, "workspaces", [])} or {"chrome"}
         desktop = desktop_executable(profile.root) if "webview2" in hosts else None
         if "chrome" not in hosts:
-            instance = start(profile)
+            instance = start(profile, **options)
             report_endpoint(instance)
             open_desktop(desktop, instance.port)
             if picker:
@@ -264,7 +266,7 @@ def main(layout):
         window_opened = True
         attempt = splash.attempt
         try:
-            instance = start(profile, on_startup_event=lambda stage, outcome: splash.report(attempt, stage, outcome))
+            instance = start(profile, **options, on_startup_event=lambda stage, outcome: splash.report(attempt, stage, outcome))
         except Exception:
             splash.failed()
             splash.delivered.wait(5)
