@@ -66,7 +66,9 @@ function suggest(s) {
 function workspaces(s) {
   const g=s.setup, h=hierarchy(s);
   if(!g.spaces.length) {
-    g.spaces=['Main workspace']; for(const group of s.groups) g.spaces.push(unique(group.name,g.spaces));
+    const taken=g.meetingSpace?[g.meetingSpace]:[];
+    for(const base of ['Main workspace',...s.groups.map(group=>group.name)])
+      g.spaces.push(unique(base,[...taken,...g.spaces]));
   }
   s.rows.forEach((r,i)=>{
     if(Number.isInteger(g.places[i]) && g.spaces[g.places[i]]!==undefined) return;
@@ -82,6 +84,8 @@ function position(s) {
   g.spaces.forEach((name,k)=>{
     const workspace=name.trim();
     if(!workspace||seen.has(key(workspace))) throw Error('Give each workspace a unique name.');
+    if(g.meetingSpace && key(workspace)===key(g.meetingSpace))
+      throw Error('Choose a workspace name different from the collaboration space.');
     seen.add(key(workspace));
     const ids=s.rows.map((_,i)=>i).filter(i=>g.places[i]===k);
     if(!ids.length) throw Error('Move an agent to '+workspace+' or remove the empty workspace.');
@@ -110,12 +114,30 @@ export function setupController(wizard,ui) {
     } else changeManager(s,CUSTOM,source,target);
     picked=null;redraw();
   }
+  function nameProblem() {
+    if(s.saved.some(name=>key(name)===key(s.team)))return 'Choose a unique team name.';
+    const space=s.setup.meetingSpace?.trim() || '';
+    if(space.includes('${'))return 'Choose a collaboration space name without ${.';
+    if(space.length>40 || /[\p{C}\p{Z}]/u.test(space.replaceAll(' ','')))
+      return 'Use up to 40 printable characters for the collaboration space.';
+    return '';
+  }
+  function namesBlocked() {
+    const g=s.setup;
+    return g.step===0 && g.meetingSpace!==undefined &&
+      (!s.team.trim() || !g.meetingSpace.trim() || !!nameProblem());
+  }
   function change(e) {
     const el=e.target, {bind,index}=el.dataset, i=Number(index), g=s.setup;
     if(!bind||!g) return;
     s.dirty=true;
     const v=el.value;
-    if(bind==='team') s.team=v;
+    if(bind==='team'||bind==='meetingSpace'){
+      if(bind==='team') s.team=v;
+      else g.meetingSpace=v;
+      d.querySelector('[data-op=next]').disabled=namesBlocked();
+      d.querySelector('[role=alert]').textContent=nameProblem();
+    }
     else if(bind==='provider'){
       g.ais=available(s).filter(ai=>ai===v?el.checked:g.ais.includes(ai));
       d.querySelector('[data-op=next]').disabled=!g.ais.length;
@@ -138,6 +160,11 @@ export function setupController(wizard,ui) {
     }
   }
   d.addEventListener('input',change);
+  d.addEventListener('keydown',e=>{
+    if(e.key!=='Enter'||e.isComposing||e.repeat||!e.target.matches('[data-bind=team],[data-bind=meetingSpace]'))return;
+    e.preventDefault();
+    d.querySelector('[data-op=next]')?.click();
+  });
   d.addEventListener('dragstart',e=>{
     const item=e.target.closest('[data-carry]');
     if(!item)return;
@@ -178,7 +205,13 @@ export function setupController(wizard,ui) {
       case 0:
         s.team=s.team.trim();
         if(!s.team)throw Error('Enter a team name.');
-        if(s.saved.some(name=>key(name)===key(s.team)))throw Error('Choose a unique team name.');
+        if(nameProblem())throw Error(nameProblem());
+        if(g.meetingSpace===undefined){
+          g.meetingSpace='';
+          return;
+        }
+        g.meetingSpace=g.meetingSpace.trim();
+        if(namesBlocked())throw Error('Enter a collaboration space name of up to 40 characters.');
         break;
       case 1:{
         if(g.type===3&&!g.custom.trim())throw Error('Enter the team type.');
@@ -289,6 +322,10 @@ export function setupController(wizard,ui) {
     }
     if(['back','go','next'].includes(op)){picked=null;d.scrollTop=0;}
     redraw();
+    if(op==='next'&&g.step===0){
+      d.querySelector('[data-bind=meetingSpace]')?.focus();
+      return;
+    }
     if(op==='type'&&i===3)d.querySelector('[data-bind=custom]')?.focus();
     if(['back','go','next'].includes(op))d.querySelector('#team-heading')?.focus({preventScroll:true});
   }
@@ -316,6 +353,6 @@ export function setupController(wizard,ui) {
       if(row.model&&!isGemini(row.model)){row.model='';g.step=Math.min(g.step,5);}
       if(!row.model&&!isGemini(s.detected.defaults?.agy?.model))g.step=Math.min(g.step,5);
     }
-    return drawSetup(s,picked,types,options);
+    return drawSetup(s,picked,types,options,namesBlocked());
   };
 }

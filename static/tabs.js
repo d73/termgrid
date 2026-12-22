@@ -42,8 +42,11 @@ export function createTabBar(tabs, {
       };
       label.addEventListener('click', activate);
       tab.addEventListener('click', event => { if (event.target === tab || event.target === dot) activate(); });
+      const chat = space.url === 'termgrid://aichat';
+      if (store.revealedWorkspaceId === space.id || (chat && index === store.selected)) {
+        tab.append(button(chat ? 'Rename workspace (F2)' : 'Rename tab (F2)', 'edit', () => beginTabRename(space)));
+      }
       if (store.revealedWorkspaceId === space.id) {
-        tab.append(button('Rename tab (F2)', 'edit', () => beginTabRename(space)));
         const action = store.state.settings.workspaces.length === 1 ? 'Close TermGrid' : 'Close tab';
         tab.append(button(action, 'close', () => closeWorkspace(space), true));
       }
@@ -126,13 +129,25 @@ export function createTabBar(tabs, {
     input.maxLength = 40;
     input.setAttribute('aria-label', 'Tab name');
     const finish = save => {
-      if (save && !input.value.trim()) {
+      const name = input.value.trim();
+      if (save && name.includes('${')) {
+        input.setCustomValidity('Choose a workspace name without ${.');
+        input.reportValidity();
+        return;
+      }
+      if (save && store.state.settings.workspaces.some(other =>
+        other !== space && other.name.normalize('NFKC').toLowerCase() === name.normalize('NFKC').toLowerCase())) {
+        input.setCustomValidity('That workspace name is in use. Choose another name.');
+        input.reportValidity();
+        return;
+      }
+      if (save && !name) {
         input.setCustomValidity('Enter a workspace name.');
         input.reportValidity();
         return;
       }
       if (save) {
-        space.name = input.value.trim();
+        space.name = name;
         scheduleSave();
       }
       store.editingWorkspaceId = null;

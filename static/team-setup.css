@@ -44,7 +44,8 @@ dialog.team-wizard.onboarding {
   .sheet.wide { grid-column:auto; width:min(100%,1180px); padding:24px clamp(16px,3vw,36px); }
   .phase { color:var(--ink); }
   .phase::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; background:var(--mark); }
-  .guide h1 { overflow-wrap:anywhere; font:700 clamp(30px,2.8vw,38px)/1.18 var(--ui-sans); letter-spacing:-.04em; margin:12px 0; outline:none; }
+  .guide h1, .guide .space-question { overflow-wrap:anywhere; font:700 clamp(30px,2.8vw,38px)/1.18 var(--ui-sans); letter-spacing:-.04em; margin:12px 0; outline:none; }
+  .guide .space-question { margin:20px 0 4px; text-wrap:balance; }
   .guide p,.guide small { margin:0; color:var(--muted); }
   .guide small { font-size:13px; }
   .fields, .box, .terminal { display:grid; gap:16px; }
