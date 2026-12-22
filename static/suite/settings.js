@@ -72,7 +72,7 @@ export function displayMode(mode) {
   return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
-export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, appearance, alerts}) {
+export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, themes, appearance, alerts}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
@@ -115,12 +115,13 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     }
   });
   const keywords = {
-    appearance:'theme font text size color palette contrast day night cursor blink',
+    themes:'theme color day night import preview edit delete wallpaper',
+    appearance:'font text size color palette contrast cursor blink',
     sounds:'volume mute bell mention notifications',
     terminal:'paste copy scrollback behavior queue steer attention emergency stop confirm exit',
     layout:'toolbar controls', away:'email smtp', server:'history data'
   };
-  const icons = {general:'☷',appearance:'◐',sounds:'♫',terminal:'⌨',profile:'◎',
+  const icons = {general:'☷',themes:'◈',appearance:'◐',sounds:'♫',terminal:'⌨',profile:'◎',
     layout:'▤',away:'✉',server:'▱',advanced:'⚙',providers:'◇',app:'▣'};
   const collapsed = new Set();
   function filter() {
@@ -173,6 +174,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     };
     if (terminal) group('Shared');
     if (general && !terminal) entry('general','General');
+    if (themes) entry('themes','Themes');
     entry('appearance','Appearance');
     if (!standalone) entry('sounds',terminal ? 'Alerts & sounds' : 'Sounds');
     const chats = roster.filter(s=>s.chat);
@@ -217,7 +219,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     const subpage = id.split(':')[0];
     const chat = roster.find(s=>s.chat && subpage+':'+s.id === id);
     const tab = nav.querySelector('[aria-current]') || (chat && nav.querySelector('[data-section="'+(subpage==='alerts'?'sounds':'appearance')+'"]'));
-    if (!tab) return show('appearance');
+    if (!tab) return show(themes ? 'themes' : 'appearance');
     if (terminal) {
       tab.setAttribute('aria-current','page');
       collapsed.delete(tab.dataset.parent);
@@ -231,6 +233,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     else if (id === 'general') general(content,field);
     else if (id === 'terminal') cleanup = terminal(content);
     else if (id === 'advanced') cleanup = advanced(content, action, note);
+    else if (id === 'themes' && themes) cleanup = themes(content,show);
     else if (id === 'appearance' && appearance) {
       cleanup = appearance(content,chats,show);
     } else if (id === 'appearance') {
@@ -277,7 +280,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       draw();
       filter();
       const current = nav.querySelector('[aria-current]');
-      if (!current) show('appearance');
+      if (!current) show(themes ? 'themes' : 'appearance');
       else heading.textContent = current.textContent;
     },
   };

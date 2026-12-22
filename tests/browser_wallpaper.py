@@ -204,7 +204,7 @@ def check_workspace(browser):
         page.goto(url + "/static/index.html?mock=1")
         page.wait_for_selector(".tile")
         page.locator("[data-action=settings]").first.click()
-        page.locator(".suite-settings:visible nav button").filter(has_text="Appearance").first.click()
+        page.locator(".suite-settings:visible nav button").filter(has_text="Themes").first.click()
         expect(page.locator("#theme-packs a[download]")).to_have_count(0)
         page.get_by_role("button", name="Edit Default", exact=True).click()
         editor = page.frame_locator(".theme-editor-view iframe")

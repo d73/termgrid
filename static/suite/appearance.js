@@ -44,9 +44,19 @@ function preview(title, sample, options, font, size, change) {
   return card;
 }
 
-export function renderAppearance(content,chats,show,{settings,theme,setTheme,chatFrame,post,scheduleFit}) {
+const actions = `<div class="appearance-actions"><span role="status"></span><button class="discard">Discard</button><button class="apply">Apply</button></div>`;
+
+function previewColors(light, colors, palette) {
+  const bg = colors.bg || (light ? '#f6f8fc' : '#111722');
+  const ink = colors.text || (light ? '#182333' : '#e2eaf4');
+  const [background,color] = ({light:['#fff','#202838'],'high-contrast':['#000','#fff'],
+    'match-app':[bg,ink]})[palette] || ['#111827','#dbeafe'];
+  return {bg,ink,background,color};
+}
+
+export function renderThemes(content,show,{settings,theme,setTheme,scheduleFit}) {
   content.innerHTML = `<div class="mode-card">
-    <div><strong>Themes</strong><div role="group" aria-label="Display mode">
+    <div><strong>Display mode</strong><div role="group" aria-label="Display mode">
       <button data-mode="light">Day</button><button data-mode="dark">Night</button>
     </div></div>
     <section class="theme-browser">
@@ -56,56 +66,17 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       </section>
       <section class="theme-scenes" aria-label="Theme previews"></section>
     </section>
-  </div>
-  <div class="font-grid"></div>
-  <div class="appearance-actions"><span role="status"></span><button class="discard">Discard</button><button class="apply">Apply</button></div>`;
+  </div>` + actions;
   const get = selector => content.querySelector(selector);
   const scenes = themeScenes(get('.theme-scenes'));
-  const grid = get('.font-grid');
   const status = get('[role=status]');
-  const draft = {};
-  const chatChanges = new Map();
   let mode = displayMode(theme()), choice, colors = {};
   const packs = window.suitePacks;
-  const term = preview('TermGrid terminal','PS C:\\DTU> npm test\n✓ 24 tests passed',
-    terminalFonts.map(name=>[name,name]),settings().fontFamily || 'Consolas',settings().fontSize || 14,
-    ({font,size})=>{
-      if (font) draft.fontFamily = font;
-      if (size) draft.fontSize = size;
-    });
-  term.insertAdjacentHTML('beforeend', `<label>Terminal palette<select name="terminalPalette">
-    <option value="dark-slate">Dark slate</option><option value="match-app">Match app</option>
-    <option value="high-contrast">High contrast</option><option value="light">Light</option></select></label>
-    <label>Cursor style<select name="cursorStyle"><option value="block">Block</option>
-    <option value="bar">Bar</option><option value="underline">Underline</option></select></label>
-    <label>Cursor blink<input name="cursorBlink" type="checkbox"></label>`);
-  term.querySelector('[name=terminalPalette]').setAttribute('aria-label','Terminal palette');
-  term.querySelector('[name=cursorBlink]').setAttribute('aria-label','Cursor blink');
-  const cursor = document.createElement('span');
-  term.querySelector('.sample').append(cursor);
-  for (const control of term.querySelectorAll('[name]')) {
-    const key = control.name;
-    if (control.type === 'checkbox') control.checked = settings()[key] !== false;
-    else if (settings()[key]) control.value = settings()[key];
-    control.onchange = () => {
-      draft[key] = control.type === 'checkbox' ? control.checked : control.value;
-      paint();
-    };
-  }
+  const controller = new AbortController();
   function paint() {
     const light = mode === 'light';
-    const bg = colors.bg || (light ? '#f6f8fc' : '#111722');
-    const ink = colors.text || (light ? '#182333' : '#e2eaf4');
-    grid.style.setProperty('--sample-bg',bg);
-    grid.style.setProperty('--sample-ink',ink);
-    const palette = term.querySelector('[name=terminalPalette]').value;
-    const [background,color] = ({light:['#fff','#202838'],'high-contrast':['#000','#fff'],
-      'match-app':[bg,ink]})[palette] || ['#111827','#dbeafe'];
+    const {background,color} = previewColors(light, colors, settings().terminalPalette);
     scenes(light, colors, background, color);
-    Object.assign(term.querySelector('.sample').style,{background:colors.terminal || background,color:colors.foreground || color});
-    cursor.dataset.glyph = ({block:'▮',bar:'│',underline:'▁'})[term.querySelector('[name=cursorStyle]').value];
-    cursor.textContent = 'PS C:\\DTU> ';
-    cursor.classList.toggle('blink',term.querySelector('[name=cursorBlink]').checked);
     for (const button of content.querySelectorAll('[data-mode]'))
       button.setAttribute('aria-pressed',String(button.dataset.mode === mode));
   }
@@ -177,12 +148,8 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     choice = undefined;
     themes();
   };
-  get('.discard').onclick = reset;
-  function reset() {
-    show('appearance',true);
-  }
+  get('.discard').onclick = () => show('themes',true);
   get('.apply').onclick = async event=>{
-    for (const input of grid.querySelectorAll('input')) if (!input.reportValidity()) return;
     const apply = event.currentTarget;
     apply.disabled = true;
     if (choice && !await packs.applyChoice(choice)) {
@@ -190,16 +157,72 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       apply.disabled = false;
       return;
     }
-    Object.assign(settings(),draft);
     setTheme(mode);
     scheduleFit();
-    for (const [frame,change] of chatChanges) post(frame,'typography',change);
-    chatChanges.clear();
     choice = undefined;
     status.textContent = 'Applied';
     apply.disabled = false;
   };
+  paint();
+  themes();
+  document.addEventListener('suite-pack-list',themes,{signal:controller.signal});
+  return () => { editing?.abort(); controller.abort(); };
+}
+
+export function renderAppearance(content,chats,show,{settings,theme,scheduleSave,chatFrame,post,scheduleFit}) {
+  content.innerHTML = '<div class="font-grid"></div>' + actions;
+  const get = selector => content.querySelector(selector);
+  const grid = get('.font-grid');
+  const status = get('[role=status]');
+  const draft = {};
+  const chatChanges = new Map();
   const controller = new AbortController();
+  const term = preview('TermGrid terminal','PS C:\\DTU> npm test\n✓ 24 tests passed',
+    terminalFonts.map(name=>[name,name]),settings().fontFamily || 'Consolas',settings().fontSize || 14,
+    ({font,size})=>{
+      if (font) draft.fontFamily = font;
+      if (size) draft.fontSize = size;
+    });
+  term.insertAdjacentHTML('beforeend', `<label>Terminal palette<select name="terminalPalette">
+    <option value="dark-slate">Dark slate</option><option value="match-app">Match app</option>
+    <option value="high-contrast">High contrast</option><option value="light">Light</option></select></label>
+    <label>Cursor style<select name="cursorStyle"><option value="block">Block</option>
+    <option value="bar">Bar</option><option value="underline">Underline</option></select></label>
+    <label>Cursor blink<input name="cursorBlink" type="checkbox"></label>`);
+  term.querySelector('[name=terminalPalette]').setAttribute('aria-label','Terminal palette');
+  term.querySelector('[name=cursorBlink]').setAttribute('aria-label','Cursor blink');
+  const cursor = document.createElement('span');
+  term.querySelector('.sample').append(cursor);
+  for (const control of term.querySelectorAll('[name]')) {
+    const key = control.name;
+    if (control.type === 'checkbox') control.checked = settings()[key] !== false;
+    else if (settings()[key]) control.value = settings()[key];
+    control.onchange = () => {
+      draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+      paint();
+    };
+  }
+  function paint() {
+    const colors = window.suitePacks?.currentColors() || {};
+    const palette = term.querySelector('[name=terminalPalette]').value;
+    const {bg,ink,background,color} = previewColors(displayMode(theme()) === 'light',colors,palette);
+    grid.style.setProperty('--sample-bg',bg);
+    grid.style.setProperty('--sample-ink',ink);
+    Object.assign(term.querySelector('.sample').style,{background:colors.terminal || background,color:colors.foreground || color});
+    cursor.dataset.glyph = ({block:'▮',bar:'│',underline:'▁'})[term.querySelector('[name=cursorStyle]').value];
+    cursor.textContent = 'PS C:\\DTU> ';
+    cursor.classList.toggle('blink',term.querySelector('[name=cursorBlink]').checked);
+  }
+  get('.discard').onclick = () => show('appearance',true);
+  get('.apply').onclick = () => {
+    for (const input of grid.querySelectorAll('input')) if (!input.reportValidity()) return;
+    Object.assign(settings(),draft);
+    scheduleSave();
+    scheduleFit();
+    for (const [frame,change] of chatChanges) post(frame,'typography',change);
+    chatChanges.clear();
+    status.textContent = 'Applied';
+  };
   for (const chat of chats) {
     const link = document.createElement('button');
     link.textContent = chat.name+' palette and contrast ›';
@@ -255,10 +278,9 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     document.addEventListener('suite-chat-ready',connectFrame,{signal:controller.signal});
     connectFrame();
   }
-  matchMedia('(prefers-color-scheme: light)').addEventListener('change', paint, {signal:controller.signal});
   grid.prepend(term);
   paint();
-  themes();
-  document.addEventListener('suite-pack-list',themes,{signal:controller.signal});
-  return () => { editing?.abort(); controller.abort(); };
+  document.addEventListener('termgrid:theme-pack',paint,{signal:controller.signal});
+  window.addEventListener('suite-theme',paint,{signal:controller.signal});
+  return () => controller.abort();
 }

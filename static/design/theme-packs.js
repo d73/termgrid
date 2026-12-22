@@ -633,6 +633,11 @@
     }
     // Embedded apps recompile the host selection locally. Never replace their
     // standalone library or remember a temporary host preview.
+    function sampleColors(css) {
+        const token = key => css.match(new RegExp('--' + key + '\\s*:\\s*([^;}]+)'))?.[1];
+        return {bg:token('ui-canvas'), text:token('ui-ink'),
+            terminal:token('terminal-background'), foreground:token('terminal-foreground')};
+    }
     async function choiceSource({skin, file}) {
         if (file) {
             if (!packs.has(file)) throw Error('This theme is no longer available.');
@@ -661,9 +666,7 @@
             // Both sheets are scoped to the preview shadow trees. Only Apply mounts a live pack.
             const chatSheet = css ? compile(css, 'chat') : null;
             const gridSheet = css ? compile(css, 'grid') : null;
-            const token = key => css.match(new RegExp('--' + key + '\\s*:\\s*([^;}]+)'))?.[1];
-            return {chatSheet, gridSheet, bg:token('ui-canvas'), text:token('ui-ink'),
-                terminal:token('terminal-background'), foreground:token('terminal-foreground')};
+            return {chatSheet, gridSheet, ...sampleColors(css)};
         },
         applyChoice({skin, file}) {
             const look = skin && {skin, palette:skin};
@@ -707,6 +710,7 @@
                 busy(false);
             }
         },
+        currentColors: () => sampleColors(currentSource),
         current: () => currentSource,
         follow(source) {
             if (typeof source !== 'string' || source.length > maxBytes) return;

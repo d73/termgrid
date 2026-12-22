@@ -34,7 +34,7 @@ def check_labels(page, host):
     expect(nav.locator('[aria-current]')).to_have_attribute('data-section','terminal')
     expect(nav.locator('[aria-expanded=true]')).to_have_count(3)
     buttons = nav.get_by_role("button")
-    expect(buttons).to_have_count(7)
+    expect(buttons).to_have_count(8)
     for width in (1100, 640, 390, 1440):
         page.set_viewport_size({"width": width, "height": 720})
         assert buttons.evaluate_all("""items => items.every(button => {
@@ -82,8 +82,10 @@ def check(page, host, chat):
     gear.click()
     nav = page.locator(".suite-settings nav")
     expect(nav.locator('[data-section="general"]')).to_have_count(0)
-    expect(nav.locator('[aria-current]')).to_have_attribute('data-section','appearance')
+    expect(nav.locator('[aria-current]')).to_have_attribute('data-section','themes')
     page.get_by_role("button", name="Day", exact=False).first.click()
+    page.locator(".appearance-actions .apply").click()
+    nav.locator('[data-section=appearance]').click()
     expect(page.locator(".font-card")).to_have_count(2)
     page.get_by_label("aiChat messages font size", exact=True).fill("17")
     page.get_by_label("Chat palette").select_option("green")

@@ -82,12 +82,12 @@ def check(page, chat):
         if chat:
             page.locator("[data-theme-packs]").click()
         else:
-            page.locator("nav [data-section=appearance]").click()
+            page.locator("nav [data-section=themes]").click()
         if "--escape" in sys.argv:
             for key in ['source','preview','header']:
                 if not chat and not page.locator('.theme-options').is_visible():
-                    if not page.locator('nav [data-section=appearance]').is_visible(): page.locator('[data-action=settings]').click()
-                    page.locator('nav [data-section=appearance]').click()
+                    if not page.locator('nav [data-section=themes]').is_visible(): page.locator('[data-action=settings]').click()
+                    page.locator('nav [data-section=themes]').click()
                 if chat and not page.locator('#pack-editor').is_visible(): page.locator('[data-theme-packs]').click()
                 page.locator('#pack-editor' if chat else '.theme-row:first-child .theme-action').click()
                 ed=page.frame_locator('.theme-editor-view iframe')
@@ -226,7 +226,7 @@ def check(page, chat):
         if chat:
             page.locator("[data-theme-packs]").click()
         else:
-            page.locator("nav [data-section=appearance]").click()
+            page.locator("nav [data-section=themes]").click()
             page.locator("[data-theme-packs]").click()
         page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#pack-list li:has([aria-pressed=true]) button:last-child").click()
@@ -369,7 +369,7 @@ def check(page, chat):
         if chat:
             page.locator("[data-theme-packs]").click()
         else:
-            page.locator("nav [data-section=appearance]").click()
+            page.locator("nav [data-section=themes]").click()
             page.locator("[data-theme-packs]").click()
         page.locator("#pack-preset").select_option("")
         expect(target).to_have_css("background-image", before)

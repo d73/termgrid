@@ -66,7 +66,7 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
   border-radius:7px; padding:11px; font:inherit;
 }
 .suite-settings nav [hidden] {display:none}
-.suite-settings:has(.font-grid) :is(.suite-page > h2,.suite-content) {max-width:940px}
+.suite-settings:has(.font-grid,.theme-browser) :is(.suite-page > h2,.suite-content) {max-width:940px}
 .mode-card,.font-card {background:var(--surface); border:1px solid var(--border); border-radius:12px}
 .mode-card > div,.font-controls {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
 .mode-card > div {padding:17px 21px}
@@ -114,7 +114,6 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
   .theme-browser {grid-template-columns:minmax(0,1fr);padding:0 12px 14px}
   .theme-options {max-height:16rem}
 }
-.font-grid {margin-top:16px}
 .font-card .sample {background:var(--sample-bg);color:var(--sample-ink)}
 .font-card label,.appearance-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
 .font-card label select {background:var(--bg);max-width:65%}

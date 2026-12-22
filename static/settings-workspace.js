@@ -1,4 +1,4 @@
-import { renderAppearance } from './suite/appearance.js';
+import { renderAppearance, renderThemes } from './suite/appearance.js';
 import {providerPreferences} from './team-choices.js';
 import { settingsShell, localSpaces, read } from './suite/settings.js';
 import { isBuilder } from './web-workspaces.js';
@@ -53,6 +53,9 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   });
   const shell = settingsShell({
     mount:stage, theme, setTheme, terminal,
+    themes(content,show) {
+      return renderThemes(content,show,{settings,theme,setTheme,scheduleFit});
+    },
     appearance(content,chats,show) {
       const primary = chats.find(s=>s.id === workspace().id) || chats[0];
       if (primary && !chatFrame(primary.id) && workspace().id !== primary.id) {
@@ -63,7 +66,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
         }
         selectTab(primary);
       }
-      return renderAppearance(content,chats,show,{settings,theme,setTheme,chatFrame,post,scheduleFit});
+      return renderAppearance(content,chats,show,{settings,theme,scheduleSave,chatFrame,post,scheduleFit});
     },
     alerts(content,chats,show,field,action) {
       for (const chat of chats) action(content,chat.name+' alerts and sounds ›',()=>show('alerts:'+chat.id));
@@ -170,7 +173,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   editorTab.onclick = showEditor;
   document.addEventListener('termgrid:open-theme-editor', event => {
     event.preventDefault();
-    // Reopening from Appearance targets the current theme. Switching tabs keeps the draft.
+    // Reopening from Themes targets the current theme. Switching tabs keeps the draft.
     editor?.querySelector('iframe').contentWindow?.loadCurrentTheme?.();
     showEditor();
   });
@@ -278,11 +281,11 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     if (parked === id && id?.startsWith('app:') && id !== 'app:'+workspace().id) {
       const space = roster().find(s => 'app:'+s.id === id);
       if (space && !space.builder && !desktop?.selectSettings) selectTab(space);
-      if (!space) id = 'appearance';
+      if (!space) id = 'themes';
     }
     parked = null;
     owner = null;
-    shell.show(id || 'appearance');
+    shell.show(id || 'themes');
     renderTab();
     if (shell.active) {
       publishTab(true);
@@ -327,7 +330,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       post(frame,selected ? 'open':'preferences',{section:selected ? shell.active.split(':')[0] : undefined});
     } else if (active && frames.has(frame)) {
       if (e.data.action === 'packs') {
-        open('appearance');
+        open('themes');
         shell.root.querySelector('.theme-options')?.focus();
       }
       if (e.data.action === 'request') open('app:'+workspace().id);
@@ -379,7 +382,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   document.addEventListener('click',e=>{
     if (e.target.closest('#team-panel [data-theme-packs]')) {
       e.stopPropagation();
-      open('appearance');
+      open('themes');
     }
   },true);
   desktop?.onSettings?.(section=>section === 'theme-editor' ? showEditor() : open(section));

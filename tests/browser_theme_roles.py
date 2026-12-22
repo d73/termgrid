@@ -133,7 +133,7 @@ def check_skins(page, kind, targets):
     if kind == "grid":
         page.locator('[data-action="settings"]').first.click()
         settings = page.locator(".suite-settings:visible")
-        settings.locator("nav button").filter(has_text="Appearance").first.click()
+        settings.locator("nav button").filter(has_text="Themes").first.click()
         settings.locator(".theme-options").get_by_text("Iris", exact=True).click()
         settings.locator(".appearance-actions .apply").click()
         expect(settings.locator(".suite-page")).to_have_css("background-color", "rgb(252, 248, 255)")

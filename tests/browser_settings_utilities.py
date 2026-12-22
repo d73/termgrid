@@ -37,6 +37,7 @@ try:
         page.locator('.settings-dialog input[type=file]').set_input_files({'name': 'good.json', 'mimeType': 'application/json', 'buffer': b'{"version":1,"preferences":{"fontSize":20,"terminalPalette":"light"}}'})
         page.wait_for_timeout(500)
         page.get_by_role('button', name='Settings', exact=True).click()
+        page.locator('nav [data-section=appearance]').click()
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '20'
         assert page.get_by_label('Terminal palette').input_value() == 'light'
         page.locator('nav [data-section=advanced]').click()
@@ -50,6 +51,7 @@ try:
         page.wait_for_timeout(500)
         page.reload(wait_until='networkidle')
         page.get_by_role('button', name='Settings', exact=True).click()
+        page.locator('nav [data-section=appearance]').click()
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '14'
         assert page.get_by_label('Terminal palette').input_value() == 'dark-slate'
         assert page.locator('.tabs').get_by_role('button', name='Team A').count() == 1
