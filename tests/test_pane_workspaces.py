@@ -99,6 +99,28 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.assertEqual([s["name"] for s in runtime.config.workspaces], ["Team Builder", "Test"])
         self.assertEqual(self.layout.read_bytes(), original)
 
+    def test_hidden_meeting_rename_survives_other_workspace_edits(self):
+        from backend.layout_runtime import LayoutRuntime
+
+        self.assertEqual(0, self.prepare())
+
+        def launch(space):
+            runtime = LayoutRuntime(self.layout, self.root)
+            runtime.open_team_workspaces(space)
+            return runtime
+
+        def rename(runtime, index, name):
+            settings = runtime.settings()
+            settings["workspaces"][index]["name"] = name
+            runtime.commit(runtime.settings_update(settings))
+
+        rename(launch("Clubhouse"), 0, "Personal")
+        hidden = launch(None)
+        rename(hidden, 1, "Work")
+        self.assertEqual([s["name"] for s in hidden.config.workspaces], ["Team Builder", "Work"])
+        self.assertEqual([s["name"] for s in launch("Clubhouse").config.workspaces],
+                         ["Personal", "Team Builder", "Work"])
+
     def test_prepares_named_ai_panes_and_preserves_workspace_guidance(self):
         self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--validate"]))
         self.assertFalse(self.temp.exists())

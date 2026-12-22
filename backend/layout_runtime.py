@@ -39,6 +39,7 @@ class LayoutRuntime:
     def __init__(self, path, root, *, allow_missing_workspaces: bool | None = False, session_dir=None, restore=True):
         self.root = Path(root).resolve()
         self.project = None
+        self.hidden_chat = None
         self.config = load_layout(path, root=self.root, allow_missing_workspaces=allow_missing_workspaces)
         # The control record identifies the launch path for the lifespan of the instance.
         self.path = self.config.path
@@ -67,6 +68,8 @@ class LayoutRuntime:
             return
         raw = deepcopy(self.config.raw)
         original = self.raw_workspaces()
+        hidden = next(s for s in self.config.workspaces if s.get('url') == CHAT_URL and s['id'] not in authored)
+        self.hidden_chat = dict(original[hidden['id']], id=hidden['id'], workspace=hidden['name'])
         raw['workspaces'] = [original[s['id']] for s in keep]
         if self.config.settings['activeWorkspaceId'] not in {s['id'] for s in keep}:
             raw['activeWorkspace'] = keep[0]['id']
@@ -158,8 +161,16 @@ class LayoutRuntime:
                      if key in PREFERENCE_KEYS and value != self.disk_config.raw.get('settings', {}).get(key)}
         # Keep layout-dependent fields separate from portable preferences.
         saved = {}
-        if config.raw['workspaces'] != self.disk_config.raw['workspaces']:
-            saved['workspaces'] = deepcopy(config.raw['workspaces'])
+        workspaces = config.raw['workspaces']
+        # The checkbox controls visibility for this launch. Keep the renamed tab in
+        # the session unless a visible workspace has since claimed its name or ID.
+        hidden = self.hidden_chat
+        if hidden and not any(s['name'].casefold() == hidden['workspace'].casefold()
+                              or s['id'].casefold() == hidden['id'].casefold()
+                              or s.get('url') == CHAT_URL for s in config.workspaces):
+            workspaces = [*workspaces, hidden]
+        if workspaces != self.disk_config.raw['workspaces']:
+            saved['workspaces'] = deepcopy(workspaces)
             saved['catalogHash'] = sha256(self.catalog_bytes).hexdigest()
         if config.settings.get('paneNicknames') != self.disk_config.settings.get('paneNicknames'):
             saved['paneNicknames'] = deepcopy(config.settings.get('paneNicknames', {}))
