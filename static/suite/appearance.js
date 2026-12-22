@@ -1,3 +1,4 @@
+import { displayMode } from './settings.js';
 import { themeScenes } from './theme-scenes.js';
 import { terminalFonts } from '../workspace-store.js';
 
@@ -45,7 +46,7 @@ function preview(title, sample, options, font, size, change) {
 export function renderAppearance(content,chats,show,{settings,theme,setTheme,chatFrame,post,scheduleFit}) {
   content.innerHTML = `<div class="mode-card">
     <div><strong>Theme</strong><div role="group" aria-label="Display mode">
-      <button data-mode="system">System</button><button data-mode="light">Day</button><button data-mode="dark">Night</button>
+      <button data-mode="light">Day</button><button data-mode="dark">Night</button>
     </div></div>
     <section class="theme-options" tabindex="-1" aria-label="Theme choices"></section>
     <section class="theme-scenes" aria-label="Theme previews"></section>
@@ -60,7 +61,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
   const status = get('[role=status]');
   const draft = {};
   const chatChanges = new Map();
-  let mode = theme(), choice, colors = {};
+  let mode = displayMode(theme()), choice, colors = {};
   const packs = window.suitePacks;
   const term = preview('TermGrid terminal','PS C:\\DTU> npm test\n✓ 24 tests passed',
     terminalFonts.map(name=>[name,name]),settings().fontFamily || 'Consolas',settings().fontSize || 14,
@@ -88,7 +89,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     };
   }
   function paint() {
-    const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+    const light = mode === 'light';
     const bg = colors.bg || (light ? '#f6f8fc' : '#111722');
     const ink = colors.text || (light ? '#182333' : '#e2eaf4');
     grid.style.setProperty('--sample-bg',bg);

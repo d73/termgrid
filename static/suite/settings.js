@@ -67,6 +67,11 @@ export function inlinePack(host, id) {
   };
 }
 
+export function displayMode(mode) {
+  if (mode !== 'system') return mode;
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
 export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, appearance, alerts}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
@@ -229,7 +234,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     else if (id === 'appearance' && appearance) {
       cleanup = appearance(content,chats,show);
     } else if (id === 'appearance') {
-      field(content,'theme','Display mode',theme(),[['system','System'],['light','Day'],['dark','Night']],setTheme);
+      field(content,'theme','Display mode',displayMode(theme()),[['light','Day'],['dark','Night']],setTheme);
       cleanup = inlinePack(content, 'theme-packs');
     } else if (id === 'sounds') {
       const volume = field(content,'volume','Alert volume (%)',read('volume','100'));
@@ -259,7 +264,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
   window.addEventListener('suite-change', e => {
     for (const input of content.querySelectorAll('[data-preference]')) {
       if (input.dataset.preference === e.detail && input !== document.activeElement)
-        input.value = e.detail === 'theme' ? theme() : read(e.detail,input.value);
+        input.value = e.detail === 'theme' ? displayMode(theme()) : read(e.detail,input.value);
     }
   });
   return {show,close,root,focusSearch,get active(){ return !root.hidden && selected; },
