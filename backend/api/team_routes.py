@@ -135,7 +135,8 @@ def review_project(store: RequestStore, body: dict):
 @router.post("/transition")
 async def transition_team(state: ServiceState, store: RequestStore, body: dict):
     return await transition(state, store, body.get("outgoing"), body.get("incoming"),
-                            confirm=body.get("confirm"), project=body.get("project"))
+                            confirm=body.get("confirm"), project=body.get("project"),
+                            chat_first=body.get("chatFirst", True) is True)
 
 
 @router.post("/edit")

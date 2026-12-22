@@ -34,6 +34,7 @@ class LayoutConflict(ValueError):
 
 class LayoutRuntime:
     chat_port = None
+    meeting_space = None
 
     def __init__(self, path, root, *, allow_missing_workspaces: bool | None = False, session_dir=None, restore=True):
         self.root = Path(root).resolve()
@@ -106,9 +107,10 @@ class LayoutRuntime:
         self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         self.last_selection = self.selection(self.config)
 
-    def open_team_workspaces(self):
-        """Keep management first and select chat while the team starts."""
-        self.open_chat_first()
+    def open_team_workspaces(self, meeting_space):
+        """Keep management available even when the team has no meeting tab."""
+        if not meeting_space:
+            self.skip_restored_chat()
         raw = deepcopy(self.config.raw)
         entries = raw["workspaces"]
         spaces = self.config.workspaces
@@ -125,6 +127,8 @@ class LayoutRuntime:
             entries.insert(0, {"workspace": name, "id": key, "type": "web", "url": BUILDER_URL})
         self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         self.last_selection = self.selection(self.config)
+        if meeting_space:
+            self.open_chat_first(meeting_space)
 
     def check_disk(self):
         path = self.disk_config.path

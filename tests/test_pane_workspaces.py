@@ -72,7 +72,7 @@ class PaneWorkspaceTests(unittest.TestCase):
         runtime.open_chat_first("${APP}")
         self.assertEqual(len(runtime.config.workspaces), 1)
         runtime.open_chat_first("War Room")
-        runtime.open_chat_first("War Room")
+        runtime.open_chat_first("Another default")
         self.assertEqual([s["name"] for s in runtime.config.workspaces], ["War Room", "Test"])
         self.assertEqual(runtime.config.workspaces[0]["url"], "termgrid://aichat")
         self.assertEqual(runtime.config.settings["activeWorkspaceId"], runtime.config.workspaces[0]["id"])
@@ -85,16 +85,18 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.assertEqual(restored.config.workspaces[0]["name"], "test-2")
         self.assertEqual(self.layout.read_bytes(), original)
 
-    def test_team_launch_keeps_builder_before_selected_chat(self):
+    def test_team_launch_keeps_builder_after_selected_meeting_space(self):
         from backend.layout_runtime import LayoutRuntime
 
         runtime = LayoutRuntime(self.layout, self.root, allow_missing_workspaces=True)
         original = self.layout.read_bytes()
-        runtime.open_team_workspaces()
-        runtime.open_team_workspaces()
+        runtime.open_team_workspaces("Clubhouse")
+        runtime.open_team_workspaces("Clubhouse")
         spaces = runtime.config.workspaces
-        self.assertEqual([s["name"] for s in spaces], ["Team Builder", "aiChat", "Test"])
-        self.assertEqual(runtime.config.settings["activeWorkspaceId"], spaces[1]["id"])
+        self.assertEqual([s["name"] for s in spaces], ["Clubhouse", "Team Builder", "Test"])
+        self.assertEqual(runtime.config.settings["activeWorkspaceId"], spaces[0]["id"])
+        runtime.open_team_workspaces(None)
+        self.assertEqual([s["name"] for s in runtime.config.workspaces], ["Team Builder", "Test"])
         self.assertEqual(self.layout.read_bytes(), original)
 
     def test_prepares_named_ai_panes_and_preserves_workspace_guidance(self):

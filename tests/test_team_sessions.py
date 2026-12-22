@@ -229,12 +229,27 @@ class SessionTests(unittest.TestCase):
     def test_dtu_management_launch_switch_and_stop(self):
         self.run_transitions(True)
 
-    def run_transitions(self, dtu):
+    def test_meeting_space_selected_only_when_requested(self):
+        # Supply the same optional team field that Step 1 saves, after fixture creation.
+        self.prepare_services()
+        read = TeamStore.read
+
+        def with_spaces(store):
+            document, revision = read(store)
+            for name, team in document.root.value["teams"].items():
+                team["meetingSpace"] = name + " Hall"
+            return document, revision
+
+        with patch.object(TeamStore, "read", with_spaces):
+            self.run_transitions(True, named=True)
+
+    def run_transitions(self, dtu, named=False):
         path = self.folder / "start.jsonc"
         if dtu:
             path = self.store.root / "config/dtu.jsonc"
             path.write_bytes((ROOT / "config/dtu.jsonc").read_bytes())
-        self.prepare_services()
+        if not named:
+            self.prepare_services()
         errors, apps, events = [], [], []
         factory = service.create_app
 
@@ -280,10 +295,16 @@ class SessionTests(unittest.TestCase):
                             self.assertEqual(payload["chatPort"], [52041, 52042, None][index - int(dtu)])
                             if dtu:
                                 spaces = payload["settings"]["workspaces"]
+                                if named and index == 1:
+                                    self.assertEqual(spaces[0]["name"], "Alpha Hall")
+                                    self.assertEqual(spaces[0]["url"], "termgrid://aichat")
+                                    self.assertEqual(spaces[0]["id"], payload["settings"]["activeWorkspaceId"])
+                                    self.assertEqual(spaces[1]["name"], "Team Builder")
+                                    return payload["sessionToken"]
                                 self.assertEqual(spaces[0]["name"], "Team Builder")
                                 if index in (1, 2):
-                                    self.assertEqual(spaces[1]["name"], "aiChat")
-                                    self.assertGreater(len(spaces), 2)
+                                    self.assertFalse(any(s.get("url") == "termgrid://aichat" for s in spaces))
+                                    self.assertGreater(len(spaces), 1)
                                 else:
                                     self.assertEqual(len(spaces), 1)
                             return payload["sessionToken"]
@@ -303,6 +324,8 @@ class SessionTests(unittest.TestCase):
                     switches.insert(0, (None, "Alpha"))
                 for index, (outgoing, incoming) in enumerate(switches, 1):
                     body = {"outgoing": outgoing, "incoming": incoming}
+                    if named:
+                        body.update(chatFirst=index == 1, meetingSpace="Forged")
                     review = post(token, body)
                     self.assertEqual(outgoing, review["outgoing"])
                     self.assertTrue(post(token, body | {"confirm": review})["disconnecting"])

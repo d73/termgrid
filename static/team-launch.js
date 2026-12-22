@@ -2,8 +2,8 @@ import { PAGE } from './team-model.js';
 import { chooseProject } from './team-projects.js';
 import { button, esc, iconButton } from './team-ui.js';
 
-async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
-  const payload = { outgoing: activeTeam, incoming, project };
+async function reviewStop({ dialog, request }, activeTeam, incoming, project, chatFirst) {
+  const payload = { outgoing: activeTeam, incoming, project, chatFirst };
   const panel = document.createElement('dialog');
   panel.className = 'writing shutdown';
   panel.setAttribute('aria-label', 'Review sessions');
@@ -98,7 +98,7 @@ export function list({ draft, saved, directory, activeTeam, activeTeams = [activ
   return `<div class="row"><h2>Saved teams</h2>${create}</div>
       ${draft ? button('resume', 'Resume draft') : ''}
       ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team to get started.</p>'}
-      ${standalone ? '<label class="chat-first"><input type="checkbox" checked data-chat-first> Open meeting space as the first workspace tab</label>' : ''}`;
+      <label class="chat-first"><input type="checkbox" checked data-chat-first> Open meeting space as the first workspace tab</label>`;
 }
 
 export function finish({ standalone, preview, imported, team, rows, activeTeam, activeTeams = [activeTeam], path }) {
@@ -147,28 +147,28 @@ export async function launchAction(state, ui, action, i) {
   }
   const { activeTeam } = state;
   if (name === activeTeam) return dialog.close();
+  const chatFirst = ui.find('[data-chat-first]')?.checked ?? true;
   if (state.standalone) {
     const status = ui.find('[role=alert]');
     status.textContent = 'Starting ' + name + '…';
-    await post('/deploy', { team: name, project, revision: state.revision,
-      chatFirst: ui.find('[data-chat-first]')?.checked ?? true });
+    await post('/deploy', { team: name, project, revision: state.revision, chatFirst });
     status.textContent = 'Launch requested for ' + name + '. Refresh to check its status.';
     return;
   }
-  const payload = await reviewStop(ui, activeTeam, name, project);
+  const payload = await reviewStop(ui, activeTeam, name, project, chatFirst);
   if (!payload) return;
   await post('/transition', payload);
   dialog.inert = true;
   const pending = document.createElement('button');
-  if (name && !activeTeam) {
+  if (name && !activeTeam && payload.confirm.meetingSpace) {
     pending.className = 'tab';
     pending.disabled = true;
     pending.setAttribute('aria-busy', 'true');
-    pending.textContent = 'aiChat · Starting…';
+    pending.textContent = payload.confirm.meetingSpace + ' · Starting…';
     document.querySelector('.tabs')?.append(pending);
   }
   const status = dialog.querySelector('[role=alert]');
-  if (status) status.textContent = name ? 'Starting aiChat for ' + name + '…' : 'Stopping team…';
+  if (status) status.textContent = name ? 'Starting ' + name + '…' : 'Stopping team…';
   try {
     // The listener stays on this port while the service drains the previous layout.
     const deadline = Date.now() + 150000;
