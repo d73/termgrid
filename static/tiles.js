@@ -33,7 +33,7 @@ export function createTileView(grid, {
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace, updateTabs, selectWeb,
 }) {
-  const { confirmAction, confirmRestart, paneSettingsDialog, shellDialog } = dialogs;
+  const { confirmAction, confirmRestart } = dialogs;
   const { pointerDrag, pointerResize } = pointer;
 
   function refreshPaneTitle(pane) {
@@ -110,8 +110,6 @@ export function createTileView(grid, {
       head.append(shield);
     }
     head.append(button('Maximize or restore', 'maximize', () => toggleMaximize(pane.id)));
-    if (pane.shellConfig && recipe) head.append(button('Configure pane', 'settings', () => shellDialog(workspace(), recipe, pane)));
-    else if (recipe) head.append(button('Configure pane', 'settings', () => paneSettingsDialog(pane)));
     if (pane.status === 'running' || pane.status === 'exited') {
       head.append(button('Restart pane', 'restart', () => confirmRestart(pane)));
     } else if (pane.status !== 'starting') {

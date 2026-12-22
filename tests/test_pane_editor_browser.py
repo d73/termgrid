@@ -96,7 +96,7 @@ class PaneEditorBrowserTest(unittest.TestCase):
         script_errors = []
         page.on("pageerror", lambda error: script_errors.append(str(error)))
         page.goto(url)
-        dialog = page.locator("dialog")
+        dialog = page.locator("dialog.dialog")
         title = dialog.get_by_label("Job title", exact=True)
         confirm = dialog.locator('button[value="confirm"]')
         name = dialog.get_by_label("Pane name")
@@ -144,15 +144,7 @@ class PaneEditorBrowserTest(unittest.TestCase):
         page.keyboard.press("Escape")
 
         repair = page.locator('[data-pane="repair"]')
-        repair.get_by_role("button", name="Configure pane").click()
-        expect(title).to_have_value("")
-        expect(title).to_have_attribute("aria-invalid", "true")
-        expect(dialog.get_by_text("This pane is missing a required job title. Select one to save.")).to_be_visible()
-        expect(confirm).to_be_disabled()
-        self.screenshot(page, "configure-repair")
-        title.select_option("Architect")
-        expect(title).not_to_have_attribute("aria-invalid", "true")
-        expect(confirm).to_be_enabled()
+        expect(page.get_by_role("button", name="Configure pane")).to_have_count(0)
 
         def check_pending_save():
             expect(confirm).to_be_disabled()
@@ -162,20 +154,6 @@ class PaneEditorBrowserTest(unittest.TestCase):
             expect(dialog).to_be_visible()
             self.assertEqual(1, len(pending))
             return pending.pop()
-
-        confirm.click()
-        save = check_pending_save()
-        page.keyboard.press("Escape")
-        expect(dialog).to_be_visible()
-        save.fulfill(json={
-            "pane": panes[0] | {"job_title": requests[-1]["job_title"]},
-            "settings": settings, "revision": "fixture",
-        })
-        expect(dialog).not_to_be_visible()
-        self.assertEqual("Architect", requests[-1]["job_title"])
-        page.locator('[data-pane="current"]').get_by_role("button", name="Configure pane").click()
-        expect(title).to_have_value("Support")
-        page.keyboard.press("Escape")
 
         page.get_by_role("button", name="Add pane", exact=True).click()
         dialog.get_by_role("radio", name="Worker", exact=True).click()

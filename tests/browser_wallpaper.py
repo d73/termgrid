@@ -22,6 +22,7 @@ def check(browser, path):
     }""")
     import base64
 
+    page.locator("#panel").select_option("terminals")
     page.locator("#upload").set_input_files(
         dict(name="pic.png", mimeType="image/png", buffer=base64.b64decode(png.split(",")[1]))
     )
@@ -41,6 +42,26 @@ def check(browser, path):
         )
 
     assert style(".terminal") == ["contain", "no-repeat", "0.72", "blur(4px)", True], style(".terminal")
+    for index, name, root, child in [
+        (0, "termgrid", "body", ".tile"),
+        (1, "teambuilder", ".team-wizard", ".rail"),
+    ]:
+        if index:
+            page.locator("nav button").nth(index).click()
+        page.frame_locator("iframe").locator(child).first.wait_for()
+        page.locator("#panel").select_option(name)
+        page.locator("#upload").set_input_files(
+            dict(name="whole.png", mimeType="image/png", buffer=base64.b64decode(png.split(",")[1]))
+        )
+        expect(page.locator("#remove-image")).to_be_enabled()
+        page.locator("#fit").select_option("stretch")
+        layer = style(root)
+        assert layer[0] == "100% 100%" and layer[4], layer
+        assert page.frame_locator("iframe").locator(child).first.evaluate(
+            "el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'"
+        )
+        if not index:
+            assert style(".terminal")[0] == "contain"
     page.locator("nav button").nth(2).click()
     page.frame_locator("iframe").locator("#content-area").wait_for()
     page.frames[1].evaluate(
@@ -78,9 +99,11 @@ def check(browser, path):
     with page.expect_download() as download:
         page.locator("#download").click()
     source = download.value.path().read_bytes()
-    assert source.count(b"data:image/png") == 3
+    assert source.count(b"data:image/png") == 5
     page.reload()
     page.locator("#file").set_input_files(dict(name="Saved.css", mimeType="text/css", buffer=source))
+    expect(page.locator("#remove-image")).to_be_enabled()
+    page.locator("#panel").select_option("terminals")
     expect(page.locator("#blur")).to_have_value("4")
     page.locator("#remove-image").click()
     assert ".wallpaper-terminals" not in page.locator("#editor").input_value()

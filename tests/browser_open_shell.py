@@ -61,9 +61,7 @@ try:
         page.get_by_label('Startup command (required)').fill('echo hello')
         page.get_by_role('button', name='Create', exact=True).click()
         page.locator('.tile-title').get_by_text('Build', exact=True).wait_for()
-        page.locator('.tile', has=page.get_by_text('Build', exact=True)).get_by_label('Configure pane').click()
-        assert page.get_by_label('Startup command (required)').input_value() == 'echo hello'
-        page.locator('.dialog button[value=cancel]').click()
+        assert page.get_by_role('button', name='Configure pane').count() == 0
         page.get_by_role('button', name='Add pane', exact=True).click()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
@@ -82,9 +80,7 @@ try:
         assert 'Windows may elevate without asking' in page.locator('.admin-warning').inner_text()
         page.get_by_label('Working directory').press('Enter')
         page.get_by_text('Newcmd', exact=True).wait_for()
-        page.locator('.tile', has=page.locator('.tile-title', has_text='Newcmd')).get_by_label('Configure pane').click()
-        assert page.get_by_label('Run as administrator').is_checked()
-        page.locator('.dialog button[value=cancel]').click()
+        assert page.get_by_role('button', name='Configure pane').count() == 0
         page.wait_for_timeout(100)
         assert page.get_by_role('button', name='cmd', exact=True).count() == 0
         page.evaluate("document.dispatchEvent(new CustomEvent('termgrid:add-pane', {detail: 'cmd'}))")

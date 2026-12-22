@@ -64,20 +64,7 @@ try:
   assert page.get_by_role('button',name='Create & start').is_disabled()
   page.get_by_role('button', name='Cancel', exact=True).click()
   tile = page.locator(f'[data-pane="{pane_id}"]')
-  tile.get_by_role('button', name='Configure pane').click()
-  dialog = page.get_by_role('dialog')
-  assert dialog.get_by_label('Pane name').input_value() == 'BigBird1'
-  recipe = dialog.get_by_label('Recipe')
-  assert recipe.input_value() == 'Builder'
-  assert recipe.get_attribute('readonly') is not None
-  dialog.get_by_label('Pane name').fill('Buildagent')
-  dialog.get_by_role('button', name='Apply', exact=True).click()
-  tile.get_by_text('Buildagent', exact=True).wait_for()
-  tile.get_by_role('button', name='Configure pane').click()
-  assert dialog.get_by_label('Pane name').input_value() == 'Buildagent'
-  dialog.get_by_label('Pane name').fill('Discarded')
-  dialog.get_by_role('button', name='Cancel', exact=True).click()
-  assert tile.get_by_text('Buildagent', exact=True).is_visible()
-  print('PASS: add and configure a catalog pane')
+  assert tile.get_by_role('button', name='Configure pane').count() == 0
+  print('PASS: add a catalog pane')
   b.close()
 finally: s.shutdown()
