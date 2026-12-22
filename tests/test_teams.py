@@ -74,6 +74,42 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(["Beta"], saved["projects"][0]["teams"])
         self.assertEqual(self.value["agents"], saved["agents"])
 
+    def test_delete_missing_profile_keeps_legacy_copy(self):
+        from backend.team_operations import manage_team
+        revision = self.store.save(self.value, "new")["revision"]
+        folder = self.store.profile_folder("Alpha")
+        backup = self.root / "config" / "legacy" / "Alpha"
+        backup.parent.mkdir()
+        folder.rename(backup)
+        manage_team(self.store, dict(team="Alpha", action="delete", revision=revision))
+        self.assertEqual(["Beta"], list(self.store.snapshot()["directory"]["teams"]))
+        self.assertTrue((backup / "member-1.md").is_file())
+        self.assertFalse(folder.exists())
+
+    def test_delete_partial_profile_checks_existing_files_and_rolls_back(self):
+        from backend.team_operations import manage_team
+        revision = self.store.save(self.value, "new")["revision"]
+        folder = self.store.profile_folder("Alpha")
+        missing = folder / "member-1.md"
+        missing.unlink()
+        layout = folder / "start.jsonc"
+        original = layout.read_bytes()
+        layout.write_bytes(b"local edit")
+        request = dict(team="Alpha", action="delete", revision=revision)
+        with self.assertRaises(TeamConflict):
+            manage_team(self.store, request)
+        self.assertEqual(b"local edit", layout.read_bytes())
+        layout.write_bytes(original)
+        with self.assertRaises(TeamConflict):
+            manage_team(self.store, request | {"action": "rename", "newName": "One"})
+        with patch.object(self.store.repository, "replace", side_effect=OSError), self.assertRaises(OSError):
+            manage_team(self.store, request)
+        self.assertFalse(missing.exists())
+        self.assertEqual(original, layout.read_bytes())
+        manage_team(self.store, request)
+        self.assertFalse(layout.exists())
+        self.assertNotIn("Alpha", self.store.snapshot()["directory"]["teams"])
+
     def test_offline_preview_and_idempotent_save(self):
         self.assertEqual({"revision": "new", "affectedTeams": ["Alpha", "Beta"]}, self.store.preview(self.value))
         self.assertFalse(self.store.path.exists())

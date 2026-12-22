@@ -114,12 +114,17 @@ def _remove_empty_profile(store, name):
         folder.rmdir()
 
 
-def profile_changes(store, old, directory, name):
+def profile_changes(store, old, directory, name, *, deleting=False):
     if name in directory["teams"]:
         folder, updated, _ = preview(store, directory, name)
     else:
         folder, updated = store.profile_folder(name), {}
     original = profile_files(old, name)
+    if deleting:
+        # A profile may be partially removed or still in a previous installation.
+        # Only journal files present now, so rollback cannot recreate missing files.
+        original = {filename: data for filename, data in original.items()
+                    if _checked_layout_exists(store.root, folder / filename)}
     verify_files(store.root, folder, original)
     changes = []
     for filename in sorted(original.keys() | updated.keys()):
@@ -185,7 +190,8 @@ def _update_profiles(store, old, candidate, revision, affected, reviewed, retire
             continue
         if name != removed and not retirement and directory["teams"][name].get("imported") != old["teams"][name].get("imported"):
             raise TeamConflict("Keep imported pane mappings and console definitions intact.")
-        edits = profile_changes(store, old, directory, name)
+        deleting = name == removed and not (directory["teams"].keys() - old["teams"].keys())
+        edits = profile_changes(store, old, directory, name, deleting=deleting)
         if reviewed and (name, summary(store, old, directory, name, edits)) != reviewed:
             raise TeamConflict("The effects of this edit changed. Review the updated summary.")
         changes[name] = {edit.path.name: edit.hashes() for edit in edits}
