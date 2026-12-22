@@ -1,7 +1,7 @@
 import { beginSetup, setupController } from './team-setup.js';
 import { showAgents } from './team-retirement.js';
 import { pickLayout } from './team-import.js';
-import { button, esc } from './team-ui.js';
+import { button, esc, iconButton } from './team-ui.js';
 import { candidate, FLAT, PAGE } from './team-model.js';
 import { TeamWizard } from './team-wizard.js';
 import { roster, duplicate, removeMember, useTrio } from './team-roster.js';
@@ -87,11 +87,12 @@ export async function openTeams(transport, build, panel = null) {
     }
     const { page, editingName, activeTeam, preview, rows, tab } = state;
     const editing = wizard.editing;
-    dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page === PAGE.SAVED ? 'Manage Teams' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
-      ${activeTeam ? `<span class="tag">${esc(activeTeam)} active</span>` : '<small>No active team</small>'}</div>
+    dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page === PAGE.SAVED ? 'Team Builder' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
+      <div class="tools">${activeTeam ? `<span class="tag">${esc(activeTeam)} active</span>` : ''}
+      ${page === PAGE.SAVED ? iconButton('manage', 'Refresh', 'M20 11a8 8 0 1 0-2 6M20 4v7h-7', 'quiet') : ''}</div></div>
       ${page === PAGE.SAVED || page === PAGE.COMPLETE ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
       <main><article>${page === PAGE.SAVED ? list(state) : screens[page](state)}<div role="alert" tabindex="-1"></div></article>
-      <footer>${button('cancel', editing ? 'Cancel' : 'Done', 'quiet') + (page === PAGE.SAVED ? button('manage', 'Refresh', 'quiet') : button('manage', 'Manage Teams', 'quiet'))}<div class="grow"></div>
+      <footer>${page === PAGE.SAVED ? button('exit', 'Exit', 'quiet') : button('cancel', editing ? 'Cancel' : 'Done', 'quiet') + button('manage', 'Team Builder', 'quiet')}<div class="grow"></div>
       ${editing ? button('draft', 'Save draft', 'quiet') + (page !== PAGE.MEMBERS ? button('back', 'Back') : '') + button('next', ['Next →', 'Next →', 'Approve & continue →', 'Save team'][page], 'primary') : ''}</footer></main></div>`;
     dialog.querySelectorAll('.seat').forEach((el) => {
       const { x, y, w, h } = preview[el.dataset.index].rect;
@@ -128,6 +129,11 @@ export async function openTeams(transport, build, panel = null) {
     const rowIndex = () => Number(control.closest('tr').dataset.row);
     let notice;
     switch (action) {
+      case 'exit':
+        if (!state.standalone) return close();
+        if (window.chrome?.webview) window.chrome.webview.postMessage('exit-team-builder');
+        else window.close();
+        return;
       case 'cancel':
         return close();
       case 'agents':

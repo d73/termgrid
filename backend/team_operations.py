@@ -15,7 +15,7 @@ def manage_team(store, body):
     """Derive a single rename or removal from the saved directory, never a client roster."""
     snapshot = store.snapshot()
     if snapshot["revision"] != body.get("revision"):
-        raise TeamConflict("The directory changed. Refresh Manage Teams before continuing.")
+        raise TeamConflict("The directory changed. Refresh Team Builder before continuing.")
     directory = snapshot["directory"]
     teams = directory["teams"]
     name, action, revision = body.get("team"), body.get("action"), body.get("revision")

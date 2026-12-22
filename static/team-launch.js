@@ -1,6 +1,6 @@
 import { PAGE } from './team-model.js';
 import { chooseProject } from './team-projects.js';
-import { button, esc } from './team-ui.js';
+import { button, esc, iconButton } from './team-ui.js';
 
 async function reviewStop({ dialog, request }, activeTeam, incoming, project) {
   const payload = { outgoing: activeTeam, incoming, project };
@@ -93,13 +93,12 @@ export function list({ draft, saved, directory, activeTeam, recoveryRequired, st
       <div class="tools">${standalone ? "" : projects}${edit}${manage}${launchControls(name, index, activeTeam, allOnLeave, standalone)}</div>
     </div>`;
   }
-  const actions =
-    button('agents', 'Agents') + button('import', 'Import layout') + button('new', 'Create team', 'primary');
-  return `<div class="row"><h2>Saved teams</h2><div class="tools">${actions}</div></div>
+  const create = iconButton('new', 'Create team', 'M12 5v14M5 12h14', 'primary');
+  return `<div class="row"><h2>Saved teams</h2>${create}</div>
       ${recoveryRequired ? '<p role="alert">Previous team shutdown unverified. Check its sessions before launching agents or editing teams.</p>' : ''}
       ${draft ? button('resume', 'Resume draft') : ''}
-      ${standalone ? '<label class="chat-first"><input type="checkbox" checked data-chat-first> Open aiChat as the first workspace</label>' : ''}
-      ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team or import a layout to get started.</p>'}`;
+      ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team to get started.</p>'}
+      ${standalone ? '<label class="chat-first"><input type="checkbox" checked data-chat-first> Open aiChat as the first workspace</label>' : ''}`;
 }
 
 export function finish({ standalone, preview, imported, team, rows, activeTeam, path }) {

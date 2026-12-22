@@ -46,7 +46,7 @@ def deploy_team(store, body):
         if snapshot["activeTeam"] or snapshot["recoveryRequired"]:
             raise TeamConflict("Close the running team and verify shutdown before deploying.")
         if body.get("revision") != snapshot["revision"]:
-            raise TeamConflict("The directory changed. Refresh Manage Teams before deploying.")
+            raise TeamConflict("The directory changed. Refresh Team Builder before deploying.")
         layout = preflight_team(store, name)
         if project is not None:
             verify_project(store, name, project)

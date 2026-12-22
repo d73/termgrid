@@ -9,4 +9,10 @@ const option = (value, label, selected) =>
   `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label)}</option>`;
 const button = (action, label, cls = '', extra = '') =>
   `<button data-do="${action}" class="${cls}" ${extra}>${esc(label)}</button>`;
+export function iconButton(action, label, path, style = '') {
+  return `<button type="button" data-do="${action}" class="team-icon ${style}" aria-label="${esc(label)}" title="${esc(label)}">
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg></button>`;
+}
+
 export { providers, esc, icon, option, button };

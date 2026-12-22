@@ -31,13 +31,26 @@ def exercise(url, profile):
             page.get_by_role("button", name=name, exact=True).click()
 
         try:
-            page.get_by_role("heading", name="Manage Teams").wait_for()
+            page.get_by_role("heading", name="Team Builder").wait_for()
+            wizard = page.locator(".team-wizard")
+            assert "No active team" not in wizard.inner_text()
+            assert not wizard.locator('[data-do="agents"], [data-do="import"]').count()
+            for label in ("Refresh", "Create team"):
+                control = wizard.get_by_role("button", name=label, exact=True)
+                assert control.locator("svg").count() == 1 and control.get_attribute("title") == label
+            assert wizard.locator(".team-entry").last.bounding_box()["y"] < wizard.locator(".chat-first").bounding_box()["y"]
+            assert wizard.locator("footer button").all_text_contents() == ["Exit"]
+            with page.expect_response("**/api/teams"):
+                click("Refresh")
+            page.evaluate("window.chrome.webview = {postMessage: msg => window.exitRequest = msg}")
+            click("Exit")
+            assert page.evaluate("window.exitRequest") == "exit-team-builder"
             click("Create team")
             page.get_by_label("Team name").wait_for()
-            click("Manage Teams")
+            click("Team Builder")
             click("Edit Alpha")
             page.get_by_label("Name 1", exact=True).wait_for()
-            click("Manage Teams")
+            click("Team Builder")
             page.once("dialog", lambda dialog: dialog.accept("Renamed"))
             click("Rename Alpha")
             page.locator("[data-chat-first]").uncheck()
@@ -110,7 +123,7 @@ def exercise(url, profile):
             page.get_by_role("heading", name="Trio is ready").wait_for()
             assert not page.locator('[data-do="launch"]:visible, [data-do="projects"]:visible').count()
             click("Done")
-            click("Manage Teams")
+            click("Team Builder")
             page.get_by_role("button", name="Edit Trio").wait_for()
             assert not page.locator('[data-do="launch"]:visible, [data-do="stop"]:visible').count()
             click("Edit Trio")

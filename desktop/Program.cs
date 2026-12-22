@@ -14,7 +14,7 @@ static class Program
         using var main = new Form { Text = "TermGrid", ClientSize = new Size(1280, 800) };
         if (builder)
         {
-            main.Text = "DTU • Manage Teams";
+            main.Text = "DTU • Team Builder";
             main.WindowState = FormWindowState.Maximized;
         }
         bool running = false;
@@ -33,6 +33,10 @@ static class Program
                     await page.EnsureCoreWebView2Async(env);
                     page.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = e.Uri != url;
                     page.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
+                    page.CoreWebView2.WebMessageReceived += (_, e) => {
+                        if (e.Source == url && e.WebMessageAsJson == "\"exit-team-builder\"")
+                            main.BeginInvoke(new Action(main.Close));
+                    };
                     page.CoreWebView2.Navigate(url);
                     running = true;
                     return;
