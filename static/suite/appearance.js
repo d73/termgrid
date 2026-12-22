@@ -44,8 +44,6 @@ function preview(title, sample, options, font, size, change) {
   return card;
 }
 
-const actions = `<div class="appearance-actions"><span role="status"></span><button class="discard">Discard</button><button class="apply">Apply</button></div>`;
-
 function previewColors(light, colors, palette) {
   const bg = colors.bg || (light ? '#f6f8fc' : '#111722');
   const ink = colors.text || (light ? '#182333' : '#e2eaf4');
@@ -54,7 +52,7 @@ function previewColors(light, colors, palette) {
   return {bg,ink,background,color};
 }
 
-export function renderThemes(content,show,{settings,theme,setTheme,scheduleFit}) {
+export function renderThemes(content,{settings,theme,setTheme,scheduleFit}) {
   content.innerHTML = `<div class="mode-card">
     <div><strong>Display mode</strong><div role="group" aria-label="Display mode">
       <button data-mode="light">Day</button><button data-mode="dark">Night</button>
@@ -66,11 +64,11 @@ export function renderThemes(content,show,{settings,theme,setTheme,scheduleFit})
       </section>
       <section class="theme-scenes" aria-label="Theme previews"></section>
     </section>
-  </div>` + actions;
+  </div><div role="status"></div>`;
   const get = selector => content.querySelector(selector);
   const scenes = themeScenes(get('.theme-scenes'));
   const status = get('[role=status]');
-  let mode = displayMode(theme()), choice, colors = {};
+  let mode = displayMode(theme()), selection = 0, colors = {};
   const packs = window.suitePacks;
   const controller = new AbortController();
   function paint() {
@@ -82,6 +80,8 @@ export function renderThemes(content,show,{settings,theme,setTheme,scheduleFit})
   }
   for (const button of content.querySelectorAll('[data-mode]')) button.onclick = ()=>{
     mode = button.dataset.mode;
+    setTheme(mode);
+    scheduleFit();
     paint();
   };
   let request = 0;
@@ -116,18 +116,25 @@ export function renderThemes(content,show,{settings,theme,setTheme,scheduleFit})
   function themes() {
     const list = get('.theme-options');
     const items = packs?.choices() || [];
-    const same = item => item.file === choice?.file && item.skin === choice?.skin;
-    if (choice && !items.some(same)) choice = undefined;
-    const selected = items.find(item => choice ? same(item) : item.selected) || items[0];
+    const selected = items.find(item => item.selected) || items[0];
     const rows = items.map(item => {
       const button = el('button', {className:'theme-select', attrs:{
         type:'button', 'aria-pressed':String(item === selected),
       }}, svgIcon('check'), el('span', {text:item.label}));
-      button.onclick = () => {
-        choice = item;
+      button.onclick = async () => {
+        const id = ++selection;
+        status.textContent = '';
         for (const other of list.querySelectorAll('.theme-select'))
           other.setAttribute('aria-pressed',String(other === button));
         sample(item);
+        const saved = await packs.applyChoice(item);
+        if (id !== selection || controller.signal.aborted) return;
+        if (!saved) {
+          themes();
+          status.textContent = 'Could not save the theme.';
+          return;
+        }
+        scheduleFit();
       };
       const edit = action('edit', 'Edit ' + item.label, async () => {
         editing?.abort();
@@ -143,26 +150,6 @@ export function renderThemes(content,show,{settings,theme,setTheme,scheduleFit})
     list.replaceChildren(...rows);
     if (selected) sample(selected);
   }
-  get('[data-theme-packs]').onclick = () => {
-    // The library can apply a theme directly. Drop any superseded preview.
-    choice = undefined;
-    themes();
-  };
-  get('.discard').onclick = () => show('themes',true);
-  get('.apply').onclick = async event=>{
-    const apply = event.currentTarget;
-    apply.disabled = true;
-    if (choice && !await packs.applyChoice(choice)) {
-      status.textContent = 'Could not save the theme.';
-      apply.disabled = false;
-      return;
-    }
-    setTheme(mode);
-    scheduleFit();
-    choice = undefined;
-    status.textContent = 'Applied';
-    apply.disabled = false;
-  };
   paint();
   themes();
   document.addEventListener('suite-pack-list',themes,{signal:controller.signal});
@@ -170,18 +157,19 @@ export function renderThemes(content,show,{settings,theme,setTheme,scheduleFit})
 }
 
 export function renderAppearance(content,chats,show,{settings,theme,scheduleSave,chatFrame,post,scheduleFit}) {
-  content.innerHTML = '<div class="font-grid"></div>' + actions;
+  content.innerHTML = '<div class="font-grid"></div>';
   const get = selector => content.querySelector(selector);
   const grid = get('.font-grid');
-  const status = get('[role=status]');
-  const draft = {};
-  const chatChanges = new Map();
+  function save(update) {
+    Object.assign(settings(),update);
+    scheduleSave();
+    scheduleFit();
+  }
   const controller = new AbortController();
   const term = preview('TermGrid terminal','PS C:\\DTU> npm test\n✓ 24 tests passed',
     terminalFonts.map(name=>[name,name]),settings().fontFamily || 'Consolas',settings().fontSize || 14,
     ({font,size})=>{
-      if (font) draft.fontFamily = font;
-      if (size) draft.fontSize = size;
+      save(font ? {fontFamily:font} : {fontSize:size});
     });
   term.insertAdjacentHTML('beforeend', `<label>Terminal palette<select name="terminalPalette">
     <option value="dark-slate">Dark slate</option><option value="match-app">Match app</option>
@@ -198,7 +186,7 @@ export function renderAppearance(content,chats,show,{settings,theme,scheduleSave
     if (control.type === 'checkbox') control.checked = settings()[key] !== false;
     else if (settings()[key]) control.value = settings()[key];
     control.onchange = () => {
-      draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+      save({[key]:control.type === 'checkbox' ? control.checked : control.value});
       paint();
     };
   }
@@ -213,16 +201,6 @@ export function renderAppearance(content,chats,show,{settings,theme,scheduleSave
     cursor.textContent = 'PS C:\\DTU> ';
     cursor.classList.toggle('blink',term.querySelector('[name=cursorBlink]').checked);
   }
-  get('.discard').onclick = () => show('appearance',true);
-  get('.apply').onclick = () => {
-    for (const input of grid.querySelectorAll('input')) if (!input.reportValidity()) return;
-    Object.assign(settings(),draft);
-    scheduleSave();
-    scheduleFit();
-    for (const [frame,change] of chatChanges) post(frame,'typography',change);
-    chatChanges.clear();
-    status.textContent = 'Applied';
-  };
   for (const chat of chats) {
     const link = document.createElement('button');
     link.textContent = chat.name+' palette and contrast ›';
@@ -242,7 +220,7 @@ export function renderAppearance(content,chats,show,{settings,theme,scheduleSave
       slot.textContent = 'Connecting to '+chat.name+'…';
       frame.addEventListener('chat-font',({detail})=>{
         if (!Array.isArray(detail.options)) return;
-        const change = update => chatChanges.set(frame,{...chatChanges.get(frame),...update});
+        const change = update => post(frame,'typography',update);
         const card = preview(chat.name+' messages','Forge　 9:42 AM\nAll checks passed. Ready for review.',
           detail.options,detail.font,detail.size,change);
         slot.replaceChildren(card);

@@ -863,6 +863,8 @@
             }
             if (active && !remaining.has(active) && next.has(active)) next.set(active, null);
             if (name) next.set(name, css);
+            // A slower theme read must not replace a newer selection on reload.
+            if (version !== revision) return;
             localStorage.setItem(key, JSON.stringify({ active: name, look: preview?.look || null, packs: [...remaining], updated: Date.now() }));
             if (following || version !== revision) return;
             look = preview?.look || null;
@@ -873,6 +875,7 @@
             refresh();
             return true;
         } catch (error) {
+            if (version !== revision) return;
             restore();
             status.textContent = 'Could not save the theme. ' + error.message;
         } finally {

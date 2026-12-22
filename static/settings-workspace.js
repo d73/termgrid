@@ -53,8 +53,8 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   });
   const shell = settingsShell({
     mount:stage, theme, setTheme, terminal,
-    themes(content,show) {
-      return renderThemes(content,show,{settings,theme,setTheme,scheduleFit});
+    themes(content) {
+      return renderThemes(content,{settings,theme,setTheme,scheduleFit});
     },
     appearance(content,chats,show) {
       const primary = chats.find(s=>s.id === workspace().id) || chats[0];

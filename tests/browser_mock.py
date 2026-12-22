@@ -65,12 +65,13 @@ try:
             }"""), f"default tiles should fit within the workspace at {size}"
         assert page.get_by_role("button", name="Settings", exact=True).is_enabled()
         page.get_by_role("button", name="Settings", exact=True).click()
+        page.locator('[data-section=appearance]').click()
         assert page.locator(".settings-workspace[aria-selected=true]").count() == 1
         page.get_by_label("TermGrid terminal font size", exact=True).fill("16")
-        page.locator(".appearance-actions .apply").click()
         page.keyboard.press("Escape")
         page.locator(".suite-settings").wait_for(state="hidden")
         page.get_by_role("button", name="Settings", exact=True).click()
+        page.locator('[data-section=appearance]').click()
         assert page.get_by_label("TermGrid terminal font size", exact=True).input_value() == "16"
         page.keyboard.press("Escape")
         theme = page.locator('[data-action="theme"]')
@@ -82,9 +83,10 @@ try:
         theme.click()
         assert "System" in theme.get_attribute("data-tooltip")
         page.get_by_role("button", name="Settings", exact=True).click()
+        page.locator('[data-section=appearance]').click()
         page.get_by_label("TermGrid terminal font size", exact=True).fill("9")
         assert page.get_by_label("TermGrid terminal font size", exact=True).evaluate("input => !input.validity.valid")
-        page.locator(".appearance-actions .discard").click()
+        page.get_by_label("TermGrid terminal font size", exact=True).blur()
         assert page.get_by_label("TermGrid terminal font size", exact=True).input_value() == "16"
         page.keyboard.press("Escape")
         page.get_by_role("button", name="Add workspace").click()

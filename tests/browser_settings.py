@@ -90,7 +90,7 @@ try:
         blueprint = images()
         page.locator('.theme-options').get_by_text('Lagoon', exact=True).click()
         assert all(old != new for old, new in zip(blueprint, images()))
-        assert page.evaluate("document.adoptedStyleSheets.length") == before
+        assert page.evaluate("document.adoptedStyleSheets.length") > before
         page.locator('.theme-options').get_by_text('Default', exact=True).click()
         page.locator('[data-mode=light]').click()
         day = images()
@@ -100,12 +100,12 @@ try:
         assert scenes.first.bounding_box()['y'] < scenes.last.bounding_box()['y']
         assert scenes.last.bounding_box()['x'] + scenes.last.bounding_box()['width'] <= 390
         page.set_viewport_size({'width': 1100, 'height': 900})
-        page.locator('.appearance-actions .discard').click()
+        assert panel.locator('.apply, .discard').count() == 0
         assert page.locator('.theme-options [aria-pressed=true]').inner_text() == 'Default'
         select_section('appearance')
+        assert panel.locator('.apply, .discard').count() == 0
         assert page.locator('.mode-card').count() == 0
         page.get_by_label('TermGrid terminal font size', exact=True).fill('18')
-        page.locator('.appearance-actions .apply').click()
         page.locator('.tabs .tab-label').nth(1).click()
         assert panel.is_hidden() and tab.get_attribute('aria-selected') == 'false'
         settings.click()
@@ -144,10 +144,8 @@ try:
         page.get_by_label('Terminal palette').select_option('light')
         page.locator('[name=cursorStyle]').select_option('bar')
         page.get_by_label('Cursor blink').uncheck()
-        page.locator('.appearance-actions .apply').click()
         select_section('themes')
         page.locator('[data-mode=dark]').click()
-        page.locator('.appearance-actions .apply').click()
         select_section('terminal')
         page.get_by_role('switch', name='Multi-line paste guard').check()
         page.get_by_label('Right-click').select_option('paste')
@@ -210,13 +208,11 @@ try:
         assert not page.get_by_role('switch', name='Confirm before closing').is_checked()
         select_section('appearance')
         page.get_by_label('TermGrid terminal font size', exact=True).fill('16')
-        page.locator('.discard').click()
-        assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '19'
-        page.get_by_label('TermGrid terminal font size', exact=True).fill('16')
-        page.locator('.appearance-actions .apply').click()
+        select_section('terminal')
+        select_section('appearance')
+        assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '16'
         select_section('themes')
         page.locator('[data-mode=light]').click()
-        page.locator('.appearance-actions .apply').click()
         page.get_by_role('button', name='Close settings').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'day'")
         settings.click()

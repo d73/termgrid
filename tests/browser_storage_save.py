@@ -59,10 +59,10 @@ def run_server(app, port):
 
 def set_font(page, font):
     page.get_by_role('button', name='Settings', exact=True).click()
-    page.get_by_label('Terminal font size').fill(str(font))
+    page.locator('[data-section=appearance]').click()
     with page.expect_response(lambda response: response.url.endswith('/api/settings') and
                               response.request.method == 'PUT') as put:
-        page.get_by_role('button', name='Apply', exact=True).click()
+        page.get_by_label('TermGrid terminal font size', exact=True).fill(str(font))
     return put.value
 
 
@@ -80,9 +80,6 @@ def verify(browser, app, selected, personal, port, *, external_edit):
             page.goto(base)
             expect(page.get_by_role('button', name='Workspace', exact=True)).to_be_visible()
 
-        if external_edit:
-            selected.write_bytes(selected.read_bytes().replace(b'"Workspace"', b'"Operator workspace"'))
-            original = snapshot_config(app)
         response = set_font(current, 18)
         assert response.ok
         assert response.json()['settings']['fontSize'] == 18
@@ -112,6 +109,13 @@ def verify(browser, app, selected, personal, port, *, external_edit):
             assert saved.json()['settings']['workspaces'][0]['name'] == 'Session workspace'
             assert snapshot_config(app) == original
         assert Path(control('status')['layoutPath']) == selected
+        if external_edit:
+            selected.write_bytes(selected.read_bytes().replace(b'"Workspace"', b'"Operator workspace"'))
+            original = snapshot_config(app)
+            conflict = set_font(current, 22)
+            assert conflict.status == 409
+            assert conflict.json()['detail']['code'] == 'layout_conflict'
+            assert snapshot_config(app) == original
         current.close()
         stale.close()
 
@@ -122,8 +126,9 @@ def verify(browser, app, selected, personal, port, *, external_edit):
         with page.expect_response('**/api/bootstrap') as bootstrap:
             page.goto(base)
         settings = bootstrap.value.json()['settings']
-        assert settings['fontSize'] == 14
-        assert settings['workspaces'][0]['name'] == ('Operator workspace' if external_edit else 'Workspace')
+        # Preferences survive layout edits. Workspace changes require a matching layout hash.
+        assert settings['fontSize'] == 21
+        assert settings['workspaces'][0]['name'] == ('Operator workspace' if external_edit else 'Session workspace')
         page.close()
     assert snapshot_config(app) == original
     assert personal.exists() == (selected == personal)
