@@ -22,13 +22,6 @@ td select.availability:has(option[value=on_leave]:checked){color:var(--accent)}
 .draft-options label{display:grid;min-width:0;gap:5px}
 .draft-options select{width:100%;min-width:0}
 @media(max-width:650px){.writing .draft-options{grid-template-columns:1fr}}
-.projects{overflow-wrap:anywhere;max-height:90vh}
-.projects label,.projects small{display:block}
-.projects h3,.projects .top,.projects label{margin-top:20px}
-.projects input{display:block;width:100%;margin:6px 0 0}
-.projects .bottom{margin-top:24px}
-.projects .scope{padding:14px;margin-top:14px;color:var(--green);background:var(--bg);border-radius:8px}
-.projects .summary .grow{flex:1 1 240px}
 .retirement{overflow-wrap:anywhere;max-height:90vh}
 .retirement h3,.retirement .tools,.retirement label{margin-top:18px}
 .retirement label:not(.tools){display:block}

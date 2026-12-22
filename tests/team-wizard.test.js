@@ -154,7 +154,19 @@ test('a stale saved-team draft cannot overwrite a new directory revision', () =>
 test('saving an active team offers a reviewed stop instead of a duplicate launch', () => {
   const html = finish({ team: 'Trio', activeTeam: 'Trio' });
   assert.match(html, /Stop team/);
-  assert.doesNotMatch(html, /Launch without project/);
+  assert.doesNotMatch(html, /data-do="launch"/);
+});
+
+test('saved teams and launch controls omit project actions and labels', () => {
+  const state = wizard(candidate(trio()).directory);
+  for (const standalone of [false, true]) {
+    assert.doesNotMatch(list({ ...state, standalone }), /project/i);
+    const ready = { standalone, team: 'Trio', rows: [{}], preview: [], path: 'teams.jsonc' };
+    const html = finish(ready);
+    assert.doesNotMatch(html, /project/i);
+    assert.match(html, standalone ? />Deploy</ : />Launch team</);
+    if (!standalone) assert.match(finish({ ...ready, activeTeam: 'Second' }), />Switch team</);
+  }
 });
 
 test('the saved team list offers stop and switch in the current window', () => {

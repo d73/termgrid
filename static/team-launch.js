@@ -1,9 +1,8 @@
 import { PAGE } from './team-model.js';
-import { chooseProject } from './team-projects.js';
 import { button, esc, iconButton } from './team-ui.js';
 
-async function reviewStop({ dialog, request }, activeTeam, incoming, project, chatFirst) {
-  const payload = { outgoing: activeTeam, incoming, project, chatFirst };
+async function reviewStop({ dialog, request }, activeTeam, incoming, chatFirst) {
+  const payload = { outgoing: activeTeam, incoming, chatFirst };
   const panel = document.createElement('dialog');
   panel.className = 'writing shutdown';
   panel.setAttribute('aria-label', 'Review sessions');
@@ -17,7 +16,6 @@ async function reviewStop({ dialog, request }, activeTeam, incoming, project, ch
     }
     const source = esc(activeTeam || 'this layout');
     panel.innerHTML = `<h2>${incoming ? 'Switch from ' + source + ' to ' + esc(incoming) + '?' : 'Stop ' + source + '?'}</h2>
-         ${project ? `<p>Project · ${esc(project.path)}</p>` : ''}
         <p>This closes every terminal in ${source}. Save any unfinished work first.</p>
         <div class="scroll">${
           sessions
@@ -78,19 +76,13 @@ export function list({ draft, saved, directory, activeTeam, activeTeams = [activ
     const count = Object.keys(members).length;
     const allOnLeave = Object.keys(members).every(agent => directory.agents[agent].status === 'on_leave');
     const label = esc(name);
-    const projects = button(
-      'projects',
-      'Projects',
-      '',
-      `data-index="${index}" aria-label="Projects for ${label}"`,
-    );
     const edit = button('edit', 'Edit', '', `data-index="${index}" aria-label="Edit ${label}"`);
     const running = activeTeams.includes(name);
     const manage = running ? '' : ['Rename', 'Delete'].map(action =>
       button(action.toLowerCase(), action, 'quiet', `data-index="${index}" aria-label="${action} ${label}"`)).join('');
     return `<div class="row summary team-entry">
       <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
-      <div class="tools">${standalone ? "" : projects}${edit}${manage}${recoveryTeams.includes(name) ? '<small>Verify this team’s previous shutdown</small>' :
+      <div class="tools">${edit}${manage}${recoveryTeams.includes(name) ? '<small>Verify this team’s previous shutdown</small>' :
         running && name !== activeTeam ? '<span class="tag">Running</span>' : launchControls(name, index, activeTeam, allOnLeave, standalone)}</div>
     </div>`;
   }
@@ -115,47 +107,27 @@ export function finish({ standalone, preview, imported, team, rows, activeTeam, 
     ...(imported?.workspaces || []).map((s) => s.workspace),
   ]).size;
   const actions = standalone ? button('deploy', 'Deploy', 'primary') :
-    button('projects', 'Open project') + button('launch', activeTeam ? 'Switch team' : 'Launch without project', 'primary');
+    button('launch', activeTeam ? 'Switch team' : 'Launch team', 'primary');
   return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
-      <p>${rows.length} member${rows.length === 1 ? '' : 's'} · ${count} workspace${count === 1 ? '' : 's'}${standalone ? '' : ' · No project required'}</p>
+      <p>${rows.length} member${rows.length === 1 ? '' : 's'} · ${count} workspace${count === 1 ? '' : 's'}</p>
       <div class="tools">${actions}</div><small title="${esc(path)}">Saved to ${esc(path)}</small></div>`;
 }
 
-async function refreshLinks(state, request) {
-  const latest = await request('');
-  const { directory } = state;
-  if (
-    JSON.stringify(latest.directory.teams) !== JSON.stringify(directory.teams) ||
-    JSON.stringify(latest.directory.agents) !== JSON.stringify(directory.agents)
-  )
-    return false;
-  Object.assign(state, latest);
-  return true;
-}
-
 export async function launchAction(state, ui, action, i) {
-  const { dialog, request, post, transport, reopen } = ui;
+  const { dialog, post, transport } = ui;
   const { page, team, saved } = state;
   const name = action === 'stop' ? null : page === PAGE.COMPLETE ? team.trim() : saved[i];
-  let project;
-  if (action === 'projects') {
-    const choice = await chooseProject(dialog, request, name, esc, state.detected);
-    if (choice.changed && page === PAGE.SAVED && !(await refreshLinks(state, request))) return reopen();
-    if (choice.changed && page === PAGE.COMPLETE) state.revision = choice.revision;
-    if (!choice.launch) return;
-    project = choice.project;
-  }
   const { activeTeam } = state;
   if (name === activeTeam) return dialog.close();
   const chatFirst = ui.find('[data-chat-first]')?.checked ?? true;
   if (state.standalone) {
     const status = ui.find('[role=alert]');
     status.textContent = 'Starting ' + name + '…';
-    await post('/deploy', { team: name, project, revision: state.revision, chatFirst });
+    await post('/deploy', { team: name, revision: state.revision, chatFirst });
     status.textContent = 'Launch requested for ' + name + '. Refresh to check its status.';
     return;
   }
-  const payload = await reviewStop(ui, activeTeam, name, project, chatFirst);
+  const payload = await reviewStop(ui, activeTeam, name, chatFirst);
   if (!payload) return;
   dialog.inert = true;
   const pending = document.createElement('button');

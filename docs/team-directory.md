@@ -29,15 +29,7 @@ To enter several members, paste one name per line or tab-separated spreadsheet r
 
 **Save draft** keeps one draft in the current browser origin. Reopen **Teams** on the same host, port and browser profile to resume. A draft does not reserve names.
 
-**Launch without project** checks for required CLIs and wrapper files, then starts the selected TermGrid profile. The normal chat service prerequisites still apply. Launch uses the existing wrappers and does not start or configure aiChat. If another managed team is active, review the proposed switch first.
-
-## Optional projects
-
-After saving, choose **Open project** or use **Teams → Projects**. Enter the full local folder path. **New project** creates one folder under an existing parent after confirmation. **Open existing folder** links a directory in place. Multiple teams can link the same folder, and each team can have multiple links. The recent list shows other teams' projects in link order.
-
-Choose **Review access** to see the project and the working folders of active members. **Launch with project** passes that one folder to Claude, Codex and Agy through `--add-dir` for this launch. Provider permissions still apply. Shells are unchanged. Plain launches and command-line starts omit the project. To change the selection, stop the team and launch again.
-
-Links are saved in the optional `projects` list in `config/teams.jsonc`. **Locate** updates a missing path for all linked teams. **Unlink** removes only the selected team's link, leaving files and running sessions untouched. Drive roots, redirected paths and network shares are unsupported. A replaced folder requires a fresh access review.
+**Launch team** checks for required CLIs and wrapper files, then starts the selected TermGrid profile. The normal chat service prerequisites still apply. Launch uses the existing wrappers and does not start or configure aiChat. If another managed team is active, review the proposed switch first.
 
 ## Changes to membership
 
@@ -55,7 +47,7 @@ To change availability, stop the team first. In **Edit → Members**, choose **O
 
 ## Retire an agent
 
-Choose **Teams → Agents** to retire a member or release a removed agent's reserved name. Stop the team and any other matching sessions first. Review the direct reports who will report to you, then type the exact name. Retirement is permanent. TermGrid automatically renames the directory entry, saves its history and releases the original name. Every team needs at least one member. Retiring the last member archives the team with that agent’s history, including the agreement, layout and project links. The team name becomes available again. Project folders and other teams’ links stay intact. Members on leave still count.
+Choose **Teams → Agents** to retire a member or release a removed agent's reserved name. Stop the team and any other matching sessions first. Review the direct reports who will report to you, then type the exact name. Retirement is permanent. TermGrid automatically renames the directory entry, saves its history and releases the original name. Every team needs at least one member. Retiring the last member archives the team with that agent’s history, including the agreement, layout and folder links. The team name becomes available again. Linked folders and other teams’ links stay intact. Members on leave still count.
 
 Folder deletion is optional. Check the displayed paths before selecting it. Only working and scratch folders created and marked by TermGrid for this agent qualify. Existing unverified folders, redirected paths and Git worktrees are protected. Cleanup follows the archive save. A reused name gets separate folders even if cleanup fails or is skipped. Retirement updates generated handoffs and identifies custom sections that still mention the retiring agent. Review those sections before launching. aiChat permissions and chat history stay unchanged.
 

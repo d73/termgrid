@@ -172,9 +172,9 @@ function move(k){
   render()
 }
 function finish(){
-  return `<div class="center"><div class="check">✓</div><h2>${label()} is ready</h2><p>${members.length} members · 1 workspace · No project required</p>
-  <div class="tools"><button onclick="message('Project selection is outside this preview.')">Open project</button>
-  <button class="primary" onclick="switchTeam()">Launch without project</button></div><small>Preview only. No files have been saved.</small></div>`
+  return `<div class="center"><div class="check">✓</div><h2>${label()} is ready</h2><p>${members.length} members · 1 workspace</p>
+  <div class="tools">
+  <button class="primary" onclick="switchTeam()">Launch team</button></div><small>Preview only. No files have been saved.</small></div>`
 }
 function switchTeam(){
   const target=active===team?'Alpha':team

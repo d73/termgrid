@@ -33,7 +33,7 @@ export async function showAgents(dialog, request, snapshot, owners, esc) {
     const eligible = folders.some(f => !f.keep);
     panel.innerHTML = `<h2 id="agent-heading">Retire ${esc(agent)}?</h2>
       <p>This permanently archives ${esc(agent)}${team ? ' and removes them from ' + esc(team) : ''}. You can reuse the name with fresh local folders.</p>
-      ${archiveTeam ? `<p>This is the last member. TermGrid will archive ${esc(team)} and unlink its projects. Project folders stay in place.</p>` : ''}
+      ${archiveTeam ? `<p>This is the last member. TermGrid will archive ${esc(team)} and unlink its folders. The folders stay in place.</p>` : ''}
       ${reports.length ? `<p>${esc(reports.join(', '))} will report directly to you.</p>` : ''}
       ${archiveTeam ? '' : '<p>TermGrid will update the roster and reporting lines. Your agreement and custom instructions stay intact.</p>'}
       ${review.reviewSections?.length ? `<p>Review mentions of ${esc(agent)} in ${esc(review.reviewSections.join(', '))} before launch.</p>` : ''}

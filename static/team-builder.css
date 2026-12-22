@@ -2,7 +2,7 @@
 .builder-home button { background: var(--control); border: 1px solid var(--border); border-radius: 7px; padding: 10px 16px; margin: 4px; }
 .builder-home [role=alert] { white-space: pre-wrap; color: var(--danger); }
 body:has(.team-wizard) .builder-home { visibility: hidden; }
-.team-wizard :is([data-do="launch"], [data-do="stop"], [data-do="projects"]) { display: none; }
+.team-wizard :is([data-do="launch"], [data-do="stop"]) { display: none; }
 @media (max-height: 800px) {
   .team-wizard nav { margin-block: 12px; }
   .team-wizard article { padding-block: 12px; min-height: 0; }
