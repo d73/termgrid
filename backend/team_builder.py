@@ -54,7 +54,10 @@ def deploy_team(store, body):
             verify_project(store, name, project)
     env = os.environ.copy()
     env["DTU_DEPLOY_PROJECT"] = json.dumps(project, ensure_ascii=False)
-    env["DTU_CHAT_FIRST"] = "0" if body.get("chatFirst") is False else "1"
+    # Native picker and direct Python launches use different flags.
+    space = snapshot["directory"]["teams"][name].get("meetingSpace")
+    enabled = body.get("chatFirst", True) is True and isinstance(space, str) and space.strip()
+    env["DTU_CHAT_FIRST"] = env["TERMGRID_CHAT_FIRST"] = "1" if enabled else "0"
     launcher = env.pop("DTU_BUILDER_LAUNCHER", None)
     if launcher:
         command = [launcher, "--deploy", name]

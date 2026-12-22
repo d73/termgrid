@@ -58,14 +58,39 @@ class LayoutRuntime:
         self.last_selection = self.selection(self.config)
         self.revision = secrets.token_urlsafe(18)
 
-    def open_chat_first(self):
-        """Apply the picker choice only to the running layout."""
+    def skip_restored_chat(self):
+        """Ignore session-added chat tabs for this launch. Preserve authored tabs."""
+        authored = {s['id'] for s in self.disk_config.workspaces if s.get('url') == CHAT_URL}
+        keep = [s for s in self.config.workspaces if s.get('url') != CHAT_URL or s['id'] in authored]
+        if not keep or len(keep) == len(self.config.workspaces):
+            return
+        raw = deepcopy(self.config.raw)
+        original = self.raw_workspaces()
+        raw['workspaces'] = [original[s['id']] for s in keep]
+        if self.config.settings['activeWorkspaceId'] not in {s['id'] for s in keep}:
+            raw['activeWorkspace'] = keep[0]['id']
+        self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
+        self.last_selection = self.selection(self.config)
+
+    def open_chat_first(self, meeting_space):
+        """Use the profile-bound endpoint, never a URL supplied as the meeting name."""
+        title = meeting_space.strip()
+        if not title or '${' in title:
+            return
         raw = deepcopy(self.config.raw)
         entries = raw['workspaces']
         spaces = self.config.workspaces
+        taken = {s['name'].casefold() for s in spaces if s.get('url') != CHAT_URL}
+        suffix = 1
+        while title.casefold() in taken:
+            suffix += 1
+            title = f'{meeting_space.strip()}-{suffix}'
         for index, space in enumerate(spaces):
             if space.get('url') == CHAT_URL:
                 entries.insert(0, entries.pop(index))
+                # Preserve a user rename saved in the profile session.
+                if space['name'].casefold() == 'aichat':
+                    entries[0].update(workspace=title, id=space['id'])
                 raw['activeWorkspace'] = space['id']
                 break
         else:
@@ -75,7 +100,7 @@ class LayoutRuntime:
             while name.casefold() in used:
                 suffix += 1
                 name = f'aiChat-{suffix}'
-            entries.insert(0, {'workspace': name, 'id': name, 'type': 'web',
+            entries.insert(0, {'workspace': title, 'id': name, 'type': 'web',
                                'url': CHAT_URL})
             raw['activeWorkspace'] = name
         self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)

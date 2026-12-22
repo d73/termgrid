@@ -69,10 +69,20 @@ class PaneWorkspaceTests(unittest.TestCase):
 
         runtime = LayoutRuntime(self.layout, self.root, allow_missing_workspaces=True)
         original = self.layout.read_bytes()
-        runtime.open_chat_first()
-        runtime.open_chat_first()
-        self.assertEqual([s["name"] for s in runtime.config.workspaces], ["aiChat", "Test"])
+        runtime.open_chat_first("${APP}")
+        self.assertEqual(len(runtime.config.workspaces), 1)
+        runtime.open_chat_first("War Room")
+        runtime.open_chat_first("War Room")
+        self.assertEqual([s["name"] for s in runtime.config.workspaces], ["War Room", "Test"])
+        self.assertEqual(runtime.config.workspaces[0]["url"], "termgrid://aichat")
         self.assertEqual(runtime.config.settings["activeWorkspaceId"], runtime.config.workspaces[0]["id"])
+        runtime.save_session(runtime.disk_config, runtime.last_selection)
+        restored = LayoutRuntime(self.layout, self.root, allow_missing_workspaces=True)
+        restored.skip_restored_chat()
+        self.assertEqual([s["name"] for s in restored.config.workspaces], ["Test"])
+        self.assertEqual(restored.config.settings["activeWorkspaceId"], restored.config.workspaces[0]["id"])
+        restored.open_chat_first("test")
+        self.assertEqual(restored.config.workspaces[0]["name"], "test-2")
         self.assertEqual(self.layout.read_bytes(), original)
 
     def test_team_launch_keeps_builder_before_selected_chat(self):

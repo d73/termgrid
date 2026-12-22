@@ -98,7 +98,7 @@ export function list({ draft, saved, directory, activeTeam, activeTeams = [activ
   return `<div class="row"><h2>Saved teams</h2>${create}</div>
       ${draft ? button('resume', 'Resume draft') : ''}
       ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team to get started.</p>'}
-      ${standalone ? '<label class="chat-first"><input type="checkbox" checked data-chat-first> Open aiChat as the first workspace</label>' : ''}`;
+      ${standalone ? '<label class="chat-first"><input type="checkbox" checked data-chat-first> Open meeting space as the first workspace tab</label>' : ''}`;
 }
 
 export function finish({ standalone, preview, imported, team, rows, activeTeam, activeTeams = [activeTeam], path }) {

@@ -141,8 +141,15 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
                 startup_events.report('sync', 'passed')
             elif not managed_team(INSTALL_ROOT, selected.path):
                 selected.prepare_workspaces(selected.config)
-            if os.environ.pop('TERMGRID_CHAT_FIRST', '') == '1':
-                selected.open_chat_first()
+            builder_choice = os.environ.pop('DTU_CHAT_FIRST', None)
+            chat_first = os.environ.pop('TERMGRID_CHAT_FIRST', '') == '1'
+            if selected.chat_port and chat_first and team.meeting_space:
+                selected.open_chat_first(team.meeting_space)
+            elif builder_choice is not None:
+                selected.skip_restored_chat()
+            elif selected.chat_port and chat_first:
+                # The standalone picker still offers its explicit aiChat option.
+                selected.open_chat_first('aiChat')
             startup_events.report('service', 'started')
         finally:
             startup_events.close()
