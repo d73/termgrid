@@ -16,6 +16,24 @@ TermGrid supplies the active pack to embedded chat. Standalone aiChat keeps
 its own selection. The host and chat validate the CSS independently. Terminal
 colors can change, but the user's terminal font and cell size stay unchanged.
 
+## Background images
+
+Choose Open Theme Editor from Theme packs. In DTU it opens a workspace tab.
+Switch tabs to keep working without discarding your draft. Standalone aiChat
+and Team Builder open the same editor in a full-window dialog.
+
+Choose a sample screen and background panel. Click Choose image or drop
+a PNG, JPEG, GIF or WebP file into the editor. The selected panel determines
+where the image appears. Fill crops to cover, Fit shows the full picture,
+Stretch matches the panel dimensions, and Tile repeats the image.
+Adjust opacity and blur separately for each panel. Remove image restores
+the underlying theme. The image stays local and is embedded in exported CSS.
+
+Use Save CSS before closing the editor. Reopen the file with Open CSS to
+edit the original images, or use Preview CSS and Install in Theme packs to
+apply it. The complete file, including encoded images, must fit in 10 MiB.
+Default, Aurora and Midnight Lake are examples in the editor's theme menu.
+
 ## Authoring
 
 Edit an exported file in the offline theme editor. The skin section is separate

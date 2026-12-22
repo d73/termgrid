@@ -52,7 +52,9 @@ def check_chat_controls(page):
     everyone.click()
     group = page.locator("#recipient-picker > .mention-all-toggle")
     first.click()
-    selected = first.evaluate("e => {e.getAnimations().forEach(a => a.finish()); return getComputedStyle(e).borderTopColor}")
+    selected = first.evaluate(
+        "e => {e.getAnimations().forEach(a => a.finish()); return getComputedStyle(e).borderTopColor}"
+    )
     install(page, PACK + """
         .app-aichat .ui-control { background: #36221c; color: #fff0db; border-color: #835035; }
     """, chat=True)
@@ -190,6 +192,28 @@ def exercise(browser, url, kind):
         page.wait_for_selector(".mast", state="attached")
         targets = [".mast", ".rail", ".sheet", ".mast input"]
     exported = check_skins(page, kind, targets)
+    if kind in ("chat", "standalone"):
+        page.evaluate("document.querySelector('#theme-packs').showModal()")
+        page.locator("#pack-editor").click()
+        expect(page.frame_locator(".theme-editor-view iframe").locator("#picture")).to_be_visible()
+        page.get_by_role("button", name="Close Theme Editor").click()
+        expect(page.locator("#theme-packs")).to_be_visible()
+        page.locator("#pack-close").click()
+    panel, target = {
+        "chat": ("room", "#content-area"),
+        "grid": ("terminals", ".tile .terminal"),
+    }.get(kind, ("form", ".team-wizard .sheet"))
+    wallpaper = (
+        f".wallpaper-{panel} " + "{ background-image: url(data:image/gif;base64,"
+        "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==); --opacity: 43; --fit: tile; --blur: 2; }"
+    )
+    install(page, wallpaper, chat)
+    assert page.locator(target).first.evaluate("""el => {
+        const s = getComputedStyle(el, '::before');
+        return [s.opacity, s.filter, s.backgroundRepeat];
+    }""") == ["0.43", "blur(2px)", "repeat"]
+    install(page, wallpaper.replace("--blur: 2", "--blur: 999"), chat)
+    assert "Could not restore" in page.locator("#pack-status").text_content()
     for mode in ("light", "dark") if chat else ("day", "night"):
         page.evaluate("mode => document.documentElement.dataset.theme = mode", mode)
         baseline = colors(page, targets)

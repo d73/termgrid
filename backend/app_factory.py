@@ -135,6 +135,19 @@ async def guard(request, call_next):
         "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     )
     sources = getattr(request.state, "frame_sources", "'none'")
+    editor = "/static/design/Theme-Editor.html"
+    if response.status_code == 200 and request.url.path in ("/", "/static/index.html", "/static/team-builder.html"):
+        # Permit just the bundled tool alongside configured web workspaces.
+        editor_url = f"http://{host}{editor}"
+        sources = editor_url if sources == "'none'" else f"{editor_url} {sources}"
+    elif response.status_code == 200 and request.url.path == editor:
+        # The offline editor contains its own scripts, fonts and srcdoc preview.
+        # It has no reason to connect to any service, including the local API.
+        policy = (
+            "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; "
+            "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+        )
+        sources = "'self'"
     response.headers["Content-Security-Policy"] = f"{policy}; frame-src {sources}"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "no-store"

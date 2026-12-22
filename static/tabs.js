@@ -199,7 +199,8 @@ export function createTabBar(tabs, {
   }
 
   document.addEventListener('pointerdown', event => {
-    if (!store.revealedWorkspaceId || event.target.closest('.tab[data-workspace-index]')) return;
+    // Rebuilding the strip on pointerdown would remove a tool tab before click.
+    if (!store.revealedWorkspaceId || event.target.closest('.tab[data-workspace-index],.settings-workspace,.theme-editor-tab')) return;
     store.editingWorkspaceId = null;
     store.revealedWorkspaceId = null;
     updateTabs();

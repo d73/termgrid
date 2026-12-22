@@ -157,10 +157,64 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   function publishTab(present) {
     channel?.postMessage({id:workspace().id, present});
   }
+  // Like Settings, the editor owns no panes and never enters the saved layout.
+  // Park the iframe in place so a tab change preserves its draft and images.
+  const editorTab = document.createElement('button');
+  editorTab.type = 'button';
+  editorTab.className = 'tab theme-editor-tab';
+  editorTab.setAttribute('role', 'tab');
+  editorTab.textContent = 'Theme Editor';
+  let editor = null, editorOwner = null;
+  function parkEditor() {
+    if (!editor || editor.hidden) return;
+    editor.hidden = true;
+    renderTab();
+    scheduleFit();
+  }
+  function showEditor() {
+    if (editorOwner) return desktop.selectSettings(editorOwner, 'theme-editor');
+    park();
+    if (!editor) {
+      editor = window.suitePacks.editorView(false);
+      stage.append(editor);
+      editor.querySelector('button').onclick = () => {
+        parkEditor();
+        editor.remove();
+        editor = null;
+        channel?.postMessage({id:workspace().id, editor:false});
+        renderTab();
+        if (parked) activate();
+        else trigger.focus();
+      };
+    }
+    editor.hidden = false;
+    channel?.postMessage({id:workspace().id, editor:true});
+    renderTab();
+    editorTab.scrollIntoView({block:'nearest', inline:'nearest'});
+    editor.querySelector('iframe').focus();
+  }
+  editorTab.onclick = showEditor;
+  document.addEventListener('termgrid:open-theme-editor', event => {
+    event.preventDefault();
+    showEditor();
+  });
+  tabs.addEventListener('click', event => {
+    if (event.target.closest('.tab') && !editorTab.contains(event.target)) parkEditor();
+  }, true);
+  document.querySelector('[data-action=add-workspace]')?.addEventListener('click', parkEditor, true);
+
+
   if (channel) {
     channel.onmessage = ({data}) => {
       if (!roster().some(space => space.id === data.id)) return;
+      if (typeof data.editor === 'boolean') {
+        if (data.editor) editorOwner = data.id;
+        else if (editorOwner === data.id) editorOwner = null;
+        renderTab();
+        return;
+      }
       if (data.query) {
+        if (editor) channel.postMessage({id:workspace().id,editor:true});
         if (parked || shell.active) publishTab(true);
         return;
       }
@@ -175,7 +229,10 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       renderTab();
     };
     channel.postMessage({id:workspace().id, query:true});
-    window.addEventListener('pagehide', () => publishTab(false));
+    window.addEventListener('pagehide', () => {
+      if (editor) channel.postMessage({id:workspace().id,editor:false});
+      publishTab(false);
+    });
   }
   function selectTab(space) {
     const index = settings().workspaces.findIndex(s=>s.id===space.id);
@@ -191,12 +248,18 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       if (tab.parentNode !== tabs) tabs.append(tab);
       tab.setAttribute('aria-selected', String(active));
     } else tab.remove();
+    const editing = editor && !editor.hidden;
+    if (editorOwner && !roster().some(space => space.id === editorOwner)) editorOwner = null;
+    if (editor || editorOwner) {
+      if (editorTab.parentNode !== tabs) tabs.append(editorTab);
+      editorTab.setAttribute('aria-selected', String(Boolean(editing)));
+    } else editorTab.remove();
     for (const item of tabs.children) {
-      if (item === tab) continue;
-      if (active && item.getAttribute('aria-selected') === 'true') {
+      if (item === tab || item === editorTab) continue;
+      if ((active || editing) && item.getAttribute('aria-selected') === 'true') {
         item.dataset.behindSettings = '';
         item.setAttribute('aria-selected','false');
-      } else if (!active && item.hasAttribute('data-behind-settings')) {
+      } else if (!active && !editing && item.hasAttribute('data-behind-settings')) {
         delete item.dataset.behindSettings;
         item.setAttribute('aria-selected','true');
       }
@@ -247,6 +310,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     };
   }
   function open(id) {
+    parkEditor();
     shell.update(roster());
     if (parked === id && id.startsWith('app:') && id !== 'app:'+workspace().id) {
       const space = roster().find(s => 'app:'+s.id === id);
@@ -353,7 +417,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       open('appearance');
     }
   },true);
-  desktop?.onSettings?.(section=>open(section || parked || 'terminal'));
+  desktop?.onSettings?.(section=>section === 'theme-editor' ? showEditor() : open(section || parked || 'terminal'));
   stage.querySelectorAll('.web-workspace iframe').forEach(hello);
   sync();
 }
