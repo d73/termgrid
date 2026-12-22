@@ -54,7 +54,20 @@ def check(browser, path):
     )
     expect(page.locator("#remove-image")).to_be_enabled()
     page.locator("#fit").select_option("tile")
-    assert style("#content-area")[:2] == ["auto", "repeat"]
+    assert style("#app")[:2] == ["auto", "repeat"]
+    assert style("#app")[4]
+    for panel in ("#app > header", "#channel-bar", "#content-area"):
+        surface = page.frame_locator("iframe").locator(panel)
+        expect(surface).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        expect(surface).to_have_css("background-image", "none")
+    page.locator("#panel").select_option("header")
+    page.locator("#upload").set_input_files(
+        dict(name="header.png", mimeType="image/png", buffer=base64.b64decode(png.split(",")[1]))
+    )
+    expect(page.locator("#remove-image")).to_be_enabled()
+    assert style("#app > header")[4] and style("#app")[4]
+    page.locator("#remove-image").click()
+    assert not style("#app > header")[4] and style("#app")[4]
     page.locator("#panel").select_option("channels")
     page.locator("#upload").set_input_files(
         dict(name="pic.png", mimeType="image/png", buffer=base64.b64decode(png.split(",")[1]))
@@ -77,6 +90,39 @@ def check(browser, path):
     assert not errors, errors
     page.close()
     print("PASS", path)
+
+
+def check_terminal_css(browser, path, pack=None):
+    page = browser.new_page()
+    page.set_default_timeout(7000)
+    page.goto(path.as_uri())
+    terminal = page.frame_locator("iframe").locator(".terminal").first
+    terminal.wait_for()
+    page.locator("#panel").select_option("terminals")
+    page.locator("#file").set_input_files(pack or ROOT / "static/design/Midnight-Lake.css")
+    remove = page.locator("#remove-image")
+    expect(remove).to_be_enabled()
+    assert terminal.evaluate("el => getComputedStyle(el).backgroundImage.includes('url(')")
+    remove.click()
+    expect(remove).to_be_disabled()
+    assert not terminal.evaluate("el => getComputedStyle(el).backgroundImage.includes('url(')")
+    with page.expect_download() as saved:
+        page.locator("#download").click()
+    css = saved.value.path().read_bytes()
+    assert b".managed-view" in css and b"#timeline" in css and b"data:image/" in css
+    page.reload()
+    terminal.wait_for()
+    page.locator("#file").set_input_files(dict(name="Edited.css", mimeType="text/css", buffer=css))
+    expect(page.locator("#msg")).to_contain_text("Edited.css")
+    page.locator("#panel").select_option("terminals")
+    expect(remove).to_be_disabled()
+    assert not terminal.evaluate("el => getComputedStyle(el).backgroundImage.includes('url(')")
+    page.locator("nav button").nth(2).click()
+    chat = page.frame_locator("iframe").locator("#content-area")
+    chat.wait_for()
+    assert chat.evaluate("el => getComputedStyle(el).backgroundImage.includes('url(')")
+    page.close()
+    print("PASS grouped terminal image", pack or "Midnight Lake")
 
 
 def check_workspace(browser):
@@ -140,5 +186,6 @@ if __name__ == "__main__":
         browser = pw.chromium.launch()
         for app in [ROOT, ROOT.parent / "aiChat"]:
             check(browser, app / "static/design/Theme-Editor.html")
+            check_terminal_css(browser, app / "static/design/Theme-Editor.html")
         check_workspace(browser)
         browser.close()

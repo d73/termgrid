@@ -193,7 +193,7 @@ def exercise(browser, url, kind):
         expect(page.locator("#theme-packs")).to_be_visible()
         page.locator("#pack-close").click()
     panel, target = {
-        "chat": ("room", "#content-area"),
+        "chat": ("room", "#app"),
         "grid": ("terminals", ".tile .terminal"),
     }.get(kind, ("form", ".team-wizard .sheet"))
     wallpaper = (
@@ -201,6 +201,10 @@ def exercise(browser, url, kind):
         "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==); --opacity: 43; --fit: tile; --blur: 2; }"
     )
     install(page, wallpaper, chat)
+    if chat:
+        for selector in ("#app > header", "#content-area"):
+            expect(page.locator(selector)).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            expect(page.locator(selector)).to_have_css("background-image", "none")
     assert page.locator(target).first.evaluate("""el => {
         const s = getComputedStyle(el, '::before');
         return [s.opacity, s.filter, s.backgroundRepeat];
