@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 from contextlib import ExitStack, closing
 
 from backend import startup_hook
@@ -14,6 +15,7 @@ from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
 from backend.paths import INSTALL_ROOT, STATIC_ROOT, managed_team, open_runtime_log, runtime_log_path, select_layout
 from backend.ports import claim_port
+from backend import picker
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
 from backend.team_activation import TeamLease
@@ -44,6 +46,19 @@ def main():
                 notice = f"Could not start the next team. {exc}"
 
 
+def report_team_switch(team, chat, port):
+    import sys
+
+    # In-app switches reuse the TermGrid process after the native launcher exits.
+    executable = os.path.join(os.environ["ProgramFiles"], "DLBD", "daemon.exe")
+    try:
+        subprocess.run([executable, "set-dtu", team, str(chat["pid"]), str(chat["port"]),
+                        str(os.getpid()), str(port)], check=True, timeout=9, capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Could not register {team} with DLBD: {exc}", file=sys.stderr)
+
+
 def serve_layout(selected, endpoint, resources, app):
     import sys
 
@@ -66,6 +81,25 @@ def serve_layout(selected, endpoint, resources, app):
         owner = {"layoutPath": str(selected.path), "instanceId": state.instance_id}
         ownership.enter_context(closing(InstanceLock(profile.lock, owner)))
         selected.check_disk()
+        handoff = None
+        if managed_team(INSTALL_ROOT, selected.path):
+            os.environ.pop("DTU_GRID_REPORT", None)
+            supplied = json.loads(os.environ.pop("DTU_CHAT_ENDPOINT", "null"))
+            chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied)
+            if supplied is None:
+                handoff = (chat["DTU_CHAT_TEAM"], chat_endpoint)
+            previous = {key: os.environ.get(key) for key in chat}
+
+            def restore_environment():
+                for key, value in previous.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+
+            ownership.callback(restore_environment)
+            os.environ.update(chat)
+            selected.chat_port = int(chat["AICHAT_PORT"])
         team = TeamLease(INSTALL_ROOT)
         team.acquire(selected.config, project=selected.project)
         ownership.callback(team.release, state.panes.values())
@@ -82,6 +116,7 @@ def serve_layout(selected, endpoint, resources, app):
                     # The hook may provision workspace folders. Check the same layout again before spawning.
                     verified = LayoutRuntime(selected.path, INSTALL_ROOT)
                     selected.check_disk()
+                    verified.chat_port = selected.chat_port
                     selected = verified
                 except Exception as exc:
                     prefix = f'startup_cmd timed out after {startup_hook.HOOK_TIMEOUT:g} seconds ('
@@ -127,6 +162,8 @@ def serve_layout(selected, endpoint, resources, app):
         write_text(control_path, json.dumps({"token": state.control_token, "layoutPath": str(selected.path),
                                              "instanceId": state.instance_id, "port": state.port}))
         state.selected_layout = selected
+        if handoff:
+            report_team_switch(*handoff, state.port)
         # Uvicorn closes its listener. Keep the original port reserved for the next layout.
         with endpoint.dup() as listener:
             server.run(sockets=[listener])

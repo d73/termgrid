@@ -75,19 +75,6 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.assertEqual(runtime.config.settings["activeWorkspaceId"], runtime.config.workspaces[0]["id"])
         self.assertEqual(self.layout.read_bytes(), original)
 
-    def test_picker_accepts_missing_workspaces_without_creating_them(self):
-        from backend import picker
-
-        output = self.parent / "result.txt"
-        args = ["picker", "--config", str(self.layout), "--output", str(output)]
-        with (patch.object(picker, "ready", return_value=True) as ready,
-              patch.object(picker, "start_chat") as start,
-              patch.object(sys, "argv", args)):
-            self.assertEqual(0, picker.main(), output.read_text(encoding="utf-8"))
-        ready.assert_called_once_with(8338)
-        start.assert_not_called()
-        self.assertFalse(self.temp.exists())
-
     def test_prepares_named_ai_panes_and_preserves_workspace_guidance(self):
         self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--validate"]))
         self.assertFalse(self.temp.exists())

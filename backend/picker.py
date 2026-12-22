@@ -6,75 +6,88 @@ import json
 import os
 import subprocess
 import time
+from contextlib import closing
 from pathlib import Path
 
+from backend.chat_profile import chat_environment
+from backend.instance_lock import InstanceLock, locked
 from backend.paths import app_root
+from backend.state_io import write_text
 
 
-def ready(port):
-    """Return False for stopped, None for starting, True for ready."""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+def ready(endpoint, identity):
+    connection = http.client.HTTPConnection("127.0.0.1", endpoint["port"], timeout=2)
     try:
         connection.request("GET", "/api/ready")
         response = connection.getresponse()
-        if response.status in (200, 503):
-            body = json.loads(response.read(16384))
-            if isinstance(body, dict) and body.get("service") in ("aichat", "dchatroom"):
-                if response.status == 200 and body.get("ready") is True:
-                    return True
-                if body.get("ready") is False:
-                    return None
-    except ConnectionRefusedError:
+        if response.status != 200:
+            return False
+        body = json.loads(response.read(16384))
+        return (isinstance(body, dict) and body.get("service") == "aichat"
+                and body.get("ready") is True and body.get("profile") == identity
+                and body.get("pid") == endpoint["pid"] and body.get("mcp_port") == endpoint["mcp_port"])
+    except (OSError, ValueError, http.client.HTTPException):
         return False
-    except (TimeoutError, ConnectionResetError, http.client.RemoteDisconnected):
-        return None
-    except (OSError, ValueError, http.client.HTTPException) as exc:
-        raise RuntimeError(f"Cannot verify aiChat on port {port}: {exc}") from exc
     finally:
         connection.close()
-    raise RuntimeError(f"Port {port} is occupied but did not return an aiChat readiness response.")
 
 
-def start_chat(directory, rules):
-    controller = directory / "windows" / "server_ctl.ps1"
-    if not controller.is_file():
-        raise ValueError(f"Missing aiChat controller: {controller}")
-    powershell = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    command = [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-               "-File", controller, "start"]
-    if rules.is_file():
-        command.extend(["-RulesFile", rules])
+def endpoint_from(path):
     try:
-        result = subprocess.run(command, cwd=controller.parent, capture_output=True, timeout=90,
-                                stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("aiChat startup timed out after 90 seconds.") from exc
-    if result.returncode:
-        detail = (result.stderr or result.stdout).decode(errors="replace").strip()
-        raise RuntimeError(f"aiChat start failed (exit {result.returncode}).\n{detail[-3000:]}")
+        data = json.loads(path.read_bytes())
+    except (FileNotFoundError, ValueError):
+        return None
+    if (isinstance(data, dict) and type(data.get("pid")) is int and data["pid"] > 0
+            and all(type(data.get(k)) is int and 1024 <= data[k] <= 65535 for k in ("port", "mcp_port"))
+            and data["port"] != data["mcp_port"]):
+        return {key: data[key] for key in ("pid", "port", "mcp_port")}
+    return None
 
 
-def prepare(profile, report):
-    port = 8338
-    report(f"Checking aiChat on port {port}…")
-    state = ready(port)
-    if state is False:
-        report("Starting aiChat…")
-        start_chat(app_root().parent / "aiChat", profile.with_name("rules.txt"))
-    if state is not True:
-        report(f"Waiting for aiChat on port {port}…")
-        deadline = time.monotonic() + 60
-        while not ready(port):
-            if time.monotonic() >= deadline:
-                raise RuntimeError(f"aiChat on port {port} was not ready after 60 seconds.")
-            time.sleep(0.5)
-    report("aiChat is ready.")
+def prepare(profile, report, supplied=None):
+    root = app_root()
+    env = chat_environment(root, profile)
+    home = Path(env["DTU_CHAT_HOME"])
+    runtime = home / "logs/web-port-runtime.json"
+    with closing(InstanceLock.wait(home / "logs/launch.lock", 60)):
+        endpoint = endpoint_from(runtime)
+        if supplied is not None and (not endpoint or supplied != endpoint):
+            raise RuntimeError("The launcher and aiChat endpoints disagree.")
+        if not endpoint or not ready(endpoint, env["DTU_CHAT_ID"]):
+            if supplied is not None:
+                raise RuntimeError("The supplied aiChat endpoint is no longer ready.")
+            if locked(home / "logs/server.lock"):
+                raise RuntimeError("This profile already has an aiChat process but it is not ready.")
+            report("Starting aiChat for " + env["DTU_CHAT_TEAM"])
+            directory = root.parent / "aiChat"
+            command = [directory / ".venv/Scripts/python.exe", "-B", directory / "scripts/run.py", "--dtu"]
+            rules = profile.with_name("rules.txt")
+            if rules.is_file():
+                command.extend(["--rules-file", rules])
+            log = home / "logs/startup.log"
+            with log.open("ab") as output:
+                child = subprocess.Popen(command, cwd=directory, env=os.environ | env,
+                                         creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
+                                         stdout=output, stderr=subprocess.STDOUT)
+            deadline = time.monotonic() + 60
+            while child.poll() is None and time.monotonic() < deadline:
+                current = endpoint_from(runtime)
+                if current and current != endpoint and ready(current, env["DTU_CHAT_ID"]):
+                    endpoint = current
+                    break
+                time.sleep(0.25)
+            else:
+                raise RuntimeError(f"aiChat failed to become ready. See {log}")
+        report(f"aiChat PID {endpoint['pid']} ready on port {endpoint['port']}")
+        env.update(AICHAT_PORT=str(endpoint["port"]), AICHAT_MCP_HTTP_PORT=str(endpoint["mcp_port"]))
+        return env, endpoint
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--endpoint", type=Path)
     args = parser.parse_args()
 
     def report(message):
@@ -82,7 +95,9 @@ def main():
             print(message, file=output)
 
     try:
-        prepare(args.config, report)
+        _, endpoint = prepare(args.config, report)
+        if args.endpoint:
+            write_text(args.endpoint, json.dumps(endpoint))
     except (OSError, ValueError, RuntimeError) as exc:
         report(f"Error: {exc}")
         return 1

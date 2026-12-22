@@ -16,7 +16,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     const view = desktop?.roster?.() || {};
     return localSpaces(settings().workspaces, workspace().id, view.order, view.detached)
       .map(s => ({...s, builder:isBuilder(s), chat:s.type === 'web' &&
-        (!!chatFrame(s.id) || /^aiChat$/i.test(s.name) || /^http:\/\/(localhost|127\.0\.0\.1):8338(?:\/|$)/.test(s.url))}));
+        (!!chatFrame(s.id) || s.url === 'termgrid://aichat')}));
   };
   const web = s => s.type === 'web' && !s.builder;
   const frames = new Map();

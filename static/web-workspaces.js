@@ -1,3 +1,4 @@
+import { store } from './workspace-store.js';
 // Mount on first selection. Keeping each frame in place preserves its session.
 export const isBuilder = space => space.type === 'web' && space.url === 'termgrid://team-builder';
 
@@ -25,12 +26,12 @@ export function createWebWorkspaces(grid, selectBuilder) {
       frame.dataset.workspaceId = space.id;
       const link = view.querySelector('a');
       const reload = view.querySelector('button');
-      const url = new URL(space.url);
+      const chat = space.url === 'termgrid://aichat' && store.state.chatPort;
+      const url = new URL(chat ? `http://127.0.0.1:${chat}/` : space.url);
       if (!['http:', 'https:'].includes(url.protocol) || url.origin === location.origin) {
         view.textContent = 'Choose a web address separate from TermGrid.';
       } else {
-        // Match open_chat_first and keep permission scoped across redirects.
-        if (['http://127.0.0.1:8338', 'http://localhost:8338'].includes(url.origin)) {
+        if (chat) {
           frame.allow = 'microphone ' + url.origin;
         }
         link.href = url.href;

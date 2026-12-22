@@ -191,6 +191,10 @@ class SessionTests(unittest.TestCase):
             events.append(("stop", pane.definition["title"]))
 
         with (socket.socket() as sock, patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
+              patch.object(service, "report_team_switch") as register,
+              patch.object(service.picker, "prepare", side_effect=[
+                  ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {"port": 52041}),
+                  ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042})]),
               patch("backend.app_factory.start_automatic", side_effect=automatic),
               patch.object(Pane, "stop", stop),
               patch("backend.team_profiles.providers", return_value={"codex": True}),
@@ -207,7 +211,9 @@ class SessionTests(unittest.TestCase):
                 while thread.is_alive() and time.monotonic() < deadline:
                     if len(apps) > index and apps[index].state.termgrid.layout:
                         with urlopen(base + "/api/bootstrap", timeout=4) as response:
-                            return json.load(response)["sessionToken"]
+                            payload = json.load(response)
+                            self.assertEqual(payload["chatPort"], [52041, 52042, None][index])
+                            return payload["sessionToken"]
                     time.sleep(0.02)
                 self.fail(str(errors))
 
@@ -226,6 +232,7 @@ class SessionTests(unittest.TestCase):
                     self.assertTrue(post(token, body | {"confirm": review})["disconnecting"])
                     previous, token = token, ready(index)
                     self.assertNotEqual(token, previous)
+                self.assertEqual([entry.args[0] for entry in register.call_args_list], ["Alpha", "Beta"])
                 self.assertEqual(events, [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"),
                                           ("start", "Beta"), ("stop", "Sam"), ("start", None)])
             finally:

@@ -89,7 +89,7 @@ class ImportStandaloneTests(unittest.TestCase):
             self.assertFalse(runtime.settings()["cursorBlink"])
             self.assertEqual(runtime.settings()["suitePreferences"], {"volume": "42"})
 
-    def test_upgrade_shared_preferences_once(self):
+    def test_import_leaves_chat_settings_untouched(self):
         alpha = self.session("Alpha")
         with patch("backend.import_standalone.import_settings"):
             import_profiles(self.source.root, self.target.root)
@@ -107,12 +107,9 @@ class ImportStandaloneTests(unittest.TestCase):
             (root / "data/theme-packs/test.css").write_bytes(b"theme")
         self.assertEqual(import_profiles(self.source.root, self.target.root), [])
         self.assertTrue(alpha.exists())
-        self.assertEqual(settings.with_name("settings.json.pre-dtu-import").read_bytes(), original)
-        self.assertEqual(json.loads(settings.read_bytes()), {
-            "font_size": 16, "channels": ["local"], "ui_prefs": {"sidebar_mode": "wide", "sounds": False}})
-        for root in (new, self.target.root):
-            self.assertEqual((root / "data/theme-packs/test.css").read_bytes(), b"theme")
-        settings.write_bytes(original)
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertFalse((new / "data/theme-packs/test.css").exists())
+        self.assertEqual((self.target.root / "data/theme-packs/test.css").read_bytes(), b"theme")
         alpha.write_bytes(b"local")
         import_profiles(self.source.root, self.target.root)
         self.assertEqual(settings.read_bytes(), original)

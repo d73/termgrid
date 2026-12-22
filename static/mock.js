@@ -28,6 +28,7 @@ export const mockBootstrap = {
 export class MockTransport {
   async bootstrap() {
     const data = structuredClone(mockBootstrap);
+    data.chatPort = 52041;
     const generic = new URLSearchParams(location.search).get('profile') === 'generic';
     if (generic) {
       data.panes = [];

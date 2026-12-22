@@ -16,7 +16,7 @@ from backend.paths import (
 )
 from backend.state_io import write_text
 from backend.team_activation import validate_profile
-from backend.web_workspace import BUILDER_URL
+from backend.web_workspace import BUILDER_URL, CHAT_URL
 
 
 # Match the portable Settings fields in static/settings-preferences.js.
@@ -32,6 +32,8 @@ class LayoutConflict(ValueError):
 
 
 class LayoutRuntime:
+    chat_port = None
+
     def __init__(self, path, root, *, allow_missing_workspaces: bool | None = False, session_dir=None, restore=True):
         self.root = Path(root).resolve()
         self.project = None
@@ -58,7 +60,7 @@ class LayoutRuntime:
         entries = raw['workspaces']
         spaces = self.config.workspaces
         for index, space in enumerate(spaces):
-            if space.get('url', '').rstrip('/') in ('http://127.0.0.1:8338', 'http://localhost:8338'):
+            if space.get('url') == CHAT_URL:
                 entries.insert(0, entries.pop(index))
                 raw['activeWorkspace'] = space['id']
                 break
@@ -70,7 +72,7 @@ class LayoutRuntime:
                 suffix += 1
                 name = f'aiChat-{suffix}'
             entries.insert(0, {'workspace': name, 'id': name, 'type': 'web',
-                               'url': 'http://127.0.0.1:8338/'})
+                               'url': CHAT_URL})
             raw['activeWorkspace'] = name
         self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         self.last_selection = self.selection(self.config)

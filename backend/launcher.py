@@ -220,6 +220,14 @@ def open_desktop(executable, port):
     )
 
 
+def report_endpoint(instance):
+    target = os.environ.get("DTU_GRID_REPORT")
+    if target:
+        from backend.state_io import write_text
+        status = instance.request("status")
+        write_text(Path(target), json.dumps({key: status[key] for key in ("pid", "port", "chatPort")}))
+
+
 def main(layout):
     from backend.error_report import format_error, report
     stream = None
@@ -246,6 +254,7 @@ def main(layout):
         desktop = desktop_executable(profile.root) if "webview2" in hosts else None
         if "chrome" not in hosts:
             instance = start(profile)
+            report_endpoint(instance)
             open_desktop(desktop, instance.port)
             if picker:
                 picker()
@@ -260,6 +269,7 @@ def main(layout):
             splash.failed()
             splash.delivered.wait(5)
             raise
+        report_endpoint(instance)
         splash.ready(instance.port)
         if desktop:
             window_opened = False  # Report host startup failures even if Chrome succeeded.

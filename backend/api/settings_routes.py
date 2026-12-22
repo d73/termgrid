@@ -40,8 +40,9 @@ async def index(request: Request, state: ServiceState):
     sources = frame_sources(state.layout, state.port)
     # The built-in Chatroom can be added after this document loads.
     origins = set(sources.split()) - {"'none'"}
-    if state.port != 8338:
-        origins.add("http://127.0.0.1:8338")
+    chat_port = state.layout.chat_port if state.layout else None
+    if chat_port and state.port != chat_port:
+        origins.add(f"http://127.0.0.1:{chat_port}")
     request.state.frame_sources = " ".join(sorted(origins)) or "'none'"
     return FileResponse(STATIC_ROOT / "index.html")
 
@@ -55,6 +56,7 @@ async def bootstrap(state: ServiceState):
         "settings": runtime.settings(),
         "settingsDefaults": runtime.config.settings_defaults,
         "profile": runtime.config.profile,
+        "chatPort": runtime.chat_port,
         "managedTeam": managed_team(runtime.root, runtime.path),
         "catalog": catalog,
         "catalogName": runtime.catalog_path.name,

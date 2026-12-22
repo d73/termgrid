@@ -1,3 +1,4 @@
+import { store } from './workspace-store.js';
 import { el } from './dom.js';
 
 export function createSidePanes(grid, scheduleSave, scheduleFit) {
@@ -52,12 +53,12 @@ export function createSidePanes(grid, scheduleSave, scheduleFit) {
         frames.delete(id);
       } else frame.hidden = !visible || id !== space.id;
     }
-    if (visible && side.startsWith('chat:') && !frames.has(space.id)) {
+    if (visible && store.state.chatPort && side.startsWith('chat:') && !frames.has(space.id)) {
       const frame = document.querySelector('#web-workspace-template').content.querySelector('iframe').cloneNode();
       frame.className = 'side-chat';
       frame.dataset.side = side;
       frame.title = 'Chatroom';
-      const url = new URL('http://127.0.0.1:8338/');
+      const url = new URL(`http://127.0.0.1:${store.state.chatPort}/`);
       if (side.slice(5)) url.searchParams.set('room', side.slice(5));
       frame.allow = 'microphone ' + url.origin;
       frame.src = url.href;

@@ -29,7 +29,7 @@ try:
         page.reload()
         for name in ('Planner', 'Writer'):
             page.get_by_text(f'Build (@{name})', exact=True).wait_for()
-        page.route('http://127.0.0.1:8338/**', lambda route: route.fulfill(body='Chat fixture'))
+        page.route('http://127.0.0.1:52041/**', lambda route: route.fulfill(body='Chat fixture'))
         page.locator('[data-action="add-workspace"]').click()
         page.get_by_role('button', name='Chatroom + AI').click()
         page.get_by_placeholder('Last room or enter #channel').fill('#dtu')
@@ -37,7 +37,7 @@ try:
         page.get_by_role('button', name='Create workspace').click()
         frame = page.locator('.side-chat')
         frame.wait_for()
-        assert frame.get_attribute('src') == 'http://127.0.0.1:8338/?room=dtu'
+        assert frame.get_attribute('src') == 'http://127.0.0.1:52041/?room=dtu'
         assert abs(frame.bounding_box()['width'] - 440) < 2
         divider = page.locator('.side-divider')
         divider.press('ArrowRight')

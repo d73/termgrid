@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.dependencies import ServiceState, layout_runtime
@@ -20,6 +22,7 @@ router = APIRouter()
 async def control_status(state: ServiceState):
     selected = state.selected_layout
     return {"service": "termgrid", "managed": state.shutdown is not None, "instanceId": state.instance_id,
+            "pid": os.getpid(), "chatPort": selected.chat_port if selected else None,
             "port": state.port, "layoutPath": str(selected.path) if selected else None}
 
 

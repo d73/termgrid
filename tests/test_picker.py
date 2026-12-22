@@ -1,92 +1,62 @@
-import os
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from backend import picker
+from backend.chat_profile import chat_environment
 
 
 class PickerTests(unittest.TestCase):
     def setUp(self):
-        self.profile = Path("config/Example/start.jsonc")
-        self.messages = []
-        self.ready = self.enterContext(patch.object(picker, "ready", return_value=True))
-        self.start = self.enterContext(patch.object(picker, "start_chat"))
-        self.enterContext(patch.object(picker.time, "sleep"))
+        parent = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.root = parent / "TermGrid"
+        config = parent / "aiChat/config"
+        config.mkdir(parents=True)
+        (config / "config.toml").write_bytes(b"[server]")
+        (config / "settings.json").write_bytes(b'{"title":"shared"}')
+        self.enterContext(patch.object(picker, "app_root", return_value=self.root))
+        self.profile = self.team("alpha")
+        self.endpoint = dict(port=52100, mcp_port=52101, pid=1234)
 
-    def launch(self):
-        picker.prepare(self.profile, self.messages.append)
+    def team(self, name):
+        path = self.root / "config/teams" / name / "start.jsonc"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(dict(profile=name)))
+        return path
 
-    def test_ready_room_is_reused(self):
-        self.launch()
-        self.ready.assert_called_once_with(8338)
-        self.start.assert_not_called()
-        self.assertEqual(self.messages[-1], "aiChat is ready.")
+    def test_per_team_settings(self):
+        alpha = chat_environment(self.root, self.profile)
+        beta = chat_environment(self.root, self.team("beta"))
+        home = Path(alpha["DTU_CHAT_HOME"])
+        (home / "config/settings.json").write_bytes(b'{"title":"alpha"}')
+        self.assertEqual((Path(beta["DTU_CHAT_HOME"]) / "config/settings.json").read_bytes(), b"{}")
+        self.assertEqual(chat_environment(self.root, self.profile), alpha)
+        self.assertEqual((home / "config/settings.json").read_bytes(), b'{"title":"alpha"}')
+        self.assertNotEqual(alpha["AICHAT_DATA_DIR"], beta["AICHAT_DATA_DIR"])
+        self.assertNotEqual(alpha["AICHAT_UPLOAD_DIR"], beta["AICHAT_UPLOAD_DIR"])
 
-    def test_offline_starts_once_then_waits(self):
-        self.ready.side_effect = [False, False, None, True]
-        self.launch()
-        self.start.assert_called_once_with(picker.app_root().parent / "aiChat", self.profile.with_name("rules.txt"))
-        self.assertEqual(self.ready.call_count, 4)
-        self.assertEqual(self.messages[-1], "aiChat is ready.")
-
-    def test_pending_does_not_start_twice(self):
-        self.ready.side_effect = [None, None, True]
-        self.launch()
-        self.start.assert_not_called()
-
-    def test_timeout_blocks_launch(self):
-        self.ready.return_value = None
-        with patch.object(picker.time, "monotonic", side_effect=[0, 61]), self.assertRaisesRegex(RuntimeError, "60"):
-            self.launch()
-        self.start.assert_not_called()
-
-    def test_controller_failure_blocks_launch(self):
-        self.ready.return_value = False
-        self.start.side_effect = RuntimeError("startup failed")
-        with self.assertRaisesRegex(RuntimeError, "startup failed"):
-            self.launch()
-        self.assertNotIn("aiChat is ready.", self.messages)
-
-
-class ControllerTests(unittest.TestCase):
-    @unittest.skipUnless(os.name == "nt", "Windows PowerShell controller")
-    def test_controller_argv_and_errors(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "test & 100% (room)"
-            windows = root / "windows"
-            windows.mkdir(parents=True)
-            (windows / "server_ctl.ps1").write_text(
-                "param($Action, $RulesFile)\n"
-                "if (-not $RulesFile) { throw 'invalid rules' }\n"
-                "[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'args.txt'), \"$Action|$RulesFile\")\n"
-            )
-            rules = root / "rules.txt"
-            rules.touch()
-            picker.start_chat(root, rules)
-            self.assertEqual((windows / "args.txt").read_text(), f"start|{rules}")
-            with self.assertRaisesRegex(RuntimeError, "invalid rules"):
-                picker.start_chat(root, root / "missing.txt")
-
-    def test_probe_rejects_wrong_service_and_redirects(self):
+    def test_verified_handoff_only(self):
+        home = Path(chat_environment(self.root, self.profile)["DTU_CHAT_HOME"])
+        (home / "logs/web-port-runtime.json").write_text(json.dumps(self.endpoint))
         with patch.object(picker.http.client, "HTTPConnection") as connection:
             response = connection.return_value.getresponse.return_value
             response.status = 200
-            response.read.return_value = b'{"service":"other","ready":true}'
-            for status in (200, 302, 503):
-                response.status = status
-                with self.assertRaisesRegex(RuntimeError, "occupied"):
-                    picker.ready(8338)
-            response.status = 200
-            response.read.return_value = b'{"service":"aichat","ready":false}'
-            self.assertIsNone(picker.ready(8338))
-            response.status = 503
-            self.assertIsNone(picker.ready(8338))
-            response.status = 200
-            response.read.return_value = b'{"service":"aichat","ready":true}'
-            self.assertTrue(picker.ready(8338))
-            response.read.return_value = b'{"service":"dchatroom","ready":true}'
-            self.assertTrue(picker.ready(8338))
-            connection.return_value.request.side_effect = ConnectionRefusedError()
-            self.assertFalse(picker.ready(8338))
+            body = dict(self.endpoint, service="aichat", profile="alpha", ready=True)
+            response.read.return_value = json.dumps(body).encode()
+            env, record = picker.prepare(self.profile, print, self.endpoint)
+            self.assertEqual(record, self.endpoint)
+            self.assertEqual(env["AICHAT_PORT"], "52100")
+            self.assertEqual(env["AICHAT_MCP_HTTP_PORT"], "52101")
+            for mismatch in [dict(profile="beta"), dict(pid=4321), dict(mcp_port=52102),
+                             dict(service="dchatroom"), dict(ready=False)]:
+                response.read.return_value = json.dumps(body | mismatch).encode()
+                with self.assertRaises(RuntimeError):
+                    picker.prepare(self.profile, print, self.endpoint)
+            with self.assertRaises(RuntimeError):
+                picker.prepare(self.profile, print, self.endpoint | dict(port=52107))
+
+    def test_reject_non_team(self):
+        with self.assertRaises(ValueError):
+            picker.prepare(self.root / "config/default.jsonc", print)

@@ -4,12 +4,13 @@ import ipaddress
 import re
 from urllib.parse import urlsplit
 
+CHAT_URL = "termgrid://aichat"
 BUILDER_URL = "termgrid://team-builder"
 
 
 def web_url(value, port=None):
     """Return a canonical HTTP(S) URL with an unambiguous CSP-safe authority."""
-    if value == BUILDER_URL and port is None:
+    if value in (BUILDER_URL, CHAT_URL) and port is None:
         return value
     if not isinstance(value, str) or "\\" in value or any(c.isspace() or ord(c) < 32 for c in value):
         raise ValueError("expected a web URL without whitespace or backslashes")
@@ -44,7 +45,7 @@ def web_url(value, port=None):
 def frame_sources(runtime, own_port):
     sources = set()
     for space in runtime.config.workspaces if runtime else ():
-        if space.get("type") != "web" or space["url"] == BUILDER_URL:
+        if space.get("type") != "web" or space["url"] in (BUILDER_URL, CHAT_URL):
             continue
         parts = urlsplit(space["url"])
         if parts.hostname in ("localhost", "127.0.0.1", "::1") and parts.port == own_port:
