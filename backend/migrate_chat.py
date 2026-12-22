@@ -46,7 +46,7 @@ def migrate(root, team, channels):
         registry = json.loads((source / "registry.json").read_bytes())
         profiles = {provider: {slot: row for slot, row in slots.items() if row["name"].casefold() in members}
                     for provider, slots in registry["profiles"].items()}
-        save(data / "registry.json", dict(instances={}, reclaimable={}, profiles=profiles, nicknames={}))
+        save(data / "registry.json", dict(instances={}, reclaimable={}, profiles=profiles))
         jobs = [job for job in json.loads((source / "jobs.json").read_bytes()) if job["channel"] in channels]
         save(data / "jobs.json", jobs)
         messages = [line for line in (source / "messages.jsonl").read_bytes().splitlines()

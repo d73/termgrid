@@ -1,7 +1,7 @@
 import {newSettings} from './team-choices.js';
 // Translate browser gestures into wizard operations.
 import { append, editMember, pasteRows, titleOptions, updateProvider } from './team-roster.js';
-import { validJobTitle, blank, CUSTOM, PAGE } from './team-model.js';
+import { blank, CUSTOM, PAGE } from './team-model.js';
 import { changeManager, detachReports, editGroup } from './team-reporting.js';
 import { selectTemplate, editInstructions } from './team-instructions.js';
 
@@ -38,19 +38,8 @@ export function createGroup(state, { dialog, render, problem }, target) {
 
 export function bindEvents(state, ui) {
   const { dialog, render, find, problem } = ui;
-  // Commit on field change, never on each keystroke. Keep focus on the next row.
-  let pending = Promise.resolve();
-  function remember(values) {
-    state.jobTitles ??= [];
-    const titles = [...new Set(values.map(value => value.trim()))]
-      .filter(title => validJobTitle(title) && !state.jobTitles.includes(title));
-    if (!titles.length) return;
-    state.jobTitles.push(...titles);
+  function refreshTitles() {
     find('#team-titles').innerHTML = titleOptions(state);
-    pending = pending.then(() => ui.request('/job-titles', { titles })).catch(error => {
-      state.jobTitles = state.jobTitles.filter(title => !titles.includes(title));
-      if (dialog.open) problem('Could not remember job titles. ' + error.message);
-    });
   }
   dialog.addEventListener('change', e => {
     if (e.target.hasAttribute('data-group-member')) {
@@ -59,7 +48,7 @@ export function bindEvents(state, ui) {
       create.disabled = count < 2;
       create.textContent = 'Group selected (' + count + ')';
     }
-    if (e.target.dataset.field === 'title') remember([e.target.value]);
+    if (e.target.dataset.field === 'title') refreshTitles();
   });
   function setChart(...args) {
     try {
@@ -89,7 +78,7 @@ export function bindEvents(state, ui) {
     }
     if (!state.editingName && !state.imported && e.key === 'Enter' && e.target.closest('tr') && e.target.tagName === 'INPUT') {
       e.preventDefault();
-      if (e.target.dataset.field === 'title') remember([e.target.value]);
+      if (e.target.dataset.field === 'title') refreshTitles();
       addRow(state, ui);
     }
   });
@@ -100,8 +89,8 @@ export function bindEvents(state, ui) {
     e.preventDefault();
     const index = Number(e.target.closest('tr').dataset.row);
     try {
-      const titles = pasteRows(state, index, text);
-      remember(titles);
+      pasteRows(state, index, text);
+      refreshTitles();
       render();
       find(`[data-row="${index}"] [data-field="title"]`).focus();
     } catch (error) {

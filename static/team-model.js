@@ -129,7 +129,7 @@ export function candidate(state) {
     if (!row.name || !row.title.trim()) throw new Error(`Enter a name and job title for member ${i + 1}.`);
     if (!validJobTitle(row.title.trim())) {
       throw new Error(
-        `Check the job title for ${row.name}. Use a role like Reviewer or Team_Lead. Rules, Worker1–Worker8 and Windows device names are reserved.`,
+        `Check the job title for ${row.name}. Use a single role without spaces. Rules, Worker1–Worker8 and Windows device names are reserved.`,
       );
     }
     const key = row.name.normalize('NFKC').toLowerCase();

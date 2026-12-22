@@ -529,13 +529,7 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if not isinstance(default_settings, dict):
         raise location.error("expected default settings to be an object")
     settings = Settings(default_settings | {key: item.value for key, item in raw_settings.items()}, "settings")
-    if "paneNicknames" in settings:
-        labels = settings["paneNicknames"]
-        if not isinstance(labels, dict) or any(
-            not isinstance(label, str) or not label.strip() or len(label) > 80
-            or any(ord(char) < 32 for char in label) for label in labels.values()
-        ):
-            raise location.error("Pane nicknames must be single-line text of at most 80 characters.")
+    settings.pop("paneNicknames", None)
     if "saveLayoutOnEdit" in settings:
         raise raw_settings.get("saveLayoutOnEdit", location).error(
             "Remove saveLayoutOnEdit. Layout edits save automatically in profile state.")

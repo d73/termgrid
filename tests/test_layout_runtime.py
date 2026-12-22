@@ -369,7 +369,7 @@ class PersonalLayoutTests(unittest.TestCase):
     def save(self, runtime, **changes):
         runtime.commit(runtime.settings_update(runtime.settings() | changes))
 
-    def test_profile_restores_positions_names_and_duplicate_nicknames(self):
+    def test_profile_restores_positions_and_names(self):
         layout = write_layout(self.root, [
             {'workspace': 'First', 'panes': [{'template': 'terminal', 'name': 'Alpha'}]},
             {'workspace': 'Second', 'panes': [{'template': 'terminal', 'name': 'Beta'}]},
@@ -380,18 +380,14 @@ class PersonalLayoutTests(unittest.TestCase):
         first, second = runtime.settings()['workspaces']
         first['name'] = 'Planning'
         first['layout'], second['layout'] = second['layout'], first['layout']
-        labels = {'Alpha': 'Build', 'Beta': 'Build'}
-        self.save(runtime, workspaces=[second, first], paneNicknames=labels)
+        self.save(runtime, workspaces=[second, first])
         with self.assertRaises(LayoutConflict):
             self.save(stale, fontSize=20)
         restored = LayoutRuntime(layout, self.root)
         self.assertEqual(restored.settings(), runtime.settings())
-        self.assertEqual(restored.settings()['paneNicknames'], labels)
         self.assertEqual(restored.config.workspaces[1]['name'], 'Planning')
         self.assertEqual(restored.config.panes[0]['title'], 'Alpha')
         self.assertEqual(layout.read_bytes(), original)
-        self.save(restored, paneNicknames={})
-        self.assertFalse(LayoutRuntime(layout, self.root).settings().get('paneNicknames'))
 
     def test_invalid_personal_file_is_reported_and_preserved(self):
         invalid = b'{broken config'

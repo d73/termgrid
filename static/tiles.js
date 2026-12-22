@@ -28,6 +28,10 @@ function renderQuotaBadge(badge, state) {
   badge.setAttribute('aria-label', badge.dataset.tooltip);
 }
 
+function tileLabel(pane) {
+  return [paneName(pane), pane.model, pane.effort].filter(Boolean).join(' · ');
+}
+
 export function createTileView(grid, {
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
@@ -39,7 +43,7 @@ export function createTileView(grid, {
   function refreshPaneTitle(pane) {
     const tile = tiles.get(pane.id);
     if (!tile) return;
-    tile.querySelector('.tile-title').textContent = paneName(pane);
+    tile.querySelector('.tile-title').textContent = tileLabel(pane);
   }
 
   function updateQuotaBadge(pane) {
@@ -84,21 +88,7 @@ export function createTileView(grid, {
       icon.append(svgIcon('custom'));
       icon.setAttribute('aria-hidden', 'true');
     }
-    const title = el('span', { className: 'tile-title', text: paneName(pane) });
-    if (recipe?.kind !== 'shell' && pane.role !== 'shell') {
-      title.dataset.tooltip = 'Double-click to edit nickname (F2)';
-      head.setAttribute('aria-keyshortcuts', 'F2');
-      title.addEventListener('dblclick', event => {
-        event.stopPropagation();
-        dialogs.nicknameDialog(pane);
-      });
-      head.addEventListener('keydown', event => {
-        if (event.key === 'F2') {
-          event.preventDefault();
-          dialogs.nicknameDialog(pane);
-        }
-      });
-    }
+    const title = el('span', { className: 'tile-title', text: tileLabel(pane) });
     const readOnly = document.createElement('span');
     readOnly.className = 'read-only';
     readOnly.textContent = 'Read only';
