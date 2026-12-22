@@ -76,7 +76,9 @@ try:
         select_section('appearance')
         scenes = page.locator('.theme-scenes [role=img]')
         assert scenes.count() == 2
-        assert scenes.first.bounding_box()['y'] == scenes.last.bounding_box()['y']
+        assert scenes.first.bounding_box()['y'] < scenes.last.bounding_box()['y']
+        assert scenes.first.bounding_box()['x'] == scenes.last.bounding_box()['x']
+        assert page.locator('.theme-options').bounding_box()['x'] < scenes.first.bounding_box()['x']
 
         def images():
             return [image.screenshot() for image in scenes.all()]

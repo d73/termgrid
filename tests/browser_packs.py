@@ -85,11 +85,11 @@ def check(page, chat):
             page.locator("nav [data-section=appearance]").click()
         if "--escape" in sys.argv:
             for key in ['source','preview','header']:
-                if not chat and not page.locator('.edit-theme').is_visible():
+                if not chat and not page.locator('.theme-options').is_visible():
                     if not page.locator('nav [data-section=appearance]').is_visible(): page.locator('[data-action=settings]').click()
                     page.locator('nav [data-section=appearance]').click()
                 if chat and not page.locator('#pack-editor').is_visible(): page.locator('[data-theme-packs]').click()
-                page.locator('#pack-editor' if chat else '.edit-theme').click()
+                page.locator('#pack-editor' if chat else '.theme-row:first-child .theme-action').click()
                 ed=page.frame_locator('.theme-editor-view iframe')
                 expect(ed.locator('#editor')).to_be_visible()
                 if key=='source':
@@ -104,6 +104,35 @@ def check(page, chat):
                 print('PASS',root.name,key)
             return
         if not chat:
+            rows = page.locator('.theme-options')
+            expect(rows.locator('.theme-action')).to_have_count(6)
+            expect(rows.get_by_role('button', name='Delete', exact=False)).to_have_count(0)
+            rows.get_by_role('button', name='Edit Blueprint', exact=True).click()
+            editor = page.frame_locator('.theme-editor-view iframe')
+            expect(editor.locator('#editor')).to_have_value(page.evaluate(
+                "async () => (await suitePacks.previewChoice({skin:'Blueprint'})).gridSheet.packSource"
+            ))
+            assert not page.evaluate('suitePacks.current()')
+            page.get_by_role('button', name='Close Theme Editor').click()
+            css = '.ui-header { color: #123456; }'
+            page.evaluate("css => suitePacks.saveAs('Test custom.css',css)", css)
+            custom = Path(directory) / 'theme-packs' / 'Test custom.css'
+            rows.get_by_role('button', name='Edit Test custom', exact=True).click()
+            expect(editor.locator('#editor')).to_have_value(css)
+            page.get_by_role('button', name='Close Theme Editor').click()
+            expect(rows.locator('[aria-pressed=true]')).to_have_text('Default')
+            rows.get_by_text('Test custom', exact=True).click()
+            expect(rows.locator('[aria-pressed=true]')).to_have_text('Test custom')
+            assert not page.evaluate('suitePacks.current()')
+            delete = rows.get_by_role('button', name='Delete Test custom', exact=True)
+            page.once('dialog', lambda d: d.dismiss())
+            delete.click()
+            assert custom.read_text() == css
+            page.once('dialog', lambda d: d.accept())
+            delete.click()
+            expect(delete).to_have_count(0)
+            expect(rows.locator('[aria-pressed=true]')).to_have_text('Default')
+            assert not custom.exists()
             page.locator('[data-theme-packs]').click()
         target = page.locator("header" if chat else ".topbar").first
         before = target.evaluate("el => getComputedStyle(el).backgroundImage")

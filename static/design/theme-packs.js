@@ -538,6 +538,7 @@
             </svg>Edit Current Theme</button>
         <strong id="pack-heading">Your Themes</strong>
         <ul id="pack-list" aria-labelledby="pack-heading"></ul>
+        <button type="button" id="pack-import">Import CSS file…</button>
         <input type="file" accept=".css" id="pack-file" hidden>
         <div id="pack-mode" aria-live="polite" hidden></div>
         <button id="pack-reset" type="button" hidden>Forget mode choice for this pack</button>
@@ -583,7 +584,10 @@
         });
         return view;
     }
-    find('editor').onclick = () => {
+    let requestedTheme;
+    find('editor').onclick = () => openEditor();
+    function openEditor(theme) {
+        requestedTheme = theme;
         if (field.matches(':modal')) field.close();
         if (!document.dispatchEvent(new Event('termgrid:open-theme-editor', {cancelable:true}))) return;
         // Standalone chat and builder have no host tab strip.
@@ -595,13 +599,14 @@
             if (!field.open && field.isConnected) field.showModal();
         };
         view.showModal();
-    };
+    }
 
 
     const list = find('list');
     const status = find('status');
     status.setAttribute('aria-live', 'assertive');
     const file = find('file');
+    find('import').onclick = () => file.click();
     const maxBytes = 10 * 1024 * 1024;
     const preset = find('preset');
     let look = null;
@@ -628,6 +633,13 @@
     }
     // Embedded apps recompile the host selection locally. Never replace their
     // standalone library or remember a temporary host preview.
+    async function choiceSource({skin, file}) {
+        if (file) {
+            if (!packs.has(file)) throw Error('This theme is no longer available.');
+            return packs.get(file) ?? await library('GET', file);
+        }
+        return skin ? appearance({skin, palette:skin}) : '';
+    }
     window.suitePacks = {
         editorView,
         choices() {
@@ -637,9 +649,15 @@
                 ...[...packs.keys()].map(file => ({label:file.replace(/\.css$/i,''), file, selected:active === file})),
             ];
         },
-        async previewChoice({skin, file}) {
-            const css = file ? packs.get(file) ?? await library('GET', file)
-                : skin ? appearance({skin, palette:skin}) : '';
+        async editChoice(item, signal) {
+            const css = await choiceSource(item);
+            if (signal.aborted) return;
+            if (css) compile(css);
+            openEditor({name:item.file || item.label, css});
+        },
+        removeTheme,
+        async previewChoice(item) {
+            const css = await choiceSource(item);
             // Both sheets are scoped to the preview shadow trees. Only Apply mounts a live pack.
             const chatSheet = css ? compile(css, 'chat') : null;
             const gridSheet = css ? compile(css, 'grid') : null;
@@ -652,6 +670,12 @@
             return save(file || '', look ? {look, sheet:compile(appearance(look))} : null);
         },
         editorTheme() {
+            // Both a newly loaded editor and an existing tab read the requested row here.
+            if (requestedTheme) {
+                const theme = requestedTheme;
+                requestedTheme = undefined;
+                return theme;
+            }
             if (look) return {name: look.skin === look.palette ? look.skin : look.skin + ' Mix', css: appearance(look)};
             return {name: active || 'Default', css: active ? packs.get(active) : ''};
         },
@@ -895,10 +919,11 @@
     };
     find('cancel').onclick = restore;
     async function removeTheme(name) {
-        if (!confirm('Remove ' + name + ' from Your Themes?')) return;
+        if (!packs.has(name) || !confirm('Remove ' + name + ' from Your Themes?')) return;
         const keep = name !== active;
         const mode = selected?.sheet?.themeMode;
-        await save(keep ? active : '', keep && look ? {look, sheet: savedSheet()} : null, name);
+        const saved = await save(keep ? active : '', keep && look ? {look, sheet: savedSheet()} : null, name);
+        if (!saved) return false;
         if (!keep && !packs.has(name)) {
             try { localStorage.removeItem(key + ':mode:' + JSON.stringify([name, mode])); } catch { /* optional */ }
         }
