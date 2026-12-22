@@ -97,6 +97,14 @@ function dismissNotice(notice, restoreEditor = false) {
 
 window.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.isComposing) return;
+  const wizard = document.querySelector('#team-panel:not([hidden]) .team-wizard[open]');
+  if (wizard && !document.querySelector('dialog:modal') &&
+      (event.target === document.body || wizard.contains(event.target) || event.target.closest?.('.tabs [aria-selected="true"]'))) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat && !wizard.inert) wizard.requestClose();
+    return;
+  }
   const stack = noticeList.querySelectorAll('[data-kind="error"], [data-kind="warning"]');
   const notice = stack[stack.length - 1] || event.target.closest?.('.notice');
   if (!notice && !event.repeat) return;
