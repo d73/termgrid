@@ -24,21 +24,17 @@ def check_labels(page, host):
     page.locator('[data-action="settings"]').click()
     nav = page.locator(".suite-settings nav")
     nav.get_by_role("button", name="Sounds").click()
-    expect(nav.locator('[data-section=terminal]')).to_be_hidden()
+    expect(nav.locator('[data-section=workspaces]')).to_have_count(0)
+    expect(nav.locator('[aria-expanded=true]')).to_have_count(3)
     nav.locator('[data-group=Shared]').click()
-    expect(nav.locator('[aria-expanded=true]')).to_have_count(0)
-    nav.locator('[data-group=Shared]').click()
-    expect(nav.locator('[data-section=sounds]')).to_be_visible()
-    nav.locator('[data-group=TermGrid]').click()
     expect(nav.locator('[data-section=sounds]')).to_be_hidden()
     nav.locator('[data-section=terminal]').click()
+    expect(nav.locator('[aria-expanded=true]')).to_have_count(2)
     nav.locator('[data-group=Shared]').click()
-    expect(nav.locator('[aria-current]')).to_have_attribute('data-section','sounds')
-    nav.locator('[data-group=TermGrid]').click()
     expect(nav.locator('[aria-current]')).to_have_attribute('data-section','terminal')
-    expect(nav.locator('[aria-expanded=true]')).to_have_count(1)
+    expect(nav.locator('[aria-expanded=true]')).to_have_count(3)
     buttons = nav.get_by_role("button")
-    expect(buttons).to_have_count(5)  # Three groups and two TermGrid entries
+    expect(buttons).to_have_count(7)
     for width in (1100, 640, 390, 1440):
         page.set_viewport_size({"width": width, "height": 720})
         assert buttons.evaluate_all("""items => items.every(button => {
@@ -129,7 +125,6 @@ def check(page, host, chat):
     expect(draft).to_have_value("keep this draft")
 
     gear.click()
-    nav.locator('[data-group^="chat:"]').click()
     nav.get_by_role("button", name="Profile").click()
     expect(page.locator(".suite-frame")).to_be_visible()
     expect(panel).to_be_visible()
@@ -141,13 +136,15 @@ def check(page, host, chat):
     expect(draft).to_have_value("keep this draft")
     expect(gear).to_be_focused()
     gear.click()
-    nav.locator('[data-group^="chat:"]').click()
     nav.get_by_role("button", name="Profile").click()
     expect(panel).to_have_class(re.compile("suite-panel"))
     for width in (701, 700, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
         panel.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
         bounds = page.locator(".web-workspace iframe").bounding_box()
+        column = panel.locator('.settings-sections').bounding_box()
+        assert column['width'] <= 760
+        assert abs(column['x'] + column['width']/2 - bounds['x'] - bounds['width']/2) < 10
         box = panel.bounding_box()
         assert all(abs(box[key] - bounds[key]) <= 1 for key in bounds), (box, bounds)
     page.get_by_role("button", name="Close settings").click()
@@ -155,10 +152,9 @@ def check(page, host, chat):
     for width in (701, 700, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
         gear.click()
-        nav.locator('[data-group^="chat:"]').click()
         nav.get_by_role("button", name="Profile").click()
         expect(panel).to_have_class(re.compile("suite-panel"))
-        panel.locator("summary").first.press("Escape")
+        panel.locator(".side-panel-title").press("Escape")
         expect(page.locator(".suite-settings")).to_be_hidden()
         expect(gear).to_be_focused()
         expect(draft).to_have_value("keep this draft")

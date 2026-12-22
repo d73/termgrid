@@ -23,7 +23,7 @@ try:
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
         page.get_by_role('button', name='Settings', exact=True).click()
-        page.locator('nav [data-group=Tools]').click()
+        page.locator('nav [data-section=advanced]').click()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.locator('.dialog[open]').screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
         assert page.get_by_role('tab', name='Shortcuts').count() == 0
@@ -39,12 +39,12 @@ try:
         page.get_by_role('button', name='Settings', exact=True).click()
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '20'
         assert page.get_by_label('Terminal palette').input_value() == 'light'
-        page.locator('nav [data-group=Tools]').click()
+        page.locator('nav [data-section=advanced]').click()
         page.get_by_role('button', name='Reset to defaults').click()
         page.get_by_role('button', name='Cancel', exact=True).first.click()
-        page.locator('nav [data-group=Shared]').click()
+        page.locator('nav [data-section=appearance]').click()
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '20'
-        page.locator('nav [data-group=Tools]').click()
+        page.locator('nav [data-section=advanced]').click()
         page.get_by_role('button', name='Reset to defaults').click()
         page.get_by_role('button', name='Reset', exact=True).click()
         page.wait_for_timeout(500)

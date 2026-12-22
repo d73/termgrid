@@ -29,13 +29,13 @@ def check_native_settings(browser, url):
         view.goto(url + '#desktop=' + name)
         view.wait_for_function("window.lastMessage?.action === 'ready'")
     first.locator('[data-action=settings]').click()
-    first.locator('[data-group=TermGrid]').click()
-    assert first.locator('.suite-page h2').inner_text() == 'Workspaces'
+    first.locator('[data-section=terminal]').click()
+    assert first.locator('.suite-page > h2').inner_text() == 'Terminal'
     first.locator('[data-workspace=two]').click()
     second.locator('.settings-workspace').click()
     assert second.evaluate('lastMessage') == {'action': 'select', 'target': 'one'}
     first.evaluate("deliver({data:{detached:[],order:['two','one']}})")
-    assert first.locator('.suite-page h2').inner_text() == 'Appearance'
+    assert first.locator('.suite-page > h2').inner_text() == 'Appearance'
     assert first.locator('.tabs [aria-selected=true]').inner_text() == '⚙ Settings'
     first.keyboard.press('Escape')
     second.locator('.settings-workspace').wait_for(state='detached')
@@ -80,14 +80,14 @@ try:
         assert panel.is_hidden() and tab.get_attribute('aria-selected') == 'false'
         settings.click()
         assert panel.is_visible() and tab.count() == 1
-        assert page.locator('.suite-page h2').inner_text() == 'Appearance'
+        assert page.locator('.suite-page > h2').inner_text() == 'Appearance'
         select_section('appearance')
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '18'
-        page.locator('[data-group=TermGrid]').click()
+        page.locator('[data-section=terminal]').click()
         page.locator('.tabs .tab').nth(0).press('Enter')
         assert panel.is_hidden()
         tab.click()
-        assert page.locator('.suite-page h2').inner_text() == 'Appearance'
+        assert page.locator('.suite-page > h2').inner_text() == 'Appearance'
         page.keyboard.press('Escape')
         assert tab.count() == 0 and page.locator('.grid').is_visible()
         assert settings.evaluate('el => document.activeElement === el')

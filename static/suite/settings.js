@@ -67,7 +67,7 @@ export function inlinePack(host, id) {
   };
 }
 
-export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, appearance, alerts, workspaces}) {
+export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, appearance, alerts}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
@@ -113,22 +113,19 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     appearance:'theme font text size color palette contrast day night cursor blink',
     sounds:'volume mute bell mention notifications',
     terminal:'paste copy scrollback behavior queue steer attention emergency stop confirm exit',
-    workspaces:'workspace list',
     layout:'toolbar controls', away:'email smtp', server:'history data'
   };
-  const icons = {general:'☷',appearance:'◐',sounds:'♫',workspaces:'▦',terminal:'⌨',profile:'◎',
+  const icons = {general:'☷',appearance:'◐',sounds:'♫',terminal:'⌨',profile:'◎',
     layout:'▤',away:'✉',server:'▱',advanced:'⚙',providers:'◇',app:'▣'};
-  const remembered = new Map();
-  let collapsed = false;
+  const collapsed = new Set();
   function filter() {
     const query = search.value.trim().toLowerCase();
-    const activeGroup = nav.querySelector('[aria-current]')?.dataset.parent;
     let group;
     for (const item of nav.children) {
       if (!item.dataset.section) {
         group = item;
         group.hidden = Boolean(query);
-        if (terminal) group.setAttribute('aria-expanded',String(Boolean(query) || (!collapsed && group.dataset.group === activeGroup)));
+        if (terminal) group.setAttribute('aria-expanded',String(Boolean(query) || !collapsed.has(group.dataset.group)));
         continue;
       }
       if (terminal && !query) {
@@ -157,15 +154,10 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     const group = (text,key = text) => {
       if (terminal) {
         header = action(nav,text,()=>{
-          const entries = [...nav.querySelectorAll('[data-section]')].filter(item=>
-            item.dataset.parent === key && (!search.value || !item.hidden));
-          if (!search.value && entries.some(item=>item.hasAttribute('aria-current'))) {
-            collapsed = !collapsed;
-            filter();
-          } else {
-            const last = entries.find(item=>item.dataset.section === remembered.get(key));
-            (last || entries[0])?.click();
-          }
+          search.value = '';
+          if (collapsed.has(key)) collapsed.delete(key);
+          else collapsed.add(key);
+          filter();
         });
         header.dataset.group = key;
         return;
@@ -181,7 +173,6 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     const chats = roster.filter(s=>s.chat);
     if (terminal) {
       group('TermGrid');
-      entry('workspaces','Workspaces');
       entry('terminal','Terminal');
     }
     for (const chat of chats) {
@@ -204,11 +195,11 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
   function show(id, force = false) {
     if (root.hidden) {
       search.value = '';
+      collapsed.clear();
       previousFocus = document.activeElement;
       root.hidden = false;
       if (standalone) root.showModal();
     }
-    collapsed = false;
     if (!force && selected === id && nav.querySelector('[aria-current]') && cleanup) {
       filter();
       nav.querySelector('[aria-current]').focus({preventScroll:true});
@@ -224,7 +215,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     if (!tab) return show('appearance');
     if (terminal) {
       tab.setAttribute('aria-current','page');
-      remembered.set(tab.dataset.parent,tab.dataset.section);
+      collapsed.delete(tab.dataset.parent);
     }
     filter();
     heading.textContent = tab.textContent;
@@ -232,10 +223,6 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     root.querySelector('.suite-page').scrollTop = 0;
     const chats = roster.filter(s=>s.chat);
     if (chat) cleanup = onSelect(chat,content,note,field,subpage);
-    else if (id === 'workspaces') {
-      workspaces?.(content,field);
-      for (const space of roster) note(space.name + ' · ' + (space.builder ? 'Team Builder' : space.type === 'web' ? 'Web' : 'Terminal'));
-    }
     else if (id === 'general') general(content,field);
     else if (id === 'terminal') cleanup = terminal(content);
     else if (id === 'advanced') cleanup = advanced(content, action, note);
