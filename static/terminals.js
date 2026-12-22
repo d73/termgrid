@@ -29,7 +29,9 @@ function applyTerminalAppearance(term) {
       if (color) theme[name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = color;
     }
     element.style.setProperty('--terminal-base', theme.background);
-    if (css.backgroundImage !== 'none') theme.background = '#00000000';
+    // The pane owns the fill. Repainting 80% on the nested xterm would yield 96%.
+    term.element.style.setProperty('--terminal-base', 'transparent');
+    if (css.backgroundImage !== 'none' || /^rgb\(/i.test(theme.background)) theme.background = '#00000000';
   }
   term.options.theme = theme;
   term.options.fontFamily = `${terminalFonts.includes(store.state.settings.fontFamily) ? store.state.settings.fontFamily : 'Consolas'}, monospace`;

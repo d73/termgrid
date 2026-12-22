@@ -22,6 +22,31 @@ def check(browser, path):
     }""")
     import base64
 
+    grouped = (".wallpaper-teambuilder, .wallpaper-termgrid {\n"
+               f"  background-image: url({png});\n"
+               "  --fit: fill; --opacity: 65; --blur: 0;\n}")
+    page.locator("#file").set_input_files(dict(name="Both.css", mimeType="text/css", buffer=grouped.encode()))
+    expect(page.locator("#editor")).to_have_value(grouped.replace(png, "picture-1"))
+    expect(page.locator("#opacity")).to_have_value("65")
+    page.locator("#wall-preview").click()
+    assert page.frame_locator("iframe").locator("body").evaluate(
+        "el => getComputedStyle(el,'::before').backgroundImage") == "none"
+    page.locator("#wall-preview").click()
+    page.locator("#opacity").fill("48")
+    with page.expect_download() as saved:
+        page.locator("#download").click()
+    split = saved.value.path().read_bytes()
+    assert split.count(b"data:image/png") == 1 and split.count(b"var(--wallpaper-1)") == 2
+    page.reload()
+    page.locator("#file").set_input_files(dict(name="Split.css", mimeType="text/css", buffer=split))
+    expect(page.locator("#opacity")).to_have_value("48")
+    page.locator("nav button").nth(1).click()
+    expect(page.locator("#opacity")).to_have_value("65")
+    page.locator("#remove-image").click()
+    assert ".wallpaper-termgrid" in page.locator("#editor").input_value()
+    assert ".wallpaper-teambuilder" not in page.locator("#editor").input_value()
+    page.reload()
+    page.wait_for_function("window.frames[0].document.querySelector('.terminal')")
     page.locator("#panel").select_option("terminals")
     page.locator("#upload").set_input_files(
         dict(name="pic.png", mimeType="image/png", buffer=base64.b64decode(png.split(",")[1]))
@@ -111,7 +136,7 @@ def check(browser, path):
     with page.expect_download() as download:
         page.locator("#download").click()
     source = download.value.path().read_bytes()
-    assert source.count(b"data:image/png") == 5
+    assert source.count(b"data:image/png") == 1
     page.reload()
     page.locator("#file").set_input_files(dict(name="Saved.css", mimeType="text/css", buffer=source))
     expect(page.locator("#remove-image")).to_be_enabled()

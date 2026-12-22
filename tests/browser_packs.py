@@ -1,6 +1,7 @@
 """Run python -m tests.browser_packs [--chat] with the optional sibling aiChat checkout."""
 import io
 import sys
+import re
 import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -113,8 +114,10 @@ def check(page, chat):
                 "async () => (await suitePacks.previewChoice({skin:'Blueprint'})).gridSheet.packSource"
             )
             code = editor.locator('#editor')
-            expect(code).to_have_value(code.evaluate('(el,css) => visibleOpacity(css)', blueprint))
+            expect(code).to_have_value(re.compile(r'/\* Shared \*/'))
+            assert re.sub(r'/\*.*?\*/', '', code.input_value(), flags=re.S) == code.evaluate('(el,css) => visibleOpacity(css)', blueprint)
             assert '/ 100%)' in code.input_value()
+            expect(editor.locator('#save')).to_be_disabled()
             assert not page.evaluate('suitePacks.current()')
             page.get_by_role('button', name='Close Theme Editor').click()
             css = '.ui-header { color: #123456; }'
@@ -122,6 +125,13 @@ def check(page, chat):
             custom = Path(directory) / 'theme-packs' / 'Test custom.css'
             rows.get_by_role('button', name='Edit Test custom', exact=True).click()
             expect(editor.locator('#editor')).to_have_value(css)
+            expect(editor.locator('#save')).to_be_enabled()
+            css = '.ui-header { color: #654321; }'
+            code.fill(css)
+            editor.locator('#save').click()
+            expect(editor.locator('#save')).to_be_enabled()
+            assert custom.read_text() == css
+            assert not page.evaluate('suitePacks.current()')
             page.get_by_role('button', name='Close Theme Editor').click()
             expect(rows.locator('[aria-pressed=true]')).to_have_text('Default')
             rows.get_by_text('Test custom', exact=True).click()
@@ -144,9 +154,13 @@ def check(page, chat):
         graphite = page.evaluate("suitePacks.current()")
         page.locator("#pack-editor").click()
         editor = page.frame_locator(".theme-editor-view iframe")
-        expect(editor.locator("#editor")).to_have_value(editor.locator("#editor").evaluate(
-            "(el, css) => visibleOpacity(css)", graphite))
+        code = editor.locator("#editor")
+        expect(code).to_have_value(re.compile(r'/\* Shared \*/'))
+        assert re.sub(r'/\*.*?\*/', '', code.input_value(), flags=re.S) == code.evaluate(
+            "(el, css) => visibleOpacity(css)", graphite)
         expect(editor.locator("#packs")).to_have_count(0)
+        expect(editor.locator("#save")).to_be_disabled()
+        expect(editor.locator("#save + #download")).to_have_count(1)
         css = ".ui-header { background-color: #112233; }"
         editor.locator("#editor").fill(css)
         for name in ("Graphite Night", "Second"):
@@ -168,6 +182,16 @@ def check(page, chat):
         editor.locator("#save-as button[type=submit]").click()
         expect(editor.locator("#save-as")).to_be_hidden()
         assert second.read_text() == replacement
+        expect(editor.locator("#save")).to_be_enabled()
+        code.fill(css)
+        code.press("Control+s")
+        expect(editor.locator("#save")).to_be_enabled()
+        assert second.read_text() == css
+        editor.locator("#file").set_input_files(
+            {"name": "Second.css", "mimeType": "text/css", "buffer": replacement.encode()}
+        )
+        expect(editor.locator("#save")).to_be_disabled()
+        assert second.read_text() == css
         page.get_by_role("button", name="Close Theme Editor").click()
         if not chat:
             page.locator('[data-theme-packs]').click()
@@ -187,6 +211,11 @@ def check(page, chat):
         editor.locator("#save-as button[type=submit]").click()
         expect(editor.locator("#save-as")).to_be_hidden()
         assert page.evaluate("suitePacks.current()") == replacement
+        code.fill(css)
+        editor.locator("#save").click()
+        expect(editor.locator("#save")).to_be_enabled()
+        assert page.evaluate("suitePacks.current()") == css
+        assert (Path(directory) / "theme-packs" / "Graphite Night.css").read_text() == css
         page.get_by_role("button", name="Close Theme Editor").click()
         if not chat:
             page.locator('[data-theme-packs]').click()
@@ -303,6 +332,29 @@ def check(page, chat):
             assert page.evaluate("testTerm.options.theme.brightBlue") == "#8dcaff"
         page.locator("#pack-cancel").click()
         expect(target).to_have_css("background-image", before)
+        picker.set_input_files({
+            "name": "Opacity.css", "mimeType": "text/css",
+            "buffer": b""".terminal {
+                --terminal-background: rgb(14 18 28 / 80%);
+                --terminal-foreground: #e1efff;
+                --terminal-cursor: #44e7fc;
+                --terminal-selection-background: #20303b;
+            }""",
+        })
+        expect(page.locator("#pack-status")).to_contain_text("Previewing")
+        if not chat:
+            pane = page.locator(".tile .terminal:not(.xterm)").first
+            expect(pane).to_have_css("background-color", "rgba(14, 18, 28, 0.8)")
+            expect(pane.locator(".xterm")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            for selector in [".grid", ".tile"]:
+                parent = page.locator(selector).filter(has=page.locator(".terminal:not(.xterm)")).first
+                expect(parent).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            theme = page.evaluate("testTerm.options.theme")
+            assert theme["background"] == "#00000000"
+            assert theme["foreground"] == "#e1efff"
+            assert theme["cursor"] == "#44e7fc"
+            assert theme["selectionBackground"] == "#20303b"
+        page.locator("#pack-cancel").click()
         png = page.evaluate("document.createElement('canvas').toDataURL()")
         image_css = 'header, .topbar {background-image: url("' + png + '");}'
         picker.set_input_files({"name": "image.css", "mimeType": "text/css", "buffer": image_css.encode()})

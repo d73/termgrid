@@ -100,8 +100,15 @@ Use **Appearance → Browse themes** in TermGrid or **Settings → Appearance �
 Choose a built-in **Look & Feel** or click **Select** beside a saved theme in **Your Themes**.
 The change takes effect immediately. Choose **Default** to return to the built-in appearance.
 
-**Edit Current Theme** loads the selected theme. Hover over CSS rules to see their targets,
-or use **Open CSS** to start with another file. **Save CSS As ...** adds a new copy to
+**Edit Current Theme** loads the selected theme. Use **Open CSS** to start with another file.
+Hover over the sample to see matching CSS. Click to lock the highlight, then press **Esc** to unlock.
+Orange marks the closest matching rule and blue marks related rules. Expand **Shared**, **aiChat**,
+**TermGrid** or **Team Builder** to jump to a selector. Search with **Ctrl+F** and press **Enter** for the next match.
+Click a color swatch to edit it. **Modified only** compares properties with the opened theme.
+Use **Reset** beside a property to restore its original value, or **Undo** and **Redo** for recent edits.
+**Save** (Ctrl+S) overwrites the open file in **Your Themes** without a prompt.
+For built-in themes and CSS opened from outside the library, use **Save CSS As ...**
+(Ctrl+Shift+S) to make an editable copy. Saving a copy adds it to
 **Your Themes** without switching themes. Click **Select** to apply it or **×** to remove it.
 Enter an existing user theme name and confirm to replace it. Replacing the active theme updates it immediately.
 The [offline editor](static/design/Theme-Editor.html) downloads a CSS file when opened outside the app.
@@ -138,7 +145,23 @@ packs to regenerate the editor and distribute the files to the sibling aiChat ch
 - Use flat rules with colors, gradients or embedded PNG, JPEG, WebP and GIF
   backgrounds. Files can be up to 10 MiB, including up to 32 KiB of CSS outside
   embedded images. External URLs, fonts, layout rules and scripts are rejected.
-- For terminals use six-digit hex values for the `--terminal-*` colors. Omitted
+- Group wallpaper targets with the same settings, for example
+  `.wallpaper-teambuilder, .wallpaper-termgrid { background-image: url(picture-1); --opacity: 65%; }`.
+  The editor creates picture tokens when you choose an image. Changing a
+  slider splits the selected target from its group. The editor stores repeated
+  wallpaper images once on export, even when the settings differ.
+  You can also define `--wallpaper` or `--wallpaper-1` in `.ui-theme` and use
+  `background-image: var(--wallpaper);` in wallpaper rules. Each target can
+  appear only once. Fit accepts fill, fit, stretch or tile. Blur accepts
+  integers from 0 to 24 and opacity accepts integers from 0 to 100.
+- Set `--terminal-background: rgb(14 18 28 / 80%);` for 80% opacity, or use
+  six-digit hex for an opaque fill. Below 100%, the grid and terminal tile
+  let the workspace show through. At 0%, only the terminal fill disappears.
+  Managed conversations use the `.ui-content` fill independently of the CLI
+  background. Use Whole TermGrid for wallpaper behind both panes.
+  Text, cursor, selection and ANSI colors
+  use six-digit hex and stay independent of the background. Wallpaper layers
+  accept both `--opacity: 80%;` and `--opacity: 80;`. Omitted
   colors follow the terminal palette. An image sits behind the terminal text.
 - Open **Sound packs** under **Sounds** in TermGrid or **Alerts & Sounds** in aiChat.
   Choose a sound and replace its clip with an MP3, WAV or Ogg Vorbis file of

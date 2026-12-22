@@ -198,8 +198,20 @@ def exercise(browser, url, kind):
     }.get(kind, ("form", ".team-wizard .sheet"))
     wallpaper = (
         f".wallpaper-{panel} " + "{ background-image: url(data:image/gif;base64,"
-        "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==); --opacity: 43; --fit: tile; --blur: 2; }"
+        "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==); --opacity: 43%; --fit: tile; --blur: 2; }"
     )
+    image = wallpaper.split("background-image: ")[1].split(");")[0] + ")"
+    shared = (
+        ".wallpaper-teambuilder, .wallpaper-termgrid, .wallpaper-room "
+        "{ background-image: var(--wallpaper); --opacity: 43%; --fit: tile; --blur: 2; }"
+        ".ui-theme { --wallpaper: " + image + "; }"
+    )
+    root = {"chat": "#app", "grid": "body", "standalone": ".team-wizard", "embedded": ".team-wizard"}[kind]
+    install(page, shared, chat)
+    assert page.locator(root).first.evaluate("""el => {
+        const s = getComputedStyle(el, '::before');
+        return s.opacity === '0.43' && s.backgroundImage.includes('data:image/gif');
+    }""")
     install(page, wallpaper, chat)
     if chat:
         expect(page.locator("#content-area")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
@@ -289,6 +301,10 @@ def exercise(browser, url, kind):
             ".ui-pill {display: none}",
             ".msg-text {font-family: arbitrary}",
             ".chat-bubble {box-shadow: 0 0 0 900px red}",
+            ".wallpaper-room {background-image:var(--wallpaper)}",
+            ".ui-theme {--wallpaper:url(https://example.org)}",
+            shared.replace(".wallpaper-room", ".wallpaper-teambuilder"),
+            shared.replace(".wallpaper-room", ".ui-panel"),
             "body {color:red}",
             ".ui-header {color:red;\x00}",
             ".ui-panel {--terminal-red:#000000}",
