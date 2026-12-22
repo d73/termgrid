@@ -15,10 +15,10 @@ from fastapi.staticfiles import StaticFiles
 from backend.api import team_routes
 from backend.app_factory import guard
 from backend.app_state import AppState
-from backend.browser_window import open_app
-from backend.paths import STATIC_ROOT, runtime_dir
+from backend.launcher import desktop_executable, open_desktop
+from backend.paths import STATIC_ROOT
 
-# Drafts live in Chrome local storage, so the origin must survive restarts.
+# Drafts live in local storage, so the origin must survive restarts.
 BUILDER_PORT = 18791
 
 
@@ -105,10 +105,9 @@ async def serve_builder(root, sock):
                 await task
                 raise RuntimeError("Team builder could not start")
             await asyncio.sleep(0.02)
-        profile = runtime_dir(root) / ".team-builder" / "browser-profile"
-        profile.mkdir(parents=True, exist_ok=True)
-        browser = open_app(f"http://127.0.0.1:{port}/", profile)
-        await asyncio.to_thread(browser.wait)
+        browser = open_desktop(desktop_executable(root), port, builder=True)
+        if await asyncio.to_thread(browser.wait):
+            raise RuntimeError("Team Builder could not open in WebView2")
     finally:
         server.should_exit = True
         await task

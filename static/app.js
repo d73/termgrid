@@ -376,12 +376,7 @@ async function start() {
     signal: AbortSignal.timeout(5000),
   }));
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
-  desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit, index => {
-    if (index < 0 || index === store.selected) return;
-    store.selected = index;
-    store.state.settings.activeWorkspaceId = workspace().id;
-    render();
-  });
+  desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit);
   store.selected = desktop?.selected ?? Math.max(0, savedIndex);
   if (!desktop && location.hash === '#teams') {
     const index = store.state.settings.workspaces.findIndex(isBuilder);

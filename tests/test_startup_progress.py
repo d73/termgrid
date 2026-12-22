@@ -195,8 +195,8 @@ asyncio.run(main())
                 patch.dict(os.environ, {key: expected_context}),
                 patch.object(launcher, 'app_root', return_value=root),
                 patch.object(control, 'app_root', return_value=root),
-                patch.object(launcher, 'StartupWindow'),
-                patch.object(launcher, 'open_app'),
+                patch.object(launcher, 'desktop_executable', return_value='host.exe'),
+                patch.object(launcher, 'open_desktop'),
                 patch.object(launcher, 'picker_notifier', return_value=None) as notify,
             ):
                 try:

@@ -1,11 +1,4 @@
-// Keep the complete roster in memory for revision-checked settings writes.
-// Only render (and therefore attach terminals for) this host's workspaces.
-export function hostWorkspaces(spaces, native) {
-  if (!spaces.some(space => space.host)) return spaces;
-  return spaces.filter(space => (space.host === 'webview2') === native);
-}
-
-// Chrome and WebView2 use different lock managers. Retry a rejected settings
+// Retry a rejected settings
 // PUT against a fresh revision, but never replay pane creation or start actions.
 export async function writeHostedLayout(transport, write, base, local, id) {
   for (let attempt = 0; ; attempt++) {
@@ -20,36 +13,16 @@ export async function writeHostedLayout(transport, write, base, local, id) {
   }
 }
 
-export function desktopWorkspace(tabs, state, showNotice, scheduleFit, selectChrome) {
+export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
   const bridge = window.chrome?.webview;
   const native = Boolean(bridge && location.hash.startsWith('#desktop='));
-  const all = state.settings.workspaces;
-  const spaces = hostWorkspaces(all, native);
-  if (!native && spaces.length === all.length) return null;
-  if (!spaces.length) throw new Error('No workspaces are configured for this host. Check start.jsonc.');
+  if (!native) return null;
+  // Older layouts can mix host labels. All workspaces now share one native roster.
+  const spaces = state.settings.workspaces;
   document.body.classList.add('desktop-host');
   const initial = spaces.find(space => space.id === state.settings.activeWorkspaceId) || spaces[0];
-  if (!native) {
-    document.querySelector('[data-action="add-workspace"]').remove();
-    return {
-      selected: all.indexOf(initial),
-      roster: () => ({order: hostWorkspaces(state.settings.workspaces, false).map(space=>space.id)}),
-      updateTabs() {
-        tabs.replaceChildren();
-        for (const space of hostWorkspaces(state.settings.workspaces, false)) {
-          const tab = document.createElement('button');
-          tab.className = 'tab';
-          tab.dataset.workspace = space.id;
-          tab.textContent = space.name;
-          tab.setAttribute('aria-selected', String(space.id === state.settings.activeWorkspaceId));
-          tab.onclick = () => selectChrome(state.settings.workspaces.indexOf(space));
-          tabs.append(tab);
-        }
-      },
-    };
-  }
   const id = decodeURIComponent(location.hash.slice('#desktop='.length)) || initial.id;
-  const selected = spaces.some(space => space.id === id) ? all.findIndex(space => space.id === id) : -1;
+  const selected = spaces.findIndex(space => space.id === id);
   if (selected < 0) throw new Error('Workspace unavailable. Reopen the desktop host.');
   const send = (action, target = id) => bridge.postMessage({ action, target });
   document.querySelector('[data-action="add-workspace"]').remove();

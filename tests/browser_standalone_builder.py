@@ -6,7 +6,7 @@ import shutil
 import socket
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from playwright.sync_api import sync_playwright
 
@@ -178,16 +178,18 @@ def main():
         TeamStore(root).save(directory(), "new")
         sock.bind(("127.0.0.1", 0))
         with (
-            patch("backend.team_builder.open_app") as launch,
+            patch("backend.team_builder.desktop_executable", return_value="host.exe"),
+            patch("backend.team_builder.open_desktop") as launch,
             patch("backend.api.team_routes.discover", return_value={"codex": True, "claude": True, "agy": True}),
             patch("backend.team_profiles.providers", return_value={"codex": True}),
             patch.dict(os.environ, DTU_BUILDER_LAUNCHER="DTU.exe"),
             patch("backend.team_builder.start_deployment") as deploy,
             patch("backend.control.start") as service,
         ):
-            launch.side_effect = lambda url, profile: Browser(url, profile)
+            launch.side_effect = lambda exe, port, builder: Browser(f"http://127.0.0.1:{port}/", root / "logs/builder/profile")
             with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
                 runner.run(serve_builder(root, sock))
+            launch.assert_called_once_with("host.exe", ANY, builder=True)
             service.assert_not_called()
             assert deploy.call_count == 2
             assert deploy.call_args_list[0].args[2]["DTU_DEPLOY_PROJECT"] == "null"

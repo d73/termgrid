@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostWorkspaces, mergeDesktopSettings, writeHostedLayout } from '../static/desktop.js';
+import { mergeDesktopSettings, writeHostedLayout } from '../static/desktop.js';
 
 const base = {
   activeWorkspaceId: 'one', theme: 'system',
@@ -32,19 +32,6 @@ test('desktop rejects overlapping changes, roster replacement and missing views'
       { code: 'layout_conflict' });
   }
   assert.throws(() => mergeDesktopSettings(base, null, base, 'missing'), { code: 'layout_conflict' });
-});
-
-test('mixed host rosters preserve order, legacy defaults and terminal ownership', () => {
-  const spaces = [
-    { id: 'native', host: 'webview2' }, { id: 'old', type: 'web' },
-    { id: 'chrome', host: 'chrome', type: 'web' }, { id: 'grid' },
-    { id: 'page', host: 'webview2', type: 'web' },
-  ];
-  assert.deepEqual(hostWorkspaces(spaces, true).map(s => s.id), ['native', 'page']);
-  assert.deepEqual(hostWorkspaces(spaces, false).map(s => s.id), ['old', 'chrome', 'grid']);
-  assert.deepEqual(hostWorkspaces([spaces[2]], true), []);
-  assert.deepEqual(hostWorkspaces(base.workspaces, true), base.workspaces);
-  assert.deepEqual(hostWorkspaces(base.workspaces, false), base.workspaces);
 });
 
 test('saving a second layout edit tolerates reordered host metadata from the server', () => {

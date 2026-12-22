@@ -8,18 +8,36 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length != 1 || !ushort.TryParse(args[0], out var port) || port == 0) return 2;
+        bool builder = args.Length == 2 && args[1] == "--builder";
+        if ((!builder && args.Length != 1) || !ushort.TryParse(args[0], out var port) || port == 0) return 2;
         ApplicationConfiguration.Initialize();
         using var main = new Form { Text = "TermGrid", ClientSize = new Size(1280, 800) };
+        if (builder)
+        {
+            main.Text = "DTU • Manage Teams";
+            main.WindowState = FormWindowState.Maximized;
+        }
         bool running = false;
         main.Shown += async (_, _) => {
             try
             {
                 var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "TermGrid", "WebView2", port.ToString());
+                    "TermGrid", "WebView2", builder ? "TeamBuilder" : port.ToString());
                 var env = await CoreWebView2Environment.CreateAsync(null, data);
                 if (main.IsDisposed) return;
-                await new WorkspaceHost(main, env, $"http://127.0.0.1:{port}/").Start();
+                var url = $"http://127.0.0.1:{port}/";
+                if (builder)
+                {
+                    var page = new Microsoft.Web.WebView2.WinForms.WebView2 { Dock = DockStyle.Fill };
+                    main.Controls.Add(page);
+                    await page.EnsureCoreWebView2Async(env);
+                    page.CoreWebView2.NavigationStarting += (_, e) => e.Cancel = e.Uri != url;
+                    page.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
+                    page.CoreWebView2.Navigate(url);
+                    running = true;
+                    return;
+                }
+                await new WorkspaceHost(main, env, url).Start();
                 running = true;
             }
             catch (Exception ex)
@@ -30,7 +48,7 @@ static class Program
             }
         };
         main.FormClosing += (_, e) => {
-            if (running && e.CloseReason == CloseReason.UserClosing)
+            if (!builder && running && e.CloseReason == CloseReason.UserClosing)
                 e.Cancel = MessageBox.Show(main, "Close all workspaces, including detached windows? Unsaved drafts will be lost.",
                     "Exit TermGrid", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes;

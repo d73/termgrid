@@ -1,4 +1,4 @@
-"""Start the local server and open an isolated standalone browser window."""
+"""Start the local server and open an isolated WebView2 window."""
 
 import ctypes
 import json
@@ -11,7 +11,6 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from backend.browser_window import open_app
 from backend.control import start
 from backend.instance import Profile
 from backend.instance_lock import InstanceLock, check_service_available
@@ -213,9 +212,9 @@ def desktop_executable(root):
     raise RuntimeError("WebView2 host missing. Run dotnet build desktop -c Release in the TermGrid folder.")
 
 
-def open_desktop(executable, port):
+def open_desktop(executable, port, *, builder=False):
     return subprocess.Popen(
-        [str(executable), str(port)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        [str(executable), str(port)] + (["--builder"] if builder else []), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True,
     )
 
@@ -233,8 +232,6 @@ def main(layout):
     stream = None
     old_stdout, old_stderr = sys.stdout, sys.stderr
     lock = None
-    splash = None
-    window_opened = False
     picker = picker_notifier(os.environ.pop(PICKER_CONTEXT, None))
     try:
         project = json.loads(os.environ.pop("DTU_DEPLOY_PROJECT", "null"))
@@ -252,42 +249,18 @@ def main(layout):
             sys.stdout = stream
         if sys.stderr is None:
             sys.stderr = stream
-        hosts = {space.get("host", "chrome") for space in getattr(layout, "workspaces", [])} or {"chrome"}
-        desktop = desktop_executable(profile.root) if "webview2" in hosts else None
-        if "chrome" not in hosts:
-            instance = start(profile, **options)
-            report_endpoint(instance)
-            open_desktop(desktop, instance.port)
-            if picker:
-                picker()
-            return 0
-        splash = StartupWindow(profile.name, notify_picker=picker, sync_expected=bool(layout.startup_cmd))
-        open_app(splash.url, data / "browser-profile")
-        window_opened = True
-        attempt = splash.attempt
-        try:
-            instance = start(profile, **options, on_startup_event=lambda stage, outcome: splash.report(attempt, stage, outcome))
-        except Exception:
-            splash.failed()
-            splash.delivered.wait(5)
-            raise
+        desktop = desktop_executable(profile.root)
+        instance = start(profile, **options)
         report_endpoint(instance)
-        splash.ready(instance.port)
-        if desktop:
-            window_opened = False  # Report host startup failures even if Chrome succeeded.
-            open_desktop(desktop, instance.port)
-        splash.delivered.wait(10)
+        open_desktop(desktop, instance.port)
+        if picker:
+            picker()
         return 0
     except Exception as exc:
         message = format_error("TermGrid launch failed:", exc)
-        if window_opened:
-            print(message, file=sys.stderr, flush=True)
-        else:
-            report(message)
+        report(message)
         return 1
     finally:
-        if splash:
-            splash.close()
         if lock:
             lock.close()
         if stream:

@@ -78,7 +78,7 @@ def check_contents(bundle, public_static):
         if rel.startswith("_internal/static/"):
             if rel.removeprefix("_internal/") not in public_static:
                 raise RuntimeError(f"Untracked static asset: {rel}")
-        elif rel not in public and not rel.startswith(("_internal/", "_bootstrap/", "licenses/")):
+        elif rel not in public and not rel.startswith(("_internal/", "_bootstrap/", "licenses/", "desktop/bin/Release/net8.0-windows/")):
             raise RuntimeError(f"Unexpected portable file: {rel}")
         if path.suffix.lower() in {".log", ".jsonl", ".pem", ".key", ".env", ".lock"} or path.name == ".env":
             raise RuntimeError(f"Private file in portable bundle: {rel}")
@@ -135,6 +135,9 @@ def main():
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         bundle = build / "dist" / "termgrid"
+        host = bundle / "desktop/bin/Release/net8.0-windows"
+        subprocess.run(["dotnet", "publish", str(ROOT / "desktop"), "-c", "Release",
+                        "--self-contained", "true", "-r", "win-x64", "-o", str(host)], check=True)
         bootstrap = bundle / "_bootstrap"
         bootstrap.mkdir()
         with ZipFile(args.python_embed) as source:
@@ -146,6 +149,7 @@ def main():
         for required in (
             "termgrid.exe",
             "termgrid-service.exe",
+            "desktop/bin/Release/net8.0-windows/TermGrid.exe",
             "_bootstrap/python.exe",
             "_bootstrap/LICENSE.txt",
             "_internal/THIRD_PARTY.md",

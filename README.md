@@ -29,32 +29,16 @@ agent nicknames and view preferences in `config/state/`. Logs, runtime locks, br
 temporary files go under `logs/`. Keep this folder private. Source installs
 use `data/.venv/` for Python. See [operations](docs/operations.md) before upgrading.
 
-### Choose a window host per workspace
+### WebView2 workspaces
 
-In `start.jsonc`, set `type` to `chrome` or `webview2` on each workspace.
-Use `url` for a web page or `panes` for a terminal grid. For example,
+Install the .NET 8 SDK and WebView2 Runtime. From the TermGrid source folder,
+run `dotnet build desktop -c Release` before the first launch. Portable builds
+include the [Windows host](desktop/README.md).
 
-```jsonc
-{
-  "workspaces": [
-    { "workspace": "Tools", "type": "chrome", "panes": [] },
-    { "workspace": "Docs", "type": "chrome", "url": "https://example.org/" },
-    { "workspace": "Agents", "type": "webview2", "panes": [] },
-    { "workspace": "Chat", "type": "webview2", "url": "http://127.0.0.1", "port": 8765 }
-  ]
-}
-```
-
-Build the [Windows host](desktop/README.md) with `dotnet build desktop -c Release`
-before starting a profile that requests WebView2. Mixed profiles open one Chrome
-app window and one WebView2 window sharing the same service. Each window lists
-only its own workspaces. WebView2 supports detaching when two or more workspaces
-are docked there. A WebView2-only profile does not require Chrome.
-
-Untyped terminal grids and existing `"type": "web"` pages default to Chrome.
-With WebView2 configured, both hosts use a fixed workspace list. Edit the layout
-and restart the profile to change hosts or workspace membership. Visible theme
-changes in another host may require reopening the window.
+All tabs open in one WebView2 window. Use an untyped workspace for a terminal
+grid and type "web" with a URL for a page. Legacy "chrome" and "webview2"
+entries still load in the same window. Drag a tab out to detach it when at
+least two tabs are docked. Edit the layout and restart to change the tab list.
 
 ### Optional web workspaces
 
@@ -181,20 +165,17 @@ To include **Team Builder** in the tab bar, add an entry to the startup JSONC
 { "workspace": "Team Builder", "type": "webview2", "url": "termgrid://team-builder" }
 ```
 
-Use `"type": "web"` for the standard browser or `"chrome"` for an explicit Chrome host.
 The label can be changed. Omitting this entry leaves the builder out of the tab bar.
 
 To open only **Team Builder** from a Windows source checkout, double-click
 `team-builder.bat` or run `start.bat --team-builder`. You can save teams to
 the same directory as TermGrid without starting terminals or switching teams.
 Use **Save draft** to resume later in the standalone builder. It uses its own
-Chrome profile and loopback port 18791. Close its window to exit.
+WebView2 profile and loopback port 18791. Close its window to exit.
 
 1. **Launch:** Run `start.bat` from a source checkout or extracted portable bundle
    to open the empty workspace in `config/default.jsonc` with built-in shell templates.
-   - TermGrid opens the Chrome app window immediately with a startup progress
-     screen while any startup hooks and the local service initialize, then loads
-     the workspace in that same window.
+   - TermGrid opens WebView2 once startup hooks and the local service are ready.
    - Your first saved edit goes to `config/layouts/default.local.jsonc`, which
      later launches select automatically.
    - Pass `--config <path>` to launch a specific layout (use the same `--config`

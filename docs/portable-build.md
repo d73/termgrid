@@ -56,4 +56,4 @@ foreach ($layout in 'default.jsonc', 'example.config.jsonc') {
 
 ## Run the portable copy
 
-Copy the ZIP to a Windows x64 PC, extract the entire folder to a writable location and double-click `termgrid\start.bat`. Use `stop.bat` in the same folder to stop the instance. The destination PC needs Chrome for the app window (or a compatible browser selected through `TERMGRID_BROWSER_PATH`). Python is bundled. Install any external programs used by your own pane recipes separately.
+Copy the ZIP to a Windows x64 PC, extract the entire folder to a writable location and double-click `termgrid\start.bat`. Use `stop.bat` in the same folder to stop the instance. Build with the .NET 8 SDK installed. The destination PC needs the WebView2 Runtime. Python is bundled. Install any external programs used by your own pane recipes separately.

@@ -6,35 +6,12 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 from tests._test_paths import ROOT, TEMP
 from tests.browser_fixture import serve_browser_files
 from tests.layout_fixture import RetryTemporaryDirectory, isolated_app, write_layout
-
-
-@contextmanager
-def chrome_session(port):
-    from playwright.sync_api import expect, sync_playwright
-
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        page = browser.new_page()
-        sockets = []
-        page.on("websocket", lambda ws: sockets.append(ws.url.split("?")[0]))
-        page.goto(f"http://127.0.0.1:{port}/")
-        expect(page.locator(".tab")).to_have_text(["Browser", "Legacy", "Shell"])
-        page.locator(".tab").last.click()
-        expect(page.locator(".tile")).to_have_count(1)
-        page.wait_for_function("document.querySelector('.xterm') !== null")
-        yield
-        page.locator(".tab").first.click()
-        assert any(path.endswith("/ws/term/BrowserPane") for path in sockets), sockets
-        assert all(not path.endswith("/ws/term/Test") for path in sockets), sockets
-        expect(page.locator("iframe")).to_have_count(1)
-        browser.close()
 
 
 def run():
@@ -61,14 +38,8 @@ def run():
                 {"workspace": "Chat", "id": "chat", "type": "web", "url": url},
             ]
             if mixed:
-                for space in spaces:
-                    space["type"] = "webview2"
-                spaces.extend([
-                    {"workspace": "Browser", "type": "chrome", "url": url},
-                    {"workspace": "Legacy", "type": "web", "url": url},
-                    {"workspace": "Shell", "type": "chrome",
-                     "panes": [{"template": "terminal", "name": "BrowserPane", "id": "BrowserPane"}]},
-                ])
+                spaces[0]["type"] = "webview2"
+                spaces[1]["type"] = "chrome"
             layout = write_layout(directory, spaces, recipes={"terminal": {
                 "executable": sys.executable, "args": ["-u", "-c",
                     "import time\nfor i in range(240):\n    print('tick385'); time.sleep(0.25)"],
@@ -87,11 +58,10 @@ def run():
                     if server.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError("Isolated TermGrid failed to start")
                     time.sleep(0.1)
-                with chrome_session(port) if mixed else nullcontext():
-                    result = subprocess.run(
-                        [ROOT / "tests/desktop/bin/Debug/net8.0-windows/Smoke.exe", str(port), tmp],
-                        creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=70,
-                    )
+                result = subprocess.run(
+                    [ROOT / "tests/desktop/bin/Debug/net8.0-windows/Smoke.exe", str(port), tmp],
+                    creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=70,
+                )
                 print(result.stdout.decode(), result.stderr.decode(), flush=True)
                 result.check_returncode()
             finally:
