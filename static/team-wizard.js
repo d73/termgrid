@@ -158,7 +158,7 @@ export class TeamWizard {
     const payload = candidate(state);
     if (state.editingName) {
       const summary = await this.#post('/edit', payload);
-      if (summary.affectedTeams.length && !approveEdit(state.team, summary)) return;
+      if ((summary.newName || summary.affectedTeams.length) && !approveEdit(state.team, summary)) return;
       payload.confirm = summary;
     }
     const result = await this.#post(state.editingName ? '/edit' : '/create', payload);

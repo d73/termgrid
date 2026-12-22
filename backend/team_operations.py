@@ -1,5 +1,7 @@
 """Coordinate team creation, reviewed edits and launch preflight."""
 
+from copy import deepcopy
+
 from backend import team_profiles
 from backend.layout_config import load_layout
 from backend.organization import TeamConflict
@@ -11,12 +13,12 @@ from backend.team_profiles import CompiledTeamProfile, preview, stage_profile
 from backend.team_store import TeamService
 
 
-def manage_team(store, body):
-    """Derive a single rename or removal from the saved directory, never a client roster."""
+def manage_team(store, body, *, edited=None):
+    """Rename or remove a team from saved data or a reviewed edit in one transaction."""
     snapshot = store.snapshot()
     if snapshot["revision"] != body.get("revision"):
         raise TeamConflict("The directory changed. Refresh Team Builder before continuing.")
-    directory = snapshot["directory"]
+    directory = deepcopy(edited) if edited is not None else snapshot["directory"]
     teams = directory["teams"]
     name, action, revision = body.get("team"), body.get("action"), body.get("revision")
     if not isinstance(name, str) or name not in teams:
@@ -44,6 +46,8 @@ def manage_team(store, body):
                     directory["projects"].remove(project)
 
     def check(organization, proposed, activation):
+        if edited is not None:
+            organization.check_change(edited, activation)
         if activation["recoveryRequired"] or name in activation.get("activeTeams", [activation["activeTeam"]]):
             raise TeamConflict("Verify the team has stopped before renaming or deleting it.")
         check_sessions(store, organization.team(name).members)
@@ -94,7 +98,7 @@ def preflight_team(store, name, *, switching=False):
     return layout
 
 
-def edit_team(store, directory, name, revision, *, confirm=None):
+def edit_team(store, directory, name, revision, *, confirm=None, new_name=None):
     store.preview(directory)
     doc, current = store.read()
     if current != revision:
@@ -113,6 +117,15 @@ def edit_team(store, directory, name, revision, *, confirm=None):
             raise ValueError("Only edit members of this team.")
         if not previous and settings.get("status", "active") != "active":
             raise ValueError("Only saved members can take leave or return to work.")
+    if new_name is not None:
+        review = review_profile(store, old, directory, name) | {"newName": new_name}
+        if confirm is None:
+            return review
+        if confirm != review:
+            raise TeamConflict("The edit changed. Review it again.")
+        result = manage_team(store, dict(team=name, action="rename", newName=new_name, revision=revision),
+                             edited=directory)
+        return result | {"path": str(store.profile_folder(new_name) / "start.jsonc")}
     if confirm is None:
         return review_profile(store, old, directory, name)
     result = TeamService(store).edit(directory, revision, reviewed=(name, confirm))

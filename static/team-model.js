@@ -113,7 +113,7 @@ export function candidate(state) {
   const rows = state.rows.map((row) => ({ ...row }));
   const name = team.trim();
   if (!name) throw new Error('Enter a team name.');
-  if (!editingName && saved.some((n) => n.toLowerCase() === name.toLowerCase()))
+  if (name !== editingName && saved.some((n) => n.toLowerCase() === name.toLowerCase()))
     throw new Error('Choose a unique team name.');
   if (!rows.length) throw new Error('Add at least one member.');
   const next = { ...directory, agents: Object.assign(Object.create(null), directory.agents) };
@@ -158,7 +158,8 @@ export function candidate(state) {
   const order = (seats.length ? seats : indices()).map((i) => rows[i].name);
   const original = editingName && directory.teams[editingName];
   const profile = { members };
-  const meetingSpace = state.setup?.meetingSpace ?? original?.meetingSpace;
+  const meetingSpace = state.meetingSpace?.trim() ?? state.setup?.meetingSpace ?? original?.meetingSpace;
+  if (meetingSpace === '') throw new Error('Enter a meeting space name.');
   if (meetingSpace) profile.meetingSpace = meetingSpace;
   if (original?.profileId) profile.profileId = original.profileId;
   if (state.groups?.length) {
@@ -182,8 +183,9 @@ export function candidate(state) {
     if (original.paneIds || seats.some((j, i) => rows[j].id !== 'member-' + (i + 1)))
       profile.paneIds = Object.fromEntries(rows.map((r) => [r.name, r.id]));
   }
-  next.teams = { ...next.teams, [name]: profile };
-  return { name, directory: next, revision, receipt };
+  next.teams = { ...next.teams, [editingName || name]: profile };
+  return { name: editingName || name, directory: next, revision, receipt,
+    ...(editingName && editingName !== name ? { newName: name } : {}) };
 }
 
 export function openSavedTeam(state, team) {
@@ -221,6 +223,7 @@ export function openSavedTeam(state, team) {
     groups,
     team,
     editingName: team,
+    meetingSpace: original.meetingSpace,
     imported,
     seats,
     agreement,
@@ -237,6 +240,7 @@ export function openSavedTeam(state, team) {
 }
 
 export function draftData({
+  meetingSpace,
   setup,
   revision,
   rows,
@@ -256,7 +260,7 @@ export function draftData({
     'id', 'name', 'ai', 'title', 'model', 'effort', 'existing', 'status', 'manager', 'instructions', 'position',
   ]);
   const members = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => fields.has(key))));
-  return { ...(setup ? {setup: structuredClone(setup)} : {}), revision, rows: members, groups, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
+  return { ...(setup ? {setup: structuredClone(setup)} : {}), meetingSpace, revision, rows: members, groups, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
 }
 
 export function resumeDraft(state) {
