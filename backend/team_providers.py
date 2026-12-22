@@ -70,6 +70,13 @@ class AIProvider:
                 raise ValueError(f"{pane['title']}: unsupported argsAppend flag {flag!r}.")
         return settings
 
+    def display_settings(self, command):
+        options = command[command.index("--") + 1:] if "--" in command else []
+        models = _setting(options, "--model")
+        efforts = self.effort_values(options)
+        return {"model": models[-1] if models else "Default model",
+                "effort": efforts[-1] if efforts else "Default effort"}
+
     def validate_options(self, member, agent, options):
         # Unlike import, a live layout can also contain unrelated CLI options.
         for key, values in (("model", _setting(options, "--model")), ("effort", self.effort_values(options))):

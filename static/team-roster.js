@@ -3,9 +3,8 @@ import { button, esc, icon, option, providers } from './team-ui.js';
 import { validJobTitle, assigned, blank, clearHistory, hierarchy, FLAT, HUMAN_MANAGER, AGREEMENT_TAB } from './team-model.js';
 import { fillSeat } from './team-layout.js';
 
-export function titleOptions({ directory, rows, jobTitles = [] }) {
-  const saved = Object.values(directory.teams).flatMap(t => Object.values(t.members).map(m => m.jobTitle));
-  const titles = [...jobTitles, ...saved, ...rows.map(row => row.title.trim())].filter(validJobTitle);
+export function titleOptions({ rows }) {
+  const titles = rows.map(row => row.title.trim()).filter(validJobTitle);
   return [...new Set(titles)].sort().map(title => `<option value="${esc(title)}"></option>`).join('');
 }
 
@@ -25,7 +24,7 @@ export function updateProvider(state, tr) {
 }
 
 export function roster(state) {
-  const {jobTitles, editingName, team, activeTeam, rows, imported, directory, detected} = state;
+  const {editingName, team, activeTeam, rows, imported, directory, detected} = state;
   const ais = available(state);
   return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
       <label>Team name<input data-field="team" ${editingName ? 'disabled' : ''} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
@@ -54,7 +53,7 @@ export function roster(state) {
           <td>${imported ? '' : button('copy', '⧉', 'quiet', `title="Duplicate settings" aria-label="Duplicate member ${i + 1}"`) + button('remove', '×', 'quiet', `aria-label="Remove member ${i + 1}"`)}</td></tr>`;
         })
         .join('')}</tbody></table></div>
-      <datalist id="team-titles">${titleOptions({ directory, rows, jobTitles })}</datalist>
+      <datalist id="team-titles">${titleOptions({ rows })}</datalist>
       ${
         imported && rows.length
           ? ''
@@ -64,7 +63,7 @@ export function roster(state) {
       <small>Paste multiple names or tab-separated rows into an empty Name field. Use the column order above.</small>`
       }
       ${editingName ? '' : `<div class="hint">${ais.map(ai=>esc(aiName(ai))+' '+(detected[ai]?'detected':'via ACP')).join(' · ') || 'No available AIs.'}
-      ${button('refresh', 'Refresh', 'quiet')}${Object.values(directory.agents).some((a) => a.originalName) ? '<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>' : ''}<p>Use a single role name such as Reviewer or Team_Lead. Model and effort follow CLI defaults until edited. Choose Default to follow the CLI again.</p></div>`}`;
+      ${button('refresh', 'Refresh', 'quiet')}${Object.values(directory.agents).some((a) => a.originalName) ? '<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>' : ''}<p>Use a single role name without spaces. Model and effort follow CLI defaults until edited. Choose Default to follow the CLI again.</p></div>`}`;
 }
 
 export function append(state, row) {
@@ -134,9 +133,9 @@ export function useTrio(state) {
   const { rows, owners } = state;
   if (rows.some((r) => r.name || r.title) && !confirm('Replace the current roster with Trio?')) return;
   const preset = [
-    blank('Claude', 'claude', 'Reviewer'),
-    blank('Agy', 'agy', 'Artist'),
-    blank('Codex', 'codex', 'Architect'),
+    blank('Claude', 'claude'),
+    blank('Agy', 'agy'),
+    blank('Codex', 'codex'),
   ];
   if (state.detected.catalog && preset.some(row=>!available(state).includes(row.ai)))
     throw Error('The Trio preset requires all three AIs.');

@@ -172,8 +172,6 @@ class LayoutRuntime:
         if workspaces != self.disk_config.raw['workspaces']:
             saved['workspaces'] = deepcopy(workspaces)
             saved['catalogHash'] = sha256(self.catalog_bytes).hexdigest()
-        if config.settings.get('paneNicknames') != self.disk_config.settings.get('paneNicknames'):
-            saved['paneNicknames'] = deepcopy(config.settings.get('paneNicknames', {}))
         return {
             **saved,
             'preferences': overrides,
@@ -220,8 +218,6 @@ class LayoutRuntime:
             if 'workspaces' in record:
                 proposal['workspaces'] = record['workspaces']
                 proposal['activeWorkspace'] = record.get('activeWorkspaceId')
-            if 'paneNicknames' in record:
-                proposal.setdefault('settings', {})['paneNicknames'] = record['paneNicknames']
             if proposal != raw:
                 try:
                     restored = rebuild_layout(config, proposal, allow_missing_workspaces=allow_missing_workspaces)

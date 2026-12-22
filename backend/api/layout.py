@@ -5,6 +5,7 @@ from functools import partial
 from fastapi import HTTPException
 
 from backend.api.dependencies import layout_runtime
+from backend.team_providers import PROVIDERS
 from backend.app_state import AppState
 from backend.error_report import format_error
 from backend.layout_runtime import LayoutConflict
@@ -31,6 +32,7 @@ def editor_pane(pane):
     snapshot = pane.snapshot()
     if pane.definition.get("managedAgent"):
         snapshot["provider"] = pane.definition["managedAgent"]
+        snapshot.update(PROVIDERS[snapshot["provider"]].display_settings(pane.definition.get("command", [])))
     if "job_title" in pane.definition:
         snapshot["job_title"] = pane.definition["job_title"]
     return snapshot

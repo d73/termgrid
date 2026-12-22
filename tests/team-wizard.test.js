@@ -58,9 +58,15 @@ test('wizard starts on the correct page and preserves draft reporting values', (
   assert.equal(hierarchy(resumed).manager(0), HUMAN_MANAGER);
 });
 
+function assignTrioRoles(state) {
+  useTrio(state);
+  assert.deepEqual(state.rows.map(row => row.title), ['', '', '']);
+  state.rows.forEach((row, i) => { row.title = ['Reviewer', 'Artist', 'Architect'][i]; });
+}
+
 function trio() {
   const state = wizard();
-  useTrio(state);
+  assignTrioRoles(state);
   resetSeats(state);
   return state;
 }
@@ -183,7 +189,7 @@ test('navigation rejects skipped setup and preserves state on failed preview', a
   });
   const wizard = create();
   wizard.start();
-  useTrio(wizard.state);
+  assignTrioRoles(wizard.state);
   const before = structuredClone(wizard.state);
   await assert.rejects(wizard.goTo(PAGE.LAYOUT), /available setup step/);
   await assert.rejects(wizard.advance(), /invalid layout/);
@@ -213,7 +219,7 @@ test('cancelled edit keeps layout open and approval is bound to the reviewed pay
 test('resuming a draft cannot overwrite or delete another window’s newer draft', async () => {
   const { create, drafts } = wizardController(async () => ({ members: [], path: 'fixture' }));
   const first = create();
-  useTrio(first.state);
+  assignTrioRoles(first.state);
   first.saveDraft();
   const resumed = create();
   resumed.resume();

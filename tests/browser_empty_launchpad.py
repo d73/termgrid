@@ -18,17 +18,7 @@ try:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
-        page.locator('[data-pane="planner"] .tile-title').dblclick()
-        page.get_by_label('Nickname', exact=True).fill('Build')
-        page.keyboard.press('Enter')
-        page.get_by_text('Build (@Planner)', exact=True).wait_for()
-        page.locator('[data-pane="writer"] .tile-head').press('F2')
-        page.get_by_label('Nickname', exact=True).fill('Build')
-        page.keyboard.press('Enter')
-        page.get_by_text('Build (@Writer)', exact=True).wait_for()
-        page.reload()
-        for name in ('Planner', 'Writer'):
-            page.get_by_text(f'Build (@{name})', exact=True).wait_for()
+        assert page.locator('[data-pane="planner"] .tile-title').inner_text() == 'Planner'
         page.route('http://127.0.0.1:52041/**', lambda route: route.fulfill(body='Chat fixture'))
         page.locator('[data-action="add-workspace"]').click()
         page.get_by_role('button', name='Chatroom + AI').click()

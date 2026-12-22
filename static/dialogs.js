@@ -2,7 +2,7 @@ import { createPaneFields } from './dialogs/pane-fields.js';
 import { createConfirmAction } from './dialogs/confirm.js';
 import { createConfirmRestart } from './dialogs/restart.js';
 import { createOpenWorkspaceMinimums } from './dialogs/workspace-minimums.js';
-import { createPaneSettingsDialog, createNicknameDialog } from './dialogs/pane-settings.js';
+import { createPaneSettingsDialog } from './dialogs/pane-settings.js';
 import { createShellDialog } from './dialogs/shell.js';
 import { createOpenAddPane } from './dialogs/add-pane.js';
 import { createWorkspacePicker } from './dialogs/new-workspace.js';
@@ -14,7 +14,6 @@ export function createDialogs(dialog, options) {
   const confirmAction = createConfirmAction(dialog, services);
   const confirmRestart = createConfirmRestart(dialog, { ...services, confirmAction });
   const openWorkspaceMinimums = createOpenWorkspaceMinimums(dialog, services);
-  const nicknameDialog = createNicknameDialog(dialog, services);
   const paneSettingsDialog = createPaneSettingsDialog(dialog, services);
   const shellDialog = createShellDialog(dialog, services);
   const openRecipe = createOpenAddPane(dialog, { ...services, shellDialog });
@@ -23,5 +22,5 @@ export function createDialogs(dialog, options) {
   const openAddPane = id => id ? openRecipe(id) : pick(false);
   const openSettings = createOpenSettings(dialog, services);
 
-  return { nicknameDialog, confirmAction, confirmRestart, openWorkspaceMinimums, paneSettingsDialog, shellDialog, openNewWorkspace, openAddPane, openSettings };
+  return { confirmAction, confirmRestart, openWorkspaceMinimums, paneSettingsDialog, shellDialog, openNewWorkspace, openAddPane, openSettings };
 }
