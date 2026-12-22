@@ -9,7 +9,7 @@ function preview(title, sample, options, font, size, change) {
   text.textContent = sample;
   const family = card.querySelector('select');
   const number = card.querySelector('input');
-  family.setAttribute('aria-label', title+' font');
+  family.setAttribute('aria-label', title+' font family');
   number.setAttribute('aria-label', title+' font size');
   for (const [value,label] of options) family.add(new Option(label,value));
   function update(name,value) {
@@ -42,37 +42,122 @@ function preview(title, sample, options, font, size, change) {
 }
 
 export function renderAppearance(content,chats,show,{settings,theme,setTheme,chatFrame,post,scheduleFit}) {
-  content.innerHTML = `<p>Set the look of all workspaces, then adjust text for each app.</p>
-    <div class="mode-card">
-      <div><div><strong>Display mode</strong><small>Applies to TermGrid and embedded aiChat.</small></div>
-        <div role="group" aria-label="Display mode"><button data-mode="system">◐　System</button><button data-mode="light">☀　Day</button><button data-mode="dark">☾　Night</button></div></div>
-      <div><div><strong>Theme pack</strong><small>Mix a skin and palette, or install a CSS pack.</small></div>
-        <button data-theme-packs>Browse themes　›</button></div>
-    </div>
-    <h3>Text &amp; preview</h3><div class="font-grid"></div>
-    <p>Changes apply immediately.</p>`;
-  const buttons = content.querySelectorAll('[data-mode]');
-  function refresh() {
-    for (const button of buttons) button.setAttribute('aria-pressed',String(button.dataset.mode === theme()));
-  }
-  refresh();
-  window.addEventListener('suite-theme',refresh);
-  for (const button of buttons) button.onclick = ()=>setTheme(button.dataset.mode);
-  const grid = content.querySelector('.font-grid');
-  grid.append(preview('TermGrid terminal','PS C:\\DTU> npm test\n✓ 24 tests passed\nPS C:\\DTU> ▏',
+  content.innerHTML = `<div class="mode-card">
+    <div><strong>Theme</strong><div role="group" aria-label="Display mode">
+      <button data-mode="system">System</button><button data-mode="light">Day</button><button data-mode="dark">Night</button>
+    </div></div>
+    <section class="theme-options" tabindex="-1" aria-label="Theme choices"></section>
+    <button class="edit-theme">Edit current theme</button>
+  </div>
+  <div class="font-grid"></div>
+  <div class="appearance-actions"><span role="status"></span><button class="discard">Discard</button><button class="apply">Apply</button></div>`;
+  const get = selector => content.querySelector(selector);
+  const grid = get('.font-grid');
+  const status = get('[role=status]');
+  const draft = {};
+  const fonts = new Map();
+  let mode = theme(), choice, colors = {};
+  const packs = window.suitePacks;
+  const term = preview('TermGrid terminal','PS C:\\DTU> npm test\n✓ 24 tests passed',
     terminalFonts.map(name=>[name,name]),settings().fontFamily || 'Consolas',settings().fontSize || 14,
     ({font,size})=>{
-      if (font) settings().fontFamily = font;
-      if (size) settings().fontSize = size;
-      setTheme(theme());
-      scheduleFit();
-    }));
+      if (font) draft.fontFamily = font;
+      if (size) draft.fontSize = size;
+    });
+  term.insertAdjacentHTML('beforeend', `<label>Palette<select name="terminalPalette">
+    <option value="dark-slate">Dark slate</option><option value="match-app">Match app</option>
+    <option value="high-contrast">High contrast</option><option value="light">Light</option></select></label>
+    <label>Cursor<select name="cursorStyle"><option value="block">Block</option>
+    <option value="bar">Bar</option><option value="underline">Underline</option></select></label>
+    <label>Blink<input name="cursorBlink" type="checkbox"></label>`);
+  term.querySelector('[name=terminalPalette]').setAttribute('aria-label','Terminal palette');
+  term.querySelector('[name=cursorBlink]').setAttribute('aria-label','Cursor blink');
+  const cursor = document.createElement('span');
+  term.querySelector('.sample').append(cursor);
+  for (const control of term.querySelectorAll('[name]')) {
+    const key = control.name;
+    if (control.type === 'checkbox') control.checked = settings()[key] !== false;
+    else if (settings()[key]) control.value = settings()[key];
+    control.onchange = () => {
+      draft[key] = control.type === 'checkbox' ? control.checked : control.value;
+      paint();
+    };
+  }
+  function paint() {
+    const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+    const bg = colors.bg || (light ? '#f6f8fc' : '#111722');
+    const ink = colors.text || (light ? '#182333' : '#e2eaf4');
+    grid.style.setProperty('--sample-bg',bg);
+    grid.style.setProperty('--sample-ink',ink);
+    const palette = term.querySelector('[name=terminalPalette]').value;
+    const [background,color] = ({light:['#fff','#202838'],'high-contrast':['#000','#fff'],
+      'match-app':[bg,ink]})[palette] || ['#111827','#dbeafe'];
+    Object.assign(term.querySelector('.sample').style,{background:colors.terminal || background,color:colors.foreground || color});
+    cursor.dataset.glyph = ({block:'▮',bar:'│',underline:'▁'})[term.querySelector('[name=cursorStyle]').value];
+    cursor.textContent = 'PS C:\\DTU> ';
+    cursor.classList.toggle('blink',term.querySelector('[name=cursorBlink]').checked);
+    for (const button of content.querySelectorAll('[data-mode]'))
+      button.setAttribute('aria-pressed',String(button.dataset.mode === mode));
+  }
+  for (const button of content.querySelectorAll('[data-mode]')) button.onclick = ()=>{
+    mode = button.dataset.mode;
+    paint();
+  };
+  async function sample(item) {
+    const pending = choice;
+    try {
+      const next = await packs.previewChoice(item);
+      if (choice !== pending || controller.signal.aborted) return;
+      colors = next;
+      paint();
+    } catch { status.textContent = 'Unable to preview this theme.'; }
+  }
+  function themes() {
+    const list = get('.theme-options');
+    list.replaceChildren();
+    for (const item of packs?.choices() || []) {
+      const button = document.createElement('button');
+      button.textContent = item.label;
+      const selected = choice ? choice.file === item.file && choice.skin === item.skin : item.selected;
+      button.setAttribute('aria-pressed',String(selected));
+      if (selected) sample(item);
+      button.onclick = ()=>{
+        choice = item;
+        for (const other of list.children) other.setAttribute('aria-pressed',String(other === button));
+        sample(item);
+      };
+      list.append(button);
+    }
+  }
+  get('.edit-theme').onclick = ()=>document.getElementById('pack-editor')?.click();
+  get('.discard').onclick = reset;
+  function reset() {
+    show('appearance',true);
+  }
+  get('.apply').onclick = async event=>{
+    for (const input of grid.querySelectorAll('input')) if (!input.reportValidity()) return;
+    const apply = event.currentTarget;
+    apply.disabled = true;
+    if (choice && !await packs.applyChoice(choice)) {
+      status.textContent = 'Could not save the theme.';
+      apply.disabled = false;
+      return;
+    }
+    Object.assign(settings(),draft);
+    setTheme(mode);
+    scheduleFit();
+    for (const [frame,change] of fonts) post(frame,'typography',change);
+    fonts.clear();
+    choice = undefined;
+    status.textContent = 'Applied';
+    apply.disabled = false;
+  };
   const controller = new AbortController();
   for (const chat of chats) {
     const link = document.createElement('button');
     link.textContent = chat.name+' palette and contrast ›';
     link.onclick = ()=>show('palette:'+chat.id);
-    content.append(link);
+
     const slot = document.createElement('div');
     grid.append(slot);
     function connectFrame() {
@@ -88,15 +173,17 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       frame.addEventListener('chat-font',({detail})=>{
         if (!Array.isArray(detail.options)) return;
         slot.replaceChildren(preview(chat.name+' messages','Forge　 9:42 AM\nAll checks passed. Ready for review.',
-          detail.options,detail.font,detail.size,change=>post(frame,'typography',change)));
+          detail.options,detail.font,detail.size,change=>fonts.set(frame,{...fonts.get(frame),...change})));
+        slot.firstChild.append(link);
       },{once:true,signal:controller.signal});
       post(frame,'typography');
     }
     document.addEventListener('suite-chat-ready',connectFrame,{signal:controller.signal});
     connectFrame();
   }
-  return ()=>{
-    controller.abort();
-    window.removeEventListener('suite-theme',refresh);
-  };
+  grid.append(term);
+  paint();
+  themes();
+  document.addEventListener('suite-pack-list',themes,{signal:controller.signal});
+  return ()=>controller.abort();
 }

@@ -110,10 +110,10 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     }
   });
   const keywords = {
-    appearance:'theme font text size color palette contrast day night',
+    appearance:'theme font text size color palette contrast day night cursor blink',
     sounds:'volume mute attention bell mention notifications',
-    terminal:'cursor paste copy scrollback keyboard shortcuts',
-    general:'landing', workspaces:'emergency stop confirm exit',
+    terminal:'paste copy scrollback behavior queue steer attention',
+    general:'emergency stop confirm exit', workspaces:'emergency stop confirm exit',
     layout:'toolbar controls', away:'email smtp', server:'history data'
   };
   const icons = {general:'☷',appearance:'◐',sounds:'♫',workspaces:'▦',terminal:'⌨',profile:'◎',
@@ -150,7 +150,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       nav.append(title);
     };
     if (terminal) group('Shared');
-    if (general) entry('general','General');
+    if (general && !roster.some(s=>s.chat)) entry('general','General');
     entry('appearance','Appearance');
     if (!standalone) entry('sounds',terminal ? 'Alerts & sounds' : 'Sounds');
     const chats = roster.filter(s=>s.chat);
@@ -174,14 +174,14 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     if (advanced && (terminal || roster.some(s=>s.type!=='web'))) entry('advanced','Advanced');
     filter();
   }
-  function show(id) {
+  function show(id, force = false) {
     if (root.hidden) {
       search.value = '';
       previousFocus = document.activeElement;
       root.hidden = false;
       if (standalone) root.showModal();
     }
-    if (selected === id && nav.querySelector('[aria-current]') && !root.hidden && cleanup) return;
+    if (!force && selected === id && nav.querySelector('[aria-current]') && !root.hidden && cleanup) return;
     cleanup?.();
     cleanup = null;
     selected = id;
@@ -202,7 +202,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     else if (id === 'general') general(content,field);
     else if (id === 'terminal') cleanup = terminal(content);
     else if (id === 'advanced') cleanup = advanced(content, action, note);
-    else if (id === 'appearance' && chats.length) {
+    else if (id === 'appearance' && appearance) {
       cleanup = appearance(content,chats,show);
     } else if (id === 'appearance') {
       field(content,'theme','Display mode',theme(),[['system','System'],['light','Day'],['dark','Night']],setTheme);
@@ -211,7 +211,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       const volume = field(content,'volume','Alert volume (%)',read('volume','100'));
       Object.assign(volume,{type:'number',min:'0',max:'100',required:true});
       if (chats.length) alerts(content,chats,show,field,action);
-      cleanup = inlinePack(content, 'sound-packs');
+      if (!terminal) cleanup = inlinePack(content, 'sound-packs');
       note('Applies to terminal bells and aiChat alerts. Individual mute settings still apply.');
     } else if (id === 'providers') {
       note('Choose model and effort defaults for new agents. Existing assignments keep their settings.');

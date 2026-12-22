@@ -94,3 +94,20 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .font-card strong::before {content:'◫' / '';margin-right:10px;color:var(--accent)}
 .font-grid > .font-card strong::before {content:'>_' / ''}
 .font-controls div {gap:4px}
+
+.theme-options {display:flex;flex-wrap:wrap;gap:6px;padding:0 18px;max-height:150px;overflow:auto}
+.theme-options button {border:1px solid var(--border);background:var(--bg);overflow-wrap:anywhere}
+.theme-options button[aria-pressed=true] {border-color:var(--accent)}
+.theme-options button[aria-pressed=true]::before {content:'✓ '}
+.mode-card .edit-theme {margin:6px 10px;color:var(--accent)}
+.font-grid {margin-top:16px}
+.font-card .sample {background:var(--sample-bg);color:var(--sample-ink)}
+.font-card label,.appearance-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+.font-card label select {background:var(--bg)}
+.font-card label input {accent-color:var(--accent)}
+.appearance-actions {justify-content:flex-end;padding:12px 0}
+.appearance-actions .apply {background:var(--accent);color:var(--accent-ink,var(--bg))}
+.sample [data-glyph]::after {content:attr(data-glyph)}
+.appearance-actions button {font:inherit;border:1px solid var(--border);border-radius:8px;padding:9px 22px;background:var(--surface);color:inherit;cursor:pointer}
+@keyframes sample-cursor {50% {opacity:0}}
+@media(prefers-reduced-motion:no-preference) {.sample .blink::after {animation:sample-cursor 1s steps(1) infinite}}

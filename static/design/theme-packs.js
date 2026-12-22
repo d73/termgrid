@@ -608,6 +608,25 @@
     // standalone library or remember a temporary host preview.
     window.suitePacks = {
         editorView,
+        choices() {
+            return [
+                {label:'Default', selected:!active && !look},
+                ...Object.keys(skins).map(skin => ({label:skin, skin, selected:look?.skin === skin})),
+                ...[...packs.keys()].map(file => ({label:file.replace(/\.css$/i,''), file, selected:active === file})),
+            ];
+        },
+        async previewChoice({skin, file}) {
+            const css = file ? packs.get(file) ?? await library('GET', file)
+                : skin ? appearance({skin, palette:skin}) : '';
+            if (css) compile(css);
+            const token = key => css.match(new RegExp('--' + key + '\\s*:\\s*([^;}]+)'))?.[1];
+            return {bg:token('ui-canvas'), text:token('ui-ink'),
+                terminal:token('terminal-background'), foreground:token('terminal-foreground')};
+        },
+        applyChoice({skin, file}) {
+            const look = skin && {skin, palette:skin};
+            return save(file || '', look ? {look, sheet:compile(appearance(look))} : null);
+        },
         editorTheme() {
             if (look) return {name: look.skin === look.palette ? look.skin : look.skin + ' Mix', css: appearance(look)};
             return {name: active || 'Default', css: active ? packs.get(active) : ''};
@@ -687,6 +706,7 @@
             list.append(row);
         }
         find('preview').hidden = true;
+        document.dispatchEvent(new Event('suite-pack-list'));
         status.textContent = message;
     }
 
@@ -788,6 +808,7 @@
             active = name;
             paint(sheet);
             refresh();
+            return true;
         } catch (error) {
             restore();
             status.textContent = 'Could not save the theme. ' + error.message;

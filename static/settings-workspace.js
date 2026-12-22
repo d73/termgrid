@@ -1,6 +1,6 @@
 import { renderAppearance } from './suite/appearance.js';
 import {providerPreferences} from './team-choices.js';
-import { inlinePack, settingsShell, localSpaces, read } from './suite/settings.js';
+import { settingsShell, localSpaces, read } from './suite/settings.js';
 import { isBuilder } from './web-workspaces.js';
 import { store, workspace } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
@@ -70,7 +70,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     mount:stage, theme, setTheme, terminal,
     appearance(content,chats,show) {
       const primary = chats.find(s=>s.id === workspace().id) || chats[0];
-      if (!chatFrame(primary.id) && workspace().id !== primary.id) {
+      if (primary && !chatFrame(primary.id) && workspace().id !== primary.id) {
         if (desktop?.selectSettings) {
           shell.close();
           desktop.selectSettings(primary.id,'appearance');
@@ -90,8 +90,6 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     },
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
     general(content,field) {
-      field(content,'landing','Open Settings to',read('landing','terminal').replace(/^current$/, 'terminal'),
-        [['terminal','Terminal'],['general','General'],['appearance','Appearance'],['sounds','Sounds']]);
       if (!roster().some(s=>s.chat)) workspaceControls(content,field);
     },
     workspaces:workspaceControls,
@@ -279,8 +277,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   function activate() {
     if (shell.active) return;
     if (owner) return desktop.selectSettings(owner);
-    const landing = read('landing','terminal').replace(/^current$/, 'terminal');
-    open(parked || landing);
+    open();
   }
   tab.onclick = activate;
   function terminal(content) {
@@ -294,19 +291,8 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       if (dialog.isConnected) shell.close();
       sync();
     },{once:true});
-    if (roster().some(space=>space.chat)) {
-      dialog.classList.add('unified-terminal');
-      dialog.querySelector('.settings-tabs [aria-label="Terminal"]')?.click();
-      return () => {
-        dialog.remove();
-        if (dialog.open) dialog.close();
-      };
-    }
-    const theme = inlinePack(dialog.querySelector('section[data-section=appearance]'), 'theme-packs');
-    const sound = inlinePack(dialog.querySelector('section[data-section=behavior]'), 'sound-packs');
+    dialog.classList.toggle('unified-terminal', roster().some(space=>space.chat));
     return () => {
-      theme?.();
-      sound?.();
       dialog.remove();
       if (dialog.open) dialog.close();
     };
@@ -321,7 +307,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     }
     parked = null;
     owner = null;
-    shell.show(id);
+    shell.show(id || (roster().some(space=>space.chat) ? 'appearance' : 'general'));
     renderTab();
     if (shell.active) {
       publishTab(true);
@@ -367,7 +353,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     } else if (active && frames.has(frame)) {
       if (e.data.action === 'packs') {
         open('appearance');
-        shell.root.querySelector('[data-theme-packs]').click();
+        shell.root.querySelector('.theme-options')?.focus();
       }
       if (e.data.action === 'request') open('app:'+workspace().id);
       if (selected && e.data.action === 'shown') {
@@ -419,7 +405,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       open('appearance');
     }
   },true);
-  desktop?.onSettings?.(section=>section === 'theme-editor' ? showEditor() : open(section || parked || 'terminal'));
+  desktop?.onSettings?.(section=>section === 'theme-editor' ? showEditor() : open(section));
   stage.querySelectorAll('.web-workspace iframe').forEach(hello);
   sync();
 }

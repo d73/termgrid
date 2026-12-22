@@ -69,10 +69,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
         <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
         <div class="settings-row"><div><strong>While agent is working</strong><small>Primary Ctrl+Enter action on steer-capable panes</small></div><div class="settings-turn-action" role="group" aria-label="While agent is working"></div></div>
       </section>
-      <section class="settings-section" data-section="shortcuts" role="tabpanel" aria-label="Shortcuts" hidden>
-        <div class="settings-section-head"><strong>Shortcuts</strong></div>
-        <dl class="settings-shortcuts"><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></dt><dd>Retile panes in Auto-retile</dd><dt><kbd>Alt</kbd> + <kbd>Arrow</kbd></dt><dd>Move focused pane in Auto-retile or swap along the layout axis in Columns or Rows</dd><dt><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Arrow</kbd></dt><dd>Resize focused pane in Auto-retile</dd><dt><kbd>F</kbd></dt><dd>Maximize or restore focused pane</dd><dt><kbd>Esc</kbd></dt><dd>Close dialog or restore maximized pane</dd></dl>
-      </section>
+
       <div class="settings-utility-status" role="status" aria-live="polite"></div>
       <div class="settings-reset-confirm" hidden><span>Reset all settings to defaults?</span><button type="button" class="settings-reset-cancel">Cancel</button><button type="button" class="settings-reset-accept">Reset</button></div>
       `;
@@ -144,7 +141,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       });
       if (focus) tabs.children[index].focus();
     }
-    for (const [index, [label, icon]] of [['Appearance', 'theme'], ['Terminal', 'terminal'], ['Behavior', 'behavior'], ['Shortcuts', 'keyboard']].entries()) {
+    for (const [index, [label, icon]] of [['Appearance', 'theme'], ['Terminal', 'terminal'], ['Behavior', 'behavior']].entries()) {
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.setAttribute('role', 'tab');
@@ -158,7 +155,14 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
       } });
       tabs.append(tab);
     }
-    selectSection(0);
+    if (dialog.dataset.inline) {
+      tabs.remove();
+      sections[0].hidden = true;
+      for (const section of sections.slice(1)) {
+        section.hidden = false;
+        section.removeAttribute('role');
+      }
+    } else selectSection(0);
     const font = body.querySelector('#settings-font');
     font.value = store.state.settings.fontSize || 14;
     const family = body.querySelector('#settings-family');
@@ -239,12 +243,12 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     const validate = event => {
       if (event.submitter?.value === 'confirm') {
         if (!font.checkValidity()) {
-          selectSection(0);
+          if (!dialog.dataset.inline) selectSection(0);
           font.reportValidity();
           event.preventDefault();
         }
         else if (!scrollback.checkValidity()) {
-          selectSection(1);
+          if (!dialog.dataset.inline) selectSection(1);
           showCustom(true);
           scrollback.reportValidity();
           event.preventDefault();
@@ -282,6 +286,7 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
         if (event.target.closest('[aria-pressed], [data-adjust]')) commit();
       });
     }
+    if (dialog.dataset.inline) sections[0].remove();
     showModal(dialog, result => {
       settingsActive = false;
       form.removeEventListener('submit', validate);
