@@ -2,6 +2,43 @@ import {summary} from './team-choices.js';
 import { button, esc, icon, option } from './team-ui.js';
 import { hierarchy, CUSTOM, FLAT, HUMAN_MANAGER } from './team-model.js';
 import { resetSeats } from './team-layout.js';
+// Keep zoom local to the wizard. Rebuilding the hierarchy should not reset it.
+export function reportingZoom() {
+  let percent = 100;
+  return (dialog) => {
+    const chart = dialog.querySelector('.tree, .chart, .guide .org');
+    if (!chart) return;
+    const viewport = document.createElement('div');
+    viewport.className = 'reporting-viewport';
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'reporting-zoom quiet';
+    reset.title = 'Scroll over the chart to zoom. Click to reset.';
+    reset.setAttribute('aria-label', 'Reset reporting zoom');
+    chart.before(reset, viewport);
+    viewport.append(chart);
+    function apply(next, x = 0, y = 0) {
+      const ratio = next / percent;
+      const left = (viewport.scrollLeft + x) * ratio - x;
+      const top = (viewport.scrollTop + y) * ratio - y;
+      percent = next;
+      chart.style.zoom = percent / 100;
+      reset.textContent = percent + '%';
+      viewport.scrollLeft = left;
+      viewport.scrollTop = top;
+    }
+    apply(percent);
+    reset.onclick = () => apply(100);
+    viewport.addEventListener('wheel', event => {
+      if (!event.deltaY || event.shiftKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      const bounds = viewport.getBoundingClientRect();
+      const next = Math.max(40, Math.min(200, percent - Math.sign(event.deltaY) * 10));
+      apply(next, event.clientX - bounds.left, event.clientY - bounds.top);
+    }, { passive: false });
+  };
+}
+
 export function reporting(state) {
   const { rows, leader, chartHistory } = state;
 

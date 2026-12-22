@@ -9,6 +9,21 @@ export function titleOptions({ directory, rows, jobTitles = [] }) {
   return [...new Set(titles)].sort().map(title => `<option value="${esc(title)}"></option>`).join('');
 }
 
+function fieldFor(index) {
+  return (key, text) => `data-field="${key}" aria-label="${text} ${index + 1}"`;
+}
+
+export function updateProvider(state, tr) {
+  const index = Number(tr.dataset.row);
+  const row = state.rows[index];
+  const fields = selectors(state, row, fieldFor(index));
+  tr.querySelector('[data-field="ai"]').value = row.ai;
+  tr.querySelector('.avatar').outerHTML = icon(row.ai);
+  for (const key of ['model', 'effort']) {
+    tr.querySelector(`[data-field="${key}"]`).outerHTML = fields[key];
+  }
+}
+
 export function roster(state) {
   const {jobTitles, editingName, team, activeTeam, rows, imported, directory, detected} = state;
   const ais = available(state);
@@ -18,8 +33,7 @@ export function roster(state) {
       <div class="scroll"><table class="${editingName ? 'edit-roster' : ''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName ? '<th>Availability</th>' : ''}<th></th></tr></thead><tbody>
       ${rows
         .map((r, i) => {
-          const field = (key, text) =>
-            `data-field="${key}" aria-label="${text} ${i + 1}"`;
+          const field = fieldFor(i);
           const fields = selectors(state, r, field, ais);
           return `<tr data-row="${i}"><td><input ${field('name', 'Name')} ${r.existing ? 'disabled' : ''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
           </td>
@@ -43,14 +57,14 @@ export function roster(state) {
       <datalist id="team-titles">${titleOptions({ directory, rows, jobTitles })}</datalist>
       ${
         imported && rows.length
-          ? `<div class="hint">Imported pane IDs and startup dependencies are preserved.</div>`
+          ? ''
           : `
       <div class="tools">${button('add', '＋ Add agent')}
         ${editingName ? '' : button('trio', 'Use Trio preset', 'quiet') + button('import', 'Import layout')}<div class="grow"></div><small>${rows.length} member${rows.length === 1 ? '' : 's'}</small></div>
       <small>Paste multiple names or tab-separated rows into an empty Name field. Use the column order above.</small>`
       }
-      <div class="hint">${ais.map(ai=>esc(aiName(ai))+' '+(detected[ai]?'detected':'via ACP')).join(' · ') || 'No available AIs.'}
-      ${button('refresh', 'Refresh', 'quiet')}${Object.values(directory.agents).some((a) => a.originalName) ? '<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>' : ''}<p>Use a single role name such as Reviewer or Team_Lead. Model and effort follow CLI defaults until edited. Choose Default to follow the CLI again.</p></div>`;
+      ${editingName ? '' : `<div class="hint">${ais.map(ai=>esc(aiName(ai))+' '+(detected[ai]?'detected':'via ACP')).join(' · ') || 'No available AIs.'}
+      ${button('refresh', 'Refresh', 'quiet')}${Object.values(directory.agents).some((a) => a.originalName) ? '<p>Reused names get fresh local folders. Check aiChat history and permissions separately.</p>' : ''}<p>Use a single role name such as Reviewer or Team_Lead. Model and effort follow CLI defaults until edited. Choose Default to follow the CLI again.</p></div>`}`;
 }
 
 export function append(state, row) {

@@ -2,19 +2,20 @@ import { openTeams } from './teams.js';
 import { ServerTransport } from './transport.js';
 
 const transport = new ServerTransport();
-let presence;
-const error = document.querySelector('[role=alert]');
-async function open(build) {
-  error.textContent = '';
+const failure = document.querySelector('.builder-home');
+async function open() {
+  failure.hidden = true;
   try {
     await transport.bootstrap();
-    presence ??= transport.connectPresence();
-    await openTeams(transport, build);
+    await openTeams(transport, false);
   } catch (err) {
-    error.textContent = err.message;
+    failure.querySelector('[role=alert]').textContent = err.message;
+    failure.hidden = false;
   }
 }
 
-document.querySelector('#new-team').onclick = () => open(true);
-document.querySelector('#saved-teams').onclick = () => open(false);
-open(false);
+document.querySelector('#retry-builder').onclick = open;
+document.addEventListener('close', event => {
+  if (event.target.matches?.('.team-wizard')) open();
+}, true);
+open();

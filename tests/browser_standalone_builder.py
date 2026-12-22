@@ -50,7 +50,52 @@ def exercise(url, profile):
             click("Team Builder")
             click("Edit Alpha")
             page.get_by_label("Name 1", exact=True).wait_for()
-            click("Team Builder")
+            assert not wizard.locator("footer [data-do=manage]").count()
+            for text in ("Imported pane IDs", "detected", "Use a single role name", "No active team"):
+                assert text not in wizard.inner_text()
+            click("Cancel")
+            click("Edit Beta")
+            page.get_by_label("AI 1", exact=True).wait_for()
+            page.keyboard.press("Escape")
+            click("Edit Beta")
+            ai = page.get_by_label("AI 1", exact=True)
+            ai.wait_for()
+            assert ai.evaluate("el => el === document.activeElement")
+            ai.press("ArrowUp")
+            assert ai.input_value() == "claude"
+            page.keyboard.press("ArrowDown")
+            assert ai.input_value() == "codex"
+            page.keyboard.press("a")
+            assert ai.input_value() == "agy"
+            page.keyboard.press("ArrowDown")
+            page.keyboard.press("ArrowDown")
+            assert ai.input_value() == "codex"
+            for key in ("Enter", "Space"):
+                ai.press(key)
+                page.keyboard.press("Escape")
+                assert ai.evaluate("el => el === document.activeElement")
+            for label in ("Model 1", "Effort 1", "Job title 1", "Availability of Lee",
+                          "Duplicate member 1", "Remove member 1", "AI 2"):
+                page.keyboard.press("Tab")
+                assert page.get_by_label(label, exact=True).evaluate("el => el === document.activeElement"), label
+            page.once("dialog", lambda dialog: dialog.accept())
+            click("Cancel")
+            click("Edit Alpha")
+            click("Next →")
+            chart = wizard.locator(".chart")
+            chart.hover()
+            page.mouse.wheel(0, -120)
+            wizard.get_by_text("110%", exact=True).wait_for()
+            page.mouse.wheel(0, 120)
+            wizard.get_by_text("100%", exact=True).wait_for()
+            page.get_by_label("Reporting structure").select_option("-2")
+            wizard.locator(".tree").hover()
+            page.mouse.wheel(0, 120)
+            wizard.get_by_text("90%", exact=True).wait_for()
+            click("Reset reporting zoom")
+            wizard.get_by_text("100%", exact=True).wait_for()
+            page.once("dialog", lambda dialog: dialog.accept())
+            click("Cancel")
             page.once("dialog", lambda dialog: dialog.accept("Renamed"))
             click("Rename Alpha")
             page.locator("[data-chat-first]").uncheck()
@@ -98,7 +143,7 @@ def exercise(url, profile):
             assert saved.value.ok
             title.fill("Reviewer")
             click("Save draft")
-            page.locator(".team-wizard").wait_for(state="detached")
+            page.get_by_role("button", name="Resume draft").wait_for()
             page.reload()
             click("Resume draft")
             assert page.locator('#team-titles option[value="Release_Manager"]').count() == 1
@@ -123,7 +168,6 @@ def exercise(url, profile):
             page.get_by_role("heading", name="Trio is ready").wait_for()
             assert not page.locator('[data-do="launch"]:visible, [data-do="projects"]:visible').count()
             click("Done")
-            click("Team Builder")
             page.get_by_role("button", name="Edit Trio").wait_for()
             assert not page.locator('[data-do="launch"]:visible, [data-do="stop"]:visible').count()
             click("Edit Trio")

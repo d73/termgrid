@@ -1,6 +1,6 @@
 import {newSettings} from './team-choices.js';
 // Translate browser gestures into wizard operations.
-import { append, editMember, pasteRows, titleOptions } from './team-roster.js';
+import { append, editMember, pasteRows, titleOptions, updateProvider } from './team-roster.js';
 import { validJobTitle, blank, CUSTOM, PAGE } from './team-model.js';
 import { changeManager, detachReports, editGroup } from './team-reporting.js';
 import { selectTemplate, editInstructions } from './team-instructions.js';
@@ -82,7 +82,12 @@ export function bindEvents(state, ui) {
         e.target.querySelector('[data-do="ungroup"]').click();
       }
     }
-    if (!state.imported && e.key === 'Enter' && e.target.closest('tr') && e.target.tagName === 'INPUT') {
+    if (e.target.matches('.edit-roster select') && e.key === 'Enter' && e.target.showPicker) {
+      e.preventDefault();
+      e.target.showPicker();
+      return;
+    }
+    if (!state.editingName && !state.imported && e.key === 'Enter' && e.target.closest('tr') && e.target.tagName === 'INPUT') {
       e.preventDefault();
       if (e.target.dataset.field === 'title') remember([e.target.value]);
       addRow(state, ui);
@@ -111,7 +116,7 @@ export function bindEvents(state, ui) {
     const tr = e.target.closest('tr');
     if (tr) {
       editMember(state.rows[tr.dataset.row], field, value, state);
-      if (field === 'ai') render();
+      if (field === 'ai') updateProvider(state, tr);
       return;
     }
     switch (field) {

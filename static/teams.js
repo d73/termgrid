@@ -5,7 +5,7 @@ import { button, esc, iconButton } from './team-ui.js';
 import { candidate, FLAT, PAGE } from './team-model.js';
 import { TeamWizard } from './team-wizard.js';
 import { roster, duplicate, removeMember, useTrio } from './team-roster.js';
-import { reporting, changeManager, undoChart, editGroup } from './team-reporting.js';
+import { reporting, reportingZoom, changeManager, undoChart, editGroup } from './team-reporting.js';
 import { instructions, draftSection } from './team-instructions.js';
 import { layout, arrange } from './team-layout.js';
 import { list, finish, launchAction } from './team-launch.js';
@@ -66,9 +66,11 @@ export async function openTeams(transport, build, panel = null) {
   state.standalone = Boolean(document.querySelector('.builder-home'));
   const ui = { dialog, transport, request, post, find, render, problem, reopen };
 
+  const mountZoom = reportingZoom();
   const drawSetup = setupController(wizard, ui);
   if (state.page === PAGE.MEMBERS) beginSetup(state);
   function reopen() {
+    if (state.standalone) return dialog.close();
     dialog.close();
     dialog.remove();
     return openTeams(transport, false, panel);
@@ -83,6 +85,7 @@ export async function openTeams(transport, build, panel = null) {
     dialog.classList.toggle('onboarding', Boolean(state.setup));
     if (state.setup) {
       dialog.innerHTML = drawSetup();
+      mountZoom(dialog);
       return;
     }
     const { page, editingName, activeTeam, preview, rows, tab } = state;
@@ -92,8 +95,9 @@ export async function openTeams(transport, build, panel = null) {
       ${page === PAGE.SAVED ? iconButton('manage', 'Refresh', 'M20 11a8 8 0 1 0-2 6M20 4v7h-7', 'quiet') : ''}</div></div>
       ${page === PAGE.SAVED || page === PAGE.COMPLETE ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
       <main><article>${page === PAGE.SAVED ? list(state) : screens[page](state)}<div role="alert" tabindex="-1"></div></article>
-      <footer>${page === PAGE.SAVED ? button('exit', 'Exit', 'quiet') : button('cancel', editing ? 'Cancel' : 'Done', 'quiet') + button('manage', 'Team Builder', 'quiet')}<div class="grow"></div>
+      <footer>${page === PAGE.SAVED ? button('exit', 'Exit', 'quiet') : button('cancel', editing ? 'Cancel' : 'Done', 'quiet')}<div class="grow"></div>
       ${editing ? button('draft', 'Save draft', 'quiet') + (page !== PAGE.MEMBERS ? button('back', 'Back') : '') + button('next', ['Next →', 'Next →', 'Approve & continue →', 'Save team'][page], 'primary') : ''}</footer></main></div>`;
+    mountZoom(dialog);
     dialog.querySelectorAll('.seat').forEach((el) => {
       const { x, y, w, h } = preview[el.dataset.index].rect;
       el.style.gridArea = `${y + 1} / ${x + 1} / span ${h} / span ${w}`;
@@ -111,8 +115,22 @@ export async function openTeams(transport, build, panel = null) {
       };
   }
   function close() {
-    if (!state.dirty || confirm('Discard unsaved team changes?')) dialog.close();
+    if (state.dirty && !confirm('Discard unsaved team changes?')) return;
+    if (state.page === PAGE.SAVED && state.standalone) return exitBuilder();
+    if (state.editingName && wizard.editing) return reopen();
+    dialog.close();
   }
+  function exitBuilder() {
+    if (!state.standalone) return dialog.close();
+    if (window.chrome?.webview) window.chrome.webview.postMessage('exit-team-builder');
+    else window.close();
+  }
+  dialog.addEventListener('keydown', (e) => {
+    if (panel && e.key === 'Escape' && !e.isComposing && e.target.closest('dialog') === dialog) {
+      e.preventDefault();
+      if (!dialog.inert) close();
+    }
+  });
   dialog.addEventListener('cancel', (e) => {
     e.preventDefault();
     if (!dialog.inert) close();
@@ -130,10 +148,7 @@ export async function openTeams(transport, build, panel = null) {
     let notice;
     switch (action) {
       case 'exit':
-        if (!state.standalone) return close();
-        if (window.chrome?.webview) window.chrome.webview.postMessage('exit-team-builder');
-        else window.close();
-        return;
+        return exitBuilder();
       case 'cancel':
         return close();
       case 'agents':
@@ -242,6 +257,7 @@ export async function openTeams(transport, build, panel = null) {
         return;
     }
     render();
+    if (action === 'edit') find('.edit-roster [data-field]:enabled')?.focus();
     if (notice) problem(notice);
     if (action === 'swap') dialog.querySelectorAll('.seat')[i]?.focus();
   }
