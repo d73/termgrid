@@ -99,9 +99,9 @@
             dialog.showModal();
         }
     });
-    dialog.addEventListener('pack-open', () => refresh());
+    if (!chat) dialog.addEventListener('pack-open', () => refresh());
     dialog.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || dialog.matches(':modal')) event.stopPropagation();
+        if (chat || event.key !== 'Escape' || dialog.matches(':modal')) event.stopPropagation();
     });
     dialog.querySelector('button').onclick = () => dialog.close();
     slot.onchange = () => refresh();
