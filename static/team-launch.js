@@ -114,9 +114,11 @@ export function finish({ standalone, preview, imported, team, rows, activeTeam, 
     ...preview.map((p) => p.workspace),
     ...(imported?.workspaces || []).map((s) => s.workspace),
   ]).size;
+  const actions = standalone ? button('deploy', 'Deploy', 'primary') :
+    button('projects', 'Open project') + button('launch', activeTeam ? 'Switch team' : 'Launch without project', 'primary');
   return `<div class="center"><div class="check">✓</div><h2>${esc(team)} is ready</h2>
-      <p>${rows.length} member${rows.length === 1 ? '' : 's'} · ${count} workspace${count === 1 ? '' : 's'} · No project required</p>
-      <div class="tools">${standalone ? button('deploy', 'Deploy', 'primary') : ''}${button('projects', 'Open project')}${button('launch', activeTeam && activeTeam !== team.trim() ? 'Switch team' : 'Launch without project', 'primary')}</div><small title="${esc(path)}">Saved to ${esc(path)}</small></div>`;
+      <p>${rows.length} member${rows.length === 1 ? '' : 's'} · ${count} workspace${count === 1 ? '' : 's'}${standalone ? '' : ' · No project required'}</p>
+      <div class="tools">${actions}</div><small title="${esc(path)}">Saved to ${esc(path)}</small></div>`;
 }
 
 async function refreshLinks(state, request) {
@@ -136,7 +138,7 @@ export async function launchAction(state, ui, action, i) {
   const { page, team, saved } = state;
   const name = action === 'stop' ? null : page === PAGE.COMPLETE ? team.trim() : saved[i];
   let project;
-  if (action === 'projects' || action === 'deploy') {
+  if (action === 'projects') {
     const choice = await chooseProject(dialog, request, name, esc, state.detected);
     if (choice.changed && page === PAGE.SAVED && !(await refreshLinks(state, request))) return reopen();
     if (choice.changed && page === PAGE.COMPLETE) state.revision = choice.revision;

@@ -99,20 +99,10 @@ def exercise(url, profile):
             page.once("dialog", lambda dialog: dialog.accept("Renamed"))
             click("Rename Alpha")
             page.locator("[data-chat-first]").uncheck()
-            click("Deploy Renamed")
             with page.expect_response("**/api/teams/deploy") as response:
-                click("Continue without project")
+                click("Deploy Renamed")
             assert response.value.ok, response.value.text()
-            click("Deploy Renamed")
-            click("Open existing folder")
-            project = Path(profile).parents[2] / "project"
-            project.mkdir()
-            page.get_by_label("Folder path").fill(str(project))
-            click("Link folder")
-            click("Review access")
-            with page.expect_response("**/api/teams/deploy") as response:
-                click("Launch with project")
-            assert response.value.ok, response.value.text()
+            assert not page.locator("dialog.projects").count()
             page.once("dialog", lambda dialog: dialog.dismiss())
             click("Delete Renamed")
             page.once("dialog", lambda dialog: dialog.accept())
@@ -248,13 +238,13 @@ def main():
                 runner.run(serve_builder(root, sock))
             launch.assert_called_once_with("host.exe", ANY, builder=True)
             service.assert_not_called()
-            assert deploy.call_count == 2
-            assert deploy.call_args_list[0].args[2]["DTU_DEPLOY_PROJECT"] == "null"
-            assert "project" in deploy.call_args.args[2]["DTU_DEPLOY_PROJECT"]
+            deploy.assert_called_once()
             command, _, env = deploy.call_args.args
+            assert env["DTU_DEPLOY_PROJECT"] == "null"
             assert command == ["DTU.exe", "--deploy", "Renamed"]
             assert env["DTU_CHAT_FIRST"] == "0"
-            assert not list((root.parent / "profiles").glob("Renamed */TermGrid/start.jsonc"))
+            profiles = list((root.parent / "profiles").glob("Renamed */TermGrid/start.jsonc"))
+            assert len(profiles) == 1 and ".deleted_" in profiles[0].parents[1].name
 
 
 class Browser:
