@@ -109,9 +109,12 @@ def check(page, chat):
             expect(rows.get_by_role('button', name='Delete', exact=False)).to_have_count(0)
             rows.get_by_role('button', name='Edit Blueprint', exact=True).click()
             editor = page.frame_locator('.theme-editor-view iframe')
-            expect(editor.locator('#editor')).to_have_value(page.evaluate(
+            blueprint = page.evaluate(
                 "async () => (await suitePacks.previewChoice({skin:'Blueprint'})).gridSheet.packSource"
-            ))
+            )
+            code = editor.locator('#editor')
+            expect(code).to_have_value(code.evaluate('(el,css) => visibleOpacity(css)', blueprint))
+            assert '/ 100%)' in code.input_value()
             assert not page.evaluate('suitePacks.current()')
             page.get_by_role('button', name='Close Theme Editor').click()
             css = '.ui-header { color: #123456; }'
@@ -141,7 +144,8 @@ def check(page, chat):
         graphite = page.evaluate("suitePacks.current()")
         page.locator("#pack-editor").click()
         editor = page.frame_locator(".theme-editor-view iframe")
-        expect(editor.locator("#editor")).to_have_value(graphite)
+        expect(editor.locator("#editor")).to_have_value(editor.locator("#editor").evaluate(
+            "(el, css) => visibleOpacity(css)", graphite))
         expect(editor.locator("#packs")).to_have_count(0)
         css = ".ui-header { background-color: #112233; }"
         editor.locator("#editor").fill(css)
@@ -175,7 +179,7 @@ def check(page, chat):
         expect(page.locator("#pack-list li")).to_have_count(1)
         assert page.evaluate("suitePacks.current()") == css
         page.locator("#pack-editor").click()
-        expect(editor.locator("#editor")).to_have_value(css)
+        expect(editor.locator("#editor")).to_have_value(".ui-header { background-color: rgb(17 34 51 / 100%); }")
         editor.locator("#editor").fill(replacement)
         editor.locator("#download").click()
         editor.locator("#theme-name").fill("Graphite Night")

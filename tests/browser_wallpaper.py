@@ -69,7 +69,7 @@ def check(browser, path):
             assert page.locator("#editor").input_value() == draft
             page.locator("#wall-preview").click()
             expect(header).to_have_css("background-color", "rgb(25, 30, 34)")
-            page.locator("#editor").fill(draft.replace("#191e22", "#345678"))
+            page.locator("#editor").fill(draft.replace("rgb(25 30 34 / 100%)", "#345678"))
             expect(header).to_have_css("background-color", "rgb(52, 86, 120)")
             assert style("body")[4]
     page.locator("nav button").nth(2).click()
@@ -148,9 +148,14 @@ def check_terminal_css(browser, path, pack=None):
     remove.click()
     expect(remove).to_be_disabled()
     assert not terminal.evaluate("el => getComputedStyle(el).backgroundImage.includes('url(')")
+    code = page.locator('#editor')
+    draft = code.input_value()
+    assert 'rgb(16 36 53 / 90.196%)' in draft
+    code.fill(draft.replace('rgb(16 36 53 / 90.196%)', 'rgb(16 36 53 / 75%)'))
     with page.expect_download() as saved:
         page.locator("#download").click()
     css = saved.value.path().read_bytes()
+    assert b"rgb(16 36 53 / 75%)" in css
     assert b".managed-view" in css and b"#timeline" in css and b"data:image/" in css
     page.reload()
     terminal.wait_for()
@@ -162,6 +167,8 @@ def check_terminal_css(browser, path, pack=None):
     page.locator("nav button").nth(2).click()
     chat = page.frame_locator("iframe").locator("#content-area")
     chat.wait_for()
+    bubble = page.frame_locator('iframe').locator('.chat-bubble').first
+    expect(bubble).to_have_css('background-color', 'rgba(16, 36, 53, 0.75)')
     assert chat.evaluate("el => getComputedStyle(el).backgroundImage.includes('url(')")
     page.close()
     print("PASS grouped terminal image", pack or "Midnight Lake")
