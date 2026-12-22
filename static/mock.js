@@ -3,6 +3,7 @@ import { addRetiled, autoRetile } from './grid.js';
 // Mock-only transport for developing without launching real processes.
 export const mockBootstrap = {
   token: 'mock',
+  providers: ['codex', 'claude', 'agy'],
   replayBoundary: true,
   panes: [
     { id: 'planner', template: 'planner', title: 'Planner', status: 'running' },
@@ -62,6 +63,7 @@ export class MockTransport {
       settings.workspaces.push(workspace);
       settings.activeWorkspaceId = workspaceId;
     }
+    if (options.sidePane) workspace.sidePane = options.sidePane;
     const recipe = this.data.catalog.find(item => item.id === template);
     const pane = { id: crypto.randomUUID(), template, title: name, status: 'stopped' };
     if (recipe.configurable) pane.shellConfig = { ...options, shell: template };
@@ -74,6 +76,13 @@ export class MockTransport {
     pane.title = name;
     if (template) Object.assign(pane, { template, shellConfig: { ...options, shell: template } });
     return { pane, settings: this.data.settings };
+  }
+  async request(path, options) {
+    if (path === '/api/teams') return { directory: { teams: {}, agents: {}, groups: {} }, revision: 'mock' };
+    if (path === '/api/teams/providers') return { providers: [] };
+    if (path !== '/api/workspace-folders') throw new Error('Unavailable in mock mode.');
+    const folder = JSON.parse(options.body).path;
+    return { path: folder, parent: 'C:\\', children: ['Sample'] };
   }
   async heartbeat() { return true; }
   connectPresence() { return { close() {} }; }

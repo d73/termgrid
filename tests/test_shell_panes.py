@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from backend import service
 from backend.api.dependencies import layout_runtime
 from backend.api.pane_routes import create_pane, update_pane
-from backend.api.settings_routes import bootstrap
+from backend.api.settings_routes import bootstrap, put_settings, workspace_folders
 from backend.app_factory import lifespan
 from backend.layout_config import load_layout
 from backend.pane_start import start_pane
@@ -32,6 +32,43 @@ def shell_recipes():
 
 
 class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_split_is_one_session_edit(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
+            directory = Path(tmp)
+            recipes = {"powershell": shell_recipes()["script"]}
+            layout = write_layout(directory, [{"workspace": "Home", "panes": []}], recipes=recipes)
+            original = layout.read_bytes()
+            app = service.create_app()
+            state = app.state.termgrid
+            state.selected_layout = service.LayoutRuntime(layout, service.ROOT, session_dir=directory)
+            with patch(
+                "backend.team_providers.AIProvider.executable", return_value="C:/O'Brien/codex.exe"
+            ):
+                async with lifespan(app):
+                    boot = await bootstrap(state)
+                    draft = {"workspaceId": "split", "workspaceName": "dtu + Codex",
+                             "name": "Codex", "template": "powershell", "provider": "codex",
+                             "revision": boot["revision"], "cwd": tmp, "sidePane": "chat:dtu"}
+                    for invalid in ({"sidePane": "https://example.org"}, {"provider": "unknown"}):
+                        with self.assertRaises(HTTPException):
+                            await create_pane(state, draft | invalid)
+                    created = await create_pane(state, draft)
+                    self.assertEqual(created["settings"]["workspaces"][-1]["sidePane"], "chat:dtu")
+                    self.assertEqual(created["pane"]["shellConfig"]["command"], "& 'C:/O''Brien/codex.exe'")
+                    settings = created["settings"]
+                    settings["workspaces"][-1]["sideWidth"] = 45
+                    settings["workspaces"].append({"id": "solo", "name": "Solo", "layout": {},
+                                                   "sidePane": "builder"})
+                    saved = await put_settings(state, {"revision": created["revision"], "settings": settings})
+                    self.assertEqual(saved["settings"]["workspaces"][-1]["sidePane"], "builder")
+                    self.assertEqual(saved["settings"]["workspaces"][-2]["sideWidth"], 45)
+                    reopened = service.LayoutRuntime(layout, service.ROOT, session_dir=directory)
+                    self.assertEqual(reopened.settings(), saved["settings"])
+                    self.assertEqual(reopened.config.panes[-1]["id"], created["pane"]["id"])
+                    self.assertEqual(layout.read_bytes(), original)
+                    self.assertEqual(workspace_folders({"path": tmp})["path"], tmp)
+
+
     async def test_shell_edits_use_catalog_and_keep_startup_text_separate(self):
         with tempfile.TemporaryDirectory(dir=TEMP) as tmp:
             directory = Path(tmp)

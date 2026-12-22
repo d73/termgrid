@@ -20,7 +20,7 @@ test('only local aiChat receives origin-scoped microphone delegation before navi
     ['https://localhost.example.org:8338', false],
   ]) {
     let policy;
-    frame = { set src(value) { policy = this.allow ?? ''; } };
+    frame = { dataset: {}, set src(value) { policy = this.allow ?? ''; } };
     const space = { id: 'chat', type: 'web', name: 'aiChat', url: origin };
     createWebWorkspaces({ after() {} }, () => {})(space, [space]);
     assert.equal(policy, allowed ? 'microphone ' + origin : '');

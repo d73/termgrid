@@ -2,6 +2,7 @@ import { preferences, restorePreferences } from './settings-preferences.js';
 import { installSettings } from './settings-workspace.js';
 import { desktopWorkspace, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
+import { createSidePanes } from './side-panes.js';
 import { createWebWorkspaces, isBuilder } from './web-workspaces.js';
 // Workspace UI with an optional disposable mock transport.
 import { MockTransport } from './mock.js';
@@ -132,6 +133,18 @@ const terminals = createTerminals(grid, {
 const { setupTerminal, scheduleFit, flush, refreshAppearance } = terminals;
 const dialogs = createDialogs(dialog, {
   transport, addCatalogPane, applySavedSettings, applyTheme, paneAction,
+  focusMember(id) {
+    const index = store.state.settings.workspaces.findIndex(space => space.layout[id]);
+    if (index < 0) return;
+    const space = store.state.settings.workspaces[index];
+    if (space.maximized && space.maximized !== id) space.maximized = null;
+    store.selected = index;
+    store.state.settings.activeWorkspaceId = space.id;
+    render();
+    scheduleSave();
+    tiles.get(id)?.scrollIntoView({ block: 'nearest' });
+    tiles.get(id)?.querySelector('textarea')?.focus();
+  },
   refreshPaneTitle: pane => tileView.refreshPaneTitle(pane),
   renderPositions, scheduleFit, scheduleSave, showNotice, terminals,
   updateTabs, writePaneLayout,
@@ -144,8 +157,15 @@ const pointer = createPointerInteractions(grid, {
   changeRect, flush, render: () => tileView.render(), renderPositions,
   scheduleFit, scheduleSave, showNotice,
 });
+const selectSide = createSidePanes(grid, scheduleSave, scheduleFit);
+const selectPage = createWebWorkspaces(grid, selectBuilder);
 const tileView = createTileView(grid, {
-  selectWeb: createWebWorkspaces(grid, selectBuilder),
+  selectWeb(space, spaces) {
+    const full = selectSide(space, spaces);
+    const page = selectPage(space, spaces);
+    grid.hidden = full || page;
+    return grid.hidden;
+  },
   dialogs, pointer, tiles, terminals, mockMode, paneAction, toggleMaximize,
   changeRect, renderPositions, scheduleFit, scheduleSave, setupTerminal, showNotice,
   closeWorkspace: space => { if (!desktop) tabBar.closeWorkspace(space); }, updateTabs,
@@ -183,6 +203,10 @@ function scheduleSave() {
   writeLayout(save, settings).catch(error => {
     if (generation !== store.settingsGeneration) return;
     store.settingsGeneration += 1;
+    if (error.code === 'layout_conflict') {
+      showNotice('Layout changes are unsaved. ' + error.message, { kind: 'error' });
+      return;
+    }
     applySavedSettings(store.savedSettings, workspace().id);
     showNotice(formatError('Settings could not be applied:', error.message, '(E_SETTINGS_SAVE)'));
   });
@@ -316,6 +340,7 @@ function changeRect(id, next) {
 
 function toggleMaximize(id) {
   workspace().maximized = workspace().maximized === id ? null : id;
+  if (workspace().sidePane) render();
   for (const tile of grid.querySelectorAll('.tile')) {
     tile.classList.toggle('maximized', tile.dataset.pane === workspace().maximized);
   }
@@ -492,10 +517,12 @@ reopen.onclick = () => showTeams();
 let loadingTeam = false;
 
 function selectBuilder(active, workspaces) {
+  const builder = workspace().sidePane === 'builder' && !workspace().maximized;
+  if (builder) active = true;
   teamPanel.hidden = !active;
-  views.inert = active;
+  views.inert = active && !builder;
   if (active) showTeams();
-  else if (!workspaces.some(isBuilder)) teamPanel.querySelector('.team-wizard')?.close();
+  else if (!workspaces.some(s => isBuilder(s) || s.sidePane === 'builder')) teamPanel.querySelector('.team-wizard')?.close();
 }
 
 async function showTeams() {
@@ -504,7 +531,7 @@ async function showTeams() {
   teamPanel.textContent = 'Loading teams…';
   try {
     await openTeams(transport, false, teamPanel);
-    if (!store.state.settings.workspaces.some(isBuilder)) teamPanel.querySelector('.team-wizard')?.close();
+    if (!store.state.settings.workspaces.some(s => isBuilder(s) || s.sidePane === 'builder')) teamPanel.querySelector('.team-wizard')?.close();
   } catch (error) {
     showNotice(error.message);
   } finally {

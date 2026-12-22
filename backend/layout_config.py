@@ -1,6 +1,7 @@
 """Resolve a JSONC layout and its launch recipes without starting or writing anything."""
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -114,6 +115,8 @@ class Workspace(TypedDict):
     layoutStyle: NotRequired[str]
     minColumnWidthPx: NotRequired[int]
     minRowHeightPx: NotRequired[int]
+    sidePane: NotRequired[str]
+    sideWidth: NotRequired[int]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -184,11 +187,17 @@ def workspace_geometry(fields, pane_ids):
     return rectangles
 
 
-WORKSPACE_LAYOUT_OPTIONS = ("layoutStyle", "minColumnWidthPx", "minRowHeightPx")
+WORKSPACE_LAYOUT_OPTIONS = ("layoutStyle", "minColumnWidthPx", "minRowHeightPx", "sidePane", "sideWidth")
 
 
 def workspace_layout_option_error(key, value):
-    if key == "layoutStyle":
+    if key == "sidePane":
+        if not isinstance(value, str) or not re.fullmatch(r"builder|chat:[A-Za-z0-9._-]{0,100}", value):
+            return "Choose Team Builder or a valid chatroom."
+    elif key == "sideWidth":
+        if type(value) is not int or not 20 <= value <= 80:
+            return "Side pane width must be between 20 and 80 percent."
+    elif key == "layoutStyle":
         if value not in ("auto-retile", "columns", "rows"):
             return "layoutStyle must be auto-retile, columns or rows"
     elif type(value) is not int or not 1 <= value <= 2**53 - 1:
@@ -280,6 +289,10 @@ def resolve_workspaces(location, catalog, bindings, workspace_setup=None, *, off
         if maximized is not None and maximized not in ordered:
             raise fields["maximized"].error("maximized must reference a pane ID in this workspace")
         resolved: Workspace = {"id": space_id, "name": name, "layout": layout, "maximized": maximized}
+        if "sidePane" in options:
+            resolved["sidePane"] = options["sidePane"]
+        if "sideWidth" in options:
+            resolved["sideWidth"] = options["sideWidth"]
         if "layoutStyle" in options:
             resolved["layoutStyle"] = options["layoutStyle"]
         if "minColumnWidthPx" in options:
@@ -516,9 +529,16 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     if not isinstance(default_settings, dict):
         raise location.error("expected default settings to be an object")
     settings = Settings(default_settings | {key: item.value for key, item in raw_settings.items()}, "settings")
+    if "paneNicknames" in settings:
+        labels = settings["paneNicknames"]
+        if not isinstance(labels, dict) or any(
+            not isinstance(label, str) or not label.strip() or len(label) > 80
+            or any(ord(char) < 32 for char in label) for label in labels.values()
+        ):
+            raise location.error("Pane nicknames must be single-line text of at most 80 characters.")
     if "saveLayoutOnEdit" in settings:
         raise raw_settings.get("saveLayoutOnEdit", location).error(
-            "Remove saveLayoutOnEdit. Browser edits apply only to the running session.")
+            "Remove saveLayoutOnEdit. Layout edits save automatically in profile state.")
     settings.update(version=1, workspaces=workspaces, activeWorkspaceId=active)
     if prepare_workspaces and workspace_setup is not None:
         for paths, cwd_location in workspace_setup:

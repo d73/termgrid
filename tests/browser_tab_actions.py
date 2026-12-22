@@ -68,7 +68,7 @@ try:
         # Team B has panes too; cancel, then create an empty workspace.
         page.locator('.dialog button[value="cancel"]').click()
         page.locator('[data-action="add-workspace"]').click()
-        page.locator('.dialog-body input').fill('Empty')
+        page.get_by_label('Workspace name').fill('Empty')
         assert page.get_by_role('button', name='Add Builder').is_visible()
         if os.environ.get('TERMGRID_TAB_SCREENSHOTS'):
             page.screenshot(path=str(root / 'workspace-order-day.png'))

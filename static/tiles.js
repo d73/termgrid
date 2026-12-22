@@ -85,6 +85,20 @@ export function createTileView(grid, {
       icon.setAttribute('aria-hidden', 'true');
     }
     const title = el('span', { className: 'tile-title', text: paneName(pane) });
+    if (recipe?.kind !== 'shell' && pane.role !== 'shell') {
+      title.dataset.tooltip = 'Double-click to edit nickname (F2)';
+      head.setAttribute('aria-keyshortcuts', 'F2');
+      title.addEventListener('dblclick', event => {
+        event.stopPropagation();
+        dialogs.nicknameDialog(pane);
+      });
+      head.addEventListener('keydown', event => {
+        if (event.key === 'F2') {
+          event.preventDefault();
+          dialogs.nicknameDialog(pane);
+        }
+      });
+    }
     const readOnly = document.createElement('span');
     readOnly.className = 'read-only';
     readOnly.textContent = 'Read only';
@@ -195,7 +209,10 @@ export function createTileView(grid, {
     if (selectWeb(workspace(), store.state.settings.workspaces)) return;
     for (const pane of store.state.panes) {
       if (!workspace().layout[pane.id]) continue;
-      if (tiles.has(pane.id)) grid.append(tiles.get(pane.id));
+      if (tiles.has(pane.id)) {
+        refreshPaneTitle(pane);
+        grid.append(tiles.get(pane.id));
+      }
       else tileFor(pane);
     }
     for (const tile of grid.querySelectorAll('.tile')) {
@@ -210,15 +227,9 @@ export function createTileView(grid, {
       hint.textContent = 'Pick a pane to start, or drag an existing pane onto this tab';
       const choices = document.createElement('div');
       choices.className = 'empty-choices';
-      for (const choice of paneChoices(store.state)) {
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = 'agent-card';
-        card.dataset.tooltip = `Add ${choice.label}`;
-        card.append(recipeBadge(choice), document.createTextNode(choice.label));
-        card.addEventListener('click', () => document.dispatchEvent(new CustomEvent('termgrid:add-pane', { detail: choice.id })));
-        choices.append(card);
-      }
+      const pick = el('button', { text: 'Choose a pane', attrs: { type: 'button' } });
+      pick.onclick = () => document.dispatchEvent(new CustomEvent('termgrid:add-pane'));
+      choices.append(pick);
       empty.append(heading, hint, choices);
       if (store.state.settings.workspaces.length > 1) {
         const cancel = document.createElement('button');

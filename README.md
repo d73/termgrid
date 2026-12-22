@@ -24,8 +24,8 @@ macOS and Linux).
 
 ### Local files
 
-Keep layouts, catalogs and team settings in `config/`. TermGrid saves view
-preferences in `config/state/`. Logs, runtime locks, browser storage and
+Keep layouts, catalogs and team settings in `config/`. TermGrid saves workspace layouts,
+agent nicknames and view preferences in `config/state/`. Logs, runtime locks, browser storage and
 temporary files go under `logs/`. Keep this folder private. Source installs
 use `data/.venv/` for Python. See [operations](docs/operations.md) before upgrading.
 

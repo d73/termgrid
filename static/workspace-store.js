@@ -38,6 +38,10 @@ export function removePaneFromWorkspace(space, id) {
   space.layout = removeRetiled(space.layout, id);
   space.maximized = null;
 }
-export function paneName(pane) { return pane.title; }
+export function paneName(pane) {
+  const labels = store.state?.settings?.paneNicknames;
+  const nickname = labels && Object.hasOwn(labels, pane.id) && labels[pane.id];
+  return nickname && nickname !== pane.title ? nickname + ' (@' + pane.title + ')' : pane.title;
+}
 
 export const terminalFonts = ['Consolas', 'Cascadia Mono', 'JetBrains Mono', 'Fira Code', 'monospace'];

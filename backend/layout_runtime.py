@@ -1,4 +1,4 @@
-"""Persist profile preferences and view selection while keeping pane edits temporary."""
+"""Persist validated workspace edits in profile state without rewriting generated team files."""
 
 import json
 import secrets
@@ -45,6 +45,7 @@ class LayoutRuntime:
         profile = self.config.data_dir.name
         self.session_path = (session_dir or self.root / 'config' / 'state' / profile) / 'layout-session.json'
         self.legacy_session = None if session_dir else self.root / 'data' / profile / self.session_path.name
+        self.session_bytes = self.read_session_bytes()
         if restore:
             self.config = self.restore_session(allow_missing_workspaces)
         self.last_selection = self.selection(self.config)
@@ -99,7 +100,15 @@ class LayoutRuntime:
         # Store overrides only. Unchanged fields continue to inherit profile defaults.
         overrides = {key: value for key, value in config.raw.get('settings', {}).items()
                      if key in PREFERENCE_KEYS and value != self.disk_config.raw.get('settings', {}).get(key)}
+        # Keep layout-dependent fields separate from portable preferences.
+        saved = {}
+        if config.raw['workspaces'] != self.disk_config.raw['workspaces']:
+            saved['workspaces'] = deepcopy(config.raw['workspaces'])
+            saved['catalogHash'] = sha256(self.catalog_bytes).hexdigest()
+        if config.settings.get('paneNicknames') != self.disk_config.settings.get('paneNicknames'):
+            saved['paneNicknames'] = deepcopy(config.settings.get('paneNicknames', {}))
         return {
+            **saved,
             'preferences': overrides,
             'activeWorkspaceId': config.settings['activeWorkspaceId'],
             'maximized': {space['id']: space['maximized'] for space in config.workspaces},
@@ -110,13 +119,21 @@ class LayoutRuntime:
         return {'version': 1, 'layout': str(config.path),
                 'layoutHash': sha256(config.source.encode('utf-8')).hexdigest()}
 
+    def read_session_bytes(self):
+        try:
+            return self.session_path.read_bytes()
+        except FileNotFoundError:
+            return None
+
     def restore_session(self, allow_missing_workspaces):
         config = self.disk_config
         try:
-            path = self.session_path
-            if self.legacy_session and not path.exists():
-                path = self.legacy_session
-            record = json.loads(path.read_text(encoding='utf-8'))
+            content = self.session_bytes
+            if content is None and self.legacy_session:
+                content = self.legacy_session.read_bytes()
+            if content is None:
+                return config
+            record = json.loads(content.decode('utf-8'))
         except (OSError, ValueError):
             return config
         identity = self.session_identity(config)
@@ -129,8 +146,27 @@ class LayoutRuntime:
         if isinstance(preferences, dict):
             for key in PREFERENCE_KEYS.intersection(preferences):
                 raw.setdefault('settings', {})[key] = preferences[key]
-        # Only the window state depends on the exact layout revision.
+        # Never replay old placements against a regenerated team or catalog.
         same_layout = record.get('layoutHash') == identity['layoutHash']
+        catalog_hash = sha256(self.catalog_bytes).hexdigest()
+        if same_layout and record.get('catalogHash', catalog_hash) == catalog_hash:
+            proposal = deepcopy(raw)
+            if 'workspaces' in record:
+                proposal['workspaces'] = record['workspaces']
+                proposal['activeWorkspace'] = record.get('activeWorkspaceId')
+            if 'paneNicknames' in record:
+                proposal.setdefault('settings', {})['paneNicknames'] = record['paneNicknames']
+            if proposal != raw:
+                try:
+                    restored = rebuild_layout(config, proposal, allow_missing_workspaces=allow_missing_workspaces)
+                    validate_profile(self.root, restored)
+                except (ValueError, TypeError, KeyError, OSError):
+                    # A malformed snapshot must not block opening the base profile.
+                    pass
+                else:
+                    if 'workspaces' in record:
+                        return restored
+                    raw = proposal
         active = record.get('activeWorkspaceId') if same_layout else None
         if active != config.settings['activeWorkspaceId'] and any(space['id'] == active for space in config.workspaces):
             raw['activeWorkspace'] = active
@@ -166,11 +202,20 @@ class LayoutRuntime:
             return
         self.session_path.parent.mkdir(parents=True, exist_ok=True)
         record = self.session_identity(config) | selection
-        write_text(self.session_path, json.dumps(record) + '\n')
+        text = json.dumps(record) + '\n'
+
+        def check_current():
+            self.check_disk()
+            if self.read_session_bytes() != self.session_bytes:
+                raise LayoutConflict('Profile state changed elsewhere. Your edits are unsaved. Reopen before saving.')
+
+        write_text(self.session_path, text, before_replace=check_current)
+        self.session_bytes = text.encode('utf-8')
 
     def commit(self, raw, *, validate=None):
         if raw == self.config.raw:
             return
+        self.check_disk()
         candidate = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         validate_profile(self.root, candidate)
         if validate is not None:

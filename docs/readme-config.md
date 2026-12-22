@@ -196,7 +196,7 @@ An element of a workspace's `panes`. Three forms:
 
 ### 4c. Settings
 
-Used in layout `settings` and `config/default.template.jsonc` `settings`. The allowed values below are the ones the Settings dialog and settings import accept. Browser edits apply to the running session. To change startup defaults, edit the layout or the shared settings file.
+Used in layout `settings` and `config/default.template.jsonc` `settings`. The allowed values below are the ones the Settings dialog and settings import accept. Completed browser edits save to the active profile under `config/state/`. To change startup defaults, edit the layout or the shared settings file.
 
 | Key | Allowed values | Default | Description |
 |---|---|---|---|

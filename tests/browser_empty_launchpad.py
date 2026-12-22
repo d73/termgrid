@@ -18,9 +18,36 @@ try:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
+        page.locator('[data-pane="planner"] .tile-title').dblclick()
+        page.get_by_label('Nickname', exact=True).fill('Build')
+        page.keyboard.press('Enter')
+        page.get_by_text('Build (@Planner)', exact=True).wait_for()
+        page.locator('[data-pane="writer"] .tile-head').press('F2')
+        page.get_by_label('Nickname', exact=True).fill('Build')
+        page.keyboard.press('Enter')
+        page.get_by_text('Build (@Writer)', exact=True).wait_for()
+        page.reload()
+        for name in ('Planner', 'Writer'):
+            page.get_by_text(f'Build (@{name})', exact=True).wait_for()
+        page.route('http://127.0.0.1:8338/**', lambda route: route.fulfill(body='Chat fixture'))
         page.locator('[data-action="add-workspace"]').click()
-        page.locator('.dialog-body input').fill('New team')
-        page.locator('.dialog-body input').press('Enter')
+        page.get_by_role('button', name='Chatroom + AI').click()
+        page.get_by_placeholder('Last room or enter #channel').fill('#dtu')
+        assert page.get_by_label('Workspace name').input_value() == 'dtu + Codex'
+        page.get_by_role('button', name='Create workspace').click()
+        frame = page.locator('.side-chat')
+        frame.wait_for()
+        assert frame.get_attribute('src') == 'http://127.0.0.1:8338/?room=dtu'
+        assert abs(frame.bounding_box()['width'] - 440) < 2
+        divider = page.locator('.side-divider')
+        divider.press('ArrowRight')
+        assert divider.get_attribute('aria-valuenow') == '42'
+        page.locator('[data-action="add-workspace"]').click()
+        page.locator('.dialog button[value="cancel"]').click()
+        assert frame.is_visible()
+        page.locator('[data-action="add-workspace"]').click()
+        page.get_by_label('Workspace name').fill('New team')
+        page.get_by_label('Workspace name').press('Enter')
         page.get_by_role('button', name='Add Builder').click()
         page.get_by_role('textbox', name='Pane name').fill('Temporarypane')
         page.get_by_role('button', name='Create & start').click()
@@ -37,8 +64,9 @@ try:
         assert page.locator('.empty-cancel').is_visible()
         for theme in ('day', 'night'):
             page.locator('html').evaluate('(el, theme) => el.dataset.theme = theme', theme)
-            assert page.locator('.empty-choices').get_by_role('button', name='Builder').is_visible()
-        page.locator('.empty-choices').get_by_role('button', name='Builder').click()
+            assert page.locator('.empty-choices').get_by_role('button', name='Choose a pane').is_visible()
+        page.locator('.empty-choices button').click()
+        page.get_by_role('button', name='Add Builder').click()
         assert page.get_by_role('radio', name='Builder').get_attribute('aria-checked') == 'true'
         page.locator('.dialog button[value="cancel"]').click()
         assert page.get_by_role('heading', name='Add a pane to "New team"').is_visible()
@@ -59,18 +87,18 @@ try:
         page.get_by_label('Close tab', exact=True).click()
         page.locator('.dialog button[value="confirm"]').click()
         page.locator('[data-action="add-workspace"]').click()
-        page.locator('.dialog-body input').fill('Reopen')
-        page.locator('.dialog-body input').press('Enter')
+        page.get_by_label('Workspace name').fill('Reopen')
+        page.get_by_label('Workspace name').press('Enter')
         assert page.locator('.empty-reopen').count() == 0
-        page.locator('.empty-choices').get_by_role('button', name='Builder').click()
+        page.get_by_role('button', name='Add Builder').click()
         assert page.locator('.agent-reopen').count() == 0
         page.locator('.dialog button[value="cancel"]').click()
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
         assert page.locator('.empty-cancel').count() == 0
-        assert page.locator('.empty-choices button').all_text_contents() == ['PowerShell', 'cmd', 'Other']
-        page.locator('.empty-choices').get_by_role('button', name='PowerShell').click()
+        page.locator('.empty-choices button').click()
+        page.get_by_role('button', name='Add PowerShell', exact=True).click()
         assert page.get_by_label('Shell', exact=True).input_value() == 'powershell'
         assert page.locator('.agent-reopen').count() == 0
         page.locator('.dialog button[value="cancel"]').click()
@@ -79,7 +107,7 @@ try:
         workspace.fill('New terminal')
         workspace.press('Enter')
         first_shell = page.get_by_role('button', name='Add PowerShell', exact=True)
-        assert first_shell.evaluate('button => button === document.activeElement')
+        assert page.get_by_role('button', name='Chatroom', exact=True).evaluate('button => button === document.activeElement')
         first_shell.press('Enter')
         assert page.get_by_label('Shell', exact=True).input_value() == 'powershell'
         assert not errors, errors

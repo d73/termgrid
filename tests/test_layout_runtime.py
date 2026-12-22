@@ -16,7 +16,7 @@ from backend.api.pane_routes import create_pane, pane_action, update_pane
 from backend.api.settings_routes import bootstrap, put_settings
 from backend.app_factory import lifespan
 from backend.layout_config import LayoutConfigError, load_layout
-from backend.layout_runtime import LayoutRuntime
+from backend.layout_runtime import LayoutConflict, LayoutRuntime
 from backend.paths import select_layout
 from tests._test_paths import ROOT, TEMP
 from tests.layout_fixture import write_layout
@@ -59,7 +59,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
     def persisted(self):
         return load_layout(self.layout, root=service.ROOT)
 
-    async def test_close_web_workspace_only_for_running_session(self):
+    async def test_close_web_workspace_preserves_authored_layout(self):
         write_layout(self.directory, [
             {'workspace': 'Chat', 'id': 'chat', 'type': 'web', 'url': 'https://example.org'},
             {'workspace': 'Workers', 'id': 'workers', 'panes': [{'template': 'terminal', 'name': 'Alpha'}]},
@@ -182,8 +182,8 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 pane.process = None
         async with lifespan(self.app):
             restarted = self.state.panes['Alpha']
-            self.assertEqual(restarted.definition['title'], 'Alpha')
-            self.assertEqual(restarted.definition['command'][1:], ['Alpha'])
+            self.assertEqual(restarted.definition['title'], 'BigBird1')
+            self.assertEqual(restarted.definition['command'][1:], ['BigBird1'])
 
     async def test_rename_preserves_a_startup_dependency_written_as_the_old_name(self):
         write_layout(self.directory, [{'workspace': 'Workers', 'panes': [
@@ -230,7 +230,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(updated['settings']['workspaces'][0]['name'], 'Notes')
         self.assertNotIn('activeWorkspace', self.persisted().raw)
 
-    async def test_preferences_survive_restart_without_pane_edits(self):
+    async def test_preferences_and_pane_edits_survive_restart(self):
         before = (self.layout.read_bytes(), self.layout.stat().st_mtime_ns)
         async with lifespan(self.app):
             boot = await bootstrap(self.state)
@@ -250,10 +250,10 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
         async with lifespan(self.app):
             restarted = await bootstrap(self.state)
             self.assertEqual(restarted['settings']['theme'], 'dark')
-            self.assertEqual([pane['title'] for pane in restarted['panes']], ['Alpha', 'Beta'])
+            self.assertEqual([pane['title'] for pane in restarted['panes']], ['Alpha', 'Beta', 'Sessiondraft'])
         self.assertEqual((self.layout.read_bytes(), self.layout.stat().st_mtime_ns), before)
 
-    async def test_edits_use_startup_snapshot_after_external_layout_and_catalog_changes(self):
+    async def test_reject_edits_after_external_layout_and_catalog_changes(self):
         catalog = self.directory / 'templates.jsonc'
         async with lifespan(self.app):
             boot = await bootstrap(self.state)
@@ -262,12 +262,11 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.layout.write_bytes(layout_bytes)
             catalog.write_bytes(catalog_bytes)
             timestamps = [path.stat().st_mtime_ns for path in (self.layout, catalog)]
-            edited = await update_pane(self.state, 'Alpha', {'name': 'Sessiontitle', 'revision': boot['revision']})
-            self.assertEqual(edited['pane']['title'], 'Sessiontitle')
-            self.assertEqual(edited['settings']['workspaces'][0]['name'], 'Workers')
-            updated = await put_settings(self.state, {'settings': edited['settings'] | {'theme': 'dark'},
-                                                   'revision': edited['revision']})
-            self.assertEqual(updated['settings']['theme'], 'dark')
+            with self.assertRaises(HTTPException) as rejected:
+                await update_pane(self.state, 'Alpha', {'name': 'Sessiontitle', 'revision': boot['revision']})
+            self.assertEqual(rejected.exception.status_code, 409)
+            self.assertEqual(rejected.exception.detail['code'], 'layout_conflict')
+            self.assertEqual((await bootstrap(self.state))['revision'], boot['revision'])
         async with lifespan(self.app):
             restarted = await bootstrap(self.state)
             self.assertEqual(restarted['panes'][0]['title'], 'Alpha')
@@ -275,7 +274,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([path.read_bytes() for path in (self.layout, catalog)], [layout_bytes, catalog_bytes])
         self.assertEqual([path.stat().st_mtime_ns for path in (self.layout, catalog)], timestamps)
 
-    async def test_workspace_layout_options_are_independent_and_session_only(self):
+    async def test_workspace_layout_options_persist_independently(self):
         async with lifespan(self.app):
             boot = await bootstrap(self.state)
             settings = boot['settings']
@@ -299,7 +298,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('layoutStyle', reset_worker)
             self.assertNotIn('minColumnWidthPx', reset_worker)
         async with lifespan(self.app):
-            self.assertEqual((await bootstrap(self.state))['settings']['workspaces'], self.persisted().workspaces)
+            self.assertEqual((await bootstrap(self.state))['settings']['workspaces'], reset['settings']['workspaces'])
             self.assertNotIn('layoutStyle', self.persisted().workspaces[1])
 
     async def test_invalid_workspace_layout_options_do_not_change_the_revision(self):
@@ -356,6 +355,30 @@ class PersonalLayoutTests(unittest.TestCase):
 
     def save(self, runtime, **changes):
         runtime.commit(runtime.settings_update(runtime.settings() | changes))
+
+    def test_profile_restores_positions_names_and_duplicate_nicknames(self):
+        layout = write_layout(self.root, [
+            {'workspace': 'First', 'panes': [{'template': 'terminal', 'name': 'Alpha'}]},
+            {'workspace': 'Second', 'panes': [{'template': 'terminal', 'name': 'Beta'}]},
+        ])
+        original = layout.read_bytes()
+        runtime = LayoutRuntime(layout, self.root)
+        stale = LayoutRuntime(layout, self.root)
+        first, second = runtime.settings()['workspaces']
+        first['name'] = 'Planning'
+        first['layout'], second['layout'] = second['layout'], first['layout']
+        labels = {'Alpha': 'Build', 'Beta': 'Build'}
+        self.save(runtime, workspaces=[second, first], paneNicknames=labels)
+        with self.assertRaises(LayoutConflict):
+            self.save(stale, fontSize=20)
+        restored = LayoutRuntime(layout, self.root)
+        self.assertEqual(restored.settings(), runtime.settings())
+        self.assertEqual(restored.settings()['paneNicknames'], labels)
+        self.assertEqual(restored.config.workspaces[1]['name'], 'Planning')
+        self.assertEqual(restored.config.panes[0]['title'], 'Alpha')
+        self.assertEqual(layout.read_bytes(), original)
+        self.save(restored, paneNicknames={})
+        self.assertFalse(LayoutRuntime(layout, self.root).settings().get('paneNicknames'))
 
     def test_invalid_personal_file_is_reported_and_preserved(self):
         invalid = b'{broken config'

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -25,6 +26,7 @@ from backend.layout_config import (
     workspace_layout_option_error,
 )
 from backend.paths import managed_team
+from backend.team_providers import PROVIDERS
 from backend.web_workspace import frame_sources
 
 router = APIRouter()
@@ -41,7 +43,12 @@ router.include_router(theme_router(theme_data_directory))
 async def index(request: Request, state: ServiceState):
     if not (WEB / "index.html").is_file():
         raise HTTPException(503, "Frontend not installed")
-    request.state.frame_sources = frame_sources(state.layout, state.port)
+    sources = frame_sources(state.layout, state.port)
+    # The built-in Chatroom can be added after this document loads.
+    origins = set(sources.split()) - {"'none'"}
+    if state.port != 8338:
+        origins.add("http://127.0.0.1:8338")
+    request.state.frame_sources = " ".join(sorted(origins)) or "'none'"
     return FileResponse(WEB / "index.html")
 
 
@@ -61,11 +68,25 @@ async def bootstrap(state: ServiceState):
         "shells": [{"id": recipe["id"], "label": recipe["label"]} for recipe in catalog if recipe["kind"] == "shell"],
         "defaultCwd": str(ROOT.parent),
         "currentCwd": os.getcwd(),
+        "providers": [key for key, provider in PROVIDERS.items() if provider.executable()],
         "panes": [editor_pane(state.panes[definition["id"]]) for definition in runtime.config.panes],
         "replayBoundary": True,
         "sessionToken": state.token,
         "notice": state.notice,
     }
+
+
+@router.post("/api/workspace-folders")
+def workspace_folders(body: dict):
+    value = body.get("path")
+    if not isinstance(value, str) or not re.match(r"^[A-Za-z]:[\\/]", value):
+        raise HTTPException(400, "Enter a local drive path to browse.")
+    path = Path(value)
+    try:
+        children = sorted((item.name for item in path.iterdir() if item.is_dir()), key=str.casefold)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, "That folder is unavailable.") from exc
+    return {"path": str(path), "parent": str(path.parent), "children": children}
 
 
 @router.get("/api/health")

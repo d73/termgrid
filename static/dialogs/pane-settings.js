@@ -1,7 +1,54 @@
 import { el } from '../dom.js';
 import { paneChoices } from '../pane-options.js';
-import { store, paneName } from '../workspace-store.js';
+import { store, paneName, workspace } from '../workspace-store.js';
 import { showModal } from './modal.js';
+
+export function createNicknameDialog(dialog, services) {
+  const { paneDialogField, submitPaneDialogOnEnter, savePaneDraft, writePaneLayout,
+    transport, applySavedSettings, showNotice } = services;
+  return pane => {
+    if (dialog.open || store.paneLayoutPending) return;
+    const form = dialog.querySelector('form');
+    const body = form.querySelector('.dialog-body');
+    form.querySelector('.dialog-title').textContent = 'Agent nickname';
+    body.replaceChildren();
+    body.className = 'dialog-body agent-fields';
+    const input = paneDialogField(body, 'Nickname', document.createElement('input'));
+    input.maxLength = 80;
+    input.placeholder = pane.title;
+    const labels = store.state.settings.paneNicknames || {};
+    input.value = Object.hasOwn(labels, pane.id) ? labels[pane.id] : '';
+    body.append(el('small', { text: 'Chat handle stays @' + pane.title + '. Clear to remove the nickname.' }));
+    const confirm = form.querySelector('[value="confirm"]');
+    confirm.textContent = 'Apply';
+    const removeEnter = submitPaneDialogOnEnter(form, confirm);
+    let saved;
+    async function submit(event) {
+      if (event.submitter?.value !== 'confirm') return;
+      event.preventDefault();
+      if (confirm.disabled) return;
+      const settings = structuredClone(store.state.settings);
+      const nickname = input.value.trim();
+      settings.paneNicknames = { ...settings.paneNicknames, [pane.id]: nickname };
+      if (!nickname || nickname === pane.title) delete settings.paneNicknames[pane.id];
+      try {
+        await savePaneDraft(form, () => writePaneLayout(
+          revision => transport.saveSettings(settings, revision),
+          updated => { saved = updated.settings; },
+        ));
+      } catch (error) {
+        showNotice(error.message, { kind: 'error' });
+      }
+    }
+    form.addEventListener('submit', submit);
+    showModal(dialog, () => {
+      removeEnter();
+      form.removeEventListener('submit', submit);
+      if (saved) applySavedSettings(saved, workspace().id);
+    }, input);
+    input.select();
+  };
+}
 
 export function createPaneSettingsDialog(dialog, { transport, showNotice, writePaneLayout, paneDialogField, addJobTitleField, submitPaneDialogOnEnter, savePaneDraft, applyUpdatedPane }) {
   function paneSettingsDialog(pane) {
@@ -48,7 +95,7 @@ export function createPaneSettingsDialog(dialog, { transport, showNotice, writeP
           revision => transport.updateLayoutPane(pane.id, changes, revision),
           updated => applyUpdatedPane(pane, updated),
         ));
-        showNotice('Pane settings updated for this session.');
+        showNotice('Pane settings saved to this profile.');
       } catch (error) {
         submitting = false;
         if (dialog.open) confirm.disabled = title.blocked;

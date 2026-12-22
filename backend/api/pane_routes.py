@@ -7,6 +7,7 @@ from backend.api.layout import commit_layout, editor_pane, pane_job_titles
 from backend.api.startup import record_start_failure, start_with_requirements
 from backend.app_state import AppState
 from backend.error_report import format_error
+from backend.layout_config import workspace_layout_option_error
 from backend.lifecycle import Phase
 from backend.panes import (
     PaneError,
@@ -15,6 +16,7 @@ from backend.panes import (
     wait_for_process_exit,
 )
 from backend.paths import managed_team
+from backend.team_providers import PROVIDERS
 from backend.restart_notice import countdown
 from backend.service_readiness import ServiceUnavailable
 
@@ -72,7 +74,21 @@ async def create_pane(state: ServiceState, body: dict):
 
     def edit(runtime):
         definition = pane_fields(runtime, body) | {"id": pane_id}
-        return runtime.pane_add(workspace_id, body.get("workspaceName"), definition)
+        if "provider" in body:
+            key = body["provider"]
+            provider = PROVIDERS.get(key) if isinstance(key, str) else None
+            executable = provider.executable() if provider else None
+            if not executable or definition["template"] != "powershell" or not definition.get("cwd"):
+                raise ValueError("Choose an available AI provider and working folder.")
+            definition["startupCommand"] = "& '" + executable.replace("'", "''") + "'"
+        raw = runtime.pane_add(workspace_id, body.get("workspaceName"), definition)
+        if "sidePane" in body:
+            if error := workspace_layout_option_error("sidePane", body["sidePane"]):
+                raise ValueError(error)
+            if workspace_id in runtime.raw_workspaces():
+                raise ValueError("Choose a new workspace for a split.")
+            raw["workspaces"][-1]["sidePane"] = body["sidePane"]
+        return raw
 
     updated = commit_layout(state, body.get("revision"), edit)
     return updated | {"pane": editor_pane(state.panes[pane_id])}

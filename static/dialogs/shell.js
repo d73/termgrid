@@ -91,7 +91,7 @@ export function createShellDialog(dialog, { transport, addCatalogPane, showNotic
         };
         if (editedPane) {
           await writePaneLayout(revision => transport.updateLayoutPane(editedPane.id, options, revision), updated => applyUpdatedPane(editedPane, updated));
-          showNotice('Updated for this session. Changes take effect the next time this pane starts.');
+          showNotice('Saved to this profile. Changes take effect the next time this pane starts.');
         } else {
           await addCatalogPane(targetWorkspace, options, options.autoStart);
         }

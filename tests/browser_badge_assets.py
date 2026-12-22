@@ -58,8 +58,8 @@ def check_badges(page, base_url):
             'badge => getComputedStyle(badge).backgroundImage'))
 
     page.locator('[data-action="add-workspace"]').click()
-    page.locator('.dialog-body input').fill('Badge test')
-    page.locator('.dialog-body input').press('Enter')
+    page.get_by_label('Workspace name').fill('Badge test')
+    page.get_by_label('Workspace name').press('Enter')
     expect(page.locator('.dialog [data-template="planner"] .badge-mask')).to_have_css('width', '19px')
     page.get_by_role('button', name='Add Planner').click()
     expect(page.locator('.shell-picker [data-template="powershell"] .badge-mask')).to_have_css('width', '13px')
