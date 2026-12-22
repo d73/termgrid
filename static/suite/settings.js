@@ -10,7 +10,7 @@ const key = 'suite.settings.v1.';
 export function read(name, fallback) {
   try { return localStorage.getItem(key + name) ?? fallback; } catch { return fallback; }
 }
-function save(name, value) {
+export function save(name, value) {
   localStorage.setItem(key + name, value);
   window.dispatchEvent(new CustomEvent('suite-save', {detail:{name,value}}));
   window.dispatchEvent(new CustomEvent('suite-change', {detail: name}));
@@ -72,7 +72,7 @@ export function displayMode(mode) {
   return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
-export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, themes, appearance, alerts}) {
+export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, themes, appearance, alertTarget}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
@@ -184,6 +184,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     }
     for (const chat of chats) {
       group(chats.length === 1 ? 'aiChat' : chat.name,'chat:'+chat.id);
+      if (terminal && chats.length > 1) entry('alerts:'+chat.id,'Alerts & sounds');
       entry('profile:'+chat.id,'Profile');
       entry('layout:'+chat.id,'Layout & controls');
       entry('away:'+chat.id,'Away & email');
@@ -201,6 +202,10 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     if (advanced && (terminal || roster.some(s=>s.type!=='web'))) entry('advanced','Advanced');
   }
   function show(id, force = false) {
+    if (id === 'sounds' && alertTarget) {
+      const target = alertTarget(roster.filter(s=>s.chat));
+      if (target) id = 'alerts:'+target.id;
+    }
     if (root.hidden) {
       search.value = '';
       collapsed.clear();
@@ -243,7 +248,6 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     } else if (id === 'sounds') {
       const volume = field(content,'volume','Alert volume (%)',read('volume','100'));
       Object.assign(volume,{type:'number',min:'0',max:'100',required:true});
-      if (chats.length) alerts(content,chats,show,field,action);
       if (!terminal) cleanup = inlinePack(content, 'sound-packs');
       note('Applies to terminal bells and aiChat alerts. Individual mute settings still apply.');
     } else if (id === 'providers') {
