@@ -71,23 +71,26 @@
         ],
     };
     const dashboard = typeof dash !== 'undefined' && dash;
-    const mounted = chat ? ['aichat'] : dashboard ? ['mydash'] : ['termgrid','teambuilder','settings'];
-    const roles = new Map();
-    const shared = ['.ui-theme', '.ui-header', '.ui-panel', '.ui-content', '.ui-control'];
-    shared.forEach((role, index) => {
-        roles.set(role, index ? mounted.map(app => products[app][index]).join(', ') : ':root:root');
-        for (const app of Object.keys(products)) {
-            // Add specificity so an override survives a later shared rule.
-            const target = mounted.includes(app) ? ':is(' + products[app][index] + '):not(:root)' : ':not(*)';
-            roles.set('.app-' + app + ' ' + role, target);
-        }
-    });
-    roles.set('.ui-heading', chat
-        ? '#channel-sidebar .channel-sidebar-header, .side-panel .side-panel-title'
-        : dashboard ? ':not(*)' : '.team-wizard :is(h1,h2,.mast strong), .builder-home h1, .suite-settings h2, .tile-head');
-    roles.set('.ui-field', chat
-        ? '#chat-composer #input, #app .settings-section :is(input,select,textarea)'
-        : dashboard ? ':not(*)' : ':is(.team-wizard,.suite-settings,.builder-home) :is(input,select,textarea,button):not(#theme-packs *)');
+    function productRoles(chat, preview) {
+        const mounted = chat ? ['aichat'] : dashboard ? ['mydash'] : ['termgrid','teambuilder','settings'];
+        const roles = new Map();
+        const shared = ['.ui-theme', '.ui-header', '.ui-panel', '.ui-content', '.ui-control'];
+        shared.forEach((role, index) => {
+            roles.set(role, index ? mounted.map(app => products[app][index]).join(', ') : preview ? '.preview-root.preview-root' : ':root:root');
+            for (const app of Object.keys(products)) {
+                // Add specificity so an override survives a later shared rule.
+                const target = mounted.includes(app) ? ':is(' + products[app][index] + '):not(:root)' : ':not(*)';
+                roles.set('.app-' + app + ' ' + role, target);
+            }
+        });
+        roles.set('.ui-heading', chat
+            ? '#channel-sidebar .channel-sidebar-header, .side-panel .side-panel-title'
+            : dashboard ? ':not(*)' : '.team-wizard :is(h1,h2,.mast strong), .builder-home h1, .suite-settings h2, .tile-head');
+        roles.set('.ui-field', chat
+            ? '#chat-composer #input, #app .settings-section :is(input,select,textarea)'
+            : dashboard ? ':not(*)' : ':is(.team-wizard,.suite-settings,.builder-home) :is(input,select,textarea,button):not(#theme-packs *)');
+        return roles;
+    }
     // Rebind aliases at the declaration site. Root-level var() aliases have
     // already resolved by the time a descendant overrides the palette.
     const aliases = new Map([
@@ -317,7 +320,9 @@
     }
 
 
-    function compile(source) {
+    function compile(source, preview = null) {
+        const forChat = preview ? preview === 'chat' : chat;
+        const roles = productRoles(forChat, preview);
         const layers = new Map();
         const css = source.replace(/\/\*[\s\S]*?\*\//g, '');
         // Keep encoded image bytes out of the declaration splitter. Never allow
@@ -332,7 +337,7 @@
         let end = 0;
         let contentImage = '';
         let appOverride = false;
-        const local = chat ? targets : dashboard ? new Map() : gridTargets;
+        const local = forChat ? targets : dashboard ? new Map() : gridTargets;
         for (const match of flat.matchAll(rules)) {
             end = match.index + match[0].length;
             const layer = /^\.wallpaper-([a-z]+)$/.exec(match[1].trim());
@@ -405,7 +410,7 @@
                 }
             }
             // The app-specific content role outranks shared and legacy selectors.
-            if (chat && style.backgroundImage) {
+            if (forChat && style.backgroundImage) {
                 const override = names.includes('.app-aichat .ui-content');
                 if (override || (!appOverride && names.some(name =>
                     ['.ui-content', '#timeline', '#main-job-view'].includes(name)))) {
@@ -438,7 +443,7 @@
             }`, sheet.cssRules.length);
         }
         for (const name of layers.keys()) {
-            if (dashboard || (surfaces.get(name)[0] === 2) !== chat) layers.delete(name);
+            if (dashboard || (surfaces.get(name)[0] === 2) !== forChat) layers.delete(name);
         }
         drawLayers(sheet, layers, images);
         sheet.themeMode = themeMode(source);
@@ -635,9 +640,11 @@
         async previewChoice({skin, file}) {
             const css = file ? packs.get(file) ?? await library('GET', file)
                 : skin ? appearance({skin, palette:skin}) : '';
-            if (css) compile(css);
+            // Both sheets are scoped to the preview shadow trees. Only Apply mounts a live pack.
+            const chatSheet = css ? compile(css, 'chat') : null;
+            const gridSheet = css ? compile(css, 'grid') : null;
             const token = key => css.match(new RegExp('--' + key + '\\s*:\\s*([^;}]+)'))?.[1];
-            return {bg:token('ui-canvas'), text:token('ui-ink'),
+            return {chatSheet, gridSheet, bg:token('ui-canvas'), text:token('ui-ink'),
                 terminal:token('terminal-background'), foreground:token('terminal-foreground')};
         },
         applyChoice({skin, file}) {

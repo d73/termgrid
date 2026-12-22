@@ -1,3 +1,4 @@
+import { themeScenes } from './theme-scenes.js';
 import { terminalFonts } from '../workspace-store.js';
 
 function preview(title, sample, options, font, size, change) {
@@ -47,12 +48,14 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
       <button data-mode="system">System</button><button data-mode="light">Day</button><button data-mode="dark">Night</button>
     </div></div>
     <section class="theme-options" tabindex="-1" aria-label="Theme choices"></section>
+    <section class="theme-scenes" aria-label="Theme previews"></section>
     <button type="button" data-theme-packs>Browse themes</button>
     <button class="edit-theme">Edit current theme</button>
   </div>
   <div class="font-grid"></div>
   <div class="appearance-actions"><span role="status"></span><button class="discard">Discard</button><button class="apply">Apply</button></div>`;
   const get = selector => content.querySelector(selector);
+  const scenes = themeScenes(get('.theme-scenes'));
   const grid = get('.font-grid');
   const status = get('[role=status]');
   const draft = {};
@@ -93,6 +96,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     const palette = term.querySelector('[name=terminalPalette]').value;
     const [background,color] = ({light:['#fff','#202838'],'high-contrast':['#000','#fff'],
       'match-app':[bg,ink]})[palette] || ['#111827','#dbeafe'];
+    scenes(light, colors, background, color);
     Object.assign(term.querySelector('.sample').style,{background:colors.terminal || background,color:colors.foreground || color});
     cursor.dataset.glyph = ({block:'▮',bar:'│',underline:'▁'})[term.querySelector('[name=cursorStyle]').value];
     cursor.textContent = 'PS C:\\DTU> ';
@@ -104,14 +108,20 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     mode = button.dataset.mode;
     paint();
   };
+  let request = 0;
   async function sample(item) {
-    const pending = choice;
+    const pending = ++request;
     try {
       const next = await packs.previewChoice(item);
-      if (choice !== pending || controller.signal.aborted) return;
+      if (request !== pending || controller.signal.aborted) return;
       colors = next;
       paint();
-    } catch { status.textContent = 'Unable to preview this theme.'; }
+    } catch {
+      if (request !== pending || controller.signal.aborted) return;
+      colors = {};
+      paint();
+      status.textContent = 'Unable to preview this theme.';
+    }
   }
   function themes() {
     const list = get('.theme-options');
@@ -214,6 +224,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     document.addEventListener('suite-chat-ready',connectFrame,{signal:controller.signal});
     connectFrame();
   }
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', paint, {signal:controller.signal});
   grid.prepend(term);
   paint();
   themes();
