@@ -17,6 +17,8 @@ python -B -m tests.desktop_smoke
 
 Run again with --mixed to check legacy Chrome and WebView2 entries in one native window.
 
+Set TERMGRID_LAUNCH_SMOKE=1 to check only terminal output, detaching and web tab loading.
+
 Set `TERMGRID_VISIBLE_SMOKE=1` to exercise visible windows with simulated pointer
 input, including drag cancellation, reordering, tear-off and docking.
 The smoke test starts a disposable service, a ConPTY pane and a separate loopback

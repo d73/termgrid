@@ -82,6 +82,15 @@ static class Smoke
         await Click(shell);
         await Tick();
         var chat = host.Active!;
+        if (chat.Id != "chat") throw new Exception("Web workspace missing from native roster");
+        await Until(async () => await chat.Web.ExecuteScriptAsync(
+            "!!document.querySelector('.web-workspace:not([hidden]) iframe[data-workspace-id=chat]')") == "true",
+            "native web workspace");
+        if (Environment.GetEnvironmentVariable("TERMGRID_LAUNCH_SMOKE") == "1")
+        {
+            main.Close();
+            return;
+        }
         async Task SettingsOrder(WorkspaceHost.View view, string expected)
         {
             const string open = "document.querySelector('.suite-trigger').click()";
