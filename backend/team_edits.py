@@ -4,8 +4,10 @@ import json
 import re
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
+from backend.deleted_profiles import STAMP, move_profile
 from backend.organization import TeamConflict
 from backend.pane_instructions import digest, regular_file_bytes
 from backend.paths import _checked_layout_exists, team_folder
@@ -41,6 +43,10 @@ def _read_journal(path):
                 raise ValueError(key)
         if "archive" in record and not isinstance(record["archive"], str):
             raise ValueError("archive")
+        if "deletedAt" in record:
+            datetime.strptime(record["deletedAt"], STAMP)
+            if not isinstance(record["removed"], str) or set(record["changes"]) != {record["removed"]}:
+                raise ValueError("deleted profile")
         if not isinstance(record["changes"], dict) or not record["changes"]:
             raise ValueError("changes")
         for changes in record["changes"].values():
@@ -85,6 +91,15 @@ def recover_edit(store):
     doc, revision = store.read()
     if revision not in (record["before"], record["after"]):
         raise TeamConflict("The directory changed during interrupted team recovery. Check the saved profiles.")
+    if "deletedAt" in record:
+        if revision == record["before"]:
+            name = record["removed"]
+            if name not in doc.root.value["teams"]:
+                raise TeamConflict("Missing team in deletion recovery.")
+            move_profile(store.root, store.profile_folder(name, doc.root.value).parent,
+                         record["deletedAt"], restore=True)
+        store.journal.unlink()
+        return
     identity = None
     if revision == record["after"] and "renamed" in record:
         target = record["renamed"]
@@ -205,44 +220,53 @@ def _update_profiles(store, old, candidate, revision, affected, reviewed, retire
     directory = candidate.root.value
     writes = []
     changes = {}
+    added = directory["teams"].keys() - old["teams"].keys()
+    deleting = removed is not None and not added
     for name in affected:
         if name not in old["teams"]:
             continue
         if name != removed and not retirement and directory["teams"][name].get("imported") != old["teams"][name].get("imported"):
             raise TeamConflict("Keep imported pane mappings and console definitions intact.")
-        deleting = name == removed and not (directory["teams"].keys() - old["teams"].keys())
-        edits = profile_changes(store, old, directory, name, deleting=deleting)
+        edits = profile_changes(store, old, directory, name, deleting=deleting and name == removed)
         if reviewed and (name, summary(store, old, directory, name, edits)) != reviewed:
             raise TeamConflict("The effects of this edit changed. Review the updated summary.")
         changes[name] = {edit.path.name: edit.hashes() for edit in edits}
         writes.extend(edits)
     if reviewed and reviewed[0] not in changes:
         raise TeamConflict("The reviewed profile is missing or unchanged. Reopen the team.")
-    if not writes:
+    if not writes and not deleting:
         yield
         return
     record = {"before": revision, "after": digest(candidate.source.encode()), "changes": changes}
     archived = old["teams"].keys() - directory["teams"].keys()
     if removed:
         record["removed"] = removed
-        added = directory["teams"].keys() - old["teams"].keys()
         if added:
             target, = added
             identity = directory["teams"][target]["profileId"]
             _rename_data(store, removed, target, identity, commit=False)
             record["renamed"] = target
+        else:
+            folder = store.profile_folder(removed, old).parent
+            if any(locked(folder / "aiChat/logs" / lock) for lock in ("server.lock", "launch.lock")):
+                raise TeamConflict("Wait for this team's aiChat to shut down before deleting it.")
+            record["deletedAt"] = datetime.now(timezone.utc).strftime(STAMP)
     elif archived:
         record["archive"] = retirement[1]
     write_bytes(store.journal, json.dumps(record).encode(), replace=False)
     try:
-        for edit in writes:
-            _replace(store.root, edit.path, edit.before, edit.content)
+        if deleting:
+            move_profile(store.root, folder, record["deletedAt"])
+        else:
+            for edit in writes:
+                _replace(store.root, edit.path, edit.before, edit.content)
         yield
     except Exception:
         recover_edit(store)
         raise
     if "renamed" in record:
         _rename_data(store, removed, target, identity, commit=True)
-    for name in archived:
-        _remove_empty_profile(store, store.profile_folder(name, old))
+    if not deleting:
+        for name in archived:
+            _remove_empty_profile(store, store.profile_folder(name, old))
     store.journal.unlink()

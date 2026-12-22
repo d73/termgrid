@@ -62,7 +62,7 @@ def layouts_dir(root: Path) -> Path:
     return root / "config" / "layouts"
 
 
-def _checked_layout_exists(root: Path, path: Path) -> bool:
+def _checked_layout_exists(root: Path, path: Path, *, directory=False) -> bool:
     """Check each component without following symbolic links or Windows junctions."""
     if path.is_relative_to(root.parent / "profiles") and ".." not in path.parts:
         root = root.parent
@@ -80,7 +80,7 @@ def _checked_layout_exists(root: Path, path: Path) -> bool:
         if (stat.S_ISLNK(info.st_mode)
                 or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
             raise ValueError(f"{current}: redirected layout path (symbolic link or reparse point)")
-        if current == path:
+        if current == path and not directory:
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError(f"{current}: expected a regular layout file")
         elif not stat.S_ISDIR(info.st_mode):

@@ -7,6 +7,7 @@ import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -81,10 +82,45 @@ class TeamTests(unittest.TestCase):
         with self.assertRaises(TeamConflict):
             manage_team(self.store, dict(team="One", action="delete", revision=revision))
         manage_team(self.store, dict(team="One", action="delete", revision=result["revision"]))
+        self.assertFalse(renamed.parent.exists())
+        archived, = renamed.parent.parent.glob("One *.deleted_*")
+        self.assertEqual("chat", (archived / "aiChat/config/settings.json").read_text())
+        self.assertEqual("Keep", (archived / "TermGrid/rules.txt").read_text())
+        self.assertTrue((archived / "TermGrid/start.jsonc").exists())
         saved = self.store.snapshot()["directory"]
         self.assertEqual(["Beta"], list(saved["teams"]))
         self.assertEqual(["Beta"], saved["projects"][0]["teams"])
         self.assertEqual(self.value["agents"], saved["agents"])
+
+    def test_deleted_profile_retention(self):
+        from backend.deleted_profiles import STAMP, purge_deleted
+        from backend.team_operations import manage_team
+        revision = self.store.save(self.value, "new")["revision"]
+        folder = self.store.profile_folder("Alpha").parent
+        manage_team(self.store, dict(team="Alpha", action="delete", revision=revision))
+        archived, = folder.parent.glob("Alpha *.deleted_*")
+        stamp = archived.name.removeprefix(folder.name + ".deleted_")
+        boundary = datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc) + timedelta(days=7)
+        unrelated = folder.parent / ("Other.deleted_" + stamp)
+        unrelated.mkdir()
+        folder.mkdir()  # Re-created with the original name.
+        purge_deleted(self.root, boundary)
+        self.assertTrue(archived.exists())
+        purge_deleted(self.root, boundary + timedelta(microseconds=1))
+        self.assertFalse(archived.exists())
+        self.assertTrue(folder.exists())
+        self.assertTrue(unrelated.exists())
+
+    def test_interrupted_profile_delete_restores_folder_before_cleanup(self):
+        from backend.team_operations import manage_team
+        revision = self.store.save(self.value, "new")["revision"]
+        folder = self.store.profile_folder("Alpha")
+        with patch.object(self.store.repository, "replace", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            manage_team(self.store, dict(team="Alpha", action="delete", revision=revision))
+        self.assertFalse(folder.parent.exists())
+        self.assertIn("Alpha", self.store.snapshot()["directory"]["teams"])
+        self.assertTrue((folder / "start.jsonc").exists())
+        self.assertFalse(self.store.journal.exists())
 
     def test_delete_missing_profile_keeps_legacy_copy(self):
         from backend.team_operations import manage_team

@@ -175,7 +175,7 @@ export async function openTeams(transport, build, panel = null) {
           const name = prompt('Rename ' + team + ' to', team);
           if (name === null || name.trim() === team) return;
           body.newName = name.trim();
-        } else if (!confirm('Delete ' + team + ' and remove its project links? Agent records, workspaces and project folders will be kept.')) return;
+        } else if (!confirm('Delete ' + team + ' and remove its project links? The profile folder, including chat data, will be permanently deleted after 7 days. Agent records, workspaces and project folders will be kept.')) return;
         await post('/manage', body);
         await reopen();
         return;

@@ -5,6 +5,7 @@ from contextlib import closing, contextmanager
 from hashlib import sha256
 from pathlib import Path
 
+from backend.deleted_profiles import purge_deleted
 from backend.instance_lock import InstanceBusy, InstanceLock, locked
 from backend.jsonc import Document, patch
 from backend.organization import Organization, TeamConflict
@@ -83,6 +84,7 @@ class TeamTransaction:
             if store.journal.exists():
                 from backend.team_edits import recover_edit
                 recover_edit(store)
+            purge_deleted(store.root)
             yield self
 
     def commit(self, value, revision, check, publish):
