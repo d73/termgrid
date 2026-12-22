@@ -1,4 +1,4 @@
-"""One managed service at a time, from before startup hooks through verified shutdown."""
+"""One managed service per profile, from before startup hooks through verified shutdown."""
 
 import json
 from contextlib import closing
@@ -79,25 +79,26 @@ class TeamLease:
                 raise TeamConflict("Projects require a managed team.")
             return
         with store.transaction():
-            if store.owner.exists():
-                active = store.activation()["activeTeam"]
-                if active is None:
-                    raise TeamConflict(f"Verify the previous team's sessions stopped before clearing {store.owner}.")
-                raise TeamConflict(f"Stop team {active!r} before launching another team.")
             name = validate_profile(store.root, layout)
+            state = store.activation()
+            if name in state["activeTeams"]:
+                raise TeamConflict(f"Team {name!r} is already running.")
+            if name in state["recoveryTeams"]:
+                raise TeamConflict(f"Verify the previous shutdown of {name!r} before relaunching.")
+            self.owner, lock_path = store.lease_paths(name)
             check_sessions(store, [p["title"] for p in layout.panes if p["kind"] != "shell"])
             if project is not None:
                 from backend.team_projects import verify_project
                 verify_project(store, name, project)
             try:
-                lock = InstanceLock(store.activation_lock, {"team": name})
+                lock = InstanceLock(lock_path, {"team": name})
             except InstanceBusy as exc:
                 raise TeamConflict("Another managed team is starting or stopping.") from exc
             try:
                 if getattr(layout, "profile", "").startswith("team-"):
                     from backend.team_profiles import publish_instructions
                     publish_instructions(store, layout, name)
-                write_bytes(store.owner, json.dumps({"team": name}).encode(), replace=False)
+                write_bytes(self.owner, json.dumps({"team": name}).encode(), replace=False)
             except BaseException:
                 lock.close()
                 raise
@@ -110,4 +111,4 @@ class TeamLease:
         with closing(lock):
             if any(p.process is not None and p.process.isalive() for p in panes):
                 raise TeamConflict("Team sessions are still running. Activation blocked until exit is verified.")
-            self.store.owner.unlink()
+            self.owner.unlink()

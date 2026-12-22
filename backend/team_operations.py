@@ -44,7 +44,7 @@ def manage_team(store, body):
                     directory["projects"].remove(project)
 
     def check(organization, proposed, activation):
-        if activation["recoveryRequired"] or activation["activeTeam"] == name:
+        if activation["recoveryRequired"] or name in activation.get("activeTeams", [activation["activeTeam"]]):
             raise TeamConflict("Verify the team has stopped before renaming or deleting it.")
         check_sessions(store, organization.team(name).members)
 

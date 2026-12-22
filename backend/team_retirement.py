@@ -28,7 +28,7 @@ def retire_agent(store, name, revision, *, confirm=None, typed_name=None, delete
     generation = generation_for(agents, name)
     organization = Organization(directory)
     owner = organization.owner(name)
-    if owner and owner == snapshot["activeTeam"]:
+    if owner and owner in snapshot.get("activeTeams", [snapshot["activeTeam"]]):
         raise TeamConflict(f"Stop {owner} before retiring {name}.")
     team = directory["teams"].get(owner)
     generator = InstructionGenerator(old, owner) if team else None

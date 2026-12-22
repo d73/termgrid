@@ -69,11 +69,10 @@ function launchControls(name, index, activeTeam, allOnLeave, standalone) {
   if (running && standalone) return '<span class="tag">Running</span>';
   if (running) return '<span class="tag">Running here</span>' + button('stop', 'Stop team');
   if (allOnLeave) return '<small>All members on leave</small>';
-  if (standalone && activeTeam) return '<small>Close the running team to deploy</small>';
   return button('deploy', 'Deploy', 'primary', `data-index="${index}" aria-label="Deploy ${esc(name)}"`);
 }
 
-export function list({ draft, saved, directory, activeTeam, recoveryRequired, standalone }) {
+export function list({ draft, saved, directory, activeTeam, activeTeams = [activeTeam], recoveryTeams = [], standalone }) {
   function teamRow(name, index) {
     const { members } = directory.teams[name];
     const count = Object.keys(members).length;
@@ -86,26 +85,27 @@ export function list({ draft, saved, directory, activeTeam, recoveryRequired, st
       `data-index="${index}" aria-label="Projects for ${label}"`,
     );
     const edit = button('edit', 'Edit', '', `data-index="${index}" aria-label="Edit ${label}"`);
-    const manage = activeTeam === name ? '' : ['Rename', 'Delete'].map(action =>
+    const running = activeTeams.includes(name);
+    const manage = running ? '' : ['Rename', 'Delete'].map(action =>
       button(action.toLowerCase(), action, 'quiet', `data-index="${index}" aria-label="${action} ${label}"`)).join('');
     return `<div class="row summary team-entry">
       <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
-      <div class="tools">${standalone ? "" : projects}${edit}${manage}${launchControls(name, index, activeTeam, allOnLeave, standalone)}</div>
+      <div class="tools">${standalone ? "" : projects}${edit}${manage}${recoveryTeams.includes(name) ? '<small>Verify this team’s previous shutdown</small>' :
+        running && name !== activeTeam ? '<span class="tag">Running</span>' : launchControls(name, index, activeTeam, allOnLeave, standalone)}</div>
     </div>`;
   }
   const create = iconButton('new', 'Create team', 'M12 5v14M5 12h14', 'primary');
   return `<div class="row"><h2>Saved teams</h2>${create}</div>
-      ${recoveryRequired ? '<p role="alert">Previous team shutdown unverified. Check its sessions before launching agents or editing teams.</p>' : ''}
       ${draft ? button('resume', 'Resume draft') : ''}
       ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team to get started.</p>'}
       ${standalone ? '<label class="chat-first"><input type="checkbox" checked data-chat-first> Open aiChat as the first workspace</label>' : ''}`;
 }
 
-export function finish({ standalone, preview, imported, team, rows, activeTeam, path }) {
-  if (activeTeam === team.trim()) {
+export function finish({ standalone, preview, imported, team, rows, activeTeam, activeTeams = [activeTeam], path }) {
+  if (activeTeams.includes(team.trim())) {
     return `<div class="center"><h2>${esc(team)} saved</h2>
       <p>Stop this team, then launch it again to apply changes.</p>
-      <div class="tools">${button('stop', 'Stop team', 'primary')}</div></div>`;
+      ${standalone || activeTeam !== team.trim() ? '' : button('stop', 'Stop team', 'primary')}</div>`;
   }
   if (rows.every(row => row.status === 'on_leave')) {
     return `<div class="center"><h2>${esc(team)} saved</h2><p>All members on leave. Return a member before launching.</p></div>`;

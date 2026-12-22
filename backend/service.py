@@ -10,7 +10,7 @@ from contextlib import ExitStack, closing
 from backend import startup_hook
 from backend.app_factory import create_app
 from backend.instance import Profile, control_files
-from backend.instance_lock import InstanceLock, service_lock
+from backend.instance_lock import InstanceLock, check_service_available, service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
 from backend.paths import INSTALL_ROOT, STATIC_ROOT, managed_team, open_runtime_log, runtime_log_path, select_layout
@@ -24,8 +24,12 @@ from backend.team_sessions import empty_layout
 
 def main():
     reject_recursive_launch()
-    with service_lock(INSTALL_ROOT), ExitStack() as resources:
-        selected = LayoutRuntime(select_layout(INSTALL_ROOT), INSTALL_ROOT, allow_missing_workspaces=True)
+    path = select_layout(INSTALL_ROOT)
+    managed = managed_team(INSTALL_ROOT, path) is not None
+    with ExitStack() as resources:
+        if not managed:
+            resources.enter_context(service_lock(INSTALL_ROOT))
+        selected = LayoutRuntime(path, INSTALL_ROOT, allow_missing_workspaces=True)
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None
         notice = ""
@@ -35,7 +39,7 @@ def main():
             state = app.state.termgrid
             state.notice = notice
             try:
-                selected, endpoint = serve_layout(selected, endpoint, resources, app)
+                selected, endpoint = serve_layout(selected, endpoint, resources, app, managed=managed)
                 notice = ""
             except (OSError, ValueError, RuntimeError) as exc:
                 # Recover only a failed incoming launch, never a failed disconnect.
@@ -59,7 +63,7 @@ def report_team_switch(team, chat, port):
         print(f"Could not register {team} with DLBD: {exc}", file=sys.stderr)
 
 
-def serve_layout(selected, endpoint, resources, app):
+def serve_layout(selected, endpoint, resources, app, *, managed=False):
     import sys
 
     import uvicorn
@@ -80,6 +84,10 @@ def serve_layout(selected, endpoint, resources, app):
     with ExitStack() as ownership:
         owner = {"layoutPath": str(selected.path), "instanceId": state.instance_id}
         ownership.enter_context(closing(InstanceLock(profile.lock, owner)))
+        if managed:
+            # A standalone service checks for profile locks after taking its global lock.
+            # Check in the opposite order here so concurrent starts cannot bypass it.
+            check_service_available(INSTALL_ROOT)
         selected.check_disk()
         handoff = None
         if managed_team(INSTALL_ROOT, selected.path):

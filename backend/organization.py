@@ -167,7 +167,6 @@ class Organization:
             raise TeamConflict("Use Projects to change folder links.")
         if activation["recoveryRequired"]:
             raise TeamConflict("Verify the previous team shutdown before editing the directory.")
-        active = activation["activeTeam"]
         retiring, archive = retirement or (None, None)
         if retirement:
             original = before["agents"].get(retiring)
@@ -176,7 +175,9 @@ class Organization:
                     or archive in before["agents"] or record.get("status") != "retired"
                     or record.get("originalName") != retiring):
                 raise TeamConflict("Invalid retirement. Reopen the directory.")
-        if active in before["teams"]:
+        for active in activation.get("activeTeams", [activation["activeTeam"]]):
+            if active not in before["teams"]:
+                continue
             previous = before["teams"][active]["members"]
             remaining = after["teams"].get(active, {}).get("members", {})
             if any(n not in remaining or before["agents"][n].get("status", "active")

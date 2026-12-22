@@ -191,7 +191,7 @@ def summary(store, old, directory, name, changes):
     agents = {n: directory["agents"][n] for n in team["members"]}
     fingerprint = digest(json.dumps([team, agents], sort_keys=True).encode())
     return {"affectedTeams": affected, "files": [str(change.path) for change in changes],
-            "restart": store.activation()["activeTeam"] in affected, "availability": availability,
+            "restart": bool(set(store.activation()["activeTeams"]).intersection(affected)), "availability": availability,
             "fingerprint": fingerprint}
 
 

@@ -277,7 +277,7 @@ class TeamTests(unittest.TestCase):
     def test_guarded_api_and_conflicts(self):
         app = create_app()
         state = app.state.termgrid
-        state.layout = SimpleNamespace(root=self.root)
+        state.layout = SimpleNamespace(root=self.root, path=self.root / "config/default.jsonc")
         state.port = 8791
         origin = "http://127.0.0.1:8791"
         client = TestClient(app, base_url=origin, client=("127.0.0.1", 12345))
@@ -315,15 +315,28 @@ class TeamTests(unittest.TestCase):
                                       "--role", role, "--inherit-cwd"]})
         return SimpleNamespace(path=self.store.profile_folder(name) / "start.jsonc", panes=panes)
 
-    def test_exclusive_across_disjoint_profiles_and_released_after_shutdown(self):
+    def test_concurrent_disjoint_profiles_and_released_after_shutdown(self):
         del self.value["teams"]["Beta"]["members"]["Lee"]
         saved = self.store.save(self.value, "new")
         first, second = TeamLease(self.root), TeamLease(self.root)
         first.acquire(self.profile("Alpha"))
         try:
             self.assertEqual("Alpha", self.store.snapshot()["activeTeam"])
+            from backend.team_builder import deploy_team
+            with patch("backend.team_operations.preflight_team") as preflight, \
+                    patch("backend.team_builder.start_deployment") as start:
+                preflight.return_value.path = self.profile("Beta").path
+                deploy_team(self.store, {"team": "Beta", "revision": saved["revision"]})
+                start.assert_called_once()
+                with self.assertRaisesRegex(TeamConflict, "Alpha"):
+                    deploy_team(self.store, {"team": "Alpha", "revision": saved["revision"]})
+            second.acquire(self.profile("Beta"))
+            self.addCleanup(second.release, [])
+            self.assertCountEqual(self.store.activation()["activeTeams"], ["Alpha", "Beta"])
+            check_availability(self.root, "Jim", team="Alpha")
+            check_availability(self.root, "Susan", team="Beta")
             with self.assertRaisesRegex(TeamConflict, "Alpha"):
-                second.acquire(self.profile("Beta"))
+                TeamLease(self.root).acquire(self.profile("Alpha"))
             changed = deepcopy(self.value)
             changed["agents"]["Jim"]["status"] = "on_leave"
             with self.assertRaises(TeamConflict):
@@ -334,7 +347,6 @@ class TeamTests(unittest.TestCase):
             self.value = changed
         finally:
             first.release([])
-        second.acquire(self.profile("Beta"))
         try:
             self.assertEqual("Beta", self.store.snapshot()["activeTeam"])
         finally:
@@ -366,7 +378,7 @@ class TeamTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stale runtime"):
                 validate_profile(self.root, profile)
 
-    def test_live_session_blocks_next_team_even_after_lock_release(self):
+    def test_unverified_shutdown_blocks_only_its_team(self):
         self.store.save(self.value, "new")
         lease = TeamLease(self.root)
         lease.acquire(self.profile("Alpha"))
@@ -378,7 +390,11 @@ class TeamTests(unittest.TestCase):
         with self.assertRaisesRegex(TeamConflict, "previous team shutdown"):
             check_availability(self.root, "Jim")
         with self.assertRaisesRegex(TeamConflict, "Verify"):
-            TeamLease(self.root).acquire(self.profile("Beta"))
+            TeamLease(self.root).acquire(self.profile("Alpha"))
+        other = TeamLease(self.root)
+        other.acquire(self.profile("Beta"))
+        self.addCleanup(other.release, [])
+        check_availability(self.root, "Susan", team="Beta")
 
     def test_ordinary_layout_never_claims_team_lock(self):
         lease = TeamLease(self.root)
@@ -413,7 +429,7 @@ class TeamTests(unittest.TestCase):
         def check_hook(*args):
             self.assertEqual("Alpha", self.store.snapshot()["activeTeam"])
             with self.assertRaisesRegex(TeamConflict, "Alpha"):
-                TeamLease(self.root).acquire(self.profile("Beta"))
+                TeamLease(self.root).acquire(self.profile("Alpha"))
             raise RuntimeError("fixture failure")
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(path)}),
@@ -422,9 +438,9 @@ class TeamTests(unittest.TestCase):
               patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=web),
               patch.object(service, "run_startup_hook", side_effect=check_hook) as hook):
             other = TeamLease(self.root)
-            other.acquire(self.profile("Beta"))
+            other.acquire(self.profile("Alpha"))
             try:
-                with self.assertRaisesRegex(TeamConflict, "Beta"):
+                with self.assertRaisesRegex(TeamConflict, "Alpha"):
                     service.main()
                 hook.assert_not_called()
                 with self.assertRaisesRegex(ValueError, "activation"):

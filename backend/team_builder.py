@@ -43,8 +43,10 @@ def deploy_team(store, body):
         snapshot = store.snapshot()
         if not isinstance(name, str) or name not in snapshot["directory"]["teams"]:
             raise ValueError("Select a saved team.")
-        if snapshot["activeTeam"] or snapshot["recoveryRequired"]:
-            raise TeamConflict("Close the running team and verify shutdown before deploying.")
+        if name in snapshot["activeTeams"]:
+            raise TeamConflict(f"Team {name!r} is already running.")
+        if name in snapshot["recoveryTeams"]:
+            raise TeamConflict("Verify this team’s previous shutdown before deploying it again.")
         if body.get("revision") != snapshot["revision"]:
             raise TeamConflict("The directory changed. Refresh Team Builder before deploying.")
         layout = preflight_team(store, name)

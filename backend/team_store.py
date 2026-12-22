@@ -14,6 +14,7 @@ from backend.state_io import write_bytes
 from backend.team_config import (
     EMPTY_DIRECTORY,
     profile_name,
+    name_key,
     affected_teams,
     directory_document,
     validate_directory,
@@ -24,12 +25,16 @@ def check_availability(root, name, generation=None, *, team=None):
     """Apply leave to manual starts, restarts and autostart, including older layouts."""
     store = TeamStore(root)
     activation = store.activation()
-    if activation["recoveryRequired"]:
-        raise TeamConflict("Verify the previous team shutdown before starting an agent.")
     if not store.path.exists() and team is None and generation is None:
         return
     organization = Organization(store.read()[0].root.value)
-    organization.check_available(name, generation, team, activation["activeTeam"])
+    owner = next((n for n, roster in organization.teams.items()
+                  if (name_key(n) == name_key(team) if team else
+                      any(name_key(m) == name_key(name) for m in roster["members"]))), None)
+    if owner in activation["recoveryTeams"]:
+        raise TeamConflict("Verify the previous team shutdown before starting an agent.")
+    active = owner if owner in activation["activeTeams"] else None
+    organization.check_available(name, generation, team, active)
 
 
 class TeamRepository:
@@ -108,7 +113,8 @@ class TeamTransaction:
 
 
 class TeamStore:
-    def __init__(self, root):
+    def __init__(self, root, *, layout=None):
+        self.layout = layout
         self.root = Path(root).resolve()
         self.repository = TeamRepository(self.root)
         self.path = self.repository.path
@@ -117,17 +123,34 @@ class TeamStore:
         self.owner = self.data / ".termgrid-active-team.json"
         self.journal = self.data / ".termgrid-team-edit.json"
 
+    def lease_paths(self, name):
+        record = self.read()[0].root.value["teams"][name]
+        identity = record.get("profileId", profile_name(name))
+        return (self.data / f".termgrid-active-{identity}.json",
+                self.data / f".termgrid-{identity}.lock")
+
     def activation(self):
-        try:
-            name = json.loads(self.owner.read_bytes())["team"]
-            if not isinstance(name, str) or not name:
-                raise ValueError("Invalid team name")
-        except FileNotFoundError:
-            return {"activeTeam": None, "recoveryRequired": False}
-        except (ValueError, KeyError, TypeError) as exc:
-            raise TeamConflict("Cannot verify the previous team session.") from exc
-        running = locked(self.activation_lock)
-        return {"activeTeam": name if running else None, "recoveryRequired": not running}
+        # Include the original global marker while older windows finish.
+        running, recovery = [], []
+        for owner in [self.owner, *sorted(self.data.glob(".termgrid-active-team-*.json"))]:
+            try:
+                name = json.loads(owner.read_bytes())["team"]
+                if not isinstance(name, str) or not name:
+                    raise ValueError("Invalid team name")
+            except FileNotFoundError:
+                continue
+            except (ValueError, KeyError, TypeError) as exc:
+                raise TeamConflict("Cannot verify the previous team session.") from exc
+            lock = owner.with_name(owner.stem.replace("-active-", "-") + ".lock")
+            live = locked(lock)
+            if live or owner.exists():
+                (running if live else recovery).append(name)
+        current = running[0] if len(running) == 1 else None
+        if self.layout is not None:
+            from backend.paths import managed_team
+            current = managed_team(self.root, self.layout)
+        return {"activeTeam": current if current in running else None,
+                "activeTeams": running, "recoveryTeams": recovery, "recoveryRequired": bool(recovery)}
 
     def transaction(self):
         return TeamTransaction(self).locked()

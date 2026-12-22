@@ -96,6 +96,15 @@ def exercise(url, profile):
             wizard.get_by_text("100%", exact=True).wait_for()
             page.once("dialog", lambda dialog: dialog.accept())
             click("Cancel")
+            page.evaluate("""async () => {
+                const {list} = await import('/static/team-launch.js');
+                const root = document.createElement('div');
+                const teams = {Alpha: {members: {Jim: {}}}, Beta: {members: {Lee: {}}}};
+                root.innerHTML = list({standalone: true, saved: Object.keys(teams),
+                    directory: {teams, agents: {Jim: {}, Lee: {}}}, activeTeam: 'Beta', activeTeams: ['Beta']});
+                if (!root.querySelector('[aria-label="Deploy Alpha"]') ||
+                    root.querySelector('[aria-label="Deploy Beta"]')) throw Error('Incorrect deployment controls');
+            }""")
             page.once("dialog", lambda dialog: dialog.accept("Renamed"))
             click("Rename Alpha")
             page.locator("[data-chat-first]").uncheck()

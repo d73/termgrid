@@ -17,7 +17,7 @@ export async function showAgents(dialog, request, snapshot, owners, esc) {
     panel.innerHTML = `<div class="row"><h2 id="agent-heading">Agents</h2><button data-close>Close</button></div>
       <p>Names stay fixed until retirement. Stop a running team before retiring a member.</p>
       <div class="current-agents">${names.map(([name, agent], i) => {
-        const owner = owners.get(name), running = owner && activeTeam === owner;
+        const owner = owners.get(name), running = owner && (snapshot.activeTeams || [activeTeam]).includes(owner);
         return `<div class="row summary"><div class="grow"><b>${esc(name)}</b>
           <p>${esc(owner || 'Unassigned')} · ${agent.status === 'on_leave' ? 'On leave' : running ? 'Running team' : 'Active'}</p><small>${esc(summary(snapshot.detected,agent))}</small></div>
           <button data-index="${i}" aria-label="Retire ${esc(name)}" ${running ? 'disabled' : ''}>Retire</button></div>`;

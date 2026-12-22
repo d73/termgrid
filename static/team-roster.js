@@ -29,7 +29,7 @@ export function roster(state) {
   const ais = available(state);
   return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
       <label>Team name<input data-field="team" ${editingName ? 'disabled' : ''} value="${esc(team)}" placeholder="Team name" maxlength="80"></label></div>
-      ${editingName ? `<p class="hint">${editingName === activeTeam ? 'Stop this team before changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
+      ${editingName ? `<p class="hint">${(state.activeTeams || [activeTeam]).includes(editingName) ? 'Stop this team before changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
       <div class="scroll"><table class="${editingName ? 'edit-roster' : ''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName ? '<th>Availability</th>' : ''}<th></th></tr></thead><tbody>
       ${rows
         .map((r, i) => {
@@ -45,7 +45,7 @@ export function roster(state) {
             editingName
               ? `<td>${
                   r.existing
-                    ? `<select class="availability" data-field="status" aria-label="Availability of ${esc(r.name)}" ${activeTeam === editingName ? 'disabled' : ''}>
+                    ? `<select class="availability" data-field="status" aria-label="Availability of ${esc(r.name)}" ${(state.activeTeams || [activeTeam]).includes(editingName) ? 'disabled' : ''}>
             ${option('active', 'Active', r.status)}${option('on_leave', 'On leave', r.status)}</select>`
                     : 'Active'
                 }</td>`

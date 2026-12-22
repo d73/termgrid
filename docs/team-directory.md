@@ -134,9 +134,9 @@ Managed launches use `../profiles/<team name> [<id>]/TermGrid/start.jsonc` with 
 
 The launcher, control CLI and service check the resolved active roster, job titles and stock wrapper arguments. Inactive members on leave have no launchable agent panes. While the team runs, stop it before removing one of its members or changing their employment status. Editing saved settings never restarts a process.
 
-The service holds the organization lock before running a startup hook until shutdown verifies that the tracked panes have exited. A competing launch is rejected, even for an unrelated roster. Stop the current team before starting another. Standalone instruction sync cannot publish into managed workspaces through a managed profile. Standalone shell panes are independent of team availability.
+Each managed service locks its own profile before running startup hooks and releases it after verifying that its panes have exited. Team Builder can deploy different teams concurrently on separate ports. Switching teams inside a window still closes that window’s outgoing sessions. Standalone instruction sync cannot publish into managed workspaces through a managed profile. Standalone shell panes are independent of team availability.
 
-If a service is interrupted or cannot verify shutdown, the runtime marker `data/.termgrid-active-team.json` remains. The API returns `recoveryRequired` when the marker exists without the corresponding live lock. Check the recorded team, its service and its terminal processes before clearing a stale marker. If any sessions are running or uncertain, leave the marker in place. The lock and marker contain runtime ownership only.
+If a service is interrupted or cannot verify shutdown, the profile marker `logs/runtime/.termgrid-active-<profileId>.json` remains. The API lists affected teams in `recoveryTeams` when a marker exists without its live lock. Other teams can still deploy. Directory edits remain blocked during recovery. Check the recorded team, its service and its terminal processes before clearing a stale marker. If any sessions are running or uncertain, leave the marker in place. The lock and marker contain runtime ownership only.
 
 ## Generated files and conflicts
 

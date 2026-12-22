@@ -102,7 +102,8 @@ class SessionTests(unittest.TestCase):
         path = self.store.root / "config/default.jsonc"
         attempts = []
 
-        def serve(selected, endpoint, resources, app):
+        def serve(selected, endpoint, resources, app, *, managed):
+            self.assertFalse(managed)
             attempts.append(selected.path)
             if len(attempts) == 1:
                 return SimpleNamespace(path=self.folder / "start.jsonc"), object()
@@ -161,7 +162,7 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(TeamConflict, "on leave"):
             preflight_team(self.store, "Alpha")
 
-    def test_loopback_shutdown_verifies_real_service_release(self):
+    def prepare_services(self):
         for name in (".venv/Scripts/python.exe", "wrapper.py", "aichat/wrappers/managed.py",
                      "aichat/common/pty_bridge.py"):
             path = self.store.root.parent / "aiChat" / name
@@ -170,6 +171,60 @@ class SessionTests(unittest.TestCase):
         self.value["agents"]["Sam"] = {"ai": "codex"}
         self.value["teams"]["Beta"] = {"members": {"Sam": {"jobTitle": "Lead"}}}
         create_team(self.store, self.value, "Beta", self.revision)
+
+    def test_two_managed_services_use_independent_ports(self):
+        self.prepare_services()
+        apps, errors, threads = [], [], []
+        factory = service.create_app
+
+        def create():
+            apps.append(factory())
+            return apps[-1]
+
+        def serve():
+            try:
+                service.main()
+            except BaseException as exc:
+                errors.append(exc)
+
+        paths = [self.store.profile_folder(name) / "start.jsonc" for name in ("Alpha", "Beta")]
+        with (patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
+              patch.object(service, "report_team_switch"),
+              patch.object(service.picker, "prepare", side_effect=[
+                  ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {}),
+                  ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {})]),
+              patch("backend.app_factory.start_automatic"),
+              patch.object(service, "select_layout", side_effect=paths),
+              patch.object(service, "create_app", side_effect=create)):
+            try:
+                for index in range(2):
+                    thread = Thread(target=serve, daemon=True)
+                    threads.append(thread)
+                    thread.start()
+                    deadline = time.monotonic() + 8
+                    while len(apps) <= index or not apps[index].state.termgrid.layout:
+                        if not thread.is_alive() or time.monotonic() >= deadline:
+                            self.fail(str(errors))
+                        time.sleep(0.02)
+                    port = apps[index].state.termgrid.port
+                    with urlopen(f"http://127.0.0.1:{port}/api/bootstrap", timeout=4) as response:
+                        self.assertEqual(json.load(response)["chatPort"], 52041 + index)
+                self.assertNotEqual(apps[0].state.termgrid.port, apps[1].state.termgrid.port)
+                self.assertCountEqual(self.store.activation()["activeTeams"], ["Alpha", "Beta"])
+                apps[1].state.termgrid.shutdown()
+                threads[1].join(timeout=5)
+                self.assertEqual(self.store.activation()["activeTeams"], ["Alpha"])
+            finally:
+                for app in reversed(apps):
+                    if app.state.termgrid.shutdown:
+                        app.state.termgrid.shutdown()
+                for thread in threads:
+                    thread.join(timeout=5)
+        self.assertFalse(errors)
+        self.assertFalse(self.store.activation()["activeTeams"])
+
+    def test_loopback_shutdown_verifies_real_service_release(self):
+        self.prepare_services()
         errors, apps, events = [], [], []
         factory = service.create_app
 
@@ -184,7 +239,7 @@ class SessionTests(unittest.TestCase):
                 errors.append(exc)
 
         async def automatic(panes):
-            self.assertTrue(locked(service_lock_path(self.store.root)))
+            self.assertFalse(locked(service_lock_path(self.store.root)))
             events.append(("start", self.store.activation()["activeTeam"]))
 
         def stop(pane, **kwargs):
@@ -241,7 +296,7 @@ class SessionTests(unittest.TestCase):
                 thread.join(timeout=5)
         self.assertFalse(thread.is_alive())
         self.assertFalse(errors, errors)
-        self.assertEqual({"activeTeam": None, "recoveryRequired": False}, self.store.activation())
+        self.assertEqual({"activeTeam": None, "activeTeams": [], "recoveryTeams": [], "recoveryRequired": False}, self.store.activation())
 
     def test_restarted_pane_cannot_be_stopped_with_old_review(self):
         pane = Pane({"id": "first", "title": "Ada"}, None)
