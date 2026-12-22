@@ -46,7 +46,7 @@ export function renderAppearance(content,chats,show,{settings,theme,setTheme,cha
     <div class="mode-card">
       <div><div><strong>Display mode</strong><small>Applies to TermGrid and embedded aiChat.</small></div>
         <div role="group" aria-label="Display mode"><button data-mode="system">◐　System</button><button data-mode="light">☀　Day</button><button data-mode="dark">☾　Night</button></div></div>
-      <div><div><strong>Theme pack</strong><small>Colors for tabs, panels and controls.</small></div>
+      <div><div><strong>Theme pack</strong><small>Mix a skin and palette, or install a CSS pack.</small></div>
         <button data-theme-packs>Browse themes　›</button></div>
     </div>
     <h3>Text &amp; preview</h3><div class="font-grid"></div>

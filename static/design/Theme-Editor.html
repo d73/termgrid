@@ -66,6 +66,12 @@ function packCompiler(chat, CSSStyleSheet, mapping=false){
         '.msg-text': '#messages .msg-text',
         '#chat-composer': '#chat-composer',
         '#input': '#input',
+        '.job-card': '#jobs-panel .job-card',
+        '.job-card.idle': '#jobs-panel .job-card:not(:hover,.needs-you,.job-card-attention)',
+        '.ui-pill': '#agent-status .status-pill, #mention-toggles .mention-all-toggle, #recipient-picker .mention-toggle',
+        '.status-pill': '#agent-status .status-pill:not(:hover,.working)',
+        '.status-label': '#agent-status .status-pill .status-label',
+        '.ui-send': '#chat-composer .send-group:not(.inactive) :is(#send,.send-clock):enabled',
         '#send': '#send',
     }));
     const gridTargets = new Map(Object.entries({
@@ -105,7 +111,7 @@ function packCompiler(chat, CSSStyleSheet, mapping=false){
             '#app', '#app > header', '#channel-sidebar, .side-panel',
             '#messages, #timeline, #main-job-view',
             // Selected mention pills keep their agent or group highlight over pack control colors.
-            '#app > header :is(button,input,select), #chat-composer :is(button,input,textarea,select)' +
+            '#app > header :is(button,input,select), :is(#chat-composer,#recipient-picker) :is(button,input,textarea,select)' +
                 ':not(:where(.mention-toggle.active,.mention-all-toggle.active))',
         ],
         mydash: [
@@ -125,6 +131,12 @@ function packCompiler(chat, CSSStyleSheet, mapping=false){
             roles.set('.app-' + app + ' ' + role, target);
         }
     });
+    roles.set('.ui-heading', chat
+        ? '#channel-sidebar .channel-sidebar-header, .side-panel .side-panel-title'
+        : dashboard ? ':not(*)' : '.team-wizard :is(h1,h2,.mast strong), .builder-home h1, .suite-settings h2, .tile-head');
+    roles.set('.ui-field', chat
+        ? '#chat-composer #input, #app .settings-section :is(input,select,textarea)'
+        : dashboard ? ':not(*)' : ':is(.team-wizard,.suite-settings,.builder-home) :is(input,select,textarea,button):not(#theme-packs *)');
     // Rebind aliases at the declaration site. Root-level var() aliases have
     // already resolved by the time a descendant overrides the palette.
     const aliases = new Map([
@@ -152,6 +164,40 @@ function packCompiler(chat, CSSStyleSheet, mapping=false){
         '--bg-elevated', '--text', '--text-muted', '--text-dim', '--border', '--accent', '--accent-ink']);
     const properties = new Set(['background', 'background-color', 'background-image', 'color',
         'border-color', 'caret-color', 'accent-color']);
+    // Geometry is limited to decorative components. The terminal, layout
+    // containers, hit targets and positioning never accept arbitrary CSS.
+    const families = new Map([
+        ['workspace', '"Workspace Sans", "Segoe UI", sans-serif'],
+        ['system', 'system-ui, sans-serif'],
+        ['mono', '"Workspace Mono", Consolas, monospace'],
+        ['serif', 'Georgia, serif'],
+    ]);
+    const shadows = new Map([
+        ['none', 'none'], ['soft', '0 2px 5px #00142512'], ['raised', '0 4px 12px #27164824'],
+    ]);
+    const cards = ['.job-card', '.chat-bubble', '.message.self .chat-bubble'];
+    const skinRules = new Map([
+        ['--ui-sans', [['.ui-theme'], families]],
+        ['--ui-shadow', [['.ui-theme'], shadows]],
+        ['--ui-lift', [['.ui-theme'], shadows]],
+        ['--ui-panel', [['.ui-theme'], /^(?:[0-9]|1[0-9]|20)px$/]],
+        ['--ui-corner', [['.ui-theme'], /^(?:[0-9]|1[0-2])px$/]],
+        ['font-family', [['.ui-heading', '.msg-text'], families]],
+        ['box-shadow', [cards, shadows]],
+        ['border-width', [cards, /^[0-2]px$/]],
+        ['padding', [cards, /^(?:[4-9]|1[0-4])px$/]],
+        ['border-radius', [[...cards, '.ui-field', '.ui-pill'], /^(?:[0-9]|1[0-9]|20)px$/]],
+    ]);
+    function decorate(style, names, key, raw) {
+        const [allowed, values] = skinRules.get(key);
+        const value = values instanceof Map ? values.get(raw) : values.test(raw) && raw;
+        if (!value || !names.every(name => allowed.includes(name))) {
+            throw Error('Unsupported skin value or target for ' + key);
+        }
+        style.setProperty(key, value, 'important');
+    }
+
+
     const functions = /^(?:(?:repeating-)?(?:linear|radial|conic)-gradient|rgba?|hsla?|oklch|oklab|color-mix)$/i;
     const raster = /url\(\s*(["']?)data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*\1\s*\)/gi;
 
@@ -202,6 +248,10 @@ function packCompiler(chat, CSSStyleSheet, mapping=false){
                 const colon = declaration.indexOf(':');
                 const key = declaration.slice(0, colon).trim();
                 const raw = declaration.slice(colon + 1).trim();
+                if (skinRules.has(key)) {
+                    decorate(style, names, key, raw);
+                    continue;
+                }
                 if (terminalColors.has(key) && names.every(name => name === '.terminal')) {
                     if (!/^#[0-9a-f]{6}$/i.test(raw)) throw Error('Use six-digit hex for ' + key);
                     style.setProperty(key, raw, 'important');

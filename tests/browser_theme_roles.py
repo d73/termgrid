@@ -47,19 +47,27 @@ def check_chat_controls(page):
     first = page.locator('.mention-toggle[data-agent="first"]')
     second = page.locator('.mention-toggle[data-agent="second"]')
     everyone = page.locator("#mention-all-toggle")
+    # Individual agents are in the group picker. The group's own button
+    # selects or clears all members without dismissing the picker.
+    everyone.click()
+    group = page.locator("#recipient-picker > .mention-all-toggle")
     first.click()
+    selected = first.evaluate("e => {e.getAnimations().forEach(a => a.finish()); return getComputedStyle(e).borderTopColor}")
     install(page, PACK + """
         .app-aichat .ui-control { background: #36221c; color: #fff0db; border-color: #835035; }
     """, chat=True)
-    expect(first).to_have_css("border-top-color", "rgb(102, 185, 255)")
+    expect(first).to_have_css("border-top-color", selected)
+    expect(first).to_have_attribute("aria-pressed", "true")
     expect(second).to_have_css("background-color", "rgb(54, 34, 28)")
     expect(page.locator("#settings-bar")).to_have_css("background-color", "rgb(17, 51, 85)")
-    everyone.click()
+    group.click()
     expect(everyone).to_have_attribute("aria-pressed", "true")
-    expect(second).to_have_css("color", "rgb(83, 223, 186)")
+    expect(second).to_have_css("border-top-color", selected)
+    expect(second).to_have_attribute("aria-pressed", "true")
     expect(everyone).not_to_have_css("background-color", "rgb(54, 34, 28)")
-    everyone.click()
+    group.click()
     expect(first).to_have_css("background-color", "rgb(54, 34, 28)")
+    everyone.click()
     install(page, """
         #channel-sidebar, .side-panel { background: #1c1312; }
         .side-panel-header { background: #482216; }
@@ -69,6 +77,79 @@ def check_chat_controls(page):
     expect(page.locator("#settings-bar")).to_have_css("background-color", "rgb(28, 19, 18)")
     expect(page.locator("#settings-bar .side-panel-header")).to_have_css("background-color", "rgb(72, 34, 22)")
     page.evaluate("() => setSidePanelOpen('settings', false)")
+
+
+def check_skins(page, kind, targets):
+    # Use the same dialog for a standalone window and the suite's inline panel.
+    page.wait_for_function("!document.querySelector('#pack-list').disabled")
+    page.evaluate("document.querySelector('#theme-packs').showModal()")
+    preset = page.locator("#pack-preset")
+    preset.select_option("Lagoon")
+    expect(page.locator("#pack-apply")).to_have_text("Apply")
+    page.locator("#pack-cancel").click()
+    assert page.evaluate("suitePacks.current()") == ""
+    report = page.evaluate("""targets => {
+        const get = id => document.querySelector('#pack-' + id);
+        const names = Array.from(get('skin').options, option => option.value);
+        const variants = new Set();
+        const sheets = document.adoptedStyleSheets.length;
+        const results = [];
+        const rgb = value => value.match(/\\d+/g).slice(0,3).map(Number);
+        function luminance(value) {
+            const [r,g,b] = rgb(value).map(n => n / 255).map(
+                x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+            return r * .2126 + g * .7152 + b * .0722 + .05;
+        }
+        for (const skin of names) for (const palette of names) {
+            get('skin').value = skin;
+            get('palette').value = palette;
+            get('palette').dispatchEvent(new Event('change'));
+            variants.add(suitePacks.current());
+            if (document.adoptedStyleSheets.length !== sheets + 1) throw Error('Leaked sheet');
+            for (const selector of targets.slice(0,3)) {
+                const style = getComputedStyle(document.querySelector(selector));
+                const ratio = luminance(style.color) / luminance(style.backgroundColor);
+                if (Math.max(ratio, 1 / ratio) < 4.5) results.push([skin,palette,selector,ratio]);
+            }
+        }
+        return [variants.size, results];
+    }""", targets)
+    assert report == [25, []], (kind, report)
+    preset.select_option("Blueprint")
+    page.locator("#pack-palette").select_option("Lagoon")
+    page.locator("#pack-apply").click()
+    source = page.evaluate("suitePacks.current()")
+    assert "font-family: mono" in source and "#00252e" in source
+    page.locator("#pack-preset").select_option("Iris")
+    page.locator("#pack-close").click()
+    page.wait_for_function("css => suitePacks.current() === css", arg=source)
+    key = ("aichat" if kind == "chat" else "termgrid") + "-theme-packs-v1"
+    page.evaluate("key => window.dispatchEvent(new StorageEvent('storage',{key}))", key)
+    page.wait_for_function("!document.querySelector('#pack-list').disabled")
+    assert page.evaluate("suitePacks.current()") == source
+    page.evaluate("document.querySelector('#theme-packs').showModal()")
+    with page.expect_download() as download:
+        page.locator("#pack-export").click()
+    assert download.value.path().read_text(encoding="utf-8") == source
+    page.locator("#pack-default").click()
+    assert page.evaluate("suitePacks.current()") == ""
+    page.locator("#pack-close").click()
+    if kind == "grid":
+        page.locator('[data-action="settings"]').first.click()
+        settings = page.locator(".suite-settings:visible")
+        settings.locator("nav button").filter(has_text="Appearance").first.click()
+        page.locator("#pack-preset").select_option("Iris")
+        page.locator("#pack-apply").click()
+        expect(settings.locator(".suite-page")).to_have_css("background-color", "rgb(252, 248, 255)")
+        page.reload()
+        page.wait_for_function("window.suitePacks?.current().includes('#fcf8ff')")
+        page.wait_for_selector(".tile")
+        page.evaluate("document.querySelector('#theme-packs').showModal()")
+        page.locator("#pack-default").click()
+        page.locator("#pack-close").click()
+    return source
+
+
 
 
 def exercise(browser, url, kind):
@@ -108,6 +189,7 @@ def exercise(browser, url, kind):
     if kind in ("standalone", "embedded"):
         page.wait_for_selector(".mast", state="attached")
         targets = [".mast", ".rail", ".sheet", ".mast input"]
+    exported = check_skins(page, kind, targets)
     for mode in ("light", "dark") if chat else ("day", "night"):
         page.evaluate("mode => document.documentElement.dataset.theme = mode", mode)
         baseline = colors(page, targets)
@@ -147,12 +229,21 @@ def exercise(browser, url, kind):
         if kind in ("embedded", "standalone"):
             expected = "rgb(57, 74, 107)"
         assert colors(page, targets[:1]) == [expected], kind
+        install(page, exported, chat)
+        assert page.evaluate("suitePacks.current()") == exported
         for invalid in [
             ".app-other .ui-header {color: red}",
             ".app-aichat body {color: red}",
             ".app-settings .ui-control {position:fixed}",
             ".app-mydash .ui-panel {background:url(https://example.org)}",
             ".ui-header {--ui-paper: url(https://example.org)}",
+            ".ui-theme {--ui-sans: url(https://example.org)}",
+            ".chat-bubble {padding: 500px}",
+            ".job-card {border-radius: -2px}",
+            ".terminal {padding: 8px}",
+            ".ui-pill {display: none}",
+            ".msg-text {font-family: arbitrary}",
+            ".chat-bubble {box-shadow: 0 0 0 900px red}",
             "body {color:red}",
             ".ui-header {color:red;\x00}",
             ".ui-panel {--terminal-red:#000000}",
