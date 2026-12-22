@@ -81,6 +81,26 @@ class LayoutRuntime:
         self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
         self.last_selection = self.selection(self.config)
 
+    def open_team_workspaces(self):
+        """Keep management first and select chat while the team starts."""
+        self.open_chat_first()
+        raw = deepcopy(self.config.raw)
+        entries = raw["workspaces"]
+        spaces = self.config.workspaces
+        for index, space in enumerate(spaces):
+            if space.get("url") == BUILDER_URL:
+                entries.insert(0, entries.pop(index))
+                break
+        else:
+            used = {space[key].casefold() for space in spaces for key in ("id", "name")}
+            name, key, suffix = "Team Builder", "team-builder", 1
+            while name.casefold() in used or key in used:
+                suffix += 1
+                name, key = f"Team Builder {suffix}", f"team-builder-{suffix}"
+            entries.insert(0, {"workspace": name, "id": key, "type": "web", "url": BUILDER_URL})
+        self.config = rebuild_layout(self.config, raw, allow_missing_workspaces=True)
+        self.last_selection = self.selection(self.config)
+
     def check_disk(self):
         path = self.disk_config.path
         self.check_personal_target(path)

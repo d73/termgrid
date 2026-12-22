@@ -224,6 +224,16 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(self.store.activation()["activeTeams"])
 
     def test_loopback_shutdown_verifies_real_service_release(self):
+        self.run_transitions(False)
+
+    def test_dtu_management_launch_switch_and_stop(self):
+        self.run_transitions(True)
+
+    def run_transitions(self, dtu):
+        path = self.folder / "start.jsonc"
+        if dtu:
+            path = self.store.root / "config/dtu.jsonc"
+            path.write_bytes((ROOT / "config/dtu.jsonc").read_bytes())
         self.prepare_services()
         errors, apps, events = [], [], []
         factory = service.create_app
@@ -239,7 +249,7 @@ class SessionTests(unittest.TestCase):
                 errors.append(exc)
 
         async def automatic(panes):
-            self.assertFalse(locked(service_lock_path(self.store.root)))
+            self.assertEqual(locked(service_lock_path(self.store.root)), dtu)
             events.append(("start", self.store.activation()["activeTeam"]))
 
         def stop(pane, **kwargs):
@@ -252,8 +262,8 @@ class SessionTests(unittest.TestCase):
                   ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042})]),
               patch("backend.app_factory.start_automatic", side_effect=automatic),
               patch.object(Pane, "stop", stop),
-              patch("backend.team_profiles.providers", return_value={"codex": True}),
-              patch.object(service, "select_layout", return_value=self.folder / "start.jsonc"),
+              patch("backend.team_profiles.providers", return_value={"codex": True, "claude": True}),
+              patch.object(service, "select_layout", return_value=path),
               patch.object(service, "claim_port", return_value=sock),
               patch.object(service, "create_app", side_effect=create)):
             sock.bind(("127.0.0.1", 0))
@@ -267,7 +277,15 @@ class SessionTests(unittest.TestCase):
                     if len(apps) > index and apps[index].state.termgrid.layout:
                         with urlopen(base + "/api/bootstrap", timeout=4) as response:
                             payload = json.load(response)
-                            self.assertEqual(payload["chatPort"], [52041, 52042, None][index])
+                            self.assertEqual(payload["chatPort"], [52041, 52042, None][index - int(dtu)])
+                            if dtu:
+                                spaces = payload["settings"]["workspaces"]
+                                self.assertEqual(spaces[0]["name"], "Team Builder")
+                                if index in (1, 2):
+                                    self.assertEqual(spaces[1]["name"], "aiChat")
+                                    self.assertGreater(len(spaces), 2)
+                                else:
+                                    self.assertEqual(len(spaces), 1)
                             return payload["sessionToken"]
                     time.sleep(0.02)
                 self.fail(str(errors))
@@ -280,7 +298,10 @@ class SessionTests(unittest.TestCase):
 
             try:
                 token = ready(0)
-                for index, (outgoing, incoming) in enumerate([("Alpha", "Beta"), ("Beta", None)], 1):
+                switches = [("Alpha", "Beta"), ("Beta", None)]
+                if dtu:
+                    switches.insert(0, (None, "Alpha"))
+                for index, (outgoing, incoming) in enumerate(switches, 1):
                     body = {"outgoing": outgoing, "incoming": incoming}
                     review = post(token, body)
                     self.assertEqual(outgoing, review["outgoing"])
@@ -288,7 +309,7 @@ class SessionTests(unittest.TestCase):
                     previous, token = token, ready(index)
                     self.assertNotEqual(token, previous)
                 self.assertEqual([entry.args[0] for entry in register.call_args_list], ["Alpha", "Beta"])
-                self.assertEqual(events, [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"),
+                self.assertEqual(events, ([("start", None)] if dtu else []) + [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"),
                                           ("start", "Beta"), ("stop", "Sam"), ("start", None)])
             finally:
                 if apps and apps[-1].state.termgrid.shutdown:

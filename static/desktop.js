@@ -164,6 +164,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
   });
   return {
     selected, updateTabs,
+    sessionChanged: () => send('sessionChanged'),
     roster: () => ({order, detached}),
     onSettings(callback) { showSettings = callback; },
     selectSettings(target, section = '') {

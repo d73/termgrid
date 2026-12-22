@@ -22,6 +22,7 @@ import { installBrake } from './emergency.js';
 let desktop;
 const mockMode = new URLSearchParams(location.search).get('mock') === '1';
 const transport = mockMode ? new MockTransport() : new ServerTransport(showNotice, (team, notice) => {
+  if (desktop) return desktop.sessionChanged();
   const saved = checkpointTeam();
   if (saved === null) return;
   if (!location.hash.startsWith('#desktop=')) {

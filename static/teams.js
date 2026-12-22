@@ -50,10 +50,6 @@ export async function openTeams(transport, build, panel = null) {
   dialog.setAttribute('aria-labelledby', 'team-heading');
   const find = (selector) => dialog.querySelector(selector);
   const post = async (route, body) => {
-    // Changing the service session would invalidate every mounted desktop view.
-    if (route === '/transition' && document.body.classList.contains('desktop-host')) {
-      throw new Error('Use the standard launcher to start, stop or switch teams.');
-    }
     dialog.inert = true;
     try {
       return await request(route, body);
@@ -248,9 +244,6 @@ export async function openTeams(transport, build, panel = null) {
       case 'launch':
       case 'stop':
       case 'projects':
-        if (document.body.classList.contains('desktop-host') && action !== 'projects') {
-          return problem('Use the standard launcher to start, stop or switch teams.');
-        }
         await launchAction(state, ui, action, i);
         return;
       default:

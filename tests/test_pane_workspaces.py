@@ -75,6 +75,18 @@ class PaneWorkspaceTests(unittest.TestCase):
         self.assertEqual(runtime.config.settings["activeWorkspaceId"], runtime.config.workspaces[0]["id"])
         self.assertEqual(self.layout.read_bytes(), original)
 
+    def test_team_launch_keeps_builder_before_selected_chat(self):
+        from backend.layout_runtime import LayoutRuntime
+
+        runtime = LayoutRuntime(self.layout, self.root, allow_missing_workspaces=True)
+        original = self.layout.read_bytes()
+        runtime.open_team_workspaces()
+        runtime.open_team_workspaces()
+        spaces = runtime.config.workspaces
+        self.assertEqual([s["name"] for s in spaces], ["Team Builder", "aiChat", "Test"])
+        self.assertEqual(runtime.config.settings["activeWorkspaceId"], spaces[1]["id"])
+        self.assertEqual(self.layout.read_bytes(), original)
+
     def test_prepares_named_ai_panes_and_preserves_workspace_guidance(self):
         self.assertEqual(0, launch_entry.main(["--config", str(self.layout), "--validate"]))
         self.assertFalse(self.temp.exists())

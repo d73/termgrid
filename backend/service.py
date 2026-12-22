@@ -29,12 +29,16 @@ def main():
     with ExitStack() as resources:
         if not managed:
             resources.enter_context(service_lock(INSTALL_ROOT))
-        selected = LayoutRuntime(path, INSTALL_ROOT, allow_missing_workspaces=True)
+        home = INSTALL_ROOT / "config/dtu.jsonc"
+        workspace_launch = path == home
+        selected = LayoutRuntime(path, INSTALL_ROOT, allow_missing_workspaces=True, restore=not workspace_launch)
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None
         notice = ""
         while selected is not None:
             # serve_layout returns only after shutdown, lease release and profile unlock.
+            if workspace_launch and not managed_team(INSTALL_ROOT, selected.path) and selected.path != home:
+                selected = LayoutRuntime(home, INSTALL_ROOT, restore=False)
             app = create_app()
             state = app.state.termgrid
             state.notice = notice
@@ -91,6 +95,8 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
         selected.check_disk()
         handoff = None
         if managed_team(INSTALL_ROOT, selected.path):
+            if endpoint is not None:
+                selected.open_team_workspaces()
             os.environ.pop("DTU_GRID_REPORT", None)
             supplied = json.loads(os.environ.pop("DTU_CHAT_ENDPOINT", "null"))
             chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied)
@@ -124,6 +130,8 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
                     # The hook may provision workspace folders. Check the same layout again before spawning.
                     verified = LayoutRuntime(selected.path, INSTALL_ROOT)
                     selected.check_disk()
+                    if endpoint is not None and verified.team_session:
+                        verified.open_team_workspaces()
                     verified.chat_port = selected.chat_port
                     selected = verified
                 except Exception as exc:

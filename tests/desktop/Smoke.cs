@@ -46,6 +46,12 @@ static class Smoke
         }
         var host = new WorkspaceHost(main, env, $"http://127.0.0.1:{ushort.Parse(port)}/", hidden: !visible);
         await host.Start();
+        var initial = host.Active!;
+        await initial.Web.ExecuteScriptAsync("""
+            window.chrome.webview.postMessage({action:'sessionChanged',
+              target:document.querySelector('.tab[aria-selected=true]').dataset.workspace})
+            """);
+        await Until(() => Task.FromResult(host.Active != null && host.Active != initial), "session replacement");
         var shell = host.Active!;
         const string button = "document.querySelector('.tab[aria-selected=true]')";
         const string shortcut = button + ".dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,shiftKey:true,code:'KeyD'}))";

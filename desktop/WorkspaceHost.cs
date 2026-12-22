@@ -210,6 +210,36 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         Publish();
     }
 
+    async Task ReplaceSession()
+    {
+        // The service keeps its port but every old view holds an obsolete session token.
+        var previous = views.Values.ToArray();
+        var previousRoster = roster;
+        var previousOrder = order.ToArray();
+        views.Clear();
+        order.Clear();
+        roster = [];
+        View next;
+        try { next = await Load(""); }
+        catch
+        {
+            roster = previousRoster;
+            order.Clear();
+            order.AddRange(previousOrder);
+            foreach (var view in previous) views.Add(view.Id, view);
+            throw;
+        }
+        Active = null;
+        recent.Clear();
+        foreach (var view in previous)
+        {
+            view.Controller.Close();
+            view.Window?.Dispose();
+        }
+        Select(next);
+        Publish();
+    }
+
     async Task Dispatch(View sender, string? action, string target, string? before = null)
     {
         if (closing) return;
@@ -221,7 +251,9 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         busy = true;
         try
         {
-            if (action == "return" && sender.Window != null && target == sender.Id)
+            if (action == "sessionChanged" && views.GetValueOrDefault(sender.Id) == sender)
+                await ReplaceSession();
+            else if (action == "return" && sender.Window != null && target == sender.Id)
                 Return(sender);
             else if (sender == Active && action == "select")
             {

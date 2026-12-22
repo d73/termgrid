@@ -159,9 +159,19 @@ export async function launchAction(state, ui, action, i) {
   if (!payload) return;
   await post('/transition', payload);
   dialog.inert = true;
+  const pending = document.createElement('button');
+  if (name && !activeTeam) {
+    pending.className = 'tab';
+    pending.disabled = true;
+    pending.setAttribute('aria-busy', 'true');
+    pending.textContent = 'aiChat · Starting…';
+    document.querySelector('.tabs')?.append(pending);
+  }
+  const status = dialog.querySelector('[role=alert]');
+  if (status) status.textContent = name ? 'Starting aiChat for ' + name + '…' : 'Stopping team…';
   try {
     // The listener stays on this port while the service drains the previous layout.
-    const deadline = Date.now() + 45000;
+    const deadline = Date.now() + 150000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 300));
       try {
@@ -173,6 +183,7 @@ export async function launchAction(state, ui, action, i) {
     }
     throw new Error('Could not verify the new session. Reopen TermGrid and check the service log.');
   } finally {
+    pending.remove();
     dialog.inert = false;
   }
 }

@@ -1,0 +1,11 @@
+{
+  "profile": "dtu",
+  "workspaces": [
+    {
+      "workspace": "Team Builder",
+      "id": "team-builder",
+      "type": "web",
+      "url": "termgrid://team-builder"
+    }
+  ]
+}
