@@ -57,7 +57,7 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(LayoutRuntime(self.layout, root).last_selection, original)
 
     def persisted(self):
-        return load_layout(self.layout, root=service.ROOT)
+        return load_layout(self.layout, root=service.INSTALL_ROOT)
 
     async def test_create_builder_workspace(self):
         async with lifespan(self.app):

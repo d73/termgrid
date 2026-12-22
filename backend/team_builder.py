@@ -9,12 +9,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api import team_routes
-from backend.api.dependencies import WEB
 from backend.app_factory import guard
 from backend.app_state import AppState
+from backend.browser_window import open_app
 from backend.error_report import format_error
-from backend.launcher import open_app
-from backend.paths import runtime_dir
+from backend.paths import STATIC_ROOT, runtime_dir
 from backend.team_store import TeamStore
 
 # Drafts live in Chrome local storage, so the origin must survive restarts.
@@ -47,11 +46,11 @@ def builder_app(root, port):
 
     app.dependency_overrides[team_routes.team_store] = store
     app.include_router(team_routes.router, dependencies=[Depends(builder_operation)])
-    app.mount("/static", StaticFiles(directory=WEB))
+    app.mount("/static", StaticFiles(directory=STATIC_ROOT))
 
     @app.get("/")
     def index():
-        return FileResponse(WEB / "team-builder.html")
+        return FileResponse(STATIC_ROOT / "team-builder.html")
 
     @app.get("/api/bootstrap")
     def bootstrap():

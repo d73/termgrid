@@ -40,7 +40,7 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
             original = layout.read_bytes()
             app = service.create_app()
             state = app.state.termgrid
-            state.selected_layout = service.LayoutRuntime(layout, service.ROOT, session_dir=directory)
+            state.selected_layout = service.LayoutRuntime(layout, service.INSTALL_ROOT, session_dir=directory)
             with patch(
                 "backend.team_providers.AIProvider.executable", return_value="C:/O'Brien/codex.exe"
             ):
@@ -62,7 +62,7 @@ class ShellPaneTests(unittest.IsolatedAsyncioTestCase):
                     saved = await put_settings(state, {"revision": created["revision"], "settings": settings})
                     self.assertEqual(saved["settings"]["workspaces"][-1]["sidePane"], "builder")
                     self.assertEqual(saved["settings"]["workspaces"][-2]["sideWidth"], 45)
-                    reopened = service.LayoutRuntime(layout, service.ROOT, session_dir=directory)
+                    reopened = service.LayoutRuntime(layout, service.INSTALL_ROOT, session_dir=directory)
                     self.assertEqual(reopened.settings(), saved["settings"])
                     self.assertEqual(reopened.config.panes[-1]["id"], created["pane"]["id"])
                     self.assertEqual(layout.read_bytes(), original)
@@ -142,7 +142,7 @@ class ShellExecutionTests(unittest.IsolatedAsyncioTestCase):
                     config = write_layout(directory, [{'workspace': 'Shells', 'panes': [
                         {'template': template, 'name': 'Shell', 'startupCommand': startup, 'cwd': tmp},
                     ]}], recipes=recipes)
-                    definition = load_layout(config, root=service.ROOT).panes[0]
+                    definition = load_layout(config, root=service.INSTALL_ROOT).panes[0]
                     pane = Pane(definition, asyncio.get_running_loop())
                     output = asyncio.Queue(maxsize=512)
                     pane.connections.subscribe(output)

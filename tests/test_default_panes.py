@@ -7,9 +7,10 @@ from unittest.mock import AsyncMock, Mock, patch
 from fastapi import HTTPException
 
 from backend import app_factory, service
-from backend.api import pane_routes, startup
+from backend import pane_autostart as startup
+from backend.api import pane_routes
 from backend.api.pane_routes import pane_action
-from backend.api.startup import start_automatic
+from backend.pane_autostart import start_automatic
 from backend.app_factory import lifespan
 from backend.app_state import AppState
 from backend.bridge import PaneBridge, read_frame, write_frame

@@ -1,4 +1,3 @@
-import os
 import re
 from typing import Annotated
 
@@ -6,10 +5,6 @@ from fastapi import Depends, HTTPException
 from starlette.requests import HTTPConnection
 
 from backend.app_state import AppState
-from backend.paths import app_root, static_root
-
-ROOT = app_root()
-WEB = static_root(ROOT, os.environ)
 
 
 def get_app_state(connection: HTTPConnection) -> AppState:

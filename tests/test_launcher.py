@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from backend import launcher
+from backend import browser_window, launcher
 from tests._test_paths import TEMP
 
 
@@ -114,28 +114,28 @@ class LauncherTests(unittest.TestCase):
     def test_opens_app_with_separate_profile_and_maximized_window(self):
         startup = MagicMock()
         with (
-            patch.object(launcher, 'chrome_path', return_value='browser.exe'),
-            patch.object(launcher.subprocess, 'STARTUPINFO', return_value=startup),
-            patch.object(launcher.subprocess, 'Popen') as popen,
+            patch.object(browser_window, 'chrome_path', return_value='browser.exe'),
+            patch.object(browser_window.subprocess, 'STARTUPINFO', return_value=startup),
+            patch.object(browser_window.subprocess, 'Popen') as popen,
         ):
-            launcher.open_app('http://127.0.0.1:1234/', 'isolated profile')
+            browser_window.open_app('http://127.0.0.1:1234/', 'isolated profile')
         args, options = popen.call_args
         self.assertEqual(args[0][:3], ['browser.exe', '--app=http://127.0.0.1:1234/', '--user-data-dir=isolated profile'])
         self.assertIn('--start-maximized', args[0])
         self.assertEqual(startup.wShowWindow, 3)
-        self.assertEqual(options['creationflags'], launcher.subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(options['creationflags'], browser_window.subprocess.CREATE_NO_WINDOW)
 
     def test_invalid_override_is_reported_without_falling_back(self):
-        with patch.dict(launcher.os.environ, {'TERMGRID_BROWSER_PATH': 'not-a-browser'}):
+        with patch.dict(browser_window.os.environ, {'TERMGRID_BROWSER_PATH': 'not-a-browser'}):
             with self.assertRaisesRegex(RuntimeError, 'TERMGRID_BROWSER_PATH'):
-                launcher.chrome_path()
+                browser_window.chrome_path()
 
     def test_browser_path_can_be_discovered_from_registry(self):
         key = MagicMock()
         with (
-            patch.dict(launcher.os.environ, {}, clear=True),
-            patch.object(launcher.winreg, 'OpenKey', return_value=key),
-            patch.object(launcher.winreg, 'QueryValueEx', return_value=('found-browser.exe', 1)),
-            patch.object(launcher.Path, 'is_file', return_value=True),
+            patch.dict(browser_window.os.environ, {}, clear=True),
+            patch.object(browser_window.winreg, 'OpenKey', return_value=key),
+            patch.object(browser_window.winreg, 'QueryValueEx', return_value=('found-browser.exe', 1)),
+            patch.object(browser_window.Path, 'is_file', return_value=True),
         ):
-            self.assertEqual(launcher.chrome_path(), 'found-browser.exe')
+            self.assertEqual(browser_window.chrome_path(), 'found-browser.exe')

@@ -302,7 +302,7 @@ class TeamTests(unittest.TestCase):
             raise RuntimeError("fixture failure")
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(path)}),
-              patch.multiple(service, ROOT=self.root, WEB=web),
+              patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=web),
               patch.object(service, "run_startup_hook", side_effect=check_hook) as hook):
             other = TeamLease(self.root)
             other.acquire(self.profile("Beta"))

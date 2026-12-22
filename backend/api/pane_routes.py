@@ -4,10 +4,10 @@ from fastapi import APIRouter, HTTPException
 
 from backend.api.dependencies import ServiceState, valid_pane_name, valid_workspace_id
 from backend.api.layout import commit_layout, editor_pane, pane_job_titles
-from backend.api.startup import record_start_failure, start_with_requirements
 from backend.app_state import AppState
 from backend.error_report import format_error
 from backend.layout_config import workspace_layout_option_error
+from backend.pane_autostart import record_start_failure, start_with_requirements
 from backend.lifecycle import Phase
 from backend.panes import (
     PaneError,

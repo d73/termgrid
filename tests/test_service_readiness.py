@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
-from backend.api import startup
+from backend import pane_autostart as startup
 from backend.api.pane_routes import pane_action
-from backend.api.startup import start_automatic
+from backend.pane_autostart import start_automatic
 from backend.app_state import AppState
 from backend.panes import Pane
 from backend.service_readiness import MAX_RESPONSE_BYTES, read_ready_json, wait_for_service

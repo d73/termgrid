@@ -36,6 +36,10 @@ def static_root(root: Path, environ) -> Path:
     return Path(getattr(sys, "_MEIPASS", root)) / "static"
 
 
+INSTALL_ROOT = app_root()
+STATIC_ROOT = static_root(INSTALL_ROOT, os.environ)
+
+
 def configured_profile() -> str:
     return os.environ.get("TERMGRID_PROFILE", "default")
 

@@ -8,19 +8,21 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api import control_routes, pane_routes, settings_routes, team_routes, ws_routes
-from backend.api.dependencies import ROOT, WEB, get_app_state
-from backend.api.layout import create_runtime_pane
-from backend.api.startup import start_automatic
+from backend.api.dependencies import get_app_state
 from backend.app_state import AppState
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
 from backend.instance_lock import service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import ApplicationLifecycle, Phase
+from backend.pane_autostart import start_automatic
 from backend.pane_start import close_pane_bridge
+from backend.pane_sync import create_runtime_pane
 from backend.panes import starts_automatically
 from backend.paths import (
+    INSTALL_ROOT,
     PARSER_DIAGNOSTICS_LOG,
+    STATIC_ROOT,
     configured_layout_path,
     managed_team,
     runtime_log_path,
@@ -41,7 +43,7 @@ async def presence_watch(state: AppState):
 @asynccontextmanager
 async def lifespan(app):
     state = app.state.termgrid
-    with service_lock(ROOT) if state.selected_layout is None else contextlib.nullcontext():
+    with service_lock(INSTALL_ROOT) if state.selected_layout is None else contextlib.nullcontext():
         async with layout_session(state):
             yield
 
@@ -51,8 +53,8 @@ async def layout_session(state):
     if state.lifecycle.phase is Phase.DISCONNECTED:
         state.lifecycle = ApplicationLifecycle()
     selected = state.selected_layout
-    state.layout = selected or LayoutRuntime(configured_layout_path(), ROOT)
-    if selected is None and managed_team(ROOT, state.layout.path) is not None:
+    state.layout = selected or LayoutRuntime(configured_layout_path(), INSTALL_ROOT)
+    if selected is None and managed_team(INSTALL_ROOT, state.layout.path) is not None:
         raise RuntimeError("Use the TermGrid launcher or control CLI to start a managed team.")
     state.layout.check_disk()
     state.presence = Presence()
@@ -60,8 +62,8 @@ async def layout_session(state):
     loop = asyncio.get_running_loop()
     parser = None
     if os.environ.get(PARSER_DIAGNOSTICS_ENV) == "1":
-        parser_path = runtime_log_path(ROOT, PARSER_DIAGNOSTICS_LOG, state.layout.config.profile)
-        parser = ParserDiagnostics(parser_path.parent, ROOT, loop)
+        parser_path = runtime_log_path(INSTALL_ROOT, PARSER_DIAGNOSTICS_LOG, state.layout.config.profile)
+        parser = ParserDiagnostics(parser_path.parent, INSTALL_ROOT, loop)
     state.parser_diagnostics = parser
     for definition in state.layout.config.panes:
         pane = create_runtime_pane(state, state.layout, definition)
@@ -157,8 +159,8 @@ async def guard(request, call_next):
 def create_app() -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.termgrid = AppState()
-    if WEB.is_dir():
-        app.mount("/static", StaticFiles(directory=WEB), name="static")
+    if STATIC_ROOT.is_dir():
+        app.mount("/static", StaticFiles(directory=STATIC_ROOT), name="static")
     app.middleware("http")(guard)
     # Keep ticket issuance before pane actions and sockets after them.
     app.include_router(control_routes.router)

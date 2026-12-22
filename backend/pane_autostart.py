@@ -1,3 +1,5 @@
+"""Start layout panes in dependency order once their required services respond."""
+
 import asyncio
 import logging
 from graphlib import TopologicalSorter

@@ -112,7 +112,7 @@ class SessionTests(unittest.TestCase):
             self.assertFalse(selected.config.panes)
             return None, endpoint
 
-        with (patch.object(service, "ROOT", self.store.root), patch.object(service, "select_layout", return_value=path),
+        with (patch.object(service, "INSTALL_ROOT", self.store.root), patch.object(service, "select_layout", return_value=path),
               patch.object(service, "serve_layout", side_effect=serve)):
             service.main()
         self.assertEqual(attempts, [path, self.folder / "start.jsonc", path])
@@ -130,7 +130,7 @@ class SessionTests(unittest.TestCase):
         self.assertIn("Reports to Ada.", InstructionGenerator(self.value, "Alpha").render("Lee", launch=True))
 
     def test_failed_disconnect_cannot_start_next_layout(self):
-        with (patch.multiple(service, ROOT=self.store.root, WEB=ROOT / "static"),
+        with (patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
               patch.object(service, "select_layout", return_value=self.store.root / "config/default.jsonc"),
               patch("uvicorn.Server") as server):
             def interrupt(**kwargs):
@@ -190,7 +190,7 @@ class SessionTests(unittest.TestCase):
         def stop(pane, **kwargs):
             events.append(("stop", pane.definition["title"]))
 
-        with (socket.socket() as sock, patch.multiple(service, ROOT=self.store.root, WEB=ROOT / "static"),
+        with (socket.socket() as sock, patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
               patch("backend.app_factory.start_automatic", side_effect=automatic),
               patch.object(Pane, "stop", stop),
               patch("backend.team_profiles.providers", return_value={"codex": True}),

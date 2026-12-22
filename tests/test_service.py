@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from backend import service
-from backend.api import startup
+from backend import pane_autostart as startup
 from backend.app_factory import presence_watch
 from backend.pane_connections import PaneConnections
 from backend.panes import Pane, PaneError
@@ -97,7 +97,7 @@ class ServiceSecurityTests(unittest.TestCase):
         ], port=8792, profile="peer")
         peer_app = service.create_app()
         peer_state = peer_app.state.termgrid
-        peer_state.selected_layout = service.LayoutRuntime(peer_layout, service.ROOT)
+        peer_state.selected_layout = service.LayoutRuntime(peer_layout, service.INSTALL_ROOT)
         peer_state.port = 8792
         peer_state.control_token = "fixture-peer-control-token"
         peer_state.shutdown = Mock()

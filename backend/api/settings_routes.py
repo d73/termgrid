@@ -7,25 +7,19 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from backend.api.dependencies import (
-    ROOT,
-    WEB,
     ServiceState,
     layout_runtime,
     valid_pane_name,
     valid_workspace_id,
 )
-from backend.api.layout import (
-    commit_layout,
-    editor_catalog,
-    editor_pane,
-    prune_unplaced_panes,
-)
+from backend.api.layout import commit_layout, editor_catalog, editor_pane
 from backend.api.theme_packs import theme_router
 from backend.layout_config import (
     WORKSPACE_LAYOUT_OPTIONS,
     workspace_layout_option_error,
 )
-from backend.paths import managed_team
+from backend.pane_sync import prune_unplaced_panes
+from backend.paths import INSTALL_ROOT, STATIC_ROOT, managed_team
 from backend.team_providers import PROVIDERS
 from backend.web_workspace import frame_sources
 
@@ -33,7 +27,7 @@ router = APIRouter()
 
 
 def theme_data_directory():
-    return ROOT / "data"
+    return INSTALL_ROOT / "data"
 
 
 router.include_router(theme_router(theme_data_directory))
@@ -41,7 +35,7 @@ router.include_router(theme_router(theme_data_directory))
 
 @router.get("/")
 async def index(request: Request, state: ServiceState):
-    if not (WEB / "index.html").is_file():
+    if not (STATIC_ROOT / "index.html").is_file():
         raise HTTPException(503, "Frontend not installed")
     sources = frame_sources(state.layout, state.port)
     # The built-in Chatroom can be added after this document loads.
@@ -49,7 +43,7 @@ async def index(request: Request, state: ServiceState):
     if state.port != 8338:
         origins.add("http://127.0.0.1:8338")
     request.state.frame_sources = " ".join(sorted(origins)) or "'none'"
-    return FileResponse(WEB / "index.html")
+    return FileResponse(STATIC_ROOT / "index.html")
 
 
 @router.get("/api/bootstrap")
@@ -66,7 +60,7 @@ async def bootstrap(state: ServiceState):
         "catalogName": runtime.catalog_path.name,
         "revision": runtime.revision,
         "shells": [{"id": recipe["id"], "label": recipe["label"]} for recipe in catalog if recipe["kind"] == "shell"],
-        "defaultCwd": str(ROOT.parent),
+        "defaultCwd": str(INSTALL_ROOT.parent),
         "currentCwd": os.getcwd(),
         "providers": [key for key, provider in PROVIDERS.items() if provider.executable()],
         "panes": [editor_pane(state.panes[definition["id"]]) for definition in runtime.config.panes],

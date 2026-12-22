@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Request
 
-from backend.api.dependencies import ROOT, ServiceState, layout_runtime
+from backend.api.dependencies import ServiceState, layout_runtime
 from backend.app_state import AppState
 from backend.lifecycle import Phase, session_review
 from backend.panes import (
@@ -10,7 +10,7 @@ from backend.panes import (
     PaneShutdownTimeout,
     process_running,
 )
-from backend.paths import DIAGNOSTICS_LOG, runtime_log_path
+from backend.paths import DIAGNOSTICS_LOG, INSTALL_ROOT, runtime_log_path
 from backend.restart_notice import countdown
 
 router = APIRouter()
@@ -25,8 +25,8 @@ async def control_status(state: ServiceState):
 
 @router.post("/api/diagnostics")
 async def report_diagnostic(state: ServiceState, request: Request):
-    log_path = runtime_log_path(ROOT, DIAGNOSTICS_LOG, layout_runtime(state).config.profile)
-    return await state.diagnostics.report(request, log_path.parent, ROOT)
+    log_path = runtime_log_path(INSTALL_ROOT, DIAGNOSTICS_LOG, layout_runtime(state).config.profile)
+    return await state.diagnostics.report(request, log_path.parent, INSTALL_ROOT)
 
 
 @router.get("/api/control/team-sessions")

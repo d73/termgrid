@@ -130,7 +130,7 @@ class TeamProfileTests(unittest.TestCase):
                 await asyncio.sleep(0)
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": result["path"]}),
-              patch.multiple(service, ROOT=self.root, WEB=ROOT / "static"),
+              patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=ROOT / "static"),
               patch.object(service, "claim_port") as port, patch("uvicorn.Server") as server,
               patch.object(app_factory, "start_automatic", side_effect=automatic)):
             port.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 8792)

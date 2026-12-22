@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend import launch_entry
-from backend.api import startup
-from backend.api.startup import start_automatic
+from backend import pane_autostart as startup
+from backend.pane_autostart import start_automatic
 from backend.pane_start import start_pane
 from backend.panes import Pane
 from tests._test_paths import TEMP

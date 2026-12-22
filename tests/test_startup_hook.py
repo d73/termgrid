@@ -41,7 +41,7 @@ class StartupHookTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(self.layout)}))
         self.enterContext(patch.object(launch_entry, "app_root", return_value=self.root))
         self.enterContext(patch.object(control, "app_root", return_value=self.root))
-        self.enterContext(patch.multiple(service, ROOT=self.root, WEB=self.root / "static"))
+        self.enterContext(patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=self.root / "static"))
 
     def configure(self, source, command=None):
         self.script.write_text(source, encoding="utf-8")

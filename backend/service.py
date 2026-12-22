@@ -7,13 +7,12 @@ import secrets
 from contextlib import ExitStack, closing
 
 from backend import startup_hook
-from backend.api.dependencies import ROOT, WEB
 from backend.app_factory import create_app
 from backend.instance import Profile, control_files
 from backend.instance_lock import InstanceLock, service_lock
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
-from backend.paths import managed_team, open_runtime_log, runtime_log_path, select_layout
+from backend.paths import INSTALL_ROOT, STATIC_ROOT, managed_team, open_runtime_log, runtime_log_path, select_layout
 from backend.ports import claim_port
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
 from backend.state_io import write_text
@@ -23,8 +22,8 @@ from backend.team_sessions import empty_layout
 
 def main():
     reject_recursive_launch()
-    with service_lock(ROOT), ExitStack() as resources:
-        selected = LayoutRuntime(select_layout(ROOT), ROOT, allow_missing_workspaces=True)
+    with service_lock(INSTALL_ROOT), ExitStack() as resources:
+        selected = LayoutRuntime(select_layout(INSTALL_ROOT), INSTALL_ROOT, allow_missing_workspaces=True)
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None
         notice = ""
@@ -39,9 +38,9 @@ def main():
             except (OSError, ValueError, RuntimeError) as exc:
                 # Recover only a failed incoming launch, never a failed disconnect.
                 if (endpoint is None or state.lifecycle.phase is not Phase.STARTING
-                        or not managed_team(ROOT, selected.path)):
+                        or not managed_team(INSTALL_ROOT, selected.path)):
                     raise
-                selected = empty_layout(ROOT)
+                selected = empty_layout(INSTALL_ROOT)
                 notice = f"Could not start the next team. {exc}"
 
 
@@ -53,13 +52,13 @@ def serve_layout(selected, endpoint, resources, app):
     from backend.control import ServiceStartupEvents
 
     startup_events = ServiceStartupEvents()
-    profile = Profile.for_launch(ROOT, selected.config)
+    profile = Profile.for_launch(INSTALL_ROOT, selected.config)
     data = profile.data
     state = app.state.termgrid
     defaults = selected.config._defaults
     data.mkdir(parents=True, exist_ok=True)
-    if not (WEB / "index.html").is_file():
-        raise RuntimeError(f"Frontend not installed: {WEB / 'index.html'}")
+    if not (STATIC_ROOT / "index.html").is_file():
+        raise RuntimeError(f"Frontend not installed: {STATIC_ROOT / 'index.html'}")
     preferred = os.environ.pop("TERMGRID_RESTART_PORT", "")
     preferred = int(preferred) if re.fullmatch(r"[0-9]{1,5}", preferred) else None
     # Release the control record, team lease and profile lock in that order.
@@ -67,11 +66,11 @@ def serve_layout(selected, endpoint, resources, app):
         owner = {"layoutPath": str(selected.path), "instanceId": state.instance_id}
         ownership.enter_context(closing(InstanceLock(profile.lock, owner)))
         selected.check_disk()
-        team = TeamLease(ROOT)
+        team = TeamLease(INSTALL_ROOT)
         team.acquire(selected.config, project=selected.project)
         ownership.callback(team.release, state.panes.values())
         if sys.stdout is None or sys.stderr is None:
-            log_path = runtime_log_path(ROOT, "termgrid.log", profile.name)
+            log_path = runtime_log_path(INSTALL_ROOT, "termgrid.log", profile.name)
             stream = open_runtime_log(log_path, encoding="utf-8", buffering=1)
             sys.stdout = sys.stderr = stream
         try:
@@ -79,9 +78,9 @@ def serve_layout(selected, endpoint, resources, app):
                 startup_events.report('sync', 'started')
                 try:
                     selected.check_disk()
-                    run_startup_hook(selected.config, ROOT)
+                    run_startup_hook(selected.config, INSTALL_ROOT)
                     # The hook may provision workspace folders. Check the same layout again before spawning.
-                    verified = LayoutRuntime(selected.path, ROOT)
+                    verified = LayoutRuntime(selected.path, INSTALL_ROOT)
                     selected.check_disk()
                     selected = verified
                 except Exception as exc:
@@ -89,7 +88,7 @@ def serve_layout(selected, endpoint, resources, app):
                     startup_events.report('sync', 'timeout' if str(exc).startswith(prefix) else 'failed')
                     raise
                 startup_events.report('sync', 'passed')
-            elif not managed_team(ROOT, selected.path):
+            elif not managed_team(INSTALL_ROOT, selected.path):
                 selected.prepare_workspaces(selected.config)
             if os.environ.pop('TERMGRID_CHAT_FIRST', '') == '1':
                 selected.open_chat_first()
