@@ -123,7 +123,7 @@ def check(page, chat):
             expect(rows.locator('[aria-pressed=true]')).to_have_text('Default')
             rows.get_by_text('Test custom', exact=True).click()
             expect(rows.locator('[aria-pressed=true]')).to_have_text('Test custom')
-            assert not page.evaluate('suitePacks.current()')
+            page.wait_for_function('css => suitePacks.current() === css', arg=css)
             delete = rows.get_by_role('button', name='Delete Test custom', exact=True)
             page.once('dialog', lambda d: d.dismiss())
             delete.click()
@@ -278,7 +278,8 @@ def check(page, chat):
             for width in (viewport["width"], 640):
                 page.set_viewport_size({"width": width, "height": 720})
                 assert panels.evaluate_all("""nodes => nodes.every(node =>
-                    getComputedStyle(node).backgroundColor === 'rgb(16, 36, 53)')""")
+                    getComputedStyle(node).backgroundColor.endsWith(' / ' +
+                        (node.id === 'chat-composer' ? 0.8 : innerWidth <= 950 ? 0.94 : 0.52) + ')'))""")
             page.set_viewport_size(viewport)
             for selector in ("#timeline", "#messages", "#main-job-view"):
                 expect(page.locator(selector)).to_have_css("background-image", "none")

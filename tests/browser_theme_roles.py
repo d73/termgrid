@@ -202,9 +202,8 @@ def exercise(browser, url, kind):
     )
     install(page, wallpaper, chat)
     if chat:
-        for selector in ("#app > header", "#content-area"):
-            expect(page.locator(selector)).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-            expect(page.locator(selector)).to_have_css("background-image", "none")
+        expect(page.locator("#content-area")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        expect(page.locator("#content-area")).to_have_css("background-image", "none")
     assert page.locator(target).first.evaluate("""el => {
         const s = getComputedStyle(el, '::before');
         return [s.opacity, s.filter, s.backgroundRepeat];
@@ -212,11 +211,30 @@ def exercise(browser, url, kind):
     whole = wallpaper.replace(".wallpaper-terminals", ".wallpaper-termgrid").replace(
         ".wallpaper-form", ".wallpaper-teambuilder")
     install(page, whole, chat)
-    expect(page.locator(targets[0]).first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(page.locator(targets[0]).first).to_have_css("--pane-alpha", "0.8")
+    if chat:
+        page.locator('#messages').evaluate('''el => {
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble';
+            el.append(bubble);
+        }''')
+        bubble = page.locator('#messages .chat-bubble').last
+        expect(bubble).to_have_css("opacity", "1")
+        expect(bubble).to_have_css("--pane-alpha", "0.95")
+        assert colors(page, ['#messages', '#messages .chat-bubble'])[1].endswith(' / 0.95)')
+        bubble.evaluate('el => el.remove()')
     explicit = ".ui-header { --ui-paper: #234567; } .ui-panel {background: #abcdef;}"
     for source in (explicit + whole, whole + explicit):
         install(page, source, chat)
-        assert colors(page, targets[:2]) == ["rgb(35, 69, 103)", "rgb(171, 205, 239)"], kind
+        expected = page.evaluate('''alpha => ['#234567', '#abcdef'].map((color, i) => {
+            const node = document.createElement('span');
+            node.style.color = 'rgb(from ' + color + ' r g b / ' + (i ? alpha : 0.8) + ')';
+            document.body.append(node);
+            const value = getComputedStyle(node).color;
+            node.remove();
+            return value;
+        })''', .22 if kind == 'grid' else .52)
+        assert colors(page, targets[:2]) == expected, (kind, colors(page, targets[:2]))
     install(page, whole + "header, .topbar, .mast {background-image: linear-gradient(red, blue);}", chat)
     expect(page.locator(targets[0]).first).to_have_css("background-image", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))")
     install(page, wallpaper.replace("--blur: 2", "--blur: 999"), chat)
