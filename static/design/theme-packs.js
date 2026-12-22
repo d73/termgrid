@@ -616,7 +616,7 @@
             </svg>Edit Current Theme</button>
         <strong id="pack-heading">Your Themes</strong>
         <ul id="pack-list" aria-labelledby="pack-heading"></ul>
-        <button type="button" id="pack-import">Import CSS file…</button>
+        ${chat ? '' : '<button type="button" id="pack-import">Import CSS file…</button>'}
         <input type="file" accept=".css" id="pack-file" hidden>
         <div id="pack-mode" aria-live="polite" hidden></div>
         <button id="pack-reset" type="button" hidden>Forget mode choice for this pack</button>
@@ -684,7 +684,7 @@
     const status = find('status');
     status.setAttribute('aria-live', 'assertive');
     const file = find('file');
-    find('import').onclick = () => file.click();
+    if (!chat) find('import').onclick = () => file.click();
     const maxBytes = 10 * 1024 * 1024;
     const preset = find('preset');
     let look = null;
