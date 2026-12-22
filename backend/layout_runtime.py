@@ -16,6 +16,7 @@ from backend.paths import (
 )
 from backend.state_io import write_text
 from backend.team_activation import validate_profile
+from backend.web_workspace import BUILDER_URL
 
 
 # Match the portable Settings fields in static/settings-preferences.js.
@@ -270,6 +271,10 @@ class LayoutRuntime:
             workspace_id, name, layout = space['id'], space['name'], space['layout']
             old = original.get(workspace_id)
             previous = by_id.get(workspace_id)
+            if (previous is None and space.get('type') == 'web' and space.get('url') == BUILDER_URL
+                    and not layout and not space.get('host') and not space.get('sidePane')):
+                raw['workspaces'].append({'workspace': name, 'id': workspace_id, 'type': 'web', 'url': BUILDER_URL})
+                continue
             if any(space.get(key) != (previous or {}).get(key) for key in ('type', 'host')):
                 raise ValueError('Configure workspace types in the layout file')
             if space.get('url') != (previous or {}).get('url'):

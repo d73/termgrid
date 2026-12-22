@@ -1,5 +1,6 @@
 import { el, recipeBadge } from '../dom.js';
 import { suggestPaneName } from '../pane-options.js';
+import { isBuilder } from '../web-workspaces.js';
 import { store, workspace, paneName } from '../workspace-store.js';
 import { showModal, closeModal } from './modal.js';
 
@@ -73,6 +74,7 @@ export function createWorkspacePicker(dialog, services) {
     if (create) body.append(field('Workspace name · optional', name), modes);
     body.append(el('div', { className: 'starter-content' }, controls, preview));
     let selected, paired = false, edited = false, afterClose;
+    const builderTab = create && settings.workspaces.find(isBuilder);
     const cards = new Map();
     const channel = () => room.value.trim().replace(/^#/, '').toLowerCase();
     function update() {
@@ -99,6 +101,8 @@ export function createWorkspacePicker(dialog, services) {
         el('span', { text: selected.label }));
       confirm.textContent = selected.kind === 'recipe' ? 'Continue' : create ? 'Create workspace' : 'Add pane';
       if (currentSide && (chat || selected.kind === 'builder')) confirm.textContent = 'Replace side pane';
+      name.disabled = Boolean(builderTab && selected.kind === 'builder');
+      if (name.disabled) confirm.textContent = 'Open Team Builder';
       room.setCustomValidity(chat && !/^[a-zA-Z0-9._-]{0,100}$/.test(channel()) ? 'Enter a channel name.' : '');
       folder.setCustomValidity(provider && !folder.value.trim() ? 'Enter a working folder.' : '');
       name.setCustomValidity(create && settings.workspaces.some(s =>
@@ -156,7 +160,9 @@ export function createWorkspacePicker(dialog, services) {
       if (event.submitter?.value !== 'confirm') return;
       event.preventDefault();
       if (confirm.disabled) return;
-      const target = create ? { id: crypto.randomUUID(), name: name.value.trim() || name.placeholder, layout: {} } : workspace();
+      const fullBuilder = create && selected.kind === 'builder';
+      const existing = fullBuilder && builderTab;
+      const target = create ? existing || { id: crypto.randomUUID(), name: name.value.trim() || name.placeholder, layout: {} } : workspace();
       if (selected.kind === 'recipe') {
         afterClose = () => openRecipe(selected.id, create ? target : null);
         closeModal(dialog);
@@ -171,9 +177,11 @@ export function createWorkspacePicker(dialog, services) {
               ...(paired ? { sidePane } : {}) }, true);
           } else {
             const proposal = structuredClone(settings);
-            if (create) proposal.workspaces.push(target);
+            if (create && !existing) proposal.workspaces.push(target);
             const destination = proposal.workspaces.find(s => s.id === target.id);
-            if (selected.kind === 'remove') {
+            if (fullBuilder) {
+              Object.assign(destination, { type: 'web', url: 'termgrid://team-builder' });
+            } else if (selected.kind === 'remove') {
               delete destination.sidePane;
               delete destination.sideWidth;
             } else {

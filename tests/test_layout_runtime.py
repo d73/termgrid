@@ -59,6 +59,19 @@ class LayoutRuntimeTests(unittest.IsolatedAsyncioTestCase):
     def persisted(self):
         return load_layout(self.layout, root=service.ROOT)
 
+    async def test_create_builder_workspace(self):
+        async with lifespan(self.app):
+            boot = await bootstrap(self.state)
+            settings = boot['settings']
+            builder = {'id': 'design', 'name': 'Design', 'type': 'web', 'layout': {},
+                       'url': 'termgrid://team-builder'}
+            settings['workspaces'].append(builder)
+            settings['activeWorkspaceId'] = 'design'
+            await put_settings(self.state, {'settings': settings, 'revision': boot['revision']})
+            saved = (await bootstrap(self.state))['settings']
+            self.assertEqual(saved['activeWorkspaceId'], 'design')
+            self.assertEqual(saved['workspaces'][-1]['url'], builder['url'])
+
     async def test_close_web_workspace_preserves_authored_layout(self):
         write_layout(self.directory, [
             {'workspace': 'Chat', 'id': 'chat', 'type': 'web', 'url': 'https://example.org'},
