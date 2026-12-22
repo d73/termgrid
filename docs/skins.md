@@ -28,6 +28,7 @@ the underlying theme. The image stays local and is embedded in exported CSS.
 
 Choose **Save CSS As ...** and enter a new name. The copy appears in **Your Themes**
 and the original stays active. Use **Open CSS** to edit an external file.
+Enter an existing user theme name and confirm to replace it. Replacing the active theme updates it immediately.
 The complete file, including encoded images, must fit in 10 MiB.
 
 ## Authoring

@@ -103,6 +103,7 @@ The change takes effect immediately. Choose **Default** to return to the built-i
 **Edit Current Theme** loads the selected theme. Hover over CSS rules to see their targets,
 or use **Open CSS** to start with another file. **Save CSS As ...** adds a new copy to
 **Your Themes** without switching themes. Click **Select** to apply it or **×** to remove it.
+Enter an existing user theme name and confirm to replace it. Replacing the active theme updates it immediately.
 The [offline editor](static/design/Theme-Editor.html) downloads a CSS file when opened outside the app.
 
 Use one optional comment at the top of a pack to control when it applies.

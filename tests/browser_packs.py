@@ -122,11 +122,19 @@ def check(page, chat):
             editor.locator("#save-as button[type=submit]").click()
             expect(editor.locator("#save-as")).to_be_hidden()
             assert (Path(directory) / "theme-packs" / (name + ".css")).read_text() == css
+        replacement = css.replace("112233", "334455")
+        editor.locator("#editor").fill(replacement)
         editor.locator("#download").click()
         editor.locator("#theme-name").fill("second.css")
+        page.once("dialog", lambda dialog: dialog.dismiss())
         editor.locator("#save-as button[type=submit]").click()
         expect(editor.locator("#save-as [role=alert]")).to_contain_text("already exists")
-        editor.locator("#save-as button[type=button]").click()
+        second = Path(directory) / "theme-packs" / "Second.css"
+        assert second.read_text() == css
+        page.once("dialog", lambda dialog: dialog.accept())
+        editor.locator("#save-as button[type=submit]").click()
+        expect(editor.locator("#save-as")).to_be_hidden()
+        assert second.read_text() == replacement
         page.get_by_role("button", name="Close Theme Editor").click()
         if not chat:
             page.locator('[data-theme-packs]').click()
@@ -139,6 +147,13 @@ def check(page, chat):
         assert page.evaluate("suitePacks.current()") == css
         page.locator("#pack-editor").click()
         expect(editor.locator("#editor")).to_have_value(css)
+        editor.locator("#editor").fill(replacement)
+        editor.locator("#download").click()
+        editor.locator("#theme-name").fill("Graphite Night")
+        page.once("dialog", lambda dialog: dialog.accept())
+        editor.locator("#save-as button[type=submit]").click()
+        expect(editor.locator("#save-as")).to_be_hidden()
+        assert page.evaluate("suitePacks.current()") == replacement
         page.get_by_role("button", name="Close Theme Editor").click()
         if not chat:
             page.locator('[data-theme-packs]').click()
