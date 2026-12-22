@@ -63,10 +63,13 @@ function layout(s,g){
       <b>${esc(summary(s.detected,r))}</b>
       <label>Move to<select ${field('place',i)}>${g.spaces.map((v,j)=>option(j,v,k)).join('')}</select></label></div>`).join('')}</div></div>`).join('');
 }
-export function drawSetup(s,picked,types,options){
+export function drawSetup(s,picked,types,options,blocked=false){
   const g=s.setup, n=g.step, [,title,intro]=steps[n];
   const pages=[
-    ()=>`<label>Team name<input required maxlength="80" data-bind="team" value="${esc(s.team)}"></label>`,
+    ()=>`<label>Team name<input required maxlength="80" data-bind="team" value="${esc(s.team)}"></label>
+      ${g.meetingSpace === undefined ? '' : `<h2 class="space-question">What would you like to call your team's collaboration space?</h2>
+        <label>Collaboration space name<input required maxlength="40" data-bind="meetingSpace" aria-describedby="meeting-help" placeholder="e.g. The Clubhouse" value="${esc(g.meetingSpace)}"></label>
+        <small id="meeting-help">This name is what you will call your team chatroom</small>`}`,
     ()=>'<div class="choices">'+types.map(([t,sub],i)=>btn('type',`<svg viewBox="0 0 76 60" fill="none" aria-hidden="true">${art[i]}</svg><span class="radio">${i===g.type?'✓':''}</span><strong>${t}</strong><small>${sub}</small>`,i,'aria-pressed="'+(i===g.type)+'"')).join('')+'</div>'+
       (g.type===3?`<label>Team type (required)<input data-bind="custom" maxlength="64" value="${esc(g.custom)}"></label>`:''),
     ()=>`<label>Team purpose (required)<textarea maxlength="3500" data-bind="purpose">${esc(g.purpose)}</textarea></label><div class="line"><small>Review the prompt before sending.</small><span class="push"></span>${btn('assist','✧ Enhance with AI')}</div>`,
@@ -79,5 +82,5 @@ export function drawSetup(s,picked,types,options){
     <div class="shell"><div class="rail"><small>Team setup</small><div class="progress" role="navigation" aria-label="Team setup">${steps.map(([name],i)=>btn('go',`<span>${i<n?'✓':i+1}</span><b>${name}</b>`,i,`aria-label="${i===0?'Name your team':name}" ${i===n?'aria-current="step"':''} ${i>n?'disabled':''}`)).join('')}</div></div>
     <div class="sheet ${n===5||n===6?'wide':''}"><div class="phase">Step ${n+1} of ${steps.length}</div><h1 id="team-heading" autofocus tabindex="-1">${typeof title==='function'?title(s.team):title}</h1>${intro?`<p>${intro}</p>`:''}
     <div class="fields">${pages[n]()}</div><div role="alert" tabindex="-1"></div>
-    <div class="foot">${n?btn('back','← &nbsp; Back'):''}<span class="push"></span>${btn('next',n===steps.length-1?'Save team':(n===2?'OK':'Continue')+' &nbsp; →',0,n===4&&!g.ais.length?'disabled':'')}</div></div></div></div>`;
+    <div class="foot">${n?btn('back','← &nbsp; Back'):''}<span class="push"></span>${btn('next',n===steps.length-1?'Save team':(n===2?'OK':'Continue')+' &nbsp; →',0,blocked || (n===4&&!g.ais.length)?'disabled':'')}</div></div></div></div>`;
 }

@@ -38,6 +38,16 @@ class TeamProfileTests(unittest.TestCase):
             "Codex": {"jobTitle": "Architect", "instructions": "Review the plan."},
         }}}}
 
+    def test_meeting_space_is_optional_and_checked_before_save(self):
+        team = self.value["teams"]["Trio"]
+        for invalid in ("", "   ", " room ", "a" * 41, "bad\nname", "${APP}", 12):
+            team["meetingSpace"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.store.preview(self.value)
+        team["meetingSpace"] = "Review room"
+        create_team(self.store, self.value, "Trio", "new")
+        self.assertEqual(self.store.snapshot()["directory"]["teams"]["Trio"]["meetingSpace"], "Review room")
+
     def test_save_creates_both_components(self):
         template = self.root.parent / "aiChat/config/config.toml"
         template.parent.mkdir(parents=True)

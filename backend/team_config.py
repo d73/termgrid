@@ -166,7 +166,13 @@ def validate_import(field, ids):
 
 def validate_team(entry, agents):
     fields = entry.members()
-    check_keys(fields, {"members", "groups", "agreement", "order", "positions", "paneIds", "imported", "profileId"})
+    check_keys(fields, {"members", "groups", "agreement", "order", "positions", "paneIds", "imported", "profileId", "meetingSpace"})
+    if "meetingSpace" in fields:
+        space = fields["meetingSpace"].text()
+        if "${" in space:
+            raise fields["meetingSpace"].error("Collaboration space names cannot contain ${.")
+        if space != space.strip() or len(space) > 40 or not space.isprintable():
+            raise fields["meetingSpace"].error("Enter a collaboration space name of up to 40 printable characters.")
     if "profileId" in fields and not re.fullmatch(r"team-[0-9a-f]{20}", fields["profileId"].text()):
         raise entry.error("Invalid managed profile ID.")
     if "agreement" in fields:

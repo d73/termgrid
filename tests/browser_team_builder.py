@@ -32,11 +32,12 @@ def exercise(page, root):
 
     page.set_default_timeout(5000)
     # A legacy draft opens the roster editor directly. New teams use the guide below.
-    page.evaluate("""async () => {
+    legacy_draft = """async () => {
         const {initialState, draftData, draftKey} = await import('/static/team-model.js');
         const state = initialState({directory:{agents:{},teams:{}}}, {}, null, false);
         localStorage.setItem(draftKey, JSON.stringify(draftData(state)));
-    }""")
+    }"""
+    page.evaluate(legacy_draft)
     click("Team Builder")
     click("Resume draft")
     assert page.get_by_label("Model 1").input_value() == ""
@@ -131,6 +132,9 @@ def exercise(page, root):
     page.get_by_text("Trio", exact=True).wait_for()
     click("Create team")
     page.get_by_label("Team name").fill("Second")
+    page.get_by_label("Team name").press("Enter")
+    capture("meeting-space")
+    page.get_by_label("Collaboration space name").fill("Review room")
     advance = page.locator('[data-op=next]')
     advance.click()
     advance.click()
@@ -154,11 +158,19 @@ def exercise(page, root):
     advance.click()
     click("Save team")
     page.get_by_role("heading", name="Second is ready").wait_for()
+    assert TeamStore(root).snapshot()["directory"]["teams"]["Second"]["meetingSpace"] == "Review room"
     assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
     click("Done")
     click("Open Team Builder")
     page.get_by_role("heading", name="Saved teams").wait_for()
     capture("saved")
+    click("Edit Second")
+    page.locator('nav [data-index="3"]').click()
+    click("Save team")
+    page.get_by_role("heading", name="Second is ready").wait_for()
+    assert TeamStore(root).snapshot()["directory"]["teams"]["Second"]["meetingSpace"] == "Review room"
+    click("Done")
+    click("Open Team Builder")
     click("Projects for Second")
     click("Link project")
     page.get_by_role("button", name="Unlink").wait_for()
@@ -249,8 +261,11 @@ def exercise(page, root):
     page.get_by_text("Agy is reserved.", exact=False).wait_for()
     page.once("dialog", lambda dialog: dialog.accept())
     click("Cancel")
+    click("Exit")
     for source in ("4-Grandmasters", "5-Gods"):
+        page.evaluate(legacy_draft)
         click("Open Team Builder")
+        click("Resume draft")
         click("Import layout")
         page.get_by_label("Source layout").select_option(source + "/start.jsonc")
         page.get_by_label("New name for a1", exact=True).wait_for()
@@ -406,6 +421,7 @@ def check_desktop_tabs(page):
         assert view.locator(".topbar .tab").all_text_contents() == [s["name"] for s in spaces]
         assert view.locator(".tabs [aria-selected=true]").inner_text() == active
         if active == "Builder":
+            view.get_by_role("button", name="Create team", exact=True).click()
             view.get_by_label("Team name", exact=True).wait_for()
             assert view.locator(".web-workspace iframe").count() == 0
         else:
@@ -417,7 +433,7 @@ def check_desktop_tabs(page):
 def exercise_tab(page, root):
     check_desktop_tabs(page)
     page.set_default_timeout(4500)
-    tab = page.get_by_role("button", name="Team Builder", exact=True)
+    tab = page.locator(".tabs").get_by_role("button", name="Team Builder", exact=True)
     tab.click()
     page.get_by_role("button", name="Create team", exact=True).click()
     name = page.get_by_label("Team name", exact=True)
@@ -438,6 +454,8 @@ def exercise_tab(page, root):
     page.locator(".team-build").first.click()
     page.get_by_role("button", name="Create team", exact=True).click()
     name.fill("Review")
+    name.press("Enter")
+    page.get_by_label("Collaboration space name").fill("Clubhouse")
     page.locator('[data-op=next]').click()
     page.locator('[data-op=next]').click()
     page.locator('[data-op=assist]').click()

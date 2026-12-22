@@ -158,6 +158,8 @@ export function candidate(state) {
   const order = (seats.length ? seats : indices()).map((i) => rows[i].name);
   const original = editingName && directory.teams[editingName];
   const profile = { members };
+  const meetingSpace = state.setup?.meetingSpace ?? original?.meetingSpace;
+  if (meetingSpace) profile.meetingSpace = meetingSpace;
   if (original?.profileId) profile.profileId = original.profileId;
   if (state.groups?.length) {
     profile.groups = Object.fromEntries(state.groups.map((g) => [g.name, { reportsTo: parentName(g.id) }]));

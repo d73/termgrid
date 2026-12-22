@@ -51,14 +51,31 @@ def check(page, url):
     expect(heading).to_have_text("What's the name of your team?")
     name = page.get_by_label("Team name", exact=True)
     expect(name).to_have_value("")
+    meeting = page.get_by_label("Collaboration space name", exact=True)
+    expect(meeting).to_have_count(0)
     name.fill("  R&D <West>  ")
     advance = page.locator('[data-op="next"]')
     advance.click()
+    expect(page.locator(".phase")).to_have_text("Step 1 of 9")
+    expect(meeting).to_be_focused()
+    expect(advance).to_be_disabled()
+    meeting.fill("   ")
+    expect(advance).to_be_disabled()
+    meeting.fill("${APP}")
+    expect(advance).to_be_disabled()
+    meeting.fill("bad\u200bname")
+    expect(advance).to_be_disabled()
+    meeting.fill("  R&D <Room>  ")
+    name.fill("")
+    expect(advance).to_be_disabled()
+    name.fill("R&D <West>")
+    meeting.press("Enter")
     expect(page.locator(".phase")).to_have_text("Step 2 of 9")
     expect(heading).to_have_text("What kind of team will R&D <West> be?")
     expect(page.locator('[data-op=type][aria-pressed=true] strong')).to_have_text("Marketing")
     page.locator('[data-op=back]').click()
     expect(name).to_have_value("R&D <West>")
+    expect(meeting).to_have_value("R&D <Room>")
     name.fill("Launch")
     advance.click()
     expect(heading).to_have_text("What kind of team will Launch be?")
@@ -126,8 +143,40 @@ def check(page, url):
     expect(models).to_have_value("gemini-example")
 
 
+def check_chat_tab(page, url):
+    page.route("**/fixture", lambda route: route.fulfill(content_type="text/html", body="<main></main>"))
+    page.goto(url + "/fixture")
+    page.evaluate("""async () => {
+        const {createTabBar} = await import('/static/tabs.js');
+        const {store} = await import('/static/workspace-store.js');
+        store.state = {panes:[], settings:{workspaces:[
+            {id:'chat', type:'web', url:'termgrid://aichat', name:'Clubhouse', layout:{}},
+            {id:'main', name:'Main', layout:{}}
+        ]}};
+        window.saves = 0;
+        createTabBar(document.querySelector('main'), {scheduleSave:()=>window.saves++}).updateTabs();
+    }""")
+    page.get_by_role("button", name="Rename workspace (F2)", exact=True).click()
+    field = page.get_by_label("Tab name", exact=True)
+    field.fill("${APP}")
+    field.press("Enter")
+    expect(field).to_be_focused()
+    field.fill(" main ")
+    field.press("Enter")
+    expect(field).to_be_focused()
+    field.press("Escape")
+    tab = page.locator(".tab").first
+    expect(tab).to_have_text("Clubhouse")
+    tab.press("F2")
+    field.fill("  Studio  ")
+    field.press("Enter")
+    expect(tab).to_have_text("Studio")
+    assert page.evaluate("window.saves") == 1
+
+
 if __name__ == "__main__":
     with serve_browser_files(Path(__file__).resolve().parents[1]) as url, sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         check(browser.new_page(), url)
+        check_chat_tab(browser.new_page(), url)
         browser.close()

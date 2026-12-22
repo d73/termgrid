@@ -167,6 +167,12 @@ To include **Team Builder** in the tab bar, add an entry to the startup JSONC
 
 The label can be changed. Omitting this entry leaves the builder out of the tab bar.
 
+Step 1 of Team Builder asks for the team name, then the collaboration space name.
+The draft keeps both answers until discarded or saved. Team Builder saves the
+initial chatroom name as `meetingSpace` in the team's `config/teams.jsonc` entry.
+It stays with that team through edits and renames until the team is deleted.
+Older teams can omit it. Renaming a running tab updates the workspace session.
+
 To open only **Team Builder** from a Windows source checkout, double-click
 `team-builder.bat` or run `start.bat --team-builder`. You can save teams to
 the same directory as TermGrid without starting terminals or switching teams.
