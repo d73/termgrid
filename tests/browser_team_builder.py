@@ -424,7 +424,9 @@ def exercise_tab(page, root):
     assert page.locator(".tabs .tab-label").all_text_contents() == ["Team Builder", "Workspace"]
     assert name.input_value() == "Retained team"
     page.on("dialog",lambda dialog:dialog.accept())
-    page.get_by_label("Close Team Builder").click()
+    page.evaluate("document.activeElement.blur()")
+    assert page.evaluate("document.activeElement === document.body")
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="Open Team Builder").wait_for()
     page.locator(".team-build").first.click()
     page.get_by_role("button", name="Create team", exact=True).click()
