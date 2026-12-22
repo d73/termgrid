@@ -83,16 +83,17 @@ def check_chat_controls(page):
 
 def check_skins(page, kind, targets):
     # Use the same dialog for a standalone window and the suite's inline panel.
-    page.wait_for_function("!document.querySelector('#pack-list').disabled")
+    page.wait_for_function("!document.querySelector('#pack-preset').disabled")
     page.evaluate("document.querySelector('#theme-packs').showModal()")
     preset = page.locator("#pack-preset")
+    expect(preset.locator("option")).to_have_text(["Default", "Graphite", "Linen", "Lagoon", "Blueprint", "Iris"])
     preset.select_option("Lagoon")
-    expect(page.locator("#pack-apply")).to_have_text("Apply")
-    page.locator("#pack-cancel").click()
+    assert "#00252e" in page.evaluate("suitePacks.current()")
+    preset.select_option("")
     assert page.evaluate("suitePacks.current()") == ""
     report = page.evaluate("""targets => {
         const get = id => document.querySelector('#pack-' + id);
-        const names = Array.from(get('skin').options, option => option.value);
+        const names = Array.from(get('preset').options, option => option.value).filter(Boolean);
         const variants = new Set();
         const sheets = document.adoptedStyleSheets.length;
         const results = [];
@@ -102,38 +103,31 @@ def check_skins(page, kind, targets):
                 x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
             return r * .2126 + g * .7152 + b * .0722 + .05;
         }
-        for (const skin of names) for (const palette of names) {
-            get('skin').value = skin;
-            get('palette').value = palette;
-            get('palette').dispatchEvent(new Event('change'));
+        for (const skin of names) {
+            get('preset').value = skin;
+            get('preset').dispatchEvent(new Event('change'));
             variants.add(suitePacks.current());
             if (document.adoptedStyleSheets.length !== sheets + 1) throw Error('Leaked sheet');
             for (const selector of targets.slice(0,3)) {
                 const style = getComputedStyle(document.querySelector(selector));
                 const ratio = luminance(style.color) / luminance(style.backgroundColor);
-                if (Math.max(ratio, 1 / ratio) < 4.5) results.push([skin,palette,selector,ratio]);
+                if (Math.max(ratio, 1 / ratio) < 4.5) results.push([skin,selector,ratio]);
             }
         }
         return [variants.size, results];
     }""", targets)
-    assert report == [25, []], (kind, report)
+    assert report == [5, []], (kind, report)
     preset.select_option("Blueprint")
-    page.locator("#pack-palette").select_option("Lagoon")
-    page.locator("#pack-apply").click()
     source = page.evaluate("suitePacks.current()")
-    assert "font-family: mono" in source and "#00252e" in source
-    page.locator("#pack-preset").select_option("Iris")
+    assert "font-family: mono" in source and "#0e121c" in source
     page.locator("#pack-close").click()
     page.wait_for_function("css => suitePacks.current() === css", arg=source)
     key = ("aichat" if kind == "chat" else "termgrid") + "-theme-packs-v1"
     page.evaluate("key => window.dispatchEvent(new StorageEvent('storage',{key}))", key)
-    page.wait_for_function("!document.querySelector('#pack-list').disabled")
+    page.wait_for_function("!document.querySelector('#pack-preset').disabled")
     assert page.evaluate("suitePacks.current()") == source
     page.evaluate("document.querySelector('#theme-packs').showModal()")
-    with page.expect_download() as download:
-        page.locator("#pack-export").click()
-    assert download.value.path().read_text(encoding="utf-8") == source
-    page.locator("#pack-default").click()
+    preset.select_option("")
     assert page.evaluate("suitePacks.current()") == ""
     page.locator("#pack-close").click()
     if kind == "grid":
@@ -141,13 +135,12 @@ def check_skins(page, kind, targets):
         settings = page.locator(".suite-settings:visible")
         settings.locator("nav button").filter(has_text="Appearance").first.click()
         page.locator("#pack-preset").select_option("Iris")
-        page.locator("#pack-apply").click()
         expect(settings.locator(".suite-page")).to_have_css("background-color", "rgb(252, 248, 255)")
         page.reload()
         page.wait_for_function("window.suitePacks?.current().includes('#fcf8ff')")
         page.wait_for_selector(".tile")
         page.evaluate("document.querySelector('#theme-packs').showModal()")
-        page.locator("#pack-default").click()
+        page.locator("#pack-preset").select_option("")
         page.locator("#pack-close").click()
     return source
 
@@ -221,7 +214,7 @@ def exercise(browser, url, kind):
             check_chat_controls(page)
         for name in ["Default", "Aurora"] + (["Midnight-Lake"] if mode in ("night", "dark") else []):
             install(page, (ROOT / f"static/design/{name}.css").read_text(encoding="utf-8"), chat)
-            assert page.locator("#pack-list").input_value() == "test", name
+            assert page.locator("#pack-list li:has([aria-pressed=true]) span").text_content() == "test", name
             if kind == "grid" and name == "Default":
                 assert (
                     page.locator(".tile .terminal").first.evaluate(

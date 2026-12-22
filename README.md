@@ -94,11 +94,14 @@ loads no embedded sites.
 
 ## Personal themes and sounds
 
-Open **Settings → Appearance → Theme packs** in TermGrid.
-Standalone aiChat and myDash also offer **Theme packs** in Settings. Download the [theme editor](static/design/Theme-Editor.html) and open it locally.
-Start with [Default.css](static/design/Default.css), hover over its rules to find
-their targets, then edit and choose **Save CSS**. In the app, choose **Preview CSS**. Install it under a new filename to keep both
-looks, or replace the previous copy. Pick **Built-in appearance** to turn it off.
+Open **Settings → Appearance → Theme packs** in TermGrid or standalone aiChat.
+Choose a built-in **Look & Feel** or click **Select** beside a saved theme in **Your Themes**.
+The change takes effect immediately. Choose **Default** to return to the built-in appearance.
+
+**Edit Current Theme** loads the selected theme. Hover over CSS rules to see their targets,
+or use **Open CSS** to start with another file. **Save CSS As ...** adds a new copy to
+**Your Themes** without switching themes. Click **Select** to apply it or **×** to remove it.
+The [offline editor](static/design/Theme-Editor.html) downloads a CSS file when opened outside the app.
 
 Use one optional comment at the top of a pack to control when it applies.
 Choose `/* Theme-Mode: night */`, `/* Theme-Mode: day */`, or `/* Theme-Mode: both */`.
@@ -109,8 +112,7 @@ choice for this pack** in Theme packs to clear it.
 [Midnight Lake](static/design/Midnight-Lake.css) is a night-only example with an embedded
 landscape for terminals, managed agents and aiChat.
 
-Install once in TermGrid to theme the grid, Settings,
-aiChat and myDash together. Preview and cancel also update connected apps.
+Select a theme in TermGrid to theme the grid, Settings, aiChat and myDash together.
 TermGrid stores installed CSS files in `data/theme-packs/`. Standalone aiChat
 uses `theme-packs/` under its configured data directory. Each browser profile
 and address remembers its selection. Selecting a legacy browser pack copies

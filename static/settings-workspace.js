@@ -196,6 +196,8 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   editorTab.onclick = showEditor;
   document.addEventListener('termgrid:open-theme-editor', event => {
     event.preventDefault();
+    // Reopening from Appearance targets the current theme. Switching tabs keeps the draft.
+    editor?.querySelector('iframe').contentWindow?.loadCurrentTheme?.();
     showEditor();
   });
   tabs.addEventListener('click', event => {

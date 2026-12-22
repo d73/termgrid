@@ -1,16 +1,13 @@
 # Desktop skins
 
-Open Settings → Appearance → Theme packs (or Browse themes). Select Graphite, Linen,
-Lagoon, Blueprint or Iris for a live preview. Choose Skin and Palette separately
-to mix them. Apply saves the choice in this browser. Cancel or close the preview
-to return to the saved appearance. Restore default clears the selection and
-keeps installed files. The saved appearance list also switches to older CSS packs.
+Open Settings → Appearance → Theme packs (or Browse themes). Under **Look & Feel**,
+choose Graphite, Linen, Lagoon, Blueprint or Iris. Each preset applies immediately
+and uses its own colors in day and night modes. Choose **Default** to clear the
+selection while keeping saved files.
 
-Export CSS downloads the two selected components in one portable file. Use
-Preview CSS and Install to keep multiple combinations under different filenames
-in the local theme folder. Older versions of DTU cannot read the new skin properties.
-The five presets are built in and work without importing files. A preset uses its
-own colors in both day and night modes.
+Under **Your Themes**, click **Select** to apply a saved theme. The browser remembers
+your choice. Click **×** and confirm to remove a theme from the local folder.
+Removing the active theme returns to Default.
 
 TermGrid supplies the active pack to embedded chat. Standalone aiChat keeps
 its own selection. The host and chat validate the CSS independently. Terminal
@@ -18,7 +15,7 @@ colors can change, but the user's terminal font and cell size stay unchanged.
 
 ## Background images
 
-Choose Open Theme Editor from Theme packs. In DTU it opens a workspace tab.
+Choose **Edit Current Theme** to open the current CSS in a DTU workspace tab.
 Switch tabs to keep working without discarding your draft. Standalone aiChat
 and Team Builder open the same editor in a full-window dialog.
 
@@ -29,10 +26,9 @@ Stretch matches the panel dimensions, and Tile repeats the image.
 Adjust opacity and blur separately for each panel. Remove image restores
 the underlying theme. The image stays local and is embedded in exported CSS.
 
-Use Save CSS before closing the editor. Reopen the file with Open CSS to
-edit the original images, or use Preview CSS and Install in Theme packs to
-apply it. The complete file, including encoded images, must fit in 10 MiB.
-Default, Aurora and Midnight Lake are examples in the editor's theme menu.
+Choose **Save CSS As ...** and enter a new name. The copy appears in **Your Themes**
+and the original stays active. Use **Open CSS** to edit an external file.
+The complete file, including encoded images, must fit in 10 MiB.
 
 ## Authoring
 

@@ -85,6 +85,41 @@ def check(page, chat):
             page.locator("nav [data-section=appearance]").click()
         target = page.locator("header" if chat else ".topbar").first
         before = target.evaluate("el => getComputedStyle(el).backgroundImage")
+        preset = page.locator("#pack-preset")
+        preset.select_option("Graphite")
+        graphite = page.evaluate("suitePacks.current()")
+        page.locator("#pack-editor").click()
+        editor = page.frame_locator(".theme-editor-view iframe")
+        expect(editor.locator("#editor")).to_have_value(graphite)
+        expect(editor.locator("#packs")).to_have_count(0)
+        css = ".ui-header { background-color: #112233; }"
+        editor.locator("#editor").fill(css)
+        for name in ("Graphite Night", "Second"):
+            editor.locator("#download").click()
+            editor.locator("#theme-name").fill(name)
+            editor.locator("#save-as button[type=submit]").click()
+            expect(editor.locator("#save-as")).to_be_hidden()
+            assert (Path(directory) / "theme-packs" / (name + ".css")).read_text() == css
+        editor.locator("#download").click()
+        editor.locator("#theme-name").fill("second.css")
+        editor.locator("#save-as button[type=submit]").click()
+        expect(editor.locator("#save-as [role=alert]")).to_contain_text("already exists")
+        editor.locator("#save-as button[type=button]").click()
+        page.get_by_role("button", name="Close Theme Editor").click()
+        assert page.evaluate("suitePacks.current()") == graphite
+        page.get_by_role("button", name="Select Graphite Night").click()
+        expect(page.locator("#pack-list [aria-pressed=true]")).to_have_text("✓ Active")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Remove Second").click()
+        expect(page.locator("#pack-list li")).to_have_count(1)
+        assert page.evaluate("suitePacks.current()") == css
+        page.locator("#pack-editor").click()
+        expect(editor.locator("#editor")).to_have_value(css)
+        page.get_by_role("button", name="Close Theme Editor").click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Remove Graphite Night").click()
+        expect(page.locator("#pack-list li")).to_have_count(0)
+        assert page.evaluate("suitePacks.current()") == ""
         picker = page.locator("#pack-file")
         # Build the boundary cases in Chromium to avoid transferring 20 MiB over Playwright.
         def upload_large(extra):
@@ -105,11 +140,11 @@ def check(page, chat):
         upload_large(0)
         expect(page.locator("#pack-status")).to_contain_text("Previewing")
         page.locator("#pack-apply").click()
-        expect(page.locator("#pack-list")).to_have_value("Large.css")
+        expect(page.locator("#pack-list li:has([aria-pressed=true]) span")).to_have_text("Large")
         installed = Path(directory) / "theme-packs" / "Large.css"
         assert installed.stat().st_size == 10 * 1024 * 1024
         page.reload()
-        expect(page.locator("#pack-list")).to_have_value("Large.css")
+        expect(page.locator("#pack-list li:has([aria-pressed=true]) span")).to_have_text("Large")
         assert page.evaluate("suitePacks.current().length") == 10 * 1024 * 1024
         if chat:
             if page.locator("#settings-toggle").get_attribute("aria-expanded") != "true":
@@ -123,8 +158,8 @@ def check(page, chat):
         else:
             page.locator("nav [data-section=appearance]").click()
         page.once("dialog", lambda dialog: dialog.accept())
-        page.locator("#pack-remove").click()
-        expect(page.locator("#pack-list option")).to_have_count(1)
+        page.locator("#pack-list li:has([aria-pressed=true]) button:last-child").click()
+        expect(page.locator("#pack-list li")).to_have_count(0)
         assert not installed.exists()
         picker.set_input_files(ROOT / "static/design/Default.css")
         expect(page.locator("#pack-status")).to_contain_text("Previewing")
@@ -152,7 +187,7 @@ def check(page, chat):
         warning.get_by_text("Keep enabled", exact=True).click()
         expect(target).to_have_css("background-color", "rgb(18, 52, 86)")
         page.once("dialog", lambda dialog: dialog.accept())
-        page.locator("#pack-remove").click()
+        page.locator("#pack-list li:has([aria-pressed=true]) button:last-child").click()
         switch(night)
         picker.set_input_files(dict(pack, name="Day.css", buffer=pack["buffer"].replace(b"night", b"day")))
         expect(warning).to_contain_text("Day theme does not support night mode")
@@ -249,7 +284,7 @@ def check(page, chat):
             assert page.evaluate("played") == [[len(wav(1)), 0.04]]
         page.reload()
         page.wait_for_function("localSounds.get(document.querySelector('#sound-slot').value) != null")
-        expect(page.locator("#pack-list")).to_have_value("Aurora.css")
+        expect(page.locator("#pack-list li:has([aria-pressed=true]) span")).to_have_text("Aurora")
         assert "gradient" in target.evaluate("el => getComputedStyle(el).backgroundImage")
         if chat:
             if page.locator("#settings-toggle").get_attribute("aria-expanded") != "true":
@@ -262,12 +297,12 @@ def check(page, chat):
             page.locator("[data-theme-packs]").click()
         else:
             page.locator("nav [data-section=appearance]").click()
-        page.locator("#pack-list").select_option("")
+        page.locator("#pack-preset").select_option("")
         expect(target).to_have_css("background-image", before)
-        page.locator("#pack-list").select_option("Aurora.css")
+        page.get_by_role("button", name="Select Aurora").click()
         page.once("dialog", lambda dialog: dialog.accept())
-        page.locator("#pack-remove").click()
-        expect(page.locator("#pack-list option")).to_have_count(1)
+        page.locator("#pack-list li:has([aria-pressed=true]) button:last-child").click()
+        expect(page.locator("#pack-list li")).to_have_count(0)
         expect(target).to_have_css("background-image", before)
         assert not errors, errors
         print("PASS", root.name)
