@@ -46,15 +46,11 @@ def exercise(url, profile):
                 response = route.fetch()
                 route.fulfill(response=response, json={**response.json(), "activeTeams": ["Alpha"]})
 
-            first = wizard.locator("[data-chat-first]")
-            first.uncheck()
             page.route("**/api/teams", running)
             alpha = wizard.locator(".team-entry").filter(has_text="Alpha")
             alpha.get_by_text("Running", exact=True).wait_for()
-            assert not first.is_checked()
             page.unroute("**/api/teams", running)
             alpha.get_by_role("button", name="Rename Alpha").wait_for()
-            assert not first.is_checked()
             with page.expect_response("**/api/teams"):
                 click("Refresh")
             page.evaluate("window.chrome.webview = {postMessage: msg => window.exitRequest = msg}")

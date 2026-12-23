@@ -159,10 +159,8 @@ export async function openTeams(transport, build, panel = null) {
     const keys = ['activeTeam', 'activeTeams', 'recoveryTeams', 'recoveryRequired'];
     if (keys.every(key => JSON.stringify(state[key]) === JSON.stringify(snapshot[key]))) return;
     for (const key of keys) state[key] = snapshot[key];
-    const chatFirst = find('[data-chat-first]').checked;
     const scroll = find('article').scrollTop;
     render();
-    find('[data-chat-first]').checked = chatFirst;
     find('article').scrollTop = scroll;
   }, 3000);
   dialog.addEventListener('close', () => clearInterval(timer), { once: true });
