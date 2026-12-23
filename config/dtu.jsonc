@@ -4,7 +4,7 @@
     {
       "workspace": "Team Builder",
       "id": "team-builder",
-      "type": "web",
+      "type": "webview2",
       "url": "termgrid://team-builder"
     }
   ]
