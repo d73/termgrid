@@ -7,7 +7,7 @@ import { isBuilder } from './web-workspaces.js';
 import { store, workspace } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
 
-export function installSettings({stop, tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs}) {
+export function installSettings({history, stop, tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs}) {
   const trigger = document.querySelector('[data-action=settings]');
   const stage = document.querySelector('.workspace-stage');
   const settings = () => store.state.settings;
@@ -80,11 +80,39 @@ export function installSettings({stop, tabs, transport, desktop, applyTheme, sch
     },
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
     advanced(content,action,note) {
+      const row = document.createElement('div');
+      row.className = 'suite-field restore-workspace';
+      const label = document.createElement('label');
+      label.htmlFor = 'restore-workspace';
+      label.textContent = 'Restore workspace';
+      const picker = document.createElement('select');
+      picker.id = label.htmlFor;
+      row.append(label,picker);
+      const ok = action(row,'OK',()=>{
+        const id = picker.value;
+        if (!history.closedWorkspaces().some(space=>space.id===id)) return refreshClosed();
+        shell.close();
+        history.restoreWorkspace(id);
+      });
+      function refreshClosed() {
+        const previous = picker.value;
+        const spaces = history.closedWorkspaces().filter(space=>space.type!=='web' || isBuilder(space));
+        picker.replaceChildren(...spaces.map(space=>new Option(space.name,space.id)));
+        if (spaces.some(space=>space.id===previous)) picker.value = previous;
+        if (!spaces.length) picker.add(new Option('No closed workspaces',''));
+        picker.disabled = ok.disabled = !spaces.length;
+      }
+      refreshClosed();
+      content.append(row);
+      window.addEventListener('workspace-history',refreshClosed);
       note('TermGrid preferences include display, terminal and behavior settings. Team and chat data stay with their apps.');
       const dispose = terminal(content, true);
       const editor = content.querySelector('.settings-dialog');
       editor.classList.add('suite-utilities');
-      return dispose;
+      return () => {
+        window.removeEventListener('workspace-history',refreshClosed);
+        dispose();
+      };
     },
     onClose(opener) {
       // The iframe cannot restore its gear while another host section has focus.

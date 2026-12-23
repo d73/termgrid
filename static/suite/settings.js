@@ -119,6 +119,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     appearance:'display mode system day night font text size color palette contrast cursor blink',
     sounds:'volume mute bell mention notifications',
     hotkeys:'hotkeys mouse keyboard mappings right click composer shortcuts refresh reload zoom fullscreen',
+    advanced:'restore workspace reopen closed tabs team builder',
     terminal:'paste copy scrollback behavior queue steer attention emergency stop confirm exit',
     layout:'toolbar controls', away:'email smtp', server:'history data'
   };

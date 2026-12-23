@@ -4,6 +4,30 @@ import { store, workspace, addPaneToWorkspace, removePaneFromWorkspace } from '.
 export function createTabBar(tabs, {
   confirmAction, dismissNotice, render, scheduleSave, showNotice, afterPaneMove, refreshTabs,
 }) {
+  const closed = new Map();
+  function closedEntries() {
+    return [...closed.values()].sort((a,b)=>a.slot-b.slot);
+  }
+  function closedWorkspaces() {
+    return closedEntries().map(item=>item.space);
+  }
+  function restoreWorkspace(id, focus = true) {
+    const entry = closed.get(id);
+    const spaces = store.state.settings.workspaces;
+    if (!entry || spaces.some(space=>space.id===id)) return;
+    const current = workspace();
+    closed.delete(id);
+    const index = entry.slot - [...closed.values()].filter(item=>item.slot<entry.slot).length;
+    const space = entry.space;
+    for (const key of Object.keys(space.layout || {})) {
+      if (!store.state.panes.some(pane=>pane.id===key)) removePaneFromWorkspace(space,key);
+    }
+    spaces.splice(Math.min(index,spaces.length), 0, space);
+    if (entry.notice?.isConnected) dismissNotice(entry.notice);
+    selectWorkspace(spaces.indexOf(focus ? space : current));
+    window.dispatchEvent(new Event('workspace-history'));
+  }
+
   function selectWorkspace(index) {
     store.revealedWorkspaceId = null;
     store.editingWorkspaceId = null;
@@ -187,6 +211,11 @@ export function createTabBar(tabs, {
       const index = store.state.settings.workspaces.indexOf(space);
       if (index < 0 || store.state.settings.workspaces.length <= 1) return;
       const active = workspace(), wasSelected = active === space;
+      let slot = index;
+      for (const gap of closedEntries()) {
+        if (gap.slot <= slot) slot++;
+      }
+      closed.set(space.id,{space,slot});
       store.state.settings.workspaces.splice(index, 1);
       store.selected = wasSelected ? Math.min(index, store.state.settings.workspaces.length - 1) : store.state.settings.workspaces.indexOf(active);
       store.state.settings.activeWorkspaceId = workspace().id;
@@ -197,15 +226,8 @@ export function createTabBar(tabs, {
         const notice = showNotice(`Closed tab “${space.name}”`);
         const undo = notice.querySelector('.notice-undo');
         undo.hidden = false;
-        undo.onclick = () => {
-          if (store.state.settings.workspaces.some(item => item.id === space.id)) return;
-          const current = workspace();
-          store.state.settings.workspaces.splice(Math.min(index, store.state.settings.workspaces.length), 0, space);
-          store.selected = store.state.settings.workspaces.indexOf(current);
-          scheduleSave();
-          render();
-          dismissNotice(notice);
-        };
+        closed.get(space.id).notice = notice;
+        undo.onclick = () => restoreWorkspace(space.id,false);
       }
     };
     if (automatic) return remove();
@@ -258,5 +280,5 @@ export function createTabBar(tabs, {
     );
   }
 
-  return { updateTabs, closeWorkspace, desktopActions, editing: () => Boolean(store.editingWorkspaceId) };
+  return { updateTabs, closedWorkspaces, restoreWorkspace, closeWorkspace, desktopActions, editing: () => Boolean(store.editingWorkspaceId) };
 }

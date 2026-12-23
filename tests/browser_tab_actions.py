@@ -59,6 +59,12 @@ try:
         page.get_by_label('Close tab', exact=True).click()
         page.keyboard.press('Enter')
         page.get_by_text('Renamed', exact=True).wait_for(state='detached')
+        page.locator('[data-action=settings]').click()
+        page.locator('nav [data-section=advanced]').click()
+        page.get_by_label('Restore workspace', exact=True).select_option(label='Renamed')
+        page.locator('.restore-workspace button').click()
+        assert page.locator('.tab[aria-selected=true] .tab-label').inner_text() == 'Renamed'
+        assert page.locator('.grid .tile:visible').count() == 4
         page.evaluate("localStorage.removeItem('termgrid-mock-settings')")
         page.reload(wait_until='networkidle')  # Restore the mock workspaces for the remaining checks.
         page.locator('.tab-label').nth(1).click()

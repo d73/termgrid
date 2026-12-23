@@ -40,6 +40,8 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
     readonly Dictionary<string, View> views = new();
     string[] roster = [];
     readonly List<string> order = new();
+    // Closed positions include the gaps left by earlier closes, so restore order is arbitrary.
+    readonly SortedDictionary<int, string> closedSlots = new();
     Point dropPoint;
     bool busy, closing;
     internal View? Active { get; private set; }
@@ -175,7 +177,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
     void Publish()
     {
         var json = JsonSerializer.Serialize(new {
-            teamTabs = true, order, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
+            teamTabs = true, order, closed = closedSlots.Values, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
         });
         foreach (var view in views.Values) view.Web.PostWebMessageAsJson(json);
     }
@@ -286,6 +288,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             }
             recent.Clear();
             roster = ids;
+            closedSlots.Clear();
             order.Clear();
             order.AddRange(ids);
             main.Text = WindowTitle(team);
@@ -320,6 +323,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             throw;
         }
         Active = null;
+        closedSlots.Clear();
         recent.Clear();
         foreach (var view in previous)
         {
@@ -348,6 +352,10 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             if (next.Window != null) Return(next);
             else Select(next);
         }
+        var slot = order.IndexOf(view.Id);
+        foreach (var gap in closedSlots.Keys)
+            if (gap <= slot) slot++;
+        closedSlots.Add(slot, view.Id);
         order.Remove(view.Id);
         recent.Remove(view.Id);
         views.Remove(view.Id);
@@ -367,6 +375,19 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         busy = true;
         try
         {
+            if (action == "restoreWorkspace" && sender.Controller.IsVisible &&
+                views.GetValueOrDefault(sender.Id) == sender && closedSlots.ContainsValue(target))
+            {
+                var slot = closedSlots.First(pair => pair.Value == target).Key;
+                var index = slot - closedSlots.Keys.Count(gap => gap < slot);
+                var restored = await Load(target);
+                order.Insert(index, target);
+                closedSlots.Remove(slot);
+                Select(restored);
+                if (!hidden) main.Activate();
+                Publish();
+                return;
+            }
             if (!order.Contains(target)) return;
             if (target == sender.Id && sender.Controller.IsVisible &&
                 action is "fullscreen" or "close" or "refresh" or "reload" or "zoomIn" or "zoomOut")

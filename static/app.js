@@ -477,7 +477,7 @@ async function start() {
     } catch { /* Diagnostics are optional at startup. */ }
   }
   render();
-  installSettings({stop, tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
+  installSettings({history:desktop || tabBar, stop, tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
   // Hidden WebViews may not run animation frames until the host shows them.
   // Size xterm before handing the host its first frame.
   if (desktop) {

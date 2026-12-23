@@ -31,7 +31,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   let showSettings, accelerator;
   const intent = key => 'suite.open.' + key;
   let supportsTeamTabs = false;
-  let detached = [], order = spaces.map(space => space.id), canDrag = false;
+  let closed = [], detached = [], order = spaces.map(space => space.id), canDrag = false;
   const bar = tabs.closest('.topbar');
   let drag;
   function track(event, phase) {
@@ -160,6 +160,8 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     if (canDrag) order = data.order;
     cancel();
     detached = data.detached;
+    closed = data.closed || [];
+    window.dispatchEvent(new Event("workspace-history"));
     updateTabs();
     const until = Number(localStorage.getItem(intent(id)));
     if (until) {
@@ -178,6 +180,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     teamTabs(next, builder) {
       if (!supportsTeamTabs || builder?.id !== id) return false;
       cancel();
+      closed = [];
       spaces = next.settings.workspaces;
       order = spaces.map(space => space.id);
       detached = [];
@@ -185,6 +188,8 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
         team: next.managedTeam, selected: next.settings.activeWorkspaceId });
       return true;
     },
+    closedWorkspaces: () => closed.map(key=>spaces.find(space=>space.id===key)).filter(Boolean),
+    restoreWorkspace: key => { if (closed.includes(key)) send('restoreWorkspace',key); },
     closeWorkspace: () => send('closeEmpty'),
     shutdown: () => send('shutdown'),
     sessionChanged: () => send('sessionChanged'),
