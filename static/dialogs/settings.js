@@ -1,3 +1,4 @@
+import {brakeMode,setBrake} from '../hotkeys.js';
 import { button, svgIcon } from '../dom.js';
 import { preferences, restorePreferences, validatePreferences } from '../settings-preferences.js';
 import { formatError } from '../transport.js';
@@ -60,11 +61,10 @@ export function createOpenSettings(dialog, { transport, applyTheme, scheduleFit,
         <div class="settings-row settings-scroll-row"><div><label for="settings-scrollback"><strong>Scrollback</strong></label><small>Lines kept per terminal</small></div><div class="settings-scroll-controls"><div class="settings-presets" role="group" aria-label="Scrollback presets"></div><button type="button" class="settings-custom" aria-controls="settings-scrollback" data-tooltip="Enter a custom scrollback value">Custom…</button><input id="settings-scrollback" aria-label="Terminal scrollback" type="number" min="100" max="100000" step="1" required></div></div>
         <div class="settings-row"><div><label for="settings-copy"><strong>Copy on selection</strong></label><small>Automatically copy highlighted terminal text</small></div><label class="settings-switch"><input id="settings-copy" type="checkbox" role="switch" aria-label="Copy on selection"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><div><label for="settings-paste-guard"><strong>Multi-line paste guard</strong></label><small>Confirm before pasting multiple lines</small></div><label class="settings-switch"><input id="settings-paste-guard" type="checkbox" role="switch" aria-label="Multi-line paste guard"><span aria-hidden="true"></span></label></div>
-        <div class="settings-row"><label for="settings-right-click"><strong>Right-click</strong></label><select id="settings-right-click" aria-label="Right-click"><option value="menu">Menu</option><option value="paste">Paste</option></select></div>
       </section>
       <section class="settings-section" data-section="behavior" role="tabpanel" aria-label="Behavior" hidden>
         <div class="settings-section-head"><strong>Behavior</strong><small>All workspaces</small></div>
-        <div class="settings-row"><div><label for="settings-brake"><strong>Show emergency stop button</strong></label><small>Esc ×5 still works when hidden</small></div><label class="settings-switch"><input id="settings-brake" type="checkbox" role="switch" aria-label="Show emergency stop button"><span aria-hidden="true"></span></label></div>
+        <div class="settings-row"><label for="settings-brake"><strong>Emergency Stop button</strong></label><select id="settings-brake"><option value="disabled">Disabled</option><option value="hidden">Hidden</option><option value="enabled">Enabled</option></select></div>
         <div class="settings-row"><div><label for="settings-exit"><strong>Confirm before closing</strong></label><small>Prompt when any pane is open</small></div><label class="settings-switch"><input id="settings-exit" type="checkbox" role="switch" aria-label="Confirm before closing"><span aria-hidden="true"></span></label></div>
         <div class="settings-row"><strong>Attention alert</strong><div class="settings-alerts" role="group" aria-label="Attention alert"></div></div>
         <div class="settings-row"><div><strong>While agent is working</strong><small>Primary Ctrl+Enter action on steer-capable panes</small></div><div class="settings-turn-action" role="group" aria-label="While agent is working"></div></div>
@@ -149,7 +149,7 @@ export function createOpenSettings(dialog, { transport, applyTheme, scheduleFit,
       reset.focus();
     });
     body.querySelector('.settings-reset-accept').addEventListener('click', () => {
-      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences({ showEmergencyStop: true, suitePreferences: {landing:'terminal',volume:'100',type:'0',size:'4',provider:''}, managedTurnAction: 'queue', ...store.state.settingsDefaults }) })); }
+      try { applyPreferences(validatePreferences({ version: 1, preferences: preferences({ showEmergencyStop: true, suitePreferences: {hotkeys:'{}',composer:'',landing:'terminal',volume:'100',type:'0',size:'4',provider:''}, managedTurnAction: 'queue', ...store.state.settingsDefaults }) })); }
       catch (error) { utilityStatus.textContent = formatError(error.message); }
     });
     file.addEventListener('change', async () => {
@@ -215,8 +215,6 @@ export function createOpenSettings(dialog, { transport, applyTheme, scheduleFit,
     copyOnSelection.checked = store.state.settings.copyOnSelection === true;
     const pasteGuard = body.querySelector('#settings-paste-guard');
     pasteGuard.checked = store.state.settings.multilinePasteGuard === true;
-    const rightClick = body.querySelector('#settings-right-click');
-    rightClick.value = store.state.settings.rightClick === 'paste' ? 'paste' : 'menu';
     const attention = choiceGroup(body.querySelector('.settings-alerts'),
       ['mute', 'visual', 'bell'].map(value => [value, svgIcon(value), `${value} attention alert`]),
       store.state.settings.attentionAlert);
@@ -225,7 +223,7 @@ export function createOpenSettings(dialog, { transport, applyTheme, scheduleFit,
     ], store.state.settings.managedTurnAction);
     const exitConfirm = body.querySelector('#settings-exit');
     const brake = body.querySelector('#settings-brake');
-    brake.checked = localStorage.getItem('showEmergencyStop') !== 'off';
+    brake.value = brakeMode();
     exitConfirm.checked = store.state.settings.confirmExit !== false;
     const preview = body.querySelector('.settings-preview');
     const examplePane = store.state.panes.find(pane => target?.layout?.[pane.id]);
@@ -300,12 +298,10 @@ export function createOpenSettings(dialog, { transport, applyTheme, scheduleFit,
       }
       if (scrollback.checkValidity()) store.state.settings.scrollback = Number(scrollback.value);
       store.state.settings.confirmExit = exitConfirm.checked;
-      store.state.settings.showEmergencyStop = brake.checked;
-      localStorage.setItem('showEmergencyStop', brake.checked ? 'on' : 'off');
-      window.dispatchEvent(new Event('brake-preference'));
+      store.state.settings.showEmergencyStop = brake.value !== 'hidden';
+      if (brakeMode() !== brake.value) setBrake(brake.value);
       store.state.settings.copyOnSelection = copyOnSelection.checked;
       store.state.settings.multilinePasteGuard = pasteGuard.checked;
-      store.state.settings.rightClick = rightClick.value;
       store.state.settings.attentionAlert = attention();
       store.state.settings.managedTurnAction = managedTurnAction();
       terminals.setScrollback(store.state.settings.scrollback);

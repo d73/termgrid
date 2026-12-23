@@ -72,7 +72,7 @@ export function displayMode(mode) {
   return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
-export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, themes, appearance, alertTarget}) {
+export function settingsShell({mount, builderSettings, standalone, onSelect, onClose, theme, setTheme, general, advanced, terminal, hotkeys, themes, appearance, alertTarget}) {
   const root = document.createElement(standalone ? 'dialog' : 'section');
   root.className = 'suite-settings';
   root.setAttribute('aria-label','Settings');
@@ -118,10 +118,11 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     themes:'theme color import preview edit delete wallpaper',
     appearance:'display mode system day night font text size color palette contrast cursor blink',
     sounds:'volume mute bell mention notifications',
+    hotkeys:'hotkeys mouse keyboard mappings right click composer shortcuts refresh reload zoom fullscreen',
     terminal:'paste copy scrollback behavior queue steer attention emergency stop confirm exit',
     layout:'toolbar controls', away:'email smtp', server:'history data'
   };
-  const icons = {general:'☷',themes:'◈',appearance:'◐',sounds:'♫',terminal:'⌨',profile:'◎',
+  const icons = {hotkeys:'⌨',general:'☷',themes:'◈',appearance:'◐',sounds:'♫',terminal:'⌨',profile:'◎',
     layout:'▤',away:'✉',server:'▱',advanced:'⚙',providers:'◇',app:'▣'};
   const collapsed = new Set();
   function filter() {
@@ -194,7 +195,8 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       group('Workspaces');
       for (const space of roster) entry('app:' + space.id,space.name);
     }
-    if (roster.some(s=>s.builder) || (advanced && (terminal || roster.some(s=>s.type!=='web')))) group('Tools');
+    if (hotkeys || roster.some(s=>s.builder) || (advanced && (terminal || roster.some(s=>s.type!=='web')))) group('Tools');
+    if (hotkeys) entry('hotkeys','Mouse & Hotkeys');
     if (terminal) {
       for (const space of roster.filter(s=>s.builder)) entry('app:' + space.id,space.name);
     }
@@ -237,6 +239,7 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     const chats = roster.filter(s=>s.chat);
     if (chat) cleanup = onSelect(chat,content,note,field,subpage);
     else if (id === 'general') general(content,field);
+    else if (id === 'hotkeys') cleanup = hotkeys(content);
     else if (id === 'terminal') cleanup = terminal(content);
     else if (id === 'advanced') cleanup = advanced(content, action, note);
     else if (id === 'themes' && themes) cleanup = themes(content,show);
@@ -285,7 +288,8 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
       draw();
       filter();
       const current = nav.querySelector('[aria-current]');
-      if (!current) show(themes ? 'themes' : 'appearance');
+      if (selected==='hotkeys' && current) show(selected,true);
+      else if (!current) show(themes ? 'themes' : 'appearance');
       else heading.textContent = current.textContent;
     },
   };

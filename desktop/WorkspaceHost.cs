@@ -17,6 +17,26 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         public CoreWebView2 Web => Controller.CoreWebView2;
     }
 
+    readonly Dictionary<Form, (FormBorderStyle Style, FormWindowState State, Rectangle Bounds)> fullscreen = new();
+
+    void ToggleFullscreen(Form form)
+    {
+        if (fullscreen.Remove(form, out var saved))
+        {
+            form.WindowState = FormWindowState.Normal;
+            form.FormBorderStyle = saved.Style;
+            form.Bounds = saved.Bounds;
+            form.WindowState = saved.State;
+            return;
+        }
+        var bounds = Screen.FromControl(form).Bounds;
+        fullscreen[form] = (form.FormBorderStyle, form.WindowState,
+            form.WindowState == FormWindowState.Normal ? form.Bounds : form.RestoreBounds);
+        form.WindowState = FormWindowState.Normal;
+        form.FormBorderStyle = FormBorderStyle.None;
+        form.Bounds = bounds;
+    }
+
     readonly Dictionary<string, View> views = new();
     string[] roster = [];
     readonly List<string> order = new();
@@ -60,6 +80,28 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             var ready = new TaskCompletionSource<View>(TaskCreationOptions.RunContinuationsAsynchronously);
             web.Settings.AreBrowserAcceleratorKeysEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = false;
+            web.Settings.IsZoomControlEnabled = false;
+            // Keep app accelerators out of browser and OS handlers even when a child frame has focus.
+            controller.AcceleratorKeyPressed += (_, e) => {
+                var key = ((Keys)e.VirtualKey, Control.ModifierKeys) switch
+                {
+                    (>= Keys.F1 and <= Keys.F24, Keys.Alt) => "Alt+" + (Keys)e.VirtualKey,
+                    (Keys.F11 or Keys.F12 or Keys.F5, Keys.None) => ((Keys)e.VirtualKey).ToString(),
+                    (Keys.F5, Keys.Control) => "Ctrl+F5",
+                    (Keys.R, Keys.Control) => "Ctrl+R",
+                    (Keys.R, Keys.Control | Keys.Shift) => "Ctrl+Shift+R",
+                    (Keys.W, Keys.Control) => "Ctrl+W",
+                    (Keys.W, Keys.Alt) => "Alt+W",
+                    _ => null
+                };
+                if (key == null) return;
+                e.Handled = true;
+                if (e.PhysicalKeyStatus.WasKeyDown != 0 || closing) return;
+                main.BeginInvoke(() => {
+                    if (!closing && controller.IsVisible)
+                        web.PostWebMessageAsJson(JsonSerializer.Serialize(new { accelerator = key }));
+                });
+            };
             web.NavigationStarting += (_, e) => {
                 if (!Trusted(e.Uri) || (ready.Task.IsCompleted && e.NavigationKind != CoreWebView2NavigationKind.Reload))
                     e.Cancel = true;
@@ -326,6 +368,25 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         try
         {
             if (!order.Contains(target)) return;
+            if (target == sender.Id && sender.Controller.IsVisible &&
+                action is "fullscreen" or "close" or "refresh" or "reload" or "zoomIn" or "zoomOut")
+            {
+                await Task.Yield();
+                if (closing || views.GetValueOrDefault(target) != sender) return;
+                var form = sender.Window ?? main;
+                switch (action)
+                {
+                    case "fullscreen": ToggleFullscreen(form); break;
+                    case "close": form.Close(); break;
+                    case "refresh": sender.Web.Reload(); break;
+                    case "reload": await sender.Web.CallDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}"); break;
+                    default:
+                        sender.Controller.ZoomFactor = Math.Clamp(sender.Controller.ZoomFactor +
+                            (action == "zoomIn" ? 0.1 : -0.1), 0.5, 3.0);
+                        break;
+                }
+                return;
+            }
             if (action == "closeEmpty" && sender.Id == target && views.GetValueOrDefault(target) == sender)
             {
                 // Leave the message callback before disposing its controller.

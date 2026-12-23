@@ -9,7 +9,7 @@ const allowed = {
   copyOnSelection: v => typeof v === 'boolean',
   showEmergencyStop: v => typeof v === 'boolean',
   suitePreferences: v => v && typeof v === 'object' && !Array.isArray(v)
-    && Object.entries(v).every(([name,value]) => /^(landing|volume|type|size|provider|(model|effort)\.[\w-]+)$/.test(name) && typeof value === 'string'),
+    && Object.entries(v).every(([name,value]) => /^(hotkeys|composer|landing|volume|type|size|provider|(model|effort)\.[\w-]+)$/.test(name) && typeof value === 'string'),
   confirmExit: v => typeof v === 'boolean',
   multilinePasteGuard: v => typeof v === 'boolean',
   rightClick: v => ['menu', 'paste'].includes(v),

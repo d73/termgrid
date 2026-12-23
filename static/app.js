@@ -385,7 +385,7 @@ async function start() {
   store.state = await transport.bootstrap();
   restorePreferences(store.state.settings);
   if (!mockMode) window.suitePacks?.connect(transport.token);
-  if (!mockMode) installBrake((action, tokens) => transport.request('/api/emergency', {
+  const stop = mockMode ? ()=>{} : installBrake((action, tokens) => transport.request('/api/emergency', {
     method: action ? 'POST' : 'GET',
     body: action ? JSON.stringify({ action, tokens }) : undefined,
     signal: AbortSignal.timeout(5000),
@@ -477,7 +477,7 @@ async function start() {
     } catch { /* Diagnostics are optional at startup. */ }
   }
   render();
-  installSettings({tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
+  installSettings({stop, tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
   // Hidden WebViews may not run animation frames until the host shows them.
   // Size xterm before handing the host its first frame.
   if (desktop) {

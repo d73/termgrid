@@ -1,3 +1,5 @@
+import {editor as hotkeyEditor} from './hotkey-editor.js';
+import {installHotkeys,bindings,reserved} from './hotkeys.js';
 import { renderAppearance, renderThemes } from './suite/appearance.js';
 import {providerPreferences} from './team-choices.js';
 import { settingsShell, localSpaces, read, save } from './suite/settings.js';
@@ -5,7 +7,7 @@ import { isBuilder } from './web-workspaces.js';
 import { store, workspace } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
 
-export function installSettings({tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs}) {
+export function installSettings({stop, tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs}) {
   const trigger = document.querySelector('[data-action=settings]');
   const stage = document.querySelector('.workspace-stage');
   const settings = () => store.state.settings;
@@ -23,6 +25,9 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   const volume = () => Math.max(0,Math.min(100,Number(read('volume','100')) || 0))/100;
   function post(frame, action, extra = {}) {
     const origin = new URL(frame.src).origin;
+    if (origin==='http://127.0.0.1:'+store.state.chatPort && ['preferences','open'].includes(action)) {
+      extra={...extra, shortcuts:[...reserved,...Object.values(bindings()).flat()], composer:read('composer','')};
+    }
     frame.contentWindow?.postMessage({suite:'settings-v1', action, ...extra, theme:theme(), volume:volume()},origin);
   }
   function sendPack(frame) {
@@ -51,8 +56,10 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     settings().suitePreferences = {...settings().suitePreferences,[name]:value};
     scheduleSave();
   });
+  const dispatchKey=installHotkeys({roster,select:space=>{park(); selectTab(space);},settings:activate,desktop,workspace,stop,fit:scheduleFit});
   const shell = settingsShell({
     mount:stage, theme, setTheme, terminal,
+    hotkeys:content=>hotkeyEditor(content,roster(),settings(),scheduleSave),
     themes(content) {
       return renderThemes(content,{settings,theme,scheduleFit});
     },
@@ -324,22 +331,30 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     return frame.src && ['127.0.0.1','localhost','[::1]'].includes(new URL(frame.src).hostname);
   }
   function hello(frame) {
-    if (local(frame)) post(frame,'hello');
+    if (local(frame)) post(frame,'hello',{side:frame.classList.contains('side-chat')});
   }
   stage.addEventListener('load', e=>{
-    if (e.target.matches?.('.web-workspace iframe')) {
+    if (e.target.matches?.('.web-workspace iframe, iframe.side-chat')) {
       frames.delete(e.target);
-      e.target.closest('.web-workspace').classList.remove('embedded-aichat');
+      e.target.closest('.web-workspace')?.classList.remove('embedded-aichat');
       hello(e.target);
     }
   },true);
   window.addEventListener('message', e=>{
     if (e.data?.suite !== 'settings-v1') return;
-    const frame = [...stage.querySelectorAll('.web-workspace iframe')].find(f=>f.contentWindow === e.source);
+    const frame = [...stage.querySelectorAll('.web-workspace iframe, iframe.side-chat')].find(f=>f.contentWindow === e.source);
     if (!frame || !local(frame) || new URL(frame.src).origin !== e.origin) return;
-    const view = frame.closest('.web-workspace');
-    const active = !view.hidden && workspace().type === 'web' && !isBuilder(workspace());
+    const view = frame.closest('.web-workspace') || frame;
+    const active = view !== frame && !view.hidden && workspace().type === 'web' && !isBuilder(workspace());
     const selected = active && embedded(shell.active);
+    if (e.origin==='http://127.0.0.1:'+store.state.chatPort && frames.has(frame)) {
+      if (e.data.action==='shortcut' && !view.hidden && document.activeElement===frame && typeof e.data.key==='string') {
+        dispatchKey(e.data.key,e.data.delta,false);
+        return;
+      }
+      if (e.data.action==='composerPair' && typeof e.data.pair==='string' && e.data.pair.length<64)
+        localStorage.setItem('dtu.lastComposer',e.data.pair);
+    }
     if (e.data.action === 'typography' && frames.has(frame) && view.classList.contains('embedded-aichat')) {
       frame.dispatchEvent(new CustomEvent('chat-font',{detail:e.data}));
     }
@@ -416,6 +431,6 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     }
   },true);
   desktop?.onSettings?.(section=>section === 'theme-editor' ? showEditor() : open(section));
-  stage.querySelectorAll('.web-workspace iframe').forEach(hello);
+  stage.querySelectorAll('.web-workspace iframe, iframe.side-chat').forEach(hello);
   sync();
 }

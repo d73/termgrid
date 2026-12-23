@@ -50,8 +50,16 @@ def check(page, url):
     page.get_by_role("button", name="Resume Team").click()
     expect(banner).to_be_hidden()
     page.locator('[data-action="settings"]').click()
-    page.locator('#settings-brake').evaluate("el => el.click()")
-    page.locator('.dialog button[value="confirm"]').click()
+    page.locator('nav [data-section=terminal]').click()
+    page.locator('#settings-brake').select_option('disabled')
+    expect(pill).to_be_disabled()
+    for _ in range(5):
+        page.keyboard.press("Escape")
+    assert commands == ["stop", "resume"]
+    page.locator('[data-action="settings"]').click()
+    page.locator('nav [data-section=terminal]').click()
+    page.locator('#settings-brake').select_option('hidden')
+    page.locator('.dialog[open] button[value="confirm"]').click()
     expect(pill).to_be_hidden()
     for _ in range(6):
         page.keyboard.down("Escape")

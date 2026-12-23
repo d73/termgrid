@@ -1,3 +1,4 @@
+import {bindings,brakeMode} from './hotkeys.js';
 export // The room owns the stop. This preference only affects the local button.
 function installBrake(request, embedded = false) {
   const header = document.querySelector('header');
@@ -34,7 +35,10 @@ function installBrake(request, embedded = false) {
     header.classList.toggle('brake-row', crowded);
   }
   function preferenceChanged() {
-    const visible = localStorage.getItem(preference) !== 'off';
+    const visible = brakeMode() !== 'hidden';
+    pill.disabled = brakeMode() === 'disabled' || pending;
+    pill.dataset.tip = 'Emergency stop all agents (' + (bindings().stop.join(' / ') || 'Disabled') + ')';
+    pill.setAttribute('aria-description',pill.dataset.tip);
     if (checkbox) checkbox.checked = visible;
     pill.hidden = embedded || !visible || !authorized || stopped;
     if (pill.hidden) header.classList.remove('brake-row');
@@ -91,25 +95,10 @@ function installBrake(request, embedded = false) {
   }
   pill.onclick = () => { if (!pending) update('stop'); };
   resume.onclick = () => update('resume');
-  let taps = [];
-  window.addEventListener('keydown', event => {
-    if (!event.isTrusted || event.repeat || event.isComposing) return;
-    if (event.key !== 'Escape' || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) {
-      taps = [];
-      return;
-    }
-    const now = performance.now();
-    taps = taps.filter(time => now - time <= 2000);
-    taps.push(now);
-    if (taps.length === 5) {
-      taps = [];
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      update('stop');
-    }
-  }, true);
+
   preferenceChanged();
   update();
   setInterval(() => { if (!document.hidden && !pending) update(); }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
+  return () => { if (authorized && !pending && !stopped && brakeMode() !== 'disabled') update('stop'); };
 }

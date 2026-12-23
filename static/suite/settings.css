@@ -137,3 +137,23 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 @media(max-width:680px) {
   .suite-settings nav button[data-group]:not([hidden]) {margin-top:0}
 }
+
+.keymap {overflow:auto}
+.keymap table {width:100%; border-collapse:collapse; text-align:left}
+.keymap :is(td,th) {padding:10px 5px; border-bottom:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+.keymap td:nth-child(n+3) {width:42px}
+.keymap :is(button,select) {
+  min-width:34px; min-height:34px; padding:5px 8px; vertical-align:middle;
+  color:inherit; font:inherit; background:var(--control); cursor:pointer;
+  border:1px solid var(--border); border-radius:7px
+}
+.keymap button:has(svg) {background:transparent; border-color:transparent; color:var(--accent)}
+.keymap button:enabled:hover {border-color:var(--accent)}
+.keymap button svg {display:block}
+.keymap p {color:var(--muted)}
+.keymap th {color:var(--muted); font-size:.9em}
+.keymap td:nth-child(2) {overflow-wrap:anywhere}
+.keymap td:first-child {overflow-wrap:anywhere}
+.keymap button:disabled {opacity:.35; cursor:default}
+.keymap button[aria-label^="Delete"] {color:#ef826f}
+.keymap select {width:min(205px,100%)}

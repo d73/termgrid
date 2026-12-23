@@ -156,7 +156,14 @@ try:
         page.locator('[data-mode=dark]').click()
         select_section('terminal')
         page.get_by_role('switch', name='Multi-line paste guard').check()
-        page.get_by_label('Right-click').select_option('paste')
+        select_section('hotkeys')
+        page.get_by_label('Terminal right-click').select_option('paste')
+        assert page.locator('[data-binding=close]').inner_text().find('Ctrl+W') >= 0
+        page.get_by_role('button', name='Delete · Close window').click()
+        assert 'Unmapped' in page.locator('[data-binding=close]').inner_text()
+        page.get_by_role('button', name='Revert to default · Close window').click()
+        assert 'Alt+W' in page.locator('[data-binding=close]').inner_text()
+        select_section('terminal')
         assert page.get_by_label('Terminal scrollback').is_hidden()
         assert page.get_by_role('button', name='5000 lines of scrollback', exact=True).get_attribute('aria-pressed') == 'true'
         page.get_by_role('button', name='10000 lines of scrollback').click()
@@ -208,7 +215,9 @@ try:
         assert page.locator('.terminal').first.evaluate('el => getComputedStyle(el).backgroundColor') == 'rgb(255, 255, 255)'
         select_section('terminal')
         assert page.get_by_role('switch', name='Multi-line paste guard').is_checked()
-        assert page.get_by_label('Right-click').input_value() == 'paste'
+        select_section('hotkeys')
+        assert page.get_by_label('Terminal right-click').input_value() == 'paste'
+        select_section('terminal')
         assert page.get_by_label('Terminal scrollback').input_value() == '12345'
         assert page.get_by_label('Terminal scrollback').is_visible()
         select_section('terminal')

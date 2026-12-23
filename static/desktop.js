@@ -28,7 +28,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   document.querySelector('[data-action="add-workspace"]').remove();
   // Selection publishes the native order to every view, including a newly loaded one.
   // Carry the requested section across the switch without remounting an app iframe.
-  let showSettings;
+  let showSettings, accelerator;
   const intent = key => 'suite.open.' + key;
   let supportsTeamTabs = false;
   let detached = [], order = spaces.map(space => space.id), canDrag = false;
@@ -151,6 +151,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     }
   }
   bridge.addEventListener('message', ({ data }) => {
+    if (data.accelerator) return accelerator?.(data.accelerator);
     if (data.error) return showNotice(data.error);
     if (data.phase) return preview(data);
     // A running older executable may load newer static assets after an update.
@@ -188,6 +189,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     shutdown: () => send('shutdown'),
     sessionChanged: () => send('sessionChanged'),
     roster: () => ({order, detached}),
+    onAccelerator(callback) { accelerator = callback; },
     onSettings(callback) { showSettings = callback; },
     selectSettings(target, section = '') {
       if (detached.includes(target) || detached.includes(id)) return;
