@@ -9,6 +9,7 @@ from backend.diagnostics import Diagnostics, ParserDiagnostics
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import ApplicationLifecycle
 from backend.panes import Pane
+from backend.shutdown_progress import ShutdownProgress
 from backend.tickets import Tickets
 
 
@@ -31,3 +32,4 @@ class AppState:
     restarting: bool = False
     presence: Presence = field(default_factory=Presence)
     parser_diagnostics: ParserDiagnostics | None = None
+    progress: ShutdownProgress = field(default_factory=ShutdownProgress)

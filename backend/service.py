@@ -18,6 +18,7 @@ from backend.paths import INSTALL_ROOT, STATIC_ROOT, managed_team, open_runtime_
 from backend.ports import claim_port
 from backend import picker
 from backend.startup_hook import reject_recursive_launch, run_startup_hook
+from backend.shutdown_progress import TeamInfo
 from backend.state_io import write_text
 from backend.team_activation import TeamLease
 from backend.team_sessions import empty_layout
@@ -126,7 +127,10 @@ def layout_resources(selected, endpoint, resources, state, *, managed, shutdown)
     # Release the control record, team lease and profile lock in that order.
     with ExitStack() as ownership:
         owner = {"layoutPath": str(selected.path), "instanceId": state.instance_id}
-        ownership.enter_context(closing(InstanceLock(profile.lock, owner)))
+        progress = state.progress
+        ownership.callback(progress.close)
+        profile_lock = InstanceLock(profile.lock, owner)
+        ownership.callback(progress.run, "profile", profile_lock.close)
         if managed:
             # A standalone service checks for profile locks after taking its global lock.
             # Check in the opposite order here so concurrent starts cannot bypass it.
@@ -134,16 +138,19 @@ def layout_resources(selected, endpoint, resources, state, *, managed, shutdown)
         selected.check_disk()
         handoff = None
         team = TeamLease(INSTALL_ROOT)
-        ownership.callback(team.release, state.panes.values())
+        ownership.callback(progress.run, "team", team.release, state.panes.values())
         if managed_team(INSTALL_ROOT, selected.path):
             os.environ.pop("DTU_GRID_REPORT", None)
             supplied = json.loads(os.environ.pop("DTU_CHAT_ENDPOINT", "null"))
             before = time.perf_counter()
             options = {}
             chat_endpoint = None
+            owned_chat = False
             if state.workspace:
                 def track_chat(child):
-                    ownership.callback(lambda: close_owned_chat(selected, child, chat_endpoint))
+                    nonlocal owned_chat
+                    owned_chat = True
+                    ownership.callback(progress.run, "chat", lambda: close_owned_chat(selected, child, chat_endpoint))
                 options["on_spawn"] = track_chat
             chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied, **options)
             timings["chat_ms"] = round((time.perf_counter() - before) * 1000, 2)
@@ -163,6 +170,11 @@ def layout_resources(selected, endpoint, resources, state, *, managed, shutdown)
             selected.chat_port = int(chat["AICHAT_PORT"])
         before = time.perf_counter()
         team.acquire(selected.config, project=selected.project)
+        if team.lock is not None:
+            progress.metadata = TeamInfo(
+                chat["DTU_CHAT_TEAM"], team.meeting_space or "aiChat", chat_endpoint["pid"],
+                owned_chat, team.lock.file.name, str(profile.lock),
+            )
         timings["lease_ms"] = round((time.perf_counter() - before) * 1000, 2)
         if sys.stdout is None or sys.stderr is None:
             log_path = runtime_log_path(INSTALL_ROOT, "termgrid.log", profile.name)
@@ -223,7 +235,7 @@ def layout_resources(selected, endpoint, resources, state, *, managed, shutdown)
         state.shutdown = shutdown
         state.control_token = secrets.token_urlsafe(32)
         control_path = data / f".termgrid-control-{state.port}.json"
-        ownership.callback(control_path.unlink, missing_ok=True)
+        ownership.callback(progress.run, "control", control_path.unlink, missing_ok=True)
         write_text(control_path, json.dumps({"token": state.control_token, "layoutPath": str(selected.path),
                                              "instanceId": state.instance_id, "port": state.port}))
         state.selected_layout = selected
