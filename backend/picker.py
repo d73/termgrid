@@ -71,6 +71,14 @@ def prepare(profile, report, supplied=None, *, on_spawn=None):
             if supplied is not None:
                 raise RuntimeError(f"The supplied aiChat endpoint is no longer ready (supplied PID {endpoint['pid']}).")
             if locked(lock):
+                if on_spawn is not None:
+                    from backend.chat_recovery import offer_stop
+
+                    def recovered():
+                        current = endpoint_from(runtime)
+                        return current and ready(current, env["DTU_CHAT_ID"])
+
+                    offer_stop(lock, env, recovered)
                 raise RuntimeError(f"This profile already has an aiChat process but it is not ready. {chat_pid_detail(lock)}")
             report("Starting aiChat for " + env["DTU_CHAT_TEAM"])
             directory = root.parent / "aiChat"
