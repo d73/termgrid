@@ -6,8 +6,10 @@ namespace TermGrid;
 
 internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environment, string url, bool hidden = false)
 {
+    static readonly string Release = typeof(WorkspaceHost).Assembly.GetName().Version!.ToString(3);
+
     internal static string WindowTitle(string? team) =>
-        string.IsNullOrWhiteSpace(team) ? "Derek's TeamUp" : $"Derek's TeamUp - {team}";
+        string.IsNullOrWhiteSpace(team) ? $"Derek's TeamUp v{Release}" : $"Derek's TeamUp - {team} v{Release}";
 
     internal sealed record View(string Id, CoreWebView2Controller Controller)
     {

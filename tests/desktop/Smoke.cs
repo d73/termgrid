@@ -46,7 +46,9 @@ static class Smoke
         }
         var host = new WorkspaceHost(main, env, $"http://127.0.0.1:{ushort.Parse(port)}/", hidden: !visible);
         await host.Start();
-        if (main.Text != "Derek's TeamUp" || WorkspaceHost.WindowTitle("X-Men") != "Derek's TeamUp - X-Men")
+        var version = typeof(Smoke).Assembly.GetName().Version!.ToString(3);
+        if (main.Text != $"Derek's TeamUp v{version}" ||
+            WorkspaceHost.WindowTitle("X-Men") != $"Derek's TeamUp - X-Men v{version}")
             throw new Exception("Unexpected desktop title");
         var initial = host.Active!;
         await initial.Web.ExecuteScriptAsync("""

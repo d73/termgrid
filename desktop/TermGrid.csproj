@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Release.props" />
   <PropertyGroup>
     <ApplicationIcon>..\..\assets\brand\dtu.ico</ApplicationIcon>
     <OutputType>WinExe</OutputType>
