@@ -32,6 +32,14 @@ def check(browser, path):
     assert page.frame_locator("iframe").locator("body").evaluate(
         "el => getComputedStyle(el,'::before').backgroundImage") == "none"
     page.locator("#wall-preview").click()
+    for field, limit in [("#opacity", 100), ("#blur", 24)]:
+        box = page.locator(field)
+        expect(box).to_have_attribute("type", "text")
+        original = box.input_value()
+        for invalid in ["", "abc", str(limit + 1)]:
+            box.fill(invalid)
+            box.blur()
+            expect(box).to_have_value(original)
     page.locator("#opacity").fill("48")
     with page.expect_download() as saved:
         page.locator("#download").click()
