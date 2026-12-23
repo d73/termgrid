@@ -58,7 +58,9 @@ button.primary{background:var(--accent);color:var(--bg);border-color:transparent
 nav,footer,.row,.person,.tools,.node,.tag{display:flex;align-items:center;gap:12px}
 .grow{flex:1}.tag{color:var(--green);font-size:14px;gap:8px}
 .tag:before{content:"";background:currentColor;border-radius:50%;width:7px;height:7px}
-.wrap{margin:auto}
+.wrap{margin:auto;--article-inset:32px}
+.wrap>.row>.tools:has([data-do=manage]){margin-left:auto;padding-right:calc(var(--article-inset) + 1px);justify-content:flex-end}
+.team-entry [data-do=deploy]{margin-left:auto}
 .row{justify-content:space-between;flex-wrap:wrap}
 .row.roster-header{align-items:flex-start}
 .roster-header>div:first-child{flex:1 1 240px}
@@ -75,7 +77,7 @@ nav .selected{color:var(--light)}.selected i{color:var(--bg);background:var(--li
 nav .done i{color:var(--green);border-color:#418272}
 nav hr{flex:1;border:0;border-top:1px solid var(--line)}
 main{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 42px #060d1a33}
-article{padding:28px 32px;min-height:398px}
+article{padding:28px var(--article-inset,32px);min-height:398px}
 footer{border-top:1px solid var(--line);padding:18px 32px}
 input,textarea,select{background:var(--bg)}
 label input{margin-left:10px;width:175px;font-weight:600}
@@ -145,6 +147,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;max-height:145px;
 details{margin-top:10px}summary{color:var(--accent);cursor:pointer}
 @media(max-width:760px){
   nav{gap:6px;justify-content:space-between}nav hr{display:none}nav button{flex-direction:column;gap:4px;font-size:13px}
+  .wrap{--article-inset:13px}
   article,footer{padding:13px}footer{flex-wrap:wrap}.split{grid-template-columns:1fr}aside button{width:auto}
   .leaf{gap:8px}.seats{display:flex;flex-direction:column}.seat{width:100%}
 }
