@@ -149,7 +149,7 @@ export async function openTeams(transport, build, panel = null) {
     checking = true;
     let snapshot;
     try {
-      snapshot = await request('');
+      snapshot = await request('/status');
     } catch {
       return; // Retry next tick without clearing known status.
     } finally {

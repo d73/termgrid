@@ -24,7 +24,7 @@ BUILDER_PORT = 18791
 
 def builder_operation(request: Request):
     if request.scope["endpoint"] not in {
-        team_routes.get_teams, team_routes.provider_status, team_routes.list_sources,
+        team_routes.get_teams, team_routes.team_status, team_routes.provider_status, team_routes.list_sources,
         team_routes.preview_import, team_routes.review_draft, team_routes.generate_draft,
         team_routes.validate_teams, team_routes.preview_team, team_routes.create_profile,
         team_routes.edit_profile, team_routes.retire_member, team_routes.add_job_titles,

@@ -295,6 +295,8 @@ class TeamTests(unittest.TestCase):
         origin = "http://127.0.0.1:8791"
         client = TestClient(app, base_url=origin, client=("127.0.0.1", 12345))
         self.addCleanup(client.close)
+        with patch.object(TeamStore, "read", side_effect=AssertionError("status read the directory")):
+            self.assertEqual(client.get("/api/teams/status").json(), self.store.activation())
         body = {"directory": self.value, "revision": client.get("/api/teams").json()["revision"]}
         self.assertEqual(403, client.put("/api/teams", json=body).status_code)
         titles = "/api/teams/job-titles"

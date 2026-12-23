@@ -62,6 +62,11 @@ async def generate_draft(store: RequestStore, body: dict, request: Request):
         cancel.set()
 
 
+@router.get("/status")
+def team_status(store: RequestStore):
+    return store.activation()
+
+
 @router.get("")
 def get_teams(store: RequestStore):
     snapshot = store.snapshot()

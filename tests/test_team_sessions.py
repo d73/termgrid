@@ -211,7 +211,7 @@ class SessionTests(unittest.TestCase):
 
         paths = [self.store.profile_folder(name) / "start.jsonc" for name in ("Alpha", "Beta")]
         with (patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
-              patch.object(service, "report_team_switch"),
+              patch.object(service, "report_team_switch", return_value="ok"),
               patch.object(service.picker, "prepare", side_effect=[
                   ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {}),
                   ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {})]),
@@ -304,7 +304,7 @@ class SessionTests(unittest.TestCase):
             events.append(("stop", pane.definition["title"]))
 
         with (socket.socket() as sock, patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
-              patch.object(service, "report_team_switch") as register,
+              patch.object(service, "report_team_switch", return_value="ok") as register,
               patch.object(service.picker, "prepare", side_effect=[
                   ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {"port": 52041}),
                   ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042})]),
@@ -364,6 +364,13 @@ class SessionTests(unittest.TestCase):
                     self.assertTrue(post(token, body | {"confirm": review})["disconnecting"])
                     previous, token = token, ready(index)
                     self.assertNotEqual(token, previous)
+                records = [json.loads(line) for log in (self.store.root / "logs").glob("*/launch.jsonl")
+                           for line in log.read_text().splitlines()]
+                reports = [row for row in records if row.get("dlbd") == "ok"]
+                self.assertEqual(len(reports), 2)
+                for row in reports:
+                    for key in ("chat_ms", "lease_ms", "dlbd_ms"):
+                        self.assertTrue(0 <= row[key] <= row["pre_serve_ms"])
                 self.assertEqual([entry.args[0] for entry in register.call_args_list], ["Alpha", "Beta"])
                 self.assertEqual(events, ([("start", None)] if dtu else []) + [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"),
                                           ("start", "Beta"), ("stop", "Sam"), ("start", None)])

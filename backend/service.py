@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import subprocess
+import time
 from contextlib import ExitStack, closing
 
 from backend import startup_hook
@@ -69,8 +70,22 @@ def report_team_switch(team, chat, port):
         subprocess.run([executable, "set-dtu", team, str(chat["pid"]), str(chat["port"]),
                         str(os.getpid()), str(port)], check=True, timeout=9, capture_output=True,
                        creationflags=subprocess.CREATE_NO_WINDOW)
+        return "ok"
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"Could not register {team} with DLBD: {exc}", file=sys.stderr)
+        return "failed"
+
+
+def log_launch(profile, started, timings):
+    # server.run blocks until the next layout or shutdown.
+    record = {"timestamp": time.time(), "pid": os.getpid(), **timings,
+              "pre_serve_ms": round((time.perf_counter() - started) * 1000, 2)}
+    try:
+        path = runtime_log_path(INSTALL_ROOT, "launch.jsonl", profile.name)
+        with open_runtime_log(path, encoding="utf-8") as stream:
+            print(json.dumps(record), file=stream)
+    except OSError:
+        pass  # Diagnostics must never prevent startup.
 
 
 def serve_layout(selected, endpoint, resources, app, *, managed=False):
@@ -80,6 +95,8 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
 
     from backend.control import ServiceStartupEvents
 
+    started = time.perf_counter()
+    timings = {}
     startup_events = ServiceStartupEvents()
     profile = Profile.for_launch(INSTALL_ROOT, selected.config)
     data = profile.data
@@ -103,7 +120,9 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
         if managed_team(INSTALL_ROOT, selected.path):
             os.environ.pop("DTU_GRID_REPORT", None)
             supplied = json.loads(os.environ.pop("DTU_CHAT_ENDPOINT", "null"))
+            before = time.perf_counter()
             chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied)
+            timings["chat_ms"] = round((time.perf_counter() - before) * 1000, 2)
             if supplied is None:
                 handoff = (chat["DTU_CHAT_TEAM"], chat_endpoint)
             previous = {key: os.environ.get(key) for key in chat}
@@ -119,7 +138,9 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
             os.environ.update(chat)
             selected.chat_port = int(chat["AICHAT_PORT"])
         team = TeamLease(INSTALL_ROOT)
+        before = time.perf_counter()
         team.acquire(selected.config, project=selected.project)
+        timings["lease_ms"] = round((time.perf_counter() - before) * 1000, 2)
         ownership.callback(team.release, state.panes.values())
         if sys.stdout is None or sys.stderr is None:
             log_path = runtime_log_path(INSTALL_ROOT, "termgrid.log", profile.name)
@@ -194,7 +215,11 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
                                              "instanceId": state.instance_id, "port": state.port}))
         state.selected_layout = selected
         if handoff:
-            report_team_switch(*handoff, state.port)
+            before = time.perf_counter()
+            timings["dlbd"] = report_team_switch(*handoff, state.port)
+            timings["dlbd_ms"] = round((time.perf_counter() - before) * 1000, 2)
+        if managed:
+            log_launch(profile, started, timings)
         # Uvicorn closes its listener. Keep the original port reserved for the next layout.
         with endpoint.dup() as listener:
             server.run(sockets=[listener])

@@ -44,10 +44,10 @@ def exercise(url, profile):
                 response = route.fetch()
                 route.fulfill(response=response, json={**response.json(), "activeTeams": ["Alpha"]})
 
-            page.route("**/api/teams", running)
+            page.route("**/api/teams/status", running)
             alpha = wizard.locator(".team-entry").filter(has_text="Alpha")
             alpha.get_by_text("Running", exact=True).wait_for()
-            page.unroute("**/api/teams", running)
+            page.unroute("**/api/teams/status", running)
             alpha.get_by_role("button", name="Rename Alpha").wait_for()
             with page.expect_response("**/api/teams"):
                 click("Refresh")
