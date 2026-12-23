@@ -60,6 +60,10 @@ nav,footer,.row,.person,.tools,.node,.tag{display:flex;align-items:center;gap:12
 .tag:before{content:"";background:currentColor;border-radius:50%;width:7px;height:7px}
 .wrap{margin:auto}
 .row{justify-content:space-between;flex-wrap:wrap}
+.row.roster-header{align-items:flex-start}
+.roster-header>div:first-child{flex:1 1 240px}
+.roster-fields{display:grid;gap:8px;margin-left:auto;text-align:right}
+.roster-fields input{max-width:calc(100% - 10px);text-align:left}
 h1,h2,h3,p{margin:0}h1{font-size:28px;letter-spacing:-.8px}h2{font-size:22px;letter-spacing:-.45px}
 h3{font-size:17px}p,small,label{color:var(--muted)}small{font-size:13px}p{margin-top:5px}
 .eyebrow{font-size:12px;letter-spacing:1.6px;font-weight:650;text-transform:uppercase;color:#a8b8d3}

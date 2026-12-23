@@ -26,9 +26,9 @@ export function updateProvider(state, tr) {
 export function roster(state) {
   const {editingName, team, activeTeam, rows, imported, directory, detected} = state;
   const ais = available(state);
-  return `<div class="row"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
-      <div><label>Team name<input data-field="team" value="${esc(team)}" placeholder="Team name" maxlength="80"></label>
-      <label style="display:block">Meeting space<input data-field="meetingSpace" maxlength="40" value="${esc(state.meetingSpace ?? state.setup?.meetingSpace ?? state.directory.teams[editingName]?.meetingSpace ?? 'aiChat')}"></label></div></div>
+  return `<div class="row roster-header"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
+      <div class="roster-fields"><label>Team name<input data-field="team" value="${esc(team)}" placeholder="Team name" maxlength="80"></label>
+      <label>Meeting space<input data-field="meetingSpace" maxlength="40" value="${esc(state.meetingSpace ?? state.setup?.meetingSpace ?? state.directory.teams[editingName]?.meetingSpace ?? 'aiChat')}"></label></div></div>
       ${editingName ? `<p class="hint">${(state.activeTeams || [activeTeam]).includes(editingName) ? 'Stop this team before changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
       <div class="scroll"><table class="${editingName ? 'edit-roster' : ''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName ? '<th>Availability</th>' : ''}<th></th></tr></thead><tbody>
       ${rows
