@@ -124,7 +124,7 @@ export async function launchAction(state, ui, action, i) {
     const status = ui.find('[role=alert]');
     status.textContent = 'Starting ' + name + '…';
     await post('/deploy', { team: name, revision: state.revision, chatFirst });
-    status.textContent = 'Launch requested for ' + name + '. Refresh to check its status.';
+    status.textContent = 'Launch requested for ' + name + '. The saved teams list updates automatically.';
     return;
   }
   const payload = await reviewStop(ui, activeTeam, name, chatFirst);
