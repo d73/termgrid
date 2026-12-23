@@ -1,0 +1,1 @@
+Trace the build from a clean checkout to a staged artifact. Verify configuration, health checks and rollback in an isolated environment. Provide the artifact version, deployment steps and stop conditions. Wait for release approval before touching production.

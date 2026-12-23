@@ -1,3 +1,4 @@
+import {samples} from './team-samples.js';
 import {selectors, summary} from './team-choices.js';
 import {esc,option,providers} from './team-ui.js';
 import {hierarchy} from './team-model.js';
@@ -9,7 +10,7 @@ const steps=[
  ['Choose AIs','Which AIs would you like to use?','Select one or more AIs for your team.'],
  ['Hire agents','Meet your new hires','Choose an AI and model for each agent.'],
  ['Reporting lines','Who reports to whom?','Drag onto a teammate to group them, or onto the strip below to report to them. You can also select a card, then a destination.'],
- ['Responsibilities','What does each role own?','Define the purpose and responsibilities of every group and agent.'],
+ ['Responsibilities','What does each role own?','Write your own text or edit a sample. Ask AI for help at any time.'],
  ['Terminal layout','Where will everyone sit?','Drag terminals between workspaces or use the move menu on each terminal.']
 ];
 const art=[
@@ -47,13 +48,28 @@ function chart(s,g,picked){
   return `<div class="line"><small>${s.rows.length} agents · ${s.groups.length} groups</small><span class="push"></span>${s.chartHistory.length?btn('undo','Undo'):''}${btn('suggest','✧ Suggest again')}${btn('group','+ Add group')}</div>
     <div class="org">${btn('report','<b>You · Hiring manager</b>',-1,'data-dest="-1"')}<div class="children">${h.children(-1).map(branch).join('')}</div></div>`;
 }
+function samplePicker(choices, label, index) {
+  if (!choices) return '';
+  return `<select data-sample="${index}" aria-label="Samples for ${esc(label)}">
+    <option value="">Choose a sample…</option>
+    ${choices.map(name=>option(name,name)).join('')}
+    <option value="blank">Write my own</option>
+  </select>`;
+}
 function duties(s,g){
+  const set=samples[g.type];
   const h=hierarchy(s);
-  return `<div class="line"><small>All entries required</small><span class="push"></span>${btn('fill','✧ Fill empty drafts')}</div>`+
+  return `<div class="box">
+      <div class="line"><strong>Team agreement</strong><span class="push"></span>${btn('assist','✧ Ask AI',-1)}</div>
+      ${samplePicker(set && Object.keys(set.agreements),'team agreement',-1)}
+      <textarea aria-label="Team agreement" data-bind="agreement" placeholder="How will you make decisions, review work and share results?">${esc(g.agreement??'')}</textarea>
+    </div><div class="line"><small>Group and agent responsibilities are required</small><span class="push"></span>${btn('fill','✧ Fill empty drafts')}</div>`+
     [...s.groups.map(x=>x.id),...s.rows.keys()].map(i=>{
       const x=h.node(i);
-      return `<div class="box"><label>${esc(x.name)} · ${i<0?'Group':esc(g.roles[i])}${i<0?'':'<small>'+esc(summary(s.detected,x))+'</small>'}<textarea ${field('work',i)}>${esc(x.work??x.instructions??'')}</textarea></label>
-        <div class="line">${btn('assist','✧ Enhance with AI',i)}<span class="push"></span>${btn('approve',g.approved[i]?'✓ OK':'OK',i)}</div></div>`;
+      return `<div class="box"><label for="duty-${i}">${esc(x.name)} · ${i<0?'Group':esc(g.roles[i])}${i<0?'':'<small>'+esc(summary(s.detected,x))+'</small>'}</label>
+        ${i>=0?samplePicker(set?.roles,x.name,i):''}
+        <textarea id="duty-${i}" aria-label="Responsibilities for ${esc(x.name)}" placeholder="Write responsibilities here" ${field('work',i)}>${esc(x.work??x.instructions??'')}</textarea>
+        <div class="line">${btn('assist','✧ Ask AI',i)}<span class="push"></span>${btn('approve',g.approved[i]?'✓ OK':'OK',i)}</div></div>`;
     }).join('');
 }
 function layout(s,g){

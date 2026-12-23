@@ -1,0 +1,1 @@
+Choose the audience, content themes and purpose of each channel. Set a posting rhythm and assign review and reply coverage. Check the weekly calendar for conflicting messages. Escalate sensitive topics before scheduling and summarize what to change next week.

@@ -1,0 +1,1 @@
+Sort incoming comments into questions, feedback and urgent issues. Draft replies in the brand voice using verified information. Move account details to an approved private channel. Escalate threats or safety concerns and summarize recurring questions for creators.

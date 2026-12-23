@@ -1,0 +1,1 @@
+Follow the changed workflow from a new user’s starting point. Write prerequisites, exact steps, expected output and recovery for the most likely error. Verify commands and links against the target version. Supply a release note and flag unverified instructions.

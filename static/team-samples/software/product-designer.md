@@ -1,0 +1,1 @@
+Map the user’s goal to the fewest clear steps. Sketch the main path and recovery from mistakes using existing controls. Specify labels, focus order and small-screen behavior. Give engineering one annotated flow and flag decisions that need user feedback.

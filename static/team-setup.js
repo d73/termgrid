@@ -1,3 +1,4 @@
+import {samples} from './team-samples.js';
 import {defaults} from './suite/settings.js';
 import {blank, CUSTOM, hierarchy, PAGE, agreements} from './team-model.js';
 import {autoRetile} from './grid.js';
@@ -8,9 +9,9 @@ import {available,newSettings,preferred,validModel,isGemini} from './team-choice
 import {drawSetup} from './team-steps.js';
 
 export const types = [
-  ['Software','Build, test, and ship software.', 'Engineering lead','Frontend developer','Backend developer','QA engineer','Product designer','DevOps engineer'],
-  ['Marketing','Plan campaigns and grow your brand.', 'Marketing lead','Content strategist','Copywriter','Growth analyst','Campaign manager'],
-  ['Social media','Create content and engage your audience.', 'Social media lead','Content creator','Community manager','Social analyst','Video editor'],
+  ['Software','Build, test, and ship software.', ...samples[0].roles],
+  ['Marketing','Plan campaigns and grow your brand.', ...samples[1].roles],
+  ['Social media','Create content and engage your audience.', ...samples[2].roles],
   ['Custom team','Start from scratch with your own roles.', 'Team lead','Specialist']
 ];
 const key = name => name.normalize('NFKC').trim().toLowerCase();
@@ -97,7 +98,7 @@ function position(s) {
 }
 function agreement(s) {
   const g=s.setup;
-  return [g.purpose.trim(),...s.groups.map(x=>x.work?.trim()?x.name+': '+x.work.trim():''),agreements[s.template]].filter(Boolean).join('\n\n');
+  return [g.purpose.trim(),...s.groups.map(x=>x.work?.trim()?x.name+': '+x.work.trim():''),g.agreement ?? agreements[s.template]].filter(Boolean).join('\n\n');
 }
 export function setupController(wizard,ui) {
   const s=wizard.state, d=ui.dialog;
@@ -132,6 +133,10 @@ export function setupController(wizard,ui) {
     if(!bind||!g) return;
     s.dirty=true;
     const v=el.value;
+    if(bind==='agreement'||bind==='work'){
+      const picker=el.closest('.box').querySelector('[data-sample]');
+      if(picker)picker.value='';
+    }
     if(bind==='team'||bind==='meetingSpace'){
       if(bind==='team') s.team=v;
       else g.meetingSpace=v;
@@ -150,7 +155,7 @@ export function setupController(wizard,ui) {
       delete g.approved[i];
       const ack=el.closest('.box').querySelector('[data-op=approve]');
       ack.textContent='OK';
-    }else if(['purpose','size','custom'].includes(bind)) g[bind]=v;
+    }else if(['purpose','size','custom','agreement'].includes(bind)) g[bind]=v;
     else {
       const r=s.rows[i];
       if(bind==='ai'){
@@ -184,20 +189,59 @@ export function setupController(wizard,ui) {
       s.dirty=true;
     }catch(err){ui.problem(err.message)}
   });
+  d.addEventListener('change', async ({target})=>{
+    if(!target.matches('[data-sample]') || !target.value)return;
+    const i=Number(target.dataset.sample), set=samples[s.setup.type], choice=target.value;
+    const field=target.closest('.box').querySelector('textarea');
+    target.value='';
+    if(choice==='blank'){
+      field.focus();
+      field.select();
+      return;
+    }
+    try {
+      let value;
+      if(i===-1) value=set.agreements[choice];
+      else {
+        if(!set.roles.includes(choice))return;
+        const file=choice.toLowerCase().replaceAll(' ','-');
+        target.disabled=true;
+        const response=await fetch(new URL('./team-samples/'+set.folder+'/'+file+'.md',import.meta.url));
+        if(!response.ok)throw Error();
+        value=(await response.text()).trim();
+      }
+      if(!field.isConnected)return;
+      if(field.value.trim() && field.value!==value && !confirm('Replace this text with the selected sample?'))return;
+      field.value=value;
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+      target.value=choice;
+      field.focus();
+    } catch {
+      ui.problem('Could not load the sample. Try again or write your own.');
+    } finally {
+      target.disabled=false;
+    }
+  });
   function assist(i) {
-    const g=s.setup, purpose=g.step===2, group=i<0?hierarchy(s).node(i):null;
-    const current=purpose?g.purpose:group?group.work:s.rows[i].instructions;
+    const g=s.setup, purpose=g.step===2, shared=i===-1, group=i< -1?hierarchy(s).node(i):null;
+    const current=purpose?g.purpose:shared?g.agreement:group?group.work:s.rows[i].instructions;
     const temp={...s,rows:purpose?[blank('Lead','codex','Lead')]:structuredClone(s.rows),
-      groups:purpose?[]:s.groups,leader:purpose?-1:s.leader,agreement:current||'',tab:purpose||group?-1:i};
+      groups:purpose?[]:s.groups,leader:purpose?-1:s.leader,agreement:current||'',draftTemplate:purpose?'':g.purpose,tab:purpose||shared||group?-1:i};
     draftSection(temp,{...ui,render(){
       if(purpose)g.purpose=temp.agreement;
+      else if(shared)g.agreement=temp.agreement;
       else if(group)group.work=temp.agreement;
       else s.rows[i].instructions=temp.rows[i].instructions;
       delete g.approved[i]; s.dirty=true; redraw();
     }});
     const guidance=d.querySelector('.writing textarea');
     guidance.value=(purpose?'Draft a concise team purpose before hiring. Lead is a placeholder.':
-      'Team purpose: '+g.purpose+'\nDraft responsibilities for '+(group?.name||s.rows[i].name)+'.')+'\n'+(current||'');
+      shared?'Draft a shared team agreement.':
+      'Draft responsibilities for '+(group?.name||s.rows[i].name)+'.')+'\n'+(current||'');
+    if(guidance.value.length>guidance.maxLength){
+      guidance.value=guidance.value.slice(0,guidance.maxLength);
+      d.querySelector('.writing p').textContent+=' Only the first 4,000 characters of guidance fit. Check the excerpt before sending.';
+    }
   }
   async function next(){
     const g=s.setup;
@@ -215,6 +259,7 @@ export function setupController(wizard,ui) {
         break;
       case 1:{
         if(g.type===3&&!g.custom.trim())throw Error('Enter the team type.');
+        g.agreement??='';
         s.template=g.type===0?'Software development':'General purpose';
         break;
       }
@@ -280,6 +325,7 @@ export function setupController(wizard,ui) {
       case 'back': g.step--;break;
       case 'go': if(i<g.step)g.step=i;break;
       case 'type':
+        if(i!==g.type && Object.values(samples[g.type]?.agreements??{}).includes(g.agreement))g.agreement='';
         g.roles=g.roles.map((v,j)=>v===role(g.type,j)?role(i,j):v);
         if(i!==g.type && g.structured && confirm('Suggest new reporting lines for this team type? This replaces group work and workspace assignments.'))g.structured=false; g.type=i;break;
       case 'size':g.size=Math.max(1,Math.min(32,(+g.size||0)+i));break;
@@ -336,6 +382,7 @@ export function setupController(wizard,ui) {
   });
   return ()=>{
     const g=s.setup, options=available(s);
+    if(g.step>=7)g.agreement??=agreements[s.template]??'';
     // Drafts from the seven-step guide have no provider selection.
     if(!g.ais){
       g.ais=options;

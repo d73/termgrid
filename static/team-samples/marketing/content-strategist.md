@@ -1,0 +1,1 @@
+Collect the questions buyers ask before choosing a product. Map each question to a decision stage and audit existing material for gaps. Deliver a prioritized calendar with a reader, format, distribution channel and next action for each piece.

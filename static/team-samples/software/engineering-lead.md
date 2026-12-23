@@ -1,0 +1,1 @@
+Turn the request into acceptance checks and identify the smallest change that delivers them. Assign an owner to each affected component and agree on interfaces before work overlaps. Review the combined change against those checks and report unresolved risks and the next decision.

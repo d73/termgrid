@@ -1,0 +1,1 @@
+Maintain the queue by channel, time zone and approval status. Check the final preview, links, mentions, captions and asset versions. Schedule only approved posts. Verify each published URL and route early questions to the person covering replies.

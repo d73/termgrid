@@ -18,7 +18,7 @@ export function draftSection(state, { dialog, render, request, transport }) {
   const current = section === null ? agreement : responsibilities(state, tab);
   const controller = new AbortController();
   panel.innerHTML = `<h2>Draft · ${esc(section ?? 'Team agreement')}</h2>
-      <p>Review the prompt before sending. ${saved ? 'It includes the saved agreement and any saved instructions for this section. ' : ''}Unsaved prose stays local.</p>
+      <p>Review the prompt before sending. ${saved ? 'It includes the saved agreement and any saved instructions for this section. ' : ''}${state.setup ? 'The prompt includes your guidance and team purpose.' : 'Unsaved prose stays local.'}</p>
       <div class="tools hint draft-options"></div>
       <textarea aria-label="Guidance" maxlength="4000" placeholder="Optional guidance for this section"></textarea>
       <div class="review"></div><div role="alert"></div>
@@ -84,7 +84,7 @@ export function draftSection(state, { dialog, render, request, transport }) {
         const data = {
           provider: selection.ai, model: selection.model, effort: selection.effort,
           section,
-          template: saved ? '' : agreements[template],
+          template: saved ? '' : state.draftTemplate ?? agreements[template],
           ...(saved && {
             savedAgreement: saved.agreement ?? '',
             savedInstructions:

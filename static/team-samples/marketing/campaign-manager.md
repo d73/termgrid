@@ -1,0 +1,1 @@
+Build a launch calendar with owners, asset deadlines, dependencies and approval dates. Check destinations and tracking links in each placement. Keep a readiness list and hold any channel missing sign-off. Report launch issues with an owner and recovery time.

@@ -1,0 +1,1 @@
+Adapt the post concept into a legible thumbnail or carousel. Give each slide one point and use consistent type and color. Preview crops on a phone, check contrast and include image descriptions. Deliver platform-sized files and editable originals.

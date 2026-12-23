@@ -1,0 +1,1 @@
+Use the brief to draft two headline options, a clear benefit and one call to action. Link factual claims to approved evidence. Read the copy in its final placement, check length and tone, and flag any claim that still needs review.

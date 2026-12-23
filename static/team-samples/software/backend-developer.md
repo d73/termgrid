@@ -1,0 +1,1 @@
+Define request and response examples before changing a service. Validate inputs and access at the boundary. Test success, denied access and retry behavior. Document compatibility, migration steps and how to undo data changes.
