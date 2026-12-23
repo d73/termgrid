@@ -78,7 +78,7 @@ async def team_action(state, body):
                     break
                 await asyncio.sleep(.2)
             else:
-                raise TeamConflict("aiChat has not stopped. TermGrid is still running.")
+                raise TeamConflict(f"aiChat has not stopped. TermGrid is still running. {picker.chat_pid_detail(lock)}")
             if review != session_review(state) or state.lifecycle.phase is not Phase.RUNNING:
                 raise TeamConflict("Sessions changed while aiChat stopped. TermGrid was left running.")
         finally:

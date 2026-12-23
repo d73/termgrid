@@ -60,6 +60,19 @@ class PickerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 picker.prepare(self.profile, print, self.endpoint | dict(port=52107))
 
+    def test_blocked_start_pid(self):
+        logs = Path(chat_environment(self.root, self.profile)["DTU_CHAT_HOME"]) / "logs"
+        lock = logs / "server.lock"
+        with patch.object(picker, "locked", return_value=True), patch.object(picker, "ready", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "PID unavailable"):
+                picker.prepare(self.profile, print)
+            (logs / "web-port-runtime.json").write_text(json.dumps(self.endpoint))
+            with self.assertRaisesRegex(RuntimeError, "Last recorded aiChat PID 1234"):
+                picker.prepare(self.profile, print)
+            lock.write_bytes(b'0{"pid": 5678}')
+            with self.assertRaisesRegex(RuntimeError, "Last recorded aiChat PID 5678"):
+                picker.prepare(self.profile, print)
+
     def test_reject_non_team(self):
         with self.assertRaises(ValueError):
             picker.prepare(self.root / "config/default.jsonc", print)

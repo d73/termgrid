@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 from backend.chat_profile import chat_environment
-from backend.instance_lock import InstanceLock, locked
+from backend.instance_lock import InstanceLock, lock_owner, locked
 from backend.paths import app_root
 from backend.state_io import write_text
 
@@ -44,20 +44,34 @@ def endpoint_from(path):
     return None
 
 
+def chat_pid_detail(lock):
+    pid = lock_owner(lock).get("pid")
+    if type(pid) is not int or pid <= 0:
+        try:
+            endpoint = endpoint_from(lock.with_name("web-port-runtime.json"))
+        except OSError:
+            endpoint = None
+        if not endpoint:
+            return "aiChat PID unavailable."
+        pid = endpoint["pid"]
+    return f"Last recorded aiChat PID {pid}. Verify before ending it."
+
+
 def prepare(profile, report, supplied=None, *, on_spawn=None):
     root = app_root()
     env = chat_environment(root, profile)
     home = Path(env["DTU_CHAT_HOME"])
     runtime = home / "logs/web-port-runtime.json"
+    lock = home / "logs/server.lock"
     with closing(InstanceLock.wait(home / "logs/launch.lock", 60)):
         endpoint = endpoint_from(runtime)
         if supplied is not None and (not endpoint or supplied != endpoint):
-            raise RuntimeError("The launcher and aiChat endpoints disagree.")
+            raise RuntimeError(f"The launcher and aiChat endpoints disagree. {chat_pid_detail(lock)}")
         if not endpoint or not ready(endpoint, env["DTU_CHAT_ID"]):
             if supplied is not None:
-                raise RuntimeError("The supplied aiChat endpoint is no longer ready.")
-            if locked(home / "logs/server.lock"):
-                raise RuntimeError("This profile already has an aiChat process but it is not ready.")
+                raise RuntimeError(f"The supplied aiChat endpoint is no longer ready (supplied PID {endpoint['pid']}).")
+            if locked(lock):
+                raise RuntimeError(f"This profile already has an aiChat process but it is not ready. {chat_pid_detail(lock)}")
             report("Starting aiChat for " + env["DTU_CHAT_TEAM"])
             directory = root.parent / "aiChat"
             command = [directory / ".venv/Scripts/python.exe", "-B", directory / "scripts/run.py", "--dtu"]
@@ -79,7 +93,7 @@ def prepare(profile, report, supplied=None, *, on_spawn=None):
                     break
                 time.sleep(0.25)
             else:
-                raise RuntimeError(f"aiChat failed to become ready. See {log}")
+                raise RuntimeError(f"aiChat failed to become ready (launched PID {child.pid}). {chat_pid_detail(lock)} See {log}")
         report(f"aiChat PID {endpoint['pid']} ready on port {endpoint['port']}")
         env.update(AICHAT_PORT=str(endpoint["port"]), AICHAT_MCP_HTTP_PORT=str(endpoint["mcp_port"]))
         return env, endpoint
