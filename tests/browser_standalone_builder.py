@@ -38,9 +38,7 @@ def exercise(url, profile):
             for label in ("Refresh", "Create team"):
                 control = wizard.get_by_role("button", name=label, exact=True)
                 assert control.locator("svg").count() == 1 and control.get_attribute("title") == label
-            assert wizard.get_by_role("checkbox", name="Open meeting space as the first workspace tab",
-                                      exact=True).is_checked()
-            assert wizard.locator(".team-entry").last.bounding_box()["y"] < wizard.locator(".chat-first").bounding_box()["y"]
+            assert not wizard.locator("[data-chat-first]").count()
             assert wizard.locator("footer button").all_text_contents() == ["Exit"]
             def running(route):
                 response = route.fetch()
@@ -113,15 +111,20 @@ def exercise(url, profile):
                 const teams = {Alpha: {members: {Jim: {}}}, Beta: {members: {Lee: {}}}};
                 root.innerHTML = list({standalone: true, saved: Object.keys(teams),
                     directory: {teams, agents: {Jim: {}, Lee: {}}}, activeTeam: 'Beta', activeTeams: ['Beta']});
+                document.body.append(root);
+                const edits = root.querySelectorAll('[data-do="edit"]');
+                if (edits[0].getBoundingClientRect().left !== edits[1].getBoundingClientRect().left)
+                    throw Error('Edit buttons misaligned');
+                root.remove();
                 if (!root.querySelector('[aria-label="Deploy Alpha"]') ||
                     root.querySelector('[aria-label="Deploy Beta"]')) throw Error('Incorrect deployment controls');
             }""")
             page.once("dialog", lambda dialog: dialog.accept("Renamed"))
             click("Rename Alpha")
-            page.locator("[data-chat-first]").uncheck()
             with page.expect_response("**/api/teams/deploy") as response:
                 click("Deploy Renamed")
             assert response.value.ok, response.value.text()
+            assert response.value.request.post_data_json["chatFirst"] is True
             assert not page.locator("dialog.projects").count()
             page.once("dialog", lambda dialog: dialog.dismiss())
             click("Delete Renamed")
