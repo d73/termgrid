@@ -53,6 +53,8 @@ def check(page, url):
     page.locator('nav [data-section=terminal]').click()
     page.locator('#settings-brake').select_option('disabled')
     expect(pill).to_be_disabled()
+    expect(pill).to_be_hidden()
+    assert not page.locator("header.topbar").evaluate("el => el.classList.contains('brake-row')")
     for _ in range(5):
         page.keyboard.press("Escape")
     assert commands == ["stop", "resume"]

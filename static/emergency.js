@@ -35,8 +35,9 @@ function installBrake(request, embedded = false) {
     header.classList.toggle('brake-row', crowded);
   }
   function preferenceChanged() {
-    const visible = brakeMode() !== 'hidden';
-    pill.disabled = brakeMode() === 'disabled' || pending;
+    const mode = brakeMode();
+    const visible = mode === 'enabled';
+    pill.disabled = mode === 'disabled' || pending;
     pill.dataset.tip = 'Emergency stop all agents (' + (bindings().stop.join(' / ') || 'Disabled') + ')';
     pill.setAttribute('aria-description',pill.dataset.tip);
     if (checkbox) checkbox.checked = visible;
