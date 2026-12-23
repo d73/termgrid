@@ -1,3 +1,4 @@
+const connectionErrorMessage = 'Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)';
 const maxErrorLine = 119;
 
 export function formatError(headline, ...details) {
@@ -26,6 +27,8 @@ export class ServerTransport {
   constructor(onError, onSessionChange) {
     this.onSessionChange = onSessionChange;
     this.sessionChanged = false;
+    this.transitionPending = false;
+    this.missedHeartbeats = 0;
     this.token = null;
     this.onError = onError;
   }
@@ -91,6 +94,21 @@ export class ServerTransport {
     return this.request(`/api/panes/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...options, revision }) });
   }
 
+  // The transition poll owns error reporting until the replacement view takes over.
+  get changingSession() {
+    return this.transitionPending || this.sessionChanged;
+  }
+
+  async checkHeartbeat(clientId) {
+    try {
+      await this.heartbeat(clientId);
+      this.missedHeartbeats = 0;
+    } catch {
+      if (this.changingSession) this.missedHeartbeats = 0;
+      else if (++this.missedHeartbeats === 5) this.onError(connectionErrorMessage);
+    }
+  }
+
   async heartbeat(clientId) {
     try {
       return await this.request('/api/heartbeat', {
@@ -118,6 +136,7 @@ export class ServerTransport {
     const retry = () => {
       if (closed || !reconnect) return;
       failures += 1;
+      if (ticketBody.purpose === 'presence' && this.changingSession) failures = 0;
       if (failures >= 5) {
         onUnavailable?.();
         this.onError(connectionError);
@@ -153,7 +172,7 @@ export class ServerTransport {
   connectPresence(onTeamAction) {
     const { close } = this.#connectSocket(
       '/ws/presence', { purpose: 'presence' },
-      'Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)',
+      connectionErrorMessage,
       { onMessage: event => {
         const frame = JSON.parse(event.data);
         if (frame.type === 'team_action') onTeamAction?.(frame.action);

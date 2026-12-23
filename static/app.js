@@ -439,13 +439,7 @@ async function start() {
     }
     // Heartbeats detect the replacement session and reopen the workspace after restart.
   });
-  let missedHeartbeats = 0;
-  const heartbeat = () => transport.heartbeat(clientId).then(() => { missedHeartbeats = 0; }).catch(() => {
-    missedHeartbeats += 1;
-    if (missedHeartbeats === 5) {
-      showNotice('Connection to termgrid was lost. Restart the app, then reload. (E_CONNECTION)');
-    }
-  });
+  const heartbeat = () => transport.checkHeartbeat(clientId);
   heartbeat();
   setInterval(heartbeat, 3000);
   document.addEventListener('visibilitychange', () => {

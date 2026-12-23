@@ -234,3 +234,25 @@ test('idle and polling windows reload once without adopting another session toke
   }
   assert.deepEqual(sessions, ['Next', 'Next']);
 });
+
+test('planned handoff tolerates both outages and resumes warnings after a failed switch', async t => {
+  const timers = [];
+  const errors = [];
+  t.mock.method(globalThis, 'setTimeout', callback => timers.push(callback));
+  const transport = new ServerTransport(message => errors.push(message));
+  transport.request = async () => { throw new Error('offline'); };
+  transport.transitionPending = true;
+  const presence = transport.connectPresence();
+  async function tick() {
+    await new Promise(resolve => setImmediate(resolve));
+    await transport.checkHeartbeat('window');
+    timers.shift()?.();
+  }
+  for (let i = 0; i < 8; i++) await tick();
+  assert.deepEqual(errors, []);
+  assert.equal(timers.length, 1);
+  transport.transitionPending = false;
+  for (let i = 0; i < 6; i++) await tick();
+  assert.equal(errors.length, 2);
+  presence.close();
+});

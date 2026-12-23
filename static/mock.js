@@ -85,7 +85,7 @@ export class MockTransport {
     const folder = JSON.parse(options.body).path;
     return { path: folder, parent: 'C:\\', children: ['Sample'] };
   }
-  async heartbeat() { return true; }
+  async checkHeartbeat() { return true; }
   connectPresence() { return { close() {} }; }
   connect(id, onData, onOpen, onExit, onOwnership, onReplayEnd = () => {}) {
     const encoder = new TextEncoder();

@@ -141,6 +141,7 @@ export async function launchAction(state, ui, action, i) {
   if (status) status.textContent = name ? 'Starting ' + name + '…' : 'Stopping team…';
   try {
     await post('/transition', payload);
+    transport.transitionPending = true;
     // The listener stays on this port while the service drains the previous layout.
     const deadline = Date.now() + 150000;
     while (Date.now() < deadline) {
@@ -154,6 +155,7 @@ export async function launchAction(state, ui, action, i) {
     }
     throw new Error('Could not verify the new session. Reopen TermGrid and check the service log.');
   } finally {
+    transport.transitionPending = false;
     pending.remove();
     dialog.inert = false;
   }
