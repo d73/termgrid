@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -15,6 +16,17 @@ from tests._test_paths import ROOT, TEMP
 
 
 class BuilderLaunchTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows exclusive sockets")
+    def test_concurrent_builders_use_separate_origins(self):
+        from backend.team_builder import bind_builder
+
+        with socket.socket() as first, socket.socket() as second:
+            for sock in (first, second):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                bind_builder(sock)
+                sock.listen()
+            self.assertGreater(second.getsockname()[1], first.getsockname()[1])
+
     def test_builder_skips_layout(self):
         with (
             patch.object(launch_entry, "select_layout", side_effect=AssertionError),

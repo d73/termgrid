@@ -177,7 +177,7 @@ To open only **Team Builder** from a Windows source checkout, double-click
 `team-builder.bat` or run `start.bat --team-builder`. You can save teams to
 the same directory as TermGrid without starting terminals or switching teams.
 Use **Save draft** to resume later in the standalone builder. It uses its own
-WebView2 profile and loopback port 18791. Close its window to exit.
+WebView2 profile and the first free loopback port from 18791 through 18822. Each window has separate drafts tied to its port. Close its window to exit.
 
 1. **Launch:** Run `start.bat` from a source checkout or extracted portable bundle
    to open the empty workspace in `config/default.jsonc` with built-in shell templates.

@@ -116,6 +116,7 @@ async def serve_builder(root, sock):
                 raise RuntimeError("Team builder could not start")
             await asyncio.sleep(0.02)
         if launch_id:
+            print(f"DTU_READY {launch_id} {port}", flush=True)
             # DTU owns the window. Its input pipe closes even on a launcher crash.
             await asyncio.to_thread(sys.stdin.buffer.read, 1)
             return
@@ -127,13 +128,22 @@ async def serve_builder(root, sock):
         await task
 
 
+def bind_builder(sock):
+    # Reuse the lowest available origin so drafts survive a relaunch.
+    for port in range(BUILDER_PORT, BUILDER_PORT + 32):
+        try:
+            sock.bind(("127.0.0.1", port))
+            return
+        except OSError as exc:
+            if exc.winerror not in (10048, 10013):  # In use or exclusively reserved
+                raise
+    raise RuntimeError("No Team Builder port is available.")
+
+
 def launch_builder(root):
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        try:
-            sock.bind(("127.0.0.1", BUILDER_PORT))
-        except OSError as exc:
-            raise RuntimeError(f"Team Builder is already open or port {BUILDER_PORT} is unavailable.") from exc
+        bind_builder(sock)
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
             runner.run(serve_builder(root, sock))
     return 0
