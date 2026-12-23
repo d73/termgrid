@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -95,16 +96,7 @@ async def layout_session(state):
                 if not any(p.bridge and p.process and p.process.isalive() for p in state.panes.values()):
                     break
                 await asyncio.sleep(0.1)
-            for pane in state.panes.values():
-                pane.stop(grace=2)
-                await close_pane_bridge(pane)
-            for _ in range(60):
-                if not any(p.process and p.process.isalive() for p in state.panes.values()):
-                    break
-                await asyncio.sleep(0.1)
-            for pane in state.panes.values():
-                if pane.reader:
-                    await asyncio.to_thread(pane.reader.join, 2)
+            await finish_shutdown(list(state.panes.values()))
         finally:
             if parser is not None and parser_task is not None:
                 parser.close()
@@ -112,6 +104,26 @@ async def layout_session(state):
             state.parser_diagnostics = None
             state.layout = None
         state.lifecycle.verify_exit(state.panes.values())
+
+
+async def finish_shutdown(panes):
+    """Share the process and reader wait budgets across all panes."""
+    for pane in panes:
+        pane.stop(grace=2)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 6
+    async with asyncio.timeout_at(deadline):
+        async with asyncio.TaskGroup() as group:
+            for pane in panes:
+                group.create_task(close_pane_bridge(pane))
+    while any(p.process and p.process.isalive() for p in panes) and loop.time() < deadline:
+        await asyncio.sleep(0.1)
+    reader_deadline = time.monotonic() + 2
+
+    def join_reader(reader):
+        reader.join(max(0, reader_deadline - time.monotonic()))
+
+    await asyncio.gather(*(asyncio.to_thread(join_reader, p.reader) for p in panes if p.reader))
 
 
 async def guard(request, call_next):

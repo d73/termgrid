@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +21,19 @@ from tests.layout_fixture import write_pane_layout
 
 
 class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bridge_closes_and_reader_joins_overlap(self):
+        bridges = asyncio.Barrier(2)
+        readers = threading.Barrier(2, timeout=1)
+        panes = [Mock(process=None) for _ in range(2)]
+        for pane in panes:
+            pane.bridge.close = AsyncMock(side_effect=bridges.wait)
+            pane.reader.join.side_effect = lambda timeout: readers.wait()
+        await asyncio.wait_for(app_factory.finish_shutdown(panes), 2)
+        for pane in panes:
+            pane.stop.assert_called_once_with(grace=2)
+            pane.detach_bridge.assert_called_once()
+            pane.reader.join.assert_called_once()
+
     async def test_restart_lets_client_exit_before_closing_bridge(self):
         pane = Pane({"id": "coordinator", "title": "Coordinator", "role": "custom"}, asyncio.get_running_loop())
         pane.lifecycle.running()
@@ -93,6 +107,28 @@ class PaneShutdownTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AutoStartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_independent_launches_use_three_slots(self):
+        panes = [Pane({"id": str(i), "autoStart": True}, asyncio.get_running_loop()) for i in range(7)]
+        release = asyncio.Event()
+        full = asyncio.Event()
+        started = []
+
+        async def start(pane):
+            started.append(pane)
+            if len(started) == 3:
+                full.set()
+            await release.wait()
+
+        with patch.object(startup, "start_pane", side_effect=start):
+            task = asyncio.create_task(start_automatic(panes))
+            try:
+                await asyncio.wait_for(full.wait(), 1)
+                self.assertEqual(started, panes[:3])
+            finally:
+                release.set()
+                await asyncio.wait_for(task, 1)
+        self.assertEqual(started, panes)
+
     async def test_declared_bridge_dependency_waits_before_starting_followers(self):
         loop = asyncio.get_running_loop()
         panes = [

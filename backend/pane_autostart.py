@@ -37,42 +37,33 @@ async def start_automatic(panes):
     remaining = list(TopologicalSorter(dependencies).static_order())
     requirements = {pane_id: pane.definition.get("requiresServices", []) for pane_id, pane in automatic.items()}
     services = {service["name"]: service for entries in requirements.values() for service in entries}
-    completed = set()
-    waited = set()
+    slots = asyncio.Semaphore(3)
+    launches = {}
+    bridges = {}
+
+    async def launch(pane_id):
+        pane = automatic[pane_id]
+        try:
+            for service in requirements[pane_id]:
+                error = await checks[service["name"]]
+                if error:
+                    raise ServiceUnavailable(error)
+            for prerequisite in dependencies[pane_id]:
+                await launches[prerequisite]
+                if prerequisite not in bridges:
+                    bridges[prerequisite] = group.create_task(wait_for_pane_bridge(automatic[prerequisite]))
+                await bridges[prerequisite]
+            async with slots:
+                pane.lifecycle.clear_start_error()
+                await start_pane(pane)
+        except Exception as exc:
+            record_start_failure(pane, exc)
+            logging.getLogger(__name__).error("Auto-start failed for pane %s: %s", pane_id, exc)
+
     async with asyncio.TaskGroup() as group:
         checks = {name: group.create_task(wait_for_service(service)) for name, service in services.items()}
-        while remaining:
-            pending_checks = set()
-            for pane_id in remaining:
-                if any(value not in completed for value in dependencies[pane_id]):
-                    continue
-                pane_checks = [checks[service["name"]] for service in requirements[pane_id]]
-                unfinished = {check for check in pane_checks if not check.done()}
-                if unfinished:
-                    pending_checks.update(unfinished)
-                    continue
-                pane = automatic[pane_id]
-                error = next((check.result() for check in pane_checks if check.result()), None)
-                try:
-                    if error:
-                        raise ServiceUnavailable(error)
-                    for prerequisite in dependencies[pane_id]:
-                        if prerequisite in waited:
-                            continue
-                        waited.add(prerequisite)
-                        await wait_for_pane_bridge(automatic[prerequisite])
-                    pane.lifecycle.clear_start_error()
-                    await start_pane(pane)
-                except Exception as exc:
-                    record_start_failure(pane, exc)
-                    logging.getLogger(__name__).error("Auto-start failed for pane %s: %s", pane_id, exc)
-                completed.add(pane_id)
-                remaining.remove(pane_id)
-                if not error:
-                    await asyncio.sleep(0.5)
-                break
-            else:
-                await asyncio.wait(pending_checks, return_when=asyncio.FIRST_COMPLETED)
+        for pane_id in remaining:
+            launches[pane_id] = group.create_task(launch(pane_id))
 
 
 async def start_with_requirements(pane):
