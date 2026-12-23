@@ -33,6 +33,27 @@ class EditTests(unittest.TestCase):
     def edit(self, confirm=None):
         return edit_team(self.store, self.value, "Alpha", self.revision, confirm=confirm)
 
+    def test_rename_requires_matching_review_and_stopped_team(self):
+        self.team["members"]["Alex"] = self.team["members"].pop("Ada")
+        self.value["agents"]["Alex"] = self.value["agents"].pop("Ada")
+        with self.assertRaisesRegex(TeamConflict, "retain"):
+            self.edit()
+
+        def rename(confirm=None):
+            return edit_team(self.store, self.value, "Alpha", self.revision,
+                             renames={"Ada": "Alex"}, confirm=confirm)
+
+        review = rename()
+        self.assertEqual(review["renames"], {"Ada": "Alex"})
+        with self.assertRaisesRegex(TeamConflict, "Review"):
+            rename(review | {"renames": {"Lee": "Alex"}})
+        active = self.store.activation() | {"activeTeams": ["Alpha"]}
+        with patch.object(self.store, "activation", return_value=active), self.assertRaisesRegex(TeamConflict, "Stop"):
+            rename(review)
+        self.assertEqual(self.revision, self.store.snapshot()["revision"])
+        rename(review)
+        verify_files(self.root, self.folder, preview(self.store, self.value, "Alpha")[1])
+
     def test_noop_and_selective_edit(self):
         with patch("backend.team_edits.write_bytes", side_effect=AssertionError("unexpected write")):
             self.assertEqual(self.revision, self.edit(self.edit())["revision"])

@@ -165,10 +165,10 @@ class TeamStore:
         doc, revision = self.read()
         return {"directory": doc.root.value, "revision": revision, **self.activation()}
 
-    def preview(self, value):
+    def preview(self, value, *, renames=None):
         candidate = directory_document(self.path, value)
         current, revision = self.read()
-        Organization(current.root.value).check_change(value, self.activation())
+        Organization(current.root.value).check_change(value, self.activation(), renames=renames)
         return {"revision": revision, "affectedTeams": affected_teams(current.root.value, candidate.root.value)}
 
     def profile_folder(self, name, directory=None):
@@ -188,20 +188,23 @@ class TeamService:
         self.store = store
         self.transaction = TeamTransaction(store)
 
-    def edit(self, value, revision, *, reviewed=None):
-        return self._publish_profiles(value, revision, reviewed, None)
+    def edit(self, value, revision, *, reviewed=None, renames=None):
+        return self._publish_profiles(value, revision, reviewed, None, renames)
 
     def retire(self, value, revision, name, archive, reviewed):
         return self._publish_profiles(value, revision, reviewed, (name, archive))
 
-    def _publish_profiles(self, value, revision, reviewed, retirement):
+    def _publish_profiles(self, value, revision, reviewed, retirement, renames=None):
         from backend.team_edits import publish_edits
 
         def publish(before, candidate, changed):
             return publish_edits(self.store, before, candidate, revision, changed, reviewed, retirement)
 
         def check(organization, proposed, activation):
-            organization.check_change(proposed, activation, retirement=retirement)
+            organization.check_change(proposed, activation, retirement=retirement, renames=renames)
+            if renames:
+                from backend.team_activation import check_sessions
+                check_sessions(self.store, set(renames) | set(renames.values()))
 
         return self.transaction.commit(value, revision, check, publish)
 

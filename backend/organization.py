@@ -155,7 +155,18 @@ class Organization:
             suffix += 1
         return key
 
-    def check_change(self, after, activation, *, retirement=None, projects=False):
+    def check_change(self, after, activation, *, retirement=None, projects=False, renames=None):
+        if renames is None:
+            renames = {}
+        if not isinstance(renames, dict) or not all(isinstance(v, str) for v in renames.values()):
+            raise TeamConflict("Invalid agent renames.")
+        if len(set(renames.values())) != len(renames):
+            raise TeamConflict("Choose distinct names for renamed agents.")
+        for source, target in renames.items():
+            owner = self.owner(source)
+            if (owner is None or source in after["agents"] or target in self.agents
+                    or target not in after["teams"].get(owner, {}).get("members", {})):
+                raise TeamConflict("Rename a saved member to an unused name on the same team.")
         before = self.directory
         removed = before["teams"].keys() - after["teams"].keys()
         if removed:
@@ -192,7 +203,7 @@ class Organization:
                 if name in before["agents"] and name not in previous_members:
                     raise TeamConflict(f"{name!r} is already registered. Choose a new name for {team!r}.")
         for name, agent in before["agents"].items():
-            if name not in after["agents"] and name != retiring:
+            if name not in after["agents"] and name != retiring and name not in renames:
                 raise TeamConflict(f"Removing a membership must retain {name!r} in the directory.")
             if agent.get("status") == "retired" and agent != after["agents"][name]:
                 raise TeamConflict(f"Cannot restore or edit retired agent {name!r}.")

@@ -18,6 +18,8 @@ function approveEdit(team, summary) {
   return confirm(
     [
       'Save changes to ' + team + '?',
+      ...Object.entries(summary.renames || {}).map(([from, to]) => `Rename ${from} → ${to}`),
+      ...(summary.renames ? ['Existing workspace files and chat history stay under the old names.'] : []),
       ...Object.entries(summary.availability || {}).map(
         ([member, status]) => member + (status === 'active' ? ' will return to work.' : ' will go on leave.'),
       ),

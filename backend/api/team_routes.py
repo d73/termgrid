@@ -114,7 +114,7 @@ def preview_import(store: RequestStore, body: dict):
 
 @router.post("/preview")
 def preview_team(store: RequestStore, body: dict):
-    store.preview(body.get("directory"))
+    store.preview(body.get("directory"), renames=body.get("renames"))
     _, _, members = preview(store, body.get("directory"), body.get("name"))
     return {"members": members}
 
@@ -150,7 +150,7 @@ async def transition_team(state: ServiceState, store: RequestStore, body: dict):
 @router.post("/edit")
 def edit_profile(store: RequestStore, body: dict):
     return edit_team(store, body.get("directory"), body.get("name"), body.get("revision"),
-                     new_name=body.get("newName"),
+                     new_name=body.get("newName"), renames=body.get("renames"),
                      confirm=body.get("confirm"))
 
 

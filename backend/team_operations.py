@@ -13,7 +13,7 @@ from backend.team_profiles import CompiledTeamProfile, preview, stage_profile
 from backend.team_store import TeamService
 
 
-def manage_team(store, body, *, edited=None):
+def manage_team(store, body, *, edited=None, renames=None):
     """Rename or remove a team from saved data or a reviewed edit in one transaction."""
     snapshot = store.snapshot()
     if snapshot["revision"] != body.get("revision"):
@@ -47,7 +47,9 @@ def manage_team(store, body, *, edited=None):
 
     def check(organization, proposed, activation):
         if edited is not None:
-            organization.check_change(edited, activation)
+            organization.check_change(edited, activation, renames=renames)
+            if renames:
+                check_sessions(store, renames.values())
         if activation["recoveryRequired"] or name in activation.get("activeTeams", [activation["activeTeam"]]):
             raise TeamConflict("Verify the team has stopped before renaming or deleting it.")
         check_sessions(store, organization.team(name).members)
@@ -98,8 +100,9 @@ def preflight_team(store, name, *, switching=False):
     return layout
 
 
-def edit_team(store, directory, name, revision, *, confirm=None, new_name=None):
-    store.preview(directory)
+def edit_team(store, directory, name, revision, *, confirm=None, new_name=None, renames=None):
+    store.preview(directory, renames=renames)
+    renames = renames or {}
     doc, current = store.read()
     if current != revision:
         raise TeamConflict("Directory changed. Reopen the team before editing.")
@@ -111,22 +114,31 @@ def edit_team(store, directory, name, revision, *, confirm=None, new_name=None):
         raise TeamConflict("Keep the imported pane mappings and console definitions intact.")
     if directory["teams"] != (old["teams"] | {name: team}):
         raise ValueError("Edit one team at a time.")
+    if not renames.keys() <= old["teams"][name]["members"].keys():
+        raise TeamConflict("Only rename members of this team.")
+    renamed = {target: source for source, target in renames.items()}
     for agent, settings in directory["agents"].items():
-        previous = old["agents"].get(agent, {})
+        previous = old["agents"].get(renamed.get(agent, agent), {})
         if agent not in team["members"] and previous != settings:
             raise ValueError("Only edit members of this team.")
         if not previous and settings.get("status", "active") != "active":
             raise ValueError("Only saved members can take leave or return to work.")
-    if new_name is not None:
-        review = review_profile(store, old, directory, name) | {"newName": new_name}
+    if confirm is None or new_name is not None:
+        review = review_profile(store, old, directory, name)
+        if renames:
+            review["renames"] = renames
+        if new_name is not None:
+            review["newName"] = new_name
         if confirm is None:
             return review
         if confirm != review:
             raise TeamConflict("The edit changed. Review it again.")
         result = manage_team(store, dict(team=name, action="rename", newName=new_name, revision=revision),
-                             edited=directory)
+                             edited=directory, renames=renames)
         return result | {"path": str(store.profile_folder(new_name) / "start.jsonc")}
-    if confirm is None:
-        return review_profile(store, old, directory, name)
-    result = TeamService(store).edit(directory, revision, reviewed=(name, confirm))
+    if renames:
+        if not isinstance(confirm, dict) or confirm.get("renames") != renames:
+            raise TeamConflict("Agent names changed. Review the edit again.")
+        confirm = {k: v for k, v in confirm.items() if k != "renames"}
+    result = TeamService(store).edit(directory, revision, reviewed=(name, confirm), renames=renames)
     return result | {"path": str(store.profile_folder(name) / "start.jsonc")}

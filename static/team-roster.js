@@ -25,17 +25,18 @@ export function updateProvider(state, tr) {
 
 export function roster(state) {
   const {editingName, team, activeTeam, rows, imported, directory, detected} = state;
+  const running = editingName && (state.activeTeams || [activeTeam]).includes(editingName);
   const ais = available(state);
   return `<div class="row roster-header"><div><h2>Who’s on the team?</h2><p>Choose a unique name for each agent. Each agent belongs to one team.</p></div>
       <div class="roster-fields"><label>Team name<input data-field="team" value="${esc(team)}" placeholder="Team name" maxlength="80"></label>
       <label>Meeting space<input data-field="meetingSpace" maxlength="40" value="${esc(state.meetingSpace ?? state.setup?.meetingSpace ?? state.directory.teams[editingName]?.meetingSpace ?? 'aiChat')}"></label></div></div>
-      ${editingName ? `<p class="hint">${(state.activeTeams || [activeTeam]).includes(editingName) ? 'Stop this team before changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
+      ${editingName ? `<p class="hint">${running ? 'Stop this team before renaming agents or changing availability.' : 'Members on leave keep their seats and stay offline. Returning makes them eligible at the next launch.'}</p>` : ''}
       <div class="scroll"><table class="${editingName ? 'edit-roster' : ''}"><thead><tr><th>Name</th><th>AI</th><th>Model</th><th>Effort</th><th>Job title</th>${editingName ? '<th>Availability</th>' : ''}<th></th></tr></thead><tbody>
       ${rows
         .map((r, i) => {
           const field = fieldFor(i);
           const fields = selectors(state, r, field, ais);
-          return `<tr data-row="${i}"><td><input ${field('name', 'Name')} ${r.existing ? 'disabled' : ''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
+          return `<tr data-row="${i}"><td><input ${field('name', 'Name')} ${r.existing && running ? 'disabled' : ''} value="${esc(r.name)}" maxlength="80" placeholder="Name">
           </td>
           <td><div class="person">${icon(r.ai)}${fields.ai}</div></td>
           <td>${fields.model}</td>
@@ -45,7 +46,7 @@ export function roster(state) {
             editingName
               ? `<td>${
                   r.existing
-                    ? `<select class="availability" data-field="status" aria-label="Availability of ${esc(r.name)}" ${(state.activeTeams || [activeTeam]).includes(editingName) ? 'disabled' : ''}>
+                    ? `<select class="availability" data-field="status" aria-label="Availability of ${esc(r.name)}" ${running ? 'disabled' : ''}>
             ${option('active', 'Active', r.status)}${option('on_leave', 'On leave', r.status)}</select>`
                     : 'Active'
                 }</td>`

@@ -352,7 +352,7 @@ def exercise(page, root):
     assert "Codex" not in store.snapshot()["directory"]["agents"]
     click("Close")
     click("Edit Trio")
-    assert page.get_by_label("Name 1", exact=True).is_disabled()
+    page.get_by_label("Name 1", exact=True).fill("RenamedLead")
     click("＋ Add agent")
     page.get_by_label("Name 2", exact=True).fill("Codex")
     page.get_by_label("Job title 2").fill("Builder")
@@ -361,6 +361,7 @@ def exercise(page, root):
     click("Save team")
     page.get_by_role("heading", name="Trio is ready").wait_for()
     assert store.snapshot()["directory"]["agents"]["Codex"] == {"ai": "codex"}
+    assert "RenamedLead" in store.snapshot()["directory"]["teams"]["Trio"]["members"]
     assert not (root.parent / "Temp/Codex").exists()
 
 
@@ -507,6 +508,48 @@ def exercise_samples(page, root):
     assert team["members"]["Avery"]["instructions"].startswith("Review each change")
 
 
+def exercise_rename(page, root):
+    from backend.team_activation import validate_profile
+    from backend.team_operations import create_team
+    from backend.team_profiles import CompiledTeamProfile
+
+    store = TeamStore(root)
+    team = {"members": {"b1": {"jobTitle": "Lead"}, "b2": {"jobTitle": "Dev", "reportsTo": "b1"}}}
+    directory = {"version": 1, "teams": {"Alpha": team}, "agents": {k: {"ai": "codex"} for k in team["members"]}}
+    create_team(store, directory, "Alpha", "new")
+    page.set_default_timeout(5000)
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    page.reload()
+    click("Team Builder")
+    click("Edit Alpha")
+    page.get_by_label("Name 1", exact=True).fill("a6")
+    page.get_by_label("Name 2", exact=True).fill("a7")
+    page.locator('nav [data-index="3"]').click()
+    reviews = []
+
+    def approve(dialog):
+        reviews.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", approve)
+    click("Save team")
+    page.get_by_role("heading", name="Alpha is ready").wait_for()
+    assert "b1 → a6" in reviews[0] and "b2 → a7" in reviews[0]
+    click("Done")
+    click("Edit Alpha")
+    assert page.get_by_label("Name 1", exact=True).input_value() == "a6"
+    saved = store.snapshot()["directory"]
+    assert set(saved["agents"]) == {"a6", "a7"}
+    assert saved["teams"]["Alpha"]["members"]["a7"]["reportsTo"] == "a6"
+    profile = CompiledTeamProfile(saved, "Alpha")
+    folder = store.profile_folder("Alpha")
+    profile.verify(store, folder)
+    assert validate_profile(root, offline_layout(store, folder, profile.files)) == "Alpha"
+
+
 def main(scenario=exercise):
     with TemporaryDirectory(dir=TEMP) as tmp, socket.socket() as sock:
         root = Path(tmp).resolve() / "TermGrid"
@@ -546,7 +589,10 @@ def main(scenario=exercise):
                     page.goto(f"http://127.0.0.1:{port}/")
                     try:
                         scenario(page, root)
-                        draft.assert_called_once()
+                        if scenario is exercise_rename:
+                            draft.assert_not_called()
+                        else:
+                            draft.assert_called_once()
                         assert not errors, errors
                     except Exception:
                         print(errors, ascii(page.locator("body").inner_text()[-1000:]))
@@ -560,4 +606,5 @@ def main(scenario=exercise):
 
 if __name__ == "__main__":
     import sys
-    main(exercise_samples if "--samples" in sys.argv else exercise_tab if "--tab" in sys.argv else exercise)
+    main(exercise_rename if "--rename" in sys.argv else
+         exercise_samples if "--samples" in sys.argv else exercise_tab if "--tab" in sys.argv else exercise)

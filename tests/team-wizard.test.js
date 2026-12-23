@@ -89,6 +89,26 @@ function trio() {
   return state;
 }
 
+test('renames survive drafts, preserve settings and reject registered names', () => {
+  const directory = candidate(trio()).directory;
+  directory.agents.Claude.status = 'on_leave';
+  directory.agents.Taken = {ai: 'codex'};
+  const state = wizard(directory);
+  openSavedTeam(state, 'Trio');
+  assert.match(roster({...state, activeTeams: ['Trio']}), /aria-label="Name 1" disabled/);
+  state.rows[0].name = 'taken';
+  assert.throws(() => candidate(state), /reserved/);
+  state.rows[0].name = 'NewLead';
+  const resumed = wizard(directory);
+  resumed.draft = draftData(state);
+  resumeDraft(resumed);
+  const result = candidate(resumed);
+  assert.deepEqual({...result.renames}, {Claude: 'NewLead'});
+  assert.deepEqual(result.directory.agents.NewLead, directory.agents.Claude);
+  assert.ok(!('Claude' in result.directory.agents));
+  assert.ok('Claude' in directory.agents);
+});
+
 test('failed spreadsheet paste leaves all existing rows intact and uses server effort choices', () => {
   const state = wizard();
   const before = structuredClone(state.rows);

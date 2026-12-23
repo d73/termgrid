@@ -122,6 +122,7 @@ export function candidate(state) {
   );
   const members = Object.create(null);
   const usedNames = new Map();
+  const renames = Object.create(null);
   for (const [i, row] of rows.entries()) {
     if (!row.ai) throw new Error('Choose an AI for member ' + (i + 1) + '.');
     if (state.detected.catalog && !validModel(state.detected,row))
@@ -141,10 +142,15 @@ export function candidate(state) {
     const existing = registered.get(key);
     const owner = owners.get(existing);
     if (owner && owner !== editingName) throw new Error(assigned(existing, owner));
-    if (existing && !row.existing) throw new Error(`${existing} is reserved. Choose a new name.`);
-    const previous = row.existing && editingName && directory.teams[editingName].members[row.name];
-    if (row.existing && !previous) throw new Error('Use a new agent name.');
-    next.agents[row.name] = agentSettings(row, directory.agents[row.name]);
+    const source = row.existing ? row.originalName : null;
+    if (existing && existing !== source) throw new Error(`${existing} is reserved. Choose a new name.`);
+    const previous = source && editingName && directory.teams[editingName].members[source];
+    if (row.existing && !previous) throw new Error('Reopen the saved team to edit this agent.');
+    if (source && source !== row.name) {
+      renames[source] = row.name;
+      delete next.agents[source];
+    }
+    next.agents[row.name] = agentSettings(row, directory.agents[source]);
     const member = { jobTitle: row.title.trim() };
     if (manager(i) !== HUMAN_MANAGER || !previous || 'reportsTo' in previous)
       member.reportsTo = parentName(i);
@@ -185,6 +191,7 @@ export function candidate(state) {
   }
   next.teams = { ...next.teams, [editingName || name]: profile };
   return { name: editingName || name, directory: next, revision, receipt,
+    ...(Object.keys(renames).length ? { renames } : {}),
     ...(editingName && editingName !== name ? { newName: name } : {}) };
 }
 
@@ -206,6 +213,7 @@ export function openSavedTeam(state, team) {
     return {
       ...blank(name, agent.ai, m.jobTitle),
       existing: true,
+      originalName: name,
       status: agent.status || 'active',
       model: agent.model || '',
       effort: agent.effort || '',
@@ -257,7 +265,7 @@ export function draftData({
 }) {
   // Old drafts can contain retired controls. Save and restore only editable member data and stable IDs.
   const fields = new Set([
-    'id', 'name', 'ai', 'title', 'model', 'effort', 'existing', 'status', 'manager', 'instructions', 'position',
+    'id', 'name', 'originalName', 'ai', 'title', 'model', 'effort', 'existing', 'status', 'manager', 'instructions', 'position',
   ]);
   const members = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => fields.has(key))));
   return { ...(setup ? {setup: structuredClone(setup)} : {}), meetingSpace, revision, rows: members, groups, team, leader, seats, agreement, template, editingName, manual, imported, receipt };
@@ -271,7 +279,8 @@ export function resumeDraft(state) {
   delete values.revision;
   Object.assign(state, values, { setup: values.setup, page: PAGE.MEMBERS, resumed: true });
   for (const row of state.rows.filter((r) => r.existing)) {
-    const agent = directory.agents[row.name];
+    row.originalName ??= row.name;
+    const agent = directory.agents[row.originalName];
     if (!state.editingName || !agent || agent.status === 'retired') row.existing = false;
   }
 }
