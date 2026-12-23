@@ -89,8 +89,7 @@ export function list({ draft, saved, directory, activeTeam, activeTeams = [activ
   const create = iconButton('new', 'Create team', 'M12 5v14M5 12h14', 'primary');
   return `<div class="row"><h2>Saved teams</h2>${create}</div>
       ${draft ? button('resume', 'Resume draft') + ' ' + button('delete-draft', 'Delete draft', 'quiet') : ''}
-      ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team to get started.</p>'}
-      <label class="chat-first"><input type="checkbox" checked data-chat-first> Open meeting space as the first workspace tab</label>`;
+      ${saved.map(teamRow).join('') || '<p>No saved teams yet. Create a team to get started.</p>'}`;
 }
 
 export function finish({ standalone, preview, imported, team, rows, activeTeam, activeTeams = [activeTeam], path }) {
@@ -119,7 +118,7 @@ export async function launchAction(state, ui, action, i) {
   const name = action === 'stop' ? null : page === PAGE.COMPLETE ? team.trim() : saved[i];
   const { activeTeam } = state;
   if (name === activeTeam) return dialog.close();
-  const chatFirst = ui.find('[data-chat-first]')?.checked ?? true;
+  const chatFirst = true;
   if (state.standalone) {
     const status = ui.find('[role=alert]');
     status.textContent = 'Starting ' + name + '…';
