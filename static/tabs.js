@@ -2,7 +2,7 @@ import { button, el } from './dom.js';
 import { store, workspace, addPaneToWorkspace, removePaneFromWorkspace } from './workspace-store.js';
 
 export function createTabBar(tabs, {
-  confirmAction, dismissNotice, render, scheduleSave, showNotice, afterPaneMove,
+  confirmAction, dismissNotice, render, scheduleSave, showNotice, afterPaneMove, refreshTabs,
 }) {
   function selectWorkspace(index) {
     store.revealedWorkspaceId = null;
@@ -37,7 +37,7 @@ export function createTabBar(tabs, {
           return;
         }
         store.revealedWorkspaceId = space.id;
-        updateTabs();
+        (refreshTabs || updateTabs)();
         tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
       };
       label.addEventListener('click', activate);
@@ -153,7 +153,7 @@ export function createTabBar(tabs, {
       }
       store.editingWorkspaceId = null;
       store.revealedWorkspaceId = null;
-      updateTabs();
+      (refreshTabs || updateTabs)();
       tabs.querySelector(`[data-workspace-index="${index}"]`)?.focus();
     };
     input.addEventListener('input', () => input.setCustomValidity(''));
@@ -220,16 +220,43 @@ export function createTabBar(tabs, {
     if (!store.revealedWorkspaceId || event.target.closest('.tab[data-workspace-index],.settings-workspace,.theme-editor-tab')) return;
     store.editingWorkspaceId = null;
     store.revealedWorkspaceId = null;
-    updateTabs();
+    (refreshTabs || updateTabs)();
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     if (store.revealedWorkspaceId && !store.editingWorkspaceId) {
       event.stopPropagation();
       store.revealedWorkspaceId = null;
-      updateTabs();
+      (refreshTabs || updateTabs)();
     }
   }, true);
 
-  return { updateTabs, closeWorkspace };
+  function desktopActions(tab, space, close, last) {
+    tab.dataset.workspaceIndex = String(store.selected);
+    const reveal = () => {
+      store.revealedWorkspaceId = space.id;
+      refreshTabs();
+      tabs.querySelector('[aria-selected="true"]')?.focus();
+    };
+    tab.onclick = event => {
+      if (!event.target.closest('button,input')) reveal();
+    };
+    tab.addEventListener('keydown', event => {
+      if (event.target !== tab) return;
+      if (event.key === 'F2') beginTabRename(space);
+      else if (event.key === 'Enter' || event.key === ' ') reveal();
+      else return;
+      event.preventDefault();
+    });
+    if (store.revealedWorkspaceId !== space.id) return;
+    const action = last ? 'Close TermGrid' : 'Close tab';
+    tab.append(
+      button('Rename tab (F2)', 'edit', () => beginTabRename(space)),
+      button(action, 'close', () => confirmAction(action + '?',
+        last ? 'This closes the last workspace and exits TermGrid.' : 'Close this workspace for this session?',
+        () => store.layoutWrites.then(close), { destructiveLabel: action }), true),
+    );
+  }
+
+  return { updateTabs, closeWorkspace, desktopActions, editing: () => Boolean(store.editingWorkspaceId) };
 }

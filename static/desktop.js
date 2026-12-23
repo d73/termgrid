@@ -13,7 +13,7 @@ export async function writeHostedLayout(transport, write, base, local, id) {
   }
 }
 
-export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
+export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   const bridge = window.chrome?.webview;
   const native = Boolean(bridge && location.hash.startsWith('#desktop='));
   if (!native) return null;
@@ -55,7 +55,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
     tab.classList.add('movable');
     let suppressClick = false;
     tab.onpointerdown = event => {
-      if (event.button !== 0 || !event.isPrimary) return;
+      if (event.target.closest('button.icon-button,input') || event.button !== 0 || !event.isPrimary) return;
       suppressClick = false;
       tab.setPointerCapture(event.pointerId);
       drag = { id: space.id, label: space.name, pointer: event.pointerId, x: event.clientX, y: event.clientY };
@@ -113,13 +113,14 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
     }
   }
   function updateTabs() {
-    if (drag) return;
+    if (drag || tabBar?.editing()) return;
     const floating = detached.includes(id);
     tabs.replaceChildren();
     for (const key of order) {
       const space = spaces.find(item => item.id === key);
       if (floating && space.id !== id) continue;
-      const tab = document.createElement('button');
+      const active = space.id === id && tabBar;
+      const tab = document.createElement(active ? 'div' : 'button');
       const away = !floating && detached.includes(space.id);
       tab.className = 'tab';
       tab.dataset.workspace = space.id;
@@ -138,7 +139,13 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
       tab.textContent = space.name + (away ? ' ↗' : '');
       tab.setAttribute('aria-selected', String(space.id === id));
       if (away) tab.title = 'Focus detached workspace';
-      tab.onclick = () => send('select', space.id);
+      if (active) {
+        tab.tabIndex = 0;
+        tab.setAttribute('role', 'button');
+        tabBar.desktopActions(tab, space, () => send('closeEmpty'), order.length === 1);
+      } else {
+        tab.onclick = () => send('select', space.id);
+      }
       tabs.append(tab);
     }
   }

@@ -159,6 +159,7 @@ const dialogs = createDialogs(dialog, {
   updateTabs, writePaneLayout,
 });
 const tabBar = createTabBar(tabs, {
+  refreshTabs: updateTabs,
   confirmAction: dialogs.confirmAction, dismissNotice,
   render: () => tileView.render(), scheduleSave, showNotice, afterPaneMove,
 });
@@ -386,7 +387,7 @@ async function start() {
     signal: AbortSignal.timeout(5000),
   }));
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
-  desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit);
+  desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit, tabBar);
   store.selected = desktop?.selected ?? Math.max(0, savedIndex);
   if (!desktop && location.hash === '#teams') {
     const index = store.state.settings.workspaces.findIndex(isBuilder);

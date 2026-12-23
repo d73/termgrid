@@ -148,6 +148,31 @@ try:
         page.locator('.tab-label').get_by_text('Terminal', exact=True).click()
         with page.expect_event('close', timeout=5000):
             page.get_by_label('Close TermGrid', exact=True).click()
+        page = browser.new_page()
+        page.set_default_timeout(3000)
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.add_init_script('''window.chrome ??= {}; window.chrome.webview = {
+            addEventListener(_, handler) { this.handler = handler },
+            postMessage(msg) {
+                window.lastMessage = msg
+                if (msg.action === 'ready') this.handler({data:{order:msg.ids, detached:[]}})
+            }
+        }''')
+        page.goto(url + '#desktop=', wait_until='networkidle')
+
+        active = page.locator('.tab[data-workspace][aria-selected=true]')
+        active.click()
+        assert active.get_by_label('Close tab', exact=True).is_visible()
+        active.get_by_label('Rename tab (F2)').click()
+        page.get_by_label('Tab name', exact=True).fill('Renamed')
+        page.keyboard.press('Enter')
+        assert 'Renamed' in active.inner_text()
+        active.click()
+        active.get_by_label('Close tab', exact=True).click()
+        page.locator('.dialog').get_by_role('button', name='Close tab', exact=True).click()
+        page.wait_for_function("lastMessage.action === 'closeEmpty'")
+        page.locator('.tab[data-workspace][aria-selected=false]').first.click()
+        assert page.evaluate('lastMessage.action') == 'select'
         assert not errors, errors
         browser.close()
         print('PASS: tab actions, rename, confirmation, undo, and themes')
