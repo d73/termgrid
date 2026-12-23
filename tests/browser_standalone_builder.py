@@ -40,6 +40,15 @@ def exercise(url, profile):
                 assert control.locator("svg").count() == 1 and control.get_attribute("title") == label
             assert not wizard.locator("[data-chat-first]").count()
             assert wizard.locator("footer button").all_text_contents() == ["Exit"]
+            def running(route):
+                response = route.fetch()
+                route.fulfill(response=response, json={**response.json(), "activeTeams": ["Alpha"]})
+
+            page.route("**/api/teams", running)
+            alpha = wizard.locator(".team-entry").filter(has_text="Alpha")
+            alpha.get_by_text("Running", exact=True).wait_for()
+            page.unroute("**/api/teams", running)
+            alpha.get_by_role("button", name="Rename Alpha").wait_for()
             with page.expect_response("**/api/teams"):
                 click("Refresh")
             page.evaluate("window.chrome.webview = {postMessage: msg => window.exitRequest = msg}")
