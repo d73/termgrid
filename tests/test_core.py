@@ -27,8 +27,24 @@ class SecurityTests(unittest.TestCase):
         p.connected("socket")
         now[0] = 1000
         self.assertFalse(p.expired())
+        p.connected("second")
         p.disconnected("socket")
-        now[0] = 1009
         self.assertFalse(p.expired())
-        now[0] = 1010
+        p.disconnected("second")
+        self.assertTrue(p.expired())
+
+    def test_heartbeat_cannot_delay_final_disconnect(self):
+        p = Presence()
+        p.heartbeat("early")
+        p.connected("window")
+        p.disconnected("window")
+        p.heartbeat("late")
+        self.assertTrue(p.expired())
+        p.connected("replacement")
+        self.assertFalse(p.expired())
+
+    def test_startup_without_a_socket(self):
+        now = [0]
+        p = Presence(clock=lambda: now[0])
+        now[0] = 30
         self.assertTrue(p.expired())

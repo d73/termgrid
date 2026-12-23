@@ -23,30 +23,24 @@ class Presence:
         self.clock, self.grace = clock, grace
         self.sockets = set()
         self.heartbeats = {}
-        self.empty_since = clock() + startup_grace - grace
+        self.startup_deadline = clock() + startup_grace
 
     def connected(self, connection):
         self.sockets.add(connection)
-        self.empty_since = None
+        self.startup_deadline = None
+        self.heartbeats.clear()
 
     def disconnected(self, connection):
         self.sockets.discard(connection)
-        if not self.sockets and self.empty_since is None:
-            self.empty_since = self.clock()
 
     def heartbeat(self, client_id):
-        self.heartbeats[client_id] = self.clock()
-        if not self.sockets:
-            self.empty_since = self.clock()
+        # Heartbeats can cover startup, but must not extend a closed session.
+        if self.startup_deadline is not None:
+            self.heartbeats[client_id] = self.clock()
 
     def expired(self):
+        if self.startup_deadline is None:
+            return not self.sockets
         now = self.clock()
         self.heartbeats = {k: t for k, t in self.heartbeats.items() if now - t < self.grace}
-        if self.sockets:
-            self.empty_since = None
-            return False
-        if self.heartbeats:
-            return False
-        if self.empty_since is None:
-            self.empty_since = now
-        return now - self.empty_since >= self.grace
+        return now >= self.startup_deadline and not self.heartbeats
