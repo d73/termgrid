@@ -30,6 +30,14 @@ export function installSettings({history, stop, tabs, transport, desktop, applyT
     }
     frame.contentWindow?.postMessage({suite:'settings-v1', action, ...extra, theme:theme(), volume:volume()},origin);
   }
+  function sendWorkspaceHeight(frame) {
+    if (frame.closest('.embedded-aichat')) post(frame,'workspaceHeight',{height:window.innerHeight});
+  }
+  window.addEventListener('resize', () => {
+    for (const frame of frames.keys()) {
+      if (frame.isConnected) sendWorkspaceHeight(frame);
+    }
+  });
   function sendPack(frame) {
     if (!frame.isConnected || !frames.has(frame)) return;
     if (document.documentElement.hasAttribute('data-theme-pending')) return;
@@ -395,6 +403,7 @@ export function installSettings({history, stop, tabs, transport, desktop, applyT
       if (!['aichat','mydash'].includes(e.data.product)) return;
       view.classList.toggle('embedded-aichat', e.data.product === 'aichat');
       frames.set(frame,null);
+      sendWorkspaceHeight(frame);
       sendPack(frame);
       refresh();
       if (e.data.product === 'aichat') document.dispatchEvent(new Event('suite-chat-ready'));
