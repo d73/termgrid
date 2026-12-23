@@ -102,7 +102,9 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .theme-scenes {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
 .theme-scenes figure {margin:0;min-width:0}
 .theme-scenes figcaption {font-size:14px;font-weight:600;margin-bottom:8px}
-.theme-options {max-height:28rem;overflow:auto}
+.theme-options {max-height:28rem;overflow:auto;scrollbar-width:auto;scrollbar-color:var(--muted) transparent;scrollbar-gutter:stable}
+.theme-options::-webkit-scrollbar {display:block}
+.theme-options h3 {margin:0;padding:10px 5px;font-size:14px;color:var(--muted)}
 .theme-row {display:grid;grid-template-columns:minmax(0,1fr) 36px 36px;align-items:center;padding:3px 5px;border:1px solid transparent;border-bottom-color:var(--border)}
 .theme-row:has([aria-pressed=true]) {border-color:var(--accent);border-radius:8px;background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .theme-row button.theme-select {display:flex;align-items:center;gap:10px;text-align:left;min-height:42px;padding:6px;overflow-wrap:anywhere;background:transparent;box-shadow:none}

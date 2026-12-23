@@ -106,7 +106,7 @@ export function renderThemes(content,{settings,theme,scheduleFit}) {
     const list = get('.theme-options');
     const items = packs?.choices() || [];
     const selected = items.find(item => item.selected) || items[0];
-    const rows = items.map(item => {
+    function themeRow(item) {
       const button = el('button', {className:'theme-select', attrs:{
         type:'button', 'aria-pressed':String(item === selected),
       }}, svgIcon('check'), el('span', {text:item.label}));
@@ -135,8 +135,15 @@ export function renderThemes(content,{settings,theme,scheduleFit}) {
         if (await packs.removeTheme(item.file) === false) status.textContent = 'Unable to delete this theme.';
       }));
       return row;
-    });
-    list.replaceChildren(...rows);
+    }
+    const byName = (a,b) => a.label.localeCompare(b.label, undefined, {numeric:true});
+    const palettes = items.filter(item => !item.file).sort((a,b) =>
+      Number(!!a.skin) - Number(!!b.skin) || byName(a,b));
+    const files = items.filter(item => item.file).sort(byName);
+    list.replaceChildren(
+      el('h3', {text:'Color Palettes'}), ...palettes.map(themeRow),
+      el('h3', {text:'Themes'}), ...files.map(themeRow),
+    );
     if (selected) sample(selected);
   }
   paint();

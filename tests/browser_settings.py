@@ -82,6 +82,11 @@ try:
         assert scenes.first.bounding_box()['x'] == scenes.last.bounding_box()['x']
         assert page.locator('.theme-options').bounding_box()['x'] < scenes.first.bounding_box()['x']
 
+        options = page.locator('.theme-options')
+        assert options.locator('h3').all_text_contents() == ['Color Palettes', 'Themes']
+        assert options.evaluate("el => getComputedStyle(el).scrollbarWidth === 'auto'")
+        assert options.evaluate("el => getComputedStyle(el, '::-webkit-scrollbar').display !== 'none'")
+
         def images():
             return [image.screenshot() for image in scenes.all()]
 
