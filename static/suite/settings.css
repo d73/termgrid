@@ -15,7 +15,8 @@
 }
 .suite-settings :is(nav,header) button {background:transparent;text-align:left;border-color:transparent;overflow-wrap:anywhere}
 .suite-settings header button {padding:2px 9px;font-size:22px}
-.suite-settings :is(nav,header) button:hover,.suite-content > button:hover {border-color:var(--accent)}
+.suite-settings nav button[data-group]:hover,.suite-settings header button:hover,.suite-content > button:hover {border-color:var(--accent)}
+.suite-settings nav button:where([data-section]:hover) {background:color-mix(in srgb,var(--text) 7%,var(--surface))}
 .suite-settings nav button[aria-current] {background:color-mix(in srgb,var(--accent) 14%,var(--surface));box-shadow:inset 3px 0 var(--accent);font-weight:600}
 .suite-page {overflow:auto;padding:clamp(14px,4vw,56px)}
 .suite-page > h2,.suite-content {max-width:760px;margin:0 auto 20px}
