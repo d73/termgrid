@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from backend import service
 from backend.api.control_routes import control_stop, session_review
 from backend.app_state import AppState
-from backend.instance_lock import InstanceLock, locked, service_lock_path
+from backend.instance_lock import InstanceLock, locked, service_lock_path, workspace_lock_path
 from backend.panes import Pane, PaneError
 from backend.team_operations import create_team, edit_team, preflight_team
 from backend.team_profiles import preview
@@ -172,7 +172,26 @@ class SessionTests(unittest.TestCase):
         self.value["teams"]["Beta"] = {"members": {"Sam": {"jobTitle": "Lead"}}}
         create_team(self.store, self.value, "Beta", self.revision)
 
+    def test_second_workspace_opens_builder_while_team_is_running(self):
+        from contextlib import closing
+        from backend import launch_entry
+
+        root = self.store.root
+        reservation = workspace_lock_path(root)
+        reservation.parent.mkdir(parents=True, exist_ok=True)
+        home = root / "config/dtu.jsonc"
+        home.write_bytes((ROOT / "config/dtu.jsonc").read_bytes())
+        with closing(InstanceLock(reservation)):
+            with (patch.object(launch_entry, "app_root", return_value=root),
+                  patch.object(launch_entry.subprocess, "Popen") as spawn):
+                self.assertEqual(launch_entry.main(["--config", str(home)]), 0)
+                self.assertEqual(spawn.call_args.args[0][-1], "--team-builder")
+            self.run_two_teams()
+
     def test_two_managed_services_use_independent_ports(self):
+        self.run_two_teams()
+
+    def run_two_teams(self):
         self.prepare_services()
         apps, errors, threads = [], [], []
         factory = service.create_app
@@ -264,7 +283,8 @@ class SessionTests(unittest.TestCase):
                 errors.append(exc)
 
         async def automatic(panes):
-            self.assertEqual(locked(service_lock_path(self.store.root)), dtu)
+            self.assertFalse(locked(service_lock_path(self.store.root)))
+            self.assertEqual(locked(workspace_lock_path(self.store.root)), dtu)
             events.append(("start", self.store.activation()["activeTeam"]))
 
         def stop(pane, **kwargs):

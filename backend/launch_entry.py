@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -76,6 +77,17 @@ def main(argv=None):
             return 0
         if not args.validate:
             reject_recursive_launch()
+            if config == root / "config/dtu.jsonc":
+                from backend.instance_lock import locked, workspace_lock_path
+
+                if locked(workspace_lock_path(root)):
+                    # The native splash waits for this process. Let the builder own its lifetime.
+                    subprocess.Popen(
+                        [sys.executable, "-B", "-m", "backend.launch_entry", "--team-builder"],
+                        cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+                    )
+                    return 0
         layout = apply_config(config, os.environ)
         if args.validate:
             return 0

@@ -10,7 +10,7 @@ from contextlib import ExitStack, closing
 from backend import startup_hook
 from backend.app_factory import create_app
 from backend.instance import Profile, control_files
-from backend.instance_lock import InstanceLock, check_service_available, service_lock
+from backend.instance_lock import InstanceLock, check_service_available, service_lock, workspace_lock_path
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase
 from backend.paths import INSTALL_ROOT, STATIC_ROOT, managed_team, open_runtime_log, runtime_log_path, select_layout
@@ -27,10 +27,16 @@ def main():
     path = select_layout(INSTALL_ROOT)
     managed = managed_team(INSTALL_ROOT, path) is not None
     with ExitStack() as resources:
-        if not managed:
-            resources.enter_context(service_lock(INSTALL_ROOT))
         home = INSTALL_ROOT / "config/dtu.jsonc"
         workspace_launch = path == home
+        if workspace_launch:
+            # Keep the home reservation while this window switches team profiles.
+            reservation = workspace_lock_path(INSTALL_ROOT)
+            reservation.parent.mkdir(parents=True, exist_ok=True)
+            resources.enter_context(closing(InstanceLock(reservation)))
+            managed = True
+        elif not managed:
+            resources.enter_context(service_lock(INSTALL_ROOT))
         selected = LayoutRuntime(path, INSTALL_ROOT, allow_missing_workspaces=True, restore=not workspace_launch)
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None

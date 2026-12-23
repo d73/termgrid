@@ -95,6 +95,10 @@ def service_lock_path(root):
     return runtime_dir(root) / SERVICE_LOCK_NAME
 
 
+def workspace_lock_path(root):
+    return runtime_dir(root) / ".termgrid-workspace.lock"
+
+
 def service_busy(path):
     pid = lock_owner(path).get("pid", "unknown")
     return InstanceBusy(f"TermGrid is already running (service PID {pid}). Close it before starting another layout.")
@@ -118,7 +122,7 @@ def service_lock(root):
     with closing(lock):
         # Older releases only took the per-profile lock.
         legacy = root / "data"
-        if locked(legacy / path.name) or any(
+        if locked(workspace_lock_path(root)) or locked(legacy / path.name) or any(
             locked(item) for base in (path.parent, legacy) for item in base.glob(f"*/{DATA_LOCK_NAME}")
         ):
             raise InstanceBusy("Close the existing TermGrid profile before starting TermGrid.")
