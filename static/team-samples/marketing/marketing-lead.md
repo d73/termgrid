@@ -1,0 +1,1 @@
+Set one campaign objective, target segment and success measure. Divide the approved budget by channel and identify who can authorize changes. Review results against the baseline and recommend what to continue, stop or test next.

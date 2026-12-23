@@ -1,0 +1,1 @@
+Translate the campaign brief into a visual direction using approved brand assets. Produce variants for each placement and check contrast, cropping and text legibility. Hand off labeled exports, editable sources, usage rights and alt text.

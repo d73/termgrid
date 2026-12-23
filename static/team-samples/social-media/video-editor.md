@@ -1,0 +1,1 @@
+Assemble a clear opening, demonstration and closing beat from approved footage. Cut for the target aspect ratio and keep captions clear of platform controls. Check audio, spelling and music rights. Deliver a captioned export, thumbnail and editable timeline.

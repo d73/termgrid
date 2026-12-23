@@ -1,0 +1,1 @@
+Compare posts by format and audience using equal observation windows. Report reach, saves, shares and meaningful replies with denominators. Separate paid and organic results. Identify one pattern worth testing and explain what the data cannot establish.

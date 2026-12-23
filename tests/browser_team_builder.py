@@ -132,7 +132,7 @@ def exercise(page, root):
     page.locator('[data-bind=name]').fill("Taylor")
     advance.click()
     advance.click()
-    page.locator('[data-op=assist]').click()
+    page.locator('[data-op=assist][data-index="0"]').click()
     assert page.get_by_label("Draft provider").locator("option").all_text_contents() == ["Claude", "Codex"]
     click("Discard")
     page.locator('[data-bind=work]').fill("Coordinate the review")
@@ -439,6 +439,74 @@ def exercise_tab(page, root):
     assert page.locator(".tabs .tab-label").all_text_contents() == ["Workspace"]
 
 
+def exercise_samples(page, root):
+    page.set_default_timeout(5000)
+    page.get_by_role("button", name="Team Builder", exact=True).click()
+    page.get_by_role("button", name="Create team", exact=True).click()
+    page.get_by_label("Team name").fill("Studio")
+    page.get_by_label("Team name").press("Enter")
+    page.get_by_label("Collaboration space name").fill("Review room")
+    advance = page.locator('[data-op=next]')
+    advance.click()
+    agreement = page.locator('[data-bind=agreement]')
+    work = page.locator('[data-bind=work]')
+    for index in (1, 2, 0):
+        page.locator(f'[data-op=type][data-index="{index}"]').click()
+        advance.click()
+        page.locator('[data-bind=purpose]').fill("Launch our new app")
+        advance.click()
+        page.locator('[data-bind=size]').fill("1")
+        advance.click()
+        page.get_by_role("checkbox", name="Agy").uncheck()
+        advance.click()
+        page.locator('[data-bind=name]').wait_for()
+        advance.click()
+        page.locator('[data-op=suggest]').wait_for()
+        advance.click()
+        agreement.wait_for()
+        for i, count, field in [(-1, 2, agreement), (0, 8, work)]:
+            picker = page.locator(f'[data-sample="{i}"]')
+            choices = picker.locator("option").all_text_contents()[1:-1]
+            assert len(choices) == count
+            contents = set()
+            for choice in choices:
+                field.fill("")
+                picker.select_option(label=choice)
+                page.wait_for_function("el => el.value.length > 100", arg=field.element_handle())
+                contents.add(field.input_value())
+            assert len(contents) == count
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            picker.select_option(label=choices[0])
+            assert field.input_value() in contents
+            field.fill("")
+            picker.select_option(label=choices[0])
+            page.wait_for_function("el => el.value.length > 100", arg=field.element_handle())
+        if index:
+            work.fill("")
+            page.locator('[data-op=go][data-index="1"]').click()
+    if output := os.environ.get("TERMGRID_TEAM_SCREENSHOTS"):
+        page.locator(".team-wizard").evaluate("el => el.scrollTop=100")
+        page.screenshot(path=Path(output) / "samples.png")
+    page.set_viewport_size({"width":390,"height":800})
+    assert page.locator(".team-wizard").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.set_viewport_size({"width":1250,"height":850})
+    page.locator('[data-op=assist][data-index="-1"]').click()
+    assert agreement.input_value() in page.get_by_label("Guidance").input_value()
+    page.get_by_text("Discard", exact=True).click()
+    work.fill("Check the release notes")
+    page.locator('[data-op=assist][data-index="0"]').click()
+    assert work.input_value() in page.get_by_label("Guidance").input_value()
+    page.get_by_text("Review prompt", exact=True).click()
+    page.get_by_text("Send to Codex", exact=True).click()
+    page.get_by_text("Use suggestion", exact=True).click()
+    advance.click()
+    advance.click()
+    page.get_by_role("heading", name="Studio is ready").wait_for()
+    team = TeamStore(root).snapshot()["directory"]["teams"]["Studio"]
+    assert "Before coding" in team["agreement"]
+    assert team["members"]["Avery"]["instructions"].startswith("Review each change")
+
+
 def main(scenario=exercise):
     with TemporaryDirectory(dir=TEMP) as tmp, socket.socket() as sock:
         root = Path(tmp).resolve() / "TermGrid"
@@ -492,4 +560,4 @@ def main(scenario=exercise):
 
 if __name__ == "__main__":
     import sys
-    main(exercise_tab if "--tab" in sys.argv else exercise)
+    main(exercise_samples if "--samples" in sys.argv else exercise_tab if "--tab" in sys.argv else exercise)

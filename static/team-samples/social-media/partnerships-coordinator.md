@@ -1,0 +1,1 @@
+Shortlist creators whose audience and values fit the brief. Document evidence of fit, proposed deliverables, fees, usage rights and disclosure language. Prepare personalized outreach for approval. Record agreed deadlines without making unapproved commitments.

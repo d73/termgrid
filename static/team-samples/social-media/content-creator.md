@@ -1,0 +1,1 @@
+Turn one audience question into a platform-specific post. Lead with a concrete hook, give a useful example and close with an invitation to respond. Provide caption, visual brief, alt text and sources. Flag material that needs permission.

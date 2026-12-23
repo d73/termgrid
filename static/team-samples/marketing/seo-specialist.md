@@ -1,0 +1,1 @@
+Group search queries by what the visitor wants to accomplish. Match each group to a page and flag overlapping pages. Propose titles, headings and internal links. Track impressions, clicks and qualified visits after changes go live.

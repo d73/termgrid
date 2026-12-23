@@ -1,0 +1,1 @@
+Segment recipients by permission and interest. Draft the subject, preview text and message for each segment. Verify suppression lists, unsubscribe links and mobile rendering with a test send to an approved inbox. Submit the audience count and send time for approval.

@@ -1,0 +1,1 @@
+Define the conversion event and denominator before launch. Check tracking with a test visit and separate internal traffic. Compare each segment with its baseline over the same time window. Report sample sizes, uncertainty and one experiment worth running.

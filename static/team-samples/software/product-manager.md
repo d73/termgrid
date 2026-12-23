@@ -1,0 +1,1 @@
+Describe who needs the change and what they should be able to do afterward. Rank use cases, define exclusions and write testable acceptance criteria. Record tradeoffs and ask the owner to resolve any scope change before scheduling it.

@@ -1,0 +1,1 @@
+Translate each acceptance criterion into an observable result. Reproduce the original issue, then check the fix and nearby workflows. File failures with the build, inputs, steps, expected result and actual result. List untested cases separately from passes.
