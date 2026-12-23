@@ -72,18 +72,29 @@ async def team_action(state, body):
             target.meeting_space = runtime.meeting_space
         state.restarting = True
         try:
-            lock = await asyncio.to_thread(stop_chat, runtime)
-            for _ in range(150):
-                if not await asyncio.to_thread(picker.locked, lock):
-                    break
-                await asyncio.sleep(.2)
-            else:
-                raise TeamConflict(f"aiChat has not stopped. TermGrid is still running. {picker.chat_pid_detail(lock)}")
-            if review != session_review(state) or state.lifecycle.phase is not Phase.RUNNING:
-                raise TeamConflict("Sessions changed while aiChat stopped. TermGrid was left running.")
+            # Standalone launches use an external launcher. Only mounted teams
+            # have definitive ownership information for a reused chat server.
+            if not state.workspace and state.progress.metadata:
+                state.progress.metadata = state.progress.metadata._replace(owned=True)
+            state.progress.start(state)
+            if not state.progress.shared_chat:
+                with state.progress.step("chat"):
+                    lock = await asyncio.to_thread(stop_chat, runtime)
+                    for _ in range(150):
+                        if not await asyncio.to_thread(picker.locked, lock):
+                            break
+                        await asyncio.sleep(.2)
+                    else:
+                        detail = picker.chat_pid_detail(lock)
+                        raise TeamConflict(f"aiChat has not stopped. TermGrid is still running. {detail}")
+                    if review != session_review(state) or state.lifecycle.phase is not Phase.RUNNING:
+                        raise TeamConflict("Sessions changed while aiChat stopped. TermGrid was left running.")
+            state.lifecycle.disconnect(state, target)
+        except BaseException:
+            state.progress.close()
+            raise
         finally:
             state.restarting = False
-        state.lifecycle.disconnect(state, target)
     frame = {"type": "team_action", "action": action}
     await asyncio.gather(
         *(asyncio.wait_for(ws.send_json(frame), 0.5) for ws in tuple(state.restart_clients)),

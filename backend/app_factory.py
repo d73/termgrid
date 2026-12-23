@@ -20,6 +20,7 @@ from backend.pane_autostart import start_automatic
 from backend.pane_start import close_pane_bridge
 from backend.pane_sync import create_runtime_pane
 from backend.panes import starts_automatically
+from backend.shutdown_progress import ShutdownProgress
 from backend.paths import (
     INSTALL_ROOT,
     PARSER_DIAGNOSTICS_LOG,
@@ -85,42 +86,50 @@ async def layout_session(state, *, parent=None):
         state.lifecycle.started()
         yield
     finally:
-        state.lifecycle.freeze(state)
+        progress = state.progress
+        progress.start(state)
+        progress.run("freeze", state.lifecycle.freeze, state)
         try:
-            if automatic:
-                automatic.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await automatic
-            if task:
-                task.cancel()
+            with progress.step("cancel"):
+                if automatic:
+                    automatic.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await automatic
+                if task:
+                    task.cancel()
             # Let bridge clients exit gracefully before closing their owned process trees.
-            for pane in state.panes.values():
-                if pane.bridge:
-                    pane.bridge.request_shutdown()
+            with progress.step("request"):
+                for pane in state.panes.values():
+                    if pane.bridge:
+                        pane.bridge.request_shutdown()
             for _ in range(20):
                 if not any(p.bridge and p.process and p.process.isalive() for p in state.panes.values()):
                     break
                 await asyncio.sleep(0.1)
-            await finish_shutdown(list(state.panes.values()))
+            await finish_shutdown(list(state.panes.values()), progress)
         finally:
-            if parser is not None and parser_task is not None:
-                parser.close()
-                await parser_task
+            with progress.step("parser"):
+                if parser is not None and parser_task is not None:
+                    parser.close()
+                    await parser_task
             state.parser_diagnostics = None
             state.layout = None
-        state.lifecycle.verify_exit(state.panes.values())
+        progress.run("verify", state.lifecycle.verify_exit, state.panes.values())
 
 
-async def finish_shutdown(panes):
+async def finish_shutdown(panes, progress=None):
     """Share the process and reader wait budgets across all panes."""
-    for pane in panes:
-        pane.stop(grace=2)
+    progress = progress or ShutdownProgress()
+    with progress.step("stop"):
+        for pane in panes:
+            pane.stop(grace=2)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + 6
-    async with asyncio.timeout_at(deadline):
-        async with asyncio.TaskGroup() as group:
-            for pane in panes:
-                group.create_task(close_pane_bridge(pane))
+    with progress.step("connections"):
+        async with asyncio.timeout_at(deadline):
+            async with asyncio.TaskGroup() as group:
+                for pane in panes:
+                    group.create_task(close_pane_bridge(pane))
     while any(p.process and p.process.isalive() for p in panes) and loop.time() < deadline:
         await asyncio.sleep(0.1)
     reader_deadline = time.monotonic() + 2
@@ -128,7 +137,11 @@ async def finish_shutdown(panes):
     def join_reader(reader):
         reader.join(max(0, reader_deadline - time.monotonic()))
 
-    await asyncio.gather(*(asyncio.to_thread(join_reader, p.reader) for p in panes if p.reader))
+    readers = [p.reader for p in panes if p.reader]
+    with progress.step("readers"):
+        await asyncio.gather(*(asyncio.to_thread(join_reader, reader) for reader in readers))
+        if progress.child and any(reader.is_alive() for reader in readers):
+            progress.fail("readers", "Output readers timed out.")
 
 
 async def guard(request, call_next):

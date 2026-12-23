@@ -5,6 +5,7 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 from backend.app_state import AppState
+from backend.shutdown_progress import TeamInfo
 from backend.team_controls import TeamConflict, stop_chat, team_action
 
 
@@ -43,6 +44,16 @@ class TeamControls(IsolatedAsyncioTestCase):
             self.state.shutdown.assert_called_once()
             self.state.lifecycle.verify_exit([])
             return self.state.lifecycle.next_layout()
+
+    async def test_mounted_shared_chat_stays_running(self):
+        self.state.workspace = Mock()
+        self.state.progress.metadata = TeamInfo("Example", "Room", 123, False, "team.lock", "profile.lock")
+        body = {"action": "shutdown", "team": "Example"}
+        with patch("backend.team_controls.stop_chat") as stop, patch.object(self.state.progress, "start"):
+            review = await team_action(self.state, body)
+            await team_action(self.state, dict(body, confirm=review["revision"]))
+            stop.assert_not_called()
+            self.state.shutdown.assert_called_once()
 
     async def test_restart_same_profile(self):
         with patch("backend.team_controls.LayoutRuntime") as layout:
