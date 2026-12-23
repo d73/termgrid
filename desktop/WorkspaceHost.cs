@@ -9,7 +9,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
     static readonly string Release = typeof(WorkspaceHost).Assembly.GetName().Version!.ToString(3);
 
     internal static string WindowTitle(string? team) =>
-        string.IsNullOrWhiteSpace(team) ? $"Derek's TeamUp v{Release}" : $"Derek's TeamUp - {team} v{Release}";
+        string.IsNullOrWhiteSpace(team) ? $"Derek's TeamUp v{Release}" : $"{team} - Derek's TeamUp";
 
     internal sealed record View(string Id, CoreWebView2Controller Controller)
     {

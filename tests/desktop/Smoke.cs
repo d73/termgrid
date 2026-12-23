@@ -47,7 +47,7 @@ static class Smoke
         {
             await Click($"[aria-label='Deploy {name}']");
             if (name == "Beta") await Click(".shutdown [data-do=stop]");
-            await Until(() => Task.FromResult(main.Text.Contains($"- {name} v") && host.Active != builder), name);
+            await Until(() => Task.FromResult(main.Text == $"{name} - Derek's TeamUp" && host.Active != builder), name);
             var chat = host.Active!;
             await chat.Web.ExecuteScriptAsync("document.querySelector('[data-workspace=team-builder]').click()");
             await Until(() => Task.FromResult(host.Active == builder), "same Builder after " + name);
@@ -75,7 +75,7 @@ static class Smoke
         if (teams) { await TeamTabs(host, main); return; }
         var version = typeof(Smoke).Assembly.GetName().Version!.ToString(3);
         if (main.Text != $"Derek's TeamUp v{version}" ||
-            WorkspaceHost.WindowTitle("X-Men") != $"Derek's TeamUp - X-Men v{version}")
+            WorkspaceHost.WindowTitle("X-Men") != "X-Men - Derek's TeamUp")
             throw new Exception("Unexpected desktop title");
         var initial = host.Active!;
         await initial.Web.ExecuteScriptAsync("""
