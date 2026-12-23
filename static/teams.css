@@ -60,7 +60,7 @@ nav,footer,.row,.person,.tools,.node,.tag{display:flex;align-items:center;gap:12
 .tag:before{content:"";background:currentColor;border-radius:50%;width:7px;height:7px}
 .wrap{margin:auto;--article-inset:32px}
 .wrap>.row>.tools:has([data-do=manage]){margin-left:auto;padding-right:calc(var(--article-inset) + 1px);justify-content:flex-end}
-.team-entry [data-do=deploy]{margin-left:auto}
+.team-entry [data-do=deploy],.team-entry [data-do=stop]{margin-left:auto}
 .row{justify-content:space-between;flex-wrap:wrap}
 .row.roster-header{align-items:flex-start}
 .roster-header>div:first-child{flex:1 1 240px}
