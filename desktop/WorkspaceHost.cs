@@ -173,7 +173,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
 
     void Detach(View view, View next, Point? position = null)
     {
-        var window = new Form { Text = main.Text, ClientSize = main.ClientSize };
+        var window = new Form { Icon = main.Icon, Text = main.Text, ClientSize = main.ClientSize };
         if (position is Point p)
         {
             var area = Screen.FromPoint(p).WorkingArea;
