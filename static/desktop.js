@@ -165,6 +165,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit) {
   return {
     selected, updateTabs,
     closeWorkspace: () => send('closeEmpty'),
+    shutdown: () => send('shutdown'),
     sessionChanged: () => send('sessionChanged'),
     roster: () => ({order, detached}),
     onSettings(callback) { showSettings = callback; },

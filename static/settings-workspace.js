@@ -74,7 +74,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
     advanced(content,action,note) {
       note('TermGrid preferences include display, terminal and behavior settings. Team and chat data stay with their apps.');
-      const dispose = terminal(content);
+      const dispose = terminal(content, true);
       const editor = content.querySelector('.settings-dialog');
       editor.classList.add('suite-utilities');
       return dispose;
@@ -283,13 +283,13 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
     open();
   }
   tab.onclick = activate;
-  function terminal(content) {
+  function terminal(content, advanced = false) {
     const dialog = document.querySelector('body > dialog.dialog').cloneNode(true);
     dialog.removeAttribute('open');
     dialog.dataset.inline = 'true';
     dialog.querySelector('.notice-stack')?.remove();
     content.append(dialog);
-    createOpenSettings(dialog,{applyTheme, scheduleSave, scheduleFit, terminals, updateTabs})();
+    createOpenSettings(dialog,{transport: advanced ? transport : null, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs})();
     dialog.addEventListener('close',()=>{
       if (dialog.isConnected) shell.close();
       sync();

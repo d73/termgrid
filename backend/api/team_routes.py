@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from backend.api.dependencies import ServiceState, layout_runtime
 from backend.error_report import format_error
 from backend.team_catalog import discover
+from backend.team_controls import team_action
 from backend.team_drafts import draft, review
 from backend.team_import import inspect_source, sources
 from backend.team_instructions import InstructionGenerator
@@ -150,3 +151,8 @@ def edit_profile(store: RequestStore, body: dict):
 def retire_member(store: RequestStore, body: dict):
     return retire_agent(store, body.get("name"), body.get("revision"), confirm=body.get("confirm"),
                         typed_name=body.get("typedName"), delete_folders=body.get("deleteFolders", False))
+
+
+@router.post("/current-action", dependencies=[Depends(team_store)])
+async def current_action(state: ServiceState, body: dict):
+    return await team_action(state, body)

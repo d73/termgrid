@@ -25,7 +25,7 @@ function choiceGroup(container, choices, initial) {
   return () => selected;
 }
 
-export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSave, terminals, updateTabs }) {
+export function createOpenSettings(dialog, { transport, applyTheme, scheduleFit, scheduleSave, terminals, updateTabs }) {
   function openSettings() {
     dialog.querySelector('.dialog-title').textContent = 'Settings';
     dialog.querySelector('.dialog-title').prepend(svgIcon('settings'));
@@ -99,6 +99,40 @@ export function createOpenSettings(dialog, { applyTheme, scheduleFit, scheduleSa
     });
     const importButton = button('Import settings', 'import', () => file.click());
     utilities.append(reset, exportButton, importButton);
+    if (transport && store.state.managedTeam) {
+      const team = store.state.managedTeam;
+      const request = (action, confirm) => transport.request('/api/teams/current-action', {
+        method: 'POST', body: JSON.stringify({ team, action, confirm }),
+      });
+      async function run(action) {
+        const controls = [...utilities.querySelectorAll('button')];
+        controls.forEach(control => control.disabled = true);
+        utilityStatus.textContent = '';
+        try {
+          let revision;
+          if (action !== 'reload') {
+            const review = await request(action);
+            const verb = action === 'restart' ? 'Restart' : 'Shut down';
+            if (!dialog.isConnected || !window.confirm(verb + ' TermGrid and aiChat for ' + team +
+                '? Active pane sessions will end and unsaved work may be lost.')) return;
+            revision = review.revision;
+          }
+          utilityStatus.textContent = 'Waiting for ' + team + '…';
+          await request(action, revision);
+          utilityStatus.textContent = action === 'shutdown' ? 'Shutdown requested.' :
+            action === 'restart' ? 'Restarting servers…' : 'Reloading windows…';
+        } catch (error) {
+          utilityStatus.textContent = formatError(error.message);
+        } finally {
+          controls.forEach(control => control.disabled = false);
+        }
+      }
+      utilities.append(
+        button('Reload Windows', 'reloadWindows', () => run('reload')),
+        button('Restart Servers', 'restart', () => run('restart')),
+        button('Shutdown', 'power', () => run('shutdown'), true),
+      );
+    }
     actions.prepend(utilities);
     function applyPreferences(values) {
       Object.assign(store.state.settings, values);

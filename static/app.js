@@ -419,7 +419,17 @@ async function start() {
     }
   });
   const clientId = crypto.randomUUID();
-  transport.connectPresence();
+  transport.connectPresence(action => {
+    if (action === 'reload') location.reload();
+    if (action === 'shutdown') {
+      if (desktop) desktop.shutdown();
+      else {
+        document.body.textContent = 'Team shut down. You can close this tab.';
+        window.close();
+      }
+    }
+    // Heartbeats detect the replacement session and reopen the workspace after restart.
+  });
   let missedHeartbeats = 0;
   const heartbeat = () => transport.heartbeat(clientId).then(() => { missedHeartbeats = 0; }).catch(() => {
     missedHeartbeats += 1;

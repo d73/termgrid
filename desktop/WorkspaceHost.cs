@@ -59,7 +59,8 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             web.Settings.AreBrowserAcceleratorKeysEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = false;
             web.NavigationStarting += (_, e) => {
-                if (ready.Task.IsCompleted || !Trusted(e.Uri)) e.Cancel = true;
+                if (!Trusted(e.Uri) || (ready.Task.IsCompleted && e.NavigationKind != CoreWebView2NavigationKind.Reload))
+                    e.Cancel = true;
             };
             bool Trusted(string address) => Uri.TryCreate(address, UriKind.Absolute, out var uri)
                 && uri.AbsoluteUri == source.AbsoluteUri;
@@ -288,6 +289,15 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                 // Leave the message callback before disposing its controller.
                 await Task.Yield();
                 if (!closing) await CloseEmpty(sender);
+            }
+            else if (action == "ready" && views.GetValueOrDefault(sender.Id) == sender)
+                Publish();
+            else if (action == "shutdown" && views.GetValueOrDefault(sender.Id) == sender)
+            {
+                await Task.Yield();
+                if (closing) return;
+                order.Clear();
+                main.Close();
             }
             else if (action == "sessionChanged" && views.GetValueOrDefault(sender.Id) == sender)
                 await ReplaceSession();

@@ -13,6 +13,8 @@ const icons = {
   terminal: 'M3 5h18v14H3z M6 9l3 3-3 3 M11 16h5',
   custom: 'M4 5h16v14H4z M7 9l3 3-3 3 M12 16h4',
   maximize: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+  reloadWindows: 'M3 4h18v16H3z M3 9h18 M10 9v11',
+  power: 'M12 2v10 M7 5a9 9 0 1 0 10 0',
   restart: 'M20 7v5h-5 M19 12a7 7 0 1 1-2-5',
   start: 'M7 4l12 8-12 8z',
   copy: 'M8 8h12v12H8z M4 16V4h12',
