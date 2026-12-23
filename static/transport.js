@@ -59,9 +59,20 @@ export class ServerTransport {
     return response.json();
   }
 
-  async bootstrap(options) {
+  async bootstrap(options, adoptWorkspace = false) {
+    const original = this.token;
     const data = await this.request('/api/bootstrap', options);
     if (!data.sessionToken) throw new Error('Session token missing. Restart termgrid. (E_SESSION)');
+    if (original !== this.token && data.sessionToken !== this.token) {
+      throw new Error('Discarding a response from the previous team.');
+    }
+    const sameHost = data.workspaceInstance && this.workspaceInstance === data.workspaceInstance;
+    // Only the Builder that completed the transition may adopt the new team.
+    if (sameHost && adoptWorkspace) this.token = data.sessionToken;
+    if (sameHost && this.token !== data.sessionToken && this.keepBuilder?.()) {
+      throw new Error('The previous team has closed.');
+    }
+    this.workspaceInstance = data.workspaceInstance;
     // Never use a new layout's credentials with the old window's pane IDs.
     if (this.token && data.sessionToken !== this.token) {
       if (!this.sessionChanged) {

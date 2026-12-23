@@ -44,7 +44,7 @@ def endpoint_from(path):
     return None
 
 
-def prepare(profile, report, supplied=None):
+def prepare(profile, report, supplied=None, *, on_spawn=None):
     root = app_root()
     env = chat_environment(root, profile)
     home = Path(env["DTU_CHAT_HOME"])
@@ -69,6 +69,8 @@ def prepare(profile, report, supplied=None):
                 child = subprocess.Popen(command, cwd=directory, env=os.environ | env,
                                          creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
                                          stdout=output, stderr=subprocess.STDOUT)
+            if on_spawn:
+                on_spawn(child)
             deadline = time.monotonic() + 60
             while child.poll() is None and time.monotonic() < deadline:
                 current = endpoint_from(runtime)

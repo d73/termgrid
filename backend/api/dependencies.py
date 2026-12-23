@@ -8,7 +8,7 @@ from backend.app_state import AppState
 
 
 def get_app_state(connection: HTTPConnection) -> AppState:
-    return connection.app.state.termgrid
+    return getattr(connection.state, "termgrid", connection.app.state.termgrid)
 
 
 ServiceState = Annotated[AppState, Depends(get_app_state)]

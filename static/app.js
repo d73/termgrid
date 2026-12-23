@@ -393,6 +393,31 @@ async function start() {
   const savedIndex = store.state.settings.workspaces.findIndex(space => space.id === store.state.settings.activeWorkspaceId);
   desktop = desktopWorkspace(tabs, store.state, showNotice, scheduleFit, tabBar);
   store.selected = desktop?.selected ?? Math.max(0, savedIndex);
+  transport.flushLayout = async () => {
+    await store.layoutWrites;
+    if (store.layoutConflict) throw store.layoutConflict;
+  };
+  if (desktop) {
+    transport.keepBuilder = () => desktop.supportsTeamTabs;
+    transport.refreshWorkspaces = async () => {
+      if (!desktop.supportsTeamTabs || !isBuilder(workspace())) return desktop.sessionChanged();
+      try {
+        const next = await transport.bootstrap(undefined, true);
+        const builder = next.settings.workspaces.find(isBuilder);
+        if (!desktop.teamTabs(next, builder)) return desktop.sessionChanged();
+        store.settingsGeneration++;
+        store.layoutConflict = undefined;
+        store.state = next;
+        store.savedSettings = structuredClone(next.settings);
+        window.suitePacks?.connect(transport.token);
+        applySavedSettings(next.settings, builder.id);
+        if (next.notice) showNotice(next.notice);
+      } catch (error) {
+        showNotice(error.message);
+        desktop.sessionChanged();
+      }
+    };
+  }
   if (!desktop && location.hash === '#teams') {
     const index = store.state.settings.workspaces.findIndex(isBuilder);
     if (index >= 0) {

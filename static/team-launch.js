@@ -140,8 +140,14 @@ export async function launchAction(state, ui, action, i) {
   const status = dialog.querySelector('[role=alert]');
   if (status) status.textContent = name ? 'Starting ' + name + '…' : 'Stopping team…';
   try {
-    await post('/transition', payload);
+    await transport.flushLayout?.();
     transport.transitionPending = true;
+    const result = await post('/transition', payload);
+    if (result?.refreshWorkspaces && transport.refreshWorkspaces) {
+      await transport.refreshWorkspaces();
+      dialog.close();
+      return;
+    }
     // The listener stays on this port while the service drains the previous layout.
     const deadline = Date.now() + 150000;
     while (Date.now() < deadline) {

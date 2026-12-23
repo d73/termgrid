@@ -1,0 +1,64 @@
+"""Failures during a team change must leave one usable Builder and no overlapping teams."""
+
+import unittest
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+from backend.app_state import AppState
+from backend.service import close_owned_chat
+from backend.team_store import TeamConflict
+from backend.workspace_session import WorkspaceSession
+
+
+class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.home = AppState()
+        self.app = SimpleNamespace(state=SimpleNamespace(termgrid=self.home))
+        self.host = WorkspaceSession(self.app, object(), Mock())
+        self.home.workspace = self.host
+
+    async def test_failed_start_releases_partial_setup_and_allows_retry(self):
+        released = Mock()
+
+        @contextmanager
+        def resources(*args, **kwargs):
+            try:
+                raise RuntimeError("startup failed")
+                yield
+            finally:
+                released()
+
+        self.host.resources = resources
+        self.host.reserve(self.home)
+        result = await self.host.change(object())
+        self.assertTrue(result["refreshWorkspaces"])
+        self.assertIn("startup failed", self.home.notice)
+        released.assert_called_once()
+        self.assertIs(self.app.state.termgrid, self.home)
+        self.host.reserve(self.home)
+        with self.assertRaises(TeamConflict):
+            self.host.reserve(self.home)
+
+    async def test_failed_stop_blocks_the_next_start(self):
+        outgoing = AppState()
+        self.app.state.termgrid = outgoing
+        self.host.team = AsyncMock()
+        self.host.team.aclose.side_effect = RuntimeError("still running")
+        self.host.reserve(outgoing)
+        await self.host.change(object())
+        self.host.resources.assert_not_called()
+        self.assertIn("still running", self.home.notice)
+        self.assertIs(self.app.state.termgrid, self.home)
+        with self.assertRaises(TeamConflict):
+            self.host.reserve(self.home)
+
+    def test_chat_shutdown_verifies_server_pid_and_waits_for_launcher(self):
+        child = Mock(pid=10)
+        child.poll.return_value = None
+        runtime = object()
+        with patch("backend.team_controls.stop_chat") as stop:
+            close_owned_chat(runtime, child, {"pid": 11})
+            stop.assert_called_once_with(runtime, expected_pid=11)
+        child.wait.assert_called_once()
+        child.terminate.assert_not_called()

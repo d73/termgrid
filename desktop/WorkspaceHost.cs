@@ -90,7 +90,15 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                     else if (ready.Task.IsCompletedSuccessfully && roster.Contains(target))
                     {
                         var sender = ready.Task.Result;
-                        if (action is "drag" or "drop" or "cancelDrag")
+                        if (action == "teamTabs" && sender.Id == target)
+                        {
+                            var ids = root.GetProperty("ids").Deserialize<string[]>();
+                            var selected = root.GetProperty("selected").GetString();
+                            var team = root.GetProperty("team").GetString();
+                            if (ids != null && ids.Contains(target) && selected != null && ids.Contains(selected))
+                                _ = UpdateTeamTabs(sender, ids, selected, team);
+                        }
+                        else if (action is "drag" or "drop" or "cancelDrag")
                             Track(sender, action, target, root);
                         else
                             _ = Dispatch(sender, action, target,
@@ -125,7 +133,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
     void Publish()
     {
         var json = JsonSerializer.Serialize(new {
-            order, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
+            teamTabs = true, order, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
         });
         foreach (var view in views.Values) view.Web.PostWebMessageAsJson(json);
     }
@@ -216,6 +224,38 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             throw;
         }
         Publish();
+    }
+
+    async Task UpdateTeamTabs(View builder, string[] ids, string selected, string? team)
+    {
+        // A tab load can finish while the backend prepares the selected team.
+        while (busy && !closing) await Task.Delay(20);
+        if (closing || views.GetValueOrDefault(builder.Id) != builder) return;
+        busy = true;
+        try
+        {
+            if (builder.Window != null) Return(builder);
+            Select(builder);
+            foreach (var old in views.Values.Where(view => view != builder).ToArray())
+            {
+                views.Remove(old.Id);
+                old.Controller.Close();
+                old.Window?.Dispose();
+            }
+            recent.Clear();
+            roster = ids;
+            order.Clear();
+            order.AddRange(ids);
+            main.Text = WindowTitle(team);
+            Publish();
+            if (selected != builder.Id) Select(await Load(selected));
+            Publish();
+        }
+        catch (Exception ex) when (!closing)
+        {
+            builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { error = ex.Message }));
+        }
+        finally { busy = false; }
     }
 
     async Task ReplaceSession()

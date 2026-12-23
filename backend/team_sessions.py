@@ -39,7 +39,11 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
         raise ValueError("Select a different team or stop the active team.")
     if outgoing != managed_team(store.root, state.layout.path):
         raise TeamConflict("The active layout changed. Reopen Teams.")
-    revision, target = await asyncio.to_thread(prepare_layout, store, incoming, project)
+    workspace = getattr(state, "workspace", None)
+    if workspace and incoming is None and project is None:
+        revision, target = store.read()[1], None
+    else:
+        revision, target = await asyncio.to_thread(prepare_layout, store, incoming, project)
     # No suspension between checking the reviewed sessions and freezing new starts.
     with store.transaction():
         current = store.activation()
@@ -67,5 +71,9 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
         # error here leaves the outgoing team connected.
         if incoming:
             target.open_team_workspaces(target.meeting_space)
-        state.lifecycle.disconnect(state, target)
-        return {"disconnecting": True}
+        if not workspace:
+            state.lifecycle.disconnect(state, target)
+            return {"disconnecting": True}
+        workspace.reserve(state)
+    # Never hold the team directory transaction during process startup or shutdown.
+    return await workspace.change(target)

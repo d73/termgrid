@@ -13,11 +13,12 @@ from backend.paths import managed_team
 from backend.team_store import TeamConflict
 
 
-def stop_chat(runtime):
+def stop_chat(runtime, *, expected_pid=None):
     env = chat_environment(runtime.root, runtime.path)
     logs = Path(env["DTU_CHAT_HOME"]) / "logs"
     endpoint = picker.endpoint_from(logs / "web-port-runtime.json")
-    if not endpoint or endpoint["port"] != runtime.chat_port:
+    if (not endpoint or endpoint["port"] != runtime.chat_port
+            or (expected_pid is not None and endpoint["pid"] != expected_pid)):
         raise TeamConflict("The team chat endpoint changed. Reopen the team.")
     # Use the same loopback operator session as the settings page. Check the
     # profile and process on the same connection before submitting the action.

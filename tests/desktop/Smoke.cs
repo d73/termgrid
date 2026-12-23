@@ -16,7 +16,7 @@ static class Smoke
         async void Start(object? sender, EventArgs args2)
         {
             Application.Idle -= Start;
-            try { await Test(args[0], args[1]); Console.WriteLine("PASS"); }
+            try { await Test(args[0], args[1], args.Contains("--teams")); Console.WriteLine("PASS"); }
             catch (Exception e) { Console.Error.WriteLine(e); Environment.ExitCode = 1; }
             finally { Application.ExitThread(); }
         }
@@ -34,7 +34,33 @@ static class Smoke
         throw new Exception(name);
     }
 
-    static async Task Test(string port, string directory)
+    static async Task TeamTabs(WorkspaceHost host, Form main)
+    {
+        var builder = host.Active!;
+        async Task Click(string selector)
+        {
+            var query = $"document.querySelector({JsonSerializer.Serialize(selector)})";
+            await Until(async () => await builder.Web.ExecuteScriptAsync($"!!{query}") == "true", selector);
+            await builder.Web.ExecuteScriptAsync($"{query}.click()");
+        }
+        foreach (var name in new[] { "Alpha", "Beta" })
+        {
+            await Click($"[aria-label='Deploy {name}']");
+            if (name == "Beta") await Click(".shutdown [data-do=stop]");
+            await Until(() => Task.FromResult(main.Text.Contains($"- {name} v") && host.Active != builder), name);
+            var chat = host.Active!;
+            await chat.Web.ExecuteScriptAsync("document.querySelector('[data-workspace=team-builder]').click()");
+            await Until(() => Task.FromResult(host.Active == builder), "same Builder after " + name);
+        }
+        await Click(".team-entry [data-do=stop]");
+        await Click(".shutdown [data-do=stop]");
+        await Until(async () => await builder.Web.ExecuteScriptAsync(
+            "document.querySelectorAll('.tabs .tab').length===1 && !!document.querySelector('[data-do=deploy]')"
+        ) == "true", "Builder after Stop");
+        if (host.Active != builder || main.Text.Contains("Beta")) throw new Exception("Builder replaced");
+    }
+
+    static async Task Test(string port, string directory, bool teams)
     {
         using var main = new Form { ClientSize = new Size(1280, 800) };
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(directory, "webview"));
@@ -46,6 +72,7 @@ static class Smoke
         }
         var host = new WorkspaceHost(main, env, $"http://127.0.0.1:{ushort.Parse(port)}/", hidden: !visible);
         await host.Start();
+        if (teams) { await TeamTabs(host, main); return; }
         var version = typeof(Smoke).Assembly.GetName().Version!.ToString(3);
         if (main.Text != $"Derek's TeamUp v{version}" ||
             WorkspaceHost.WindowTitle("X-Men") != $"Derek's TeamUp - X-Men v{version}")

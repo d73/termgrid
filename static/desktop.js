@@ -18,7 +18,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   const native = Boolean(bridge && location.hash.startsWith('#desktop='));
   if (!native) return null;
   // Older layouts can mix host labels. All workspaces now share one native roster.
-  const spaces = state.settings.workspaces;
+  let spaces = state.settings.workspaces;
   document.body.classList.add('desktop-host');
   const initial = spaces.find(space => space.id === state.settings.activeWorkspaceId) || spaces[0];
   const id = decodeURIComponent(location.hash.slice('#desktop='.length)) || initial.id;
@@ -30,6 +30,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   // Carry the requested section across the switch without remounting an app iframe.
   let showSettings;
   const intent = key => 'suite.open.' + key;
+  let supportsTeamTabs = false;
   let detached = [], order = spaces.map(space => space.id), canDrag = false;
   const bar = tabs.closest('.topbar');
   let drag;
@@ -153,6 +154,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     if (data.error) return showNotice(data.error);
     if (data.phase) return preview(data);
     // A running older executable may load newer static assets after an update.
+    supportsTeamTabs = data.teamTabs === true;
     canDrag = Array.isArray(data.order);
     if (canDrag) order = data.order;
     cancel();
@@ -171,6 +173,17 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   });
   return {
     selected, updateTabs,
+    get supportsTeamTabs() { return supportsTeamTabs; },
+    teamTabs(next, builder) {
+      if (!supportsTeamTabs || builder?.id !== id) return false;
+      cancel();
+      spaces = next.settings.workspaces;
+      order = spaces.map(space => space.id);
+      detached = [];
+      bridge.postMessage({ action: 'teamTabs', target: id, ids: order,
+        team: next.managedTeam, selected: next.settings.activeWorkspaceId });
+      return true;
+    },
     closeWorkspace: () => send('closeEmpty'),
     shutdown: () => send('shutdown'),
     sessionChanged: () => send('sessionChanged'),

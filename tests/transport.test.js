@@ -256,3 +256,27 @@ test('planned handoff tolerates both outages and resumes warnings after a failed
   assert.equal(errors.length, 2);
   presence.close();
 });
+
+test('persistent Builder alone adopts team credentials and ignores delayed bootstrap responses', async () => {
+  let current = 'home';
+  const transport = new ServerTransport(assert.fail, assert.fail);
+  transport.keepBuilder = () => true;
+  transport.request = async () => ({ sessionToken: current, workspaceInstance: 'window' });
+  await transport.bootstrap();
+  let finish;
+  const request = transport.request;
+  transport.request = () => new Promise(resolve => { finish = resolve; });
+  const delayed = transport.bootstrap();
+  transport.request = request;
+  for (const next of ['first', 'second', 'home-again']) {
+    current = next;
+    await assert.rejects(transport.bootstrap(), /previous team/);
+    assert.notEqual(transport.token, next);
+    await transport.bootstrap(undefined, true);
+    assert.equal(transport.token, next);
+    assert.equal(transport.sessionChanged, false);
+  }
+  finish({ sessionToken: 'home', workspaceInstance: 'window' });
+  await assert.rejects(delayed, /previous team/);
+  assert.equal(transport.token, 'home-again');
+});

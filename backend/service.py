@@ -6,7 +6,7 @@ import re
 import secrets
 import subprocess
 import time
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 
 from backend import startup_hook
 from backend.app_factory import create_app
@@ -88,10 +88,27 @@ def log_launch(profile, started, timings):
         pass  # Diagnostics must never prevent startup.
 
 
-def serve_layout(selected, endpoint, resources, app, *, managed=False):
-    import sys
+def close_owned_chat(runtime, child, endpoint):
+    """Only stop a chat process started by this mount, never a reused endpoint."""
+    from backend.team_controls import stop_chat
 
-    import uvicorn
+    if child.poll() is not None:
+        return
+    if endpoint is None:
+        # Startup failed before readiness. Only the newly spawned handle is ours.
+        child.terminate()
+    else:
+        # A Windows venv launcher and its server may have different PIDs.
+        stop_chat(runtime, expected_pid=endpoint["pid"])
+    try:
+        child.wait(timeout=30)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Could not verify aiChat shutdown.") from exc
+
+
+@contextmanager
+def layout_resources(selected, endpoint, resources, state, *, managed, shutdown):
+    import sys
 
     from backend.control import ServiceStartupEvents
 
@@ -100,7 +117,6 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
     startup_events = ServiceStartupEvents()
     profile = Profile.for_launch(INSTALL_ROOT, selected.config)
     data = profile.data
-    state = app.state.termgrid
     defaults = selected.config._defaults
     data.mkdir(parents=True, exist_ok=True)
     if not (STATIC_ROOT / "index.html").is_file():
@@ -117,11 +133,19 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
             check_service_available(INSTALL_ROOT)
         selected.check_disk()
         handoff = None
+        team = TeamLease(INSTALL_ROOT)
+        ownership.callback(team.release, state.panes.values())
         if managed_team(INSTALL_ROOT, selected.path):
             os.environ.pop("DTU_GRID_REPORT", None)
             supplied = json.loads(os.environ.pop("DTU_CHAT_ENDPOINT", "null"))
             before = time.perf_counter()
-            chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied)
+            options = {}
+            chat_endpoint = None
+            if state.workspace:
+                def track_chat(child):
+                    ownership.callback(lambda: close_owned_chat(selected, child, chat_endpoint))
+                options["on_spawn"] = track_chat
+            chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied, **options)
             timings["chat_ms"] = round((time.perf_counter() - before) * 1000, 2)
             if supplied is None:
                 handoff = (chat["DTU_CHAT_TEAM"], chat_endpoint)
@@ -137,11 +161,9 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
             ownership.callback(restore_environment)
             os.environ.update(chat)
             selected.chat_port = int(chat["AICHAT_PORT"])
-        team = TeamLease(INSTALL_ROOT)
         before = time.perf_counter()
         team.acquire(selected.config, project=selected.project)
         timings["lease_ms"] = round((time.perf_counter() - before) * 1000, 2)
-        ownership.callback(team.release, state.panes.values())
         if sys.stdout is None or sys.stderr is None:
             log_path = runtime_log_path(INSTALL_ROOT, "termgrid.log", profile.name)
             stream = open_runtime_log(log_path, encoding="utf-8", buffering=1)
@@ -190,15 +212,6 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
                 minimum=defaults["min_port"], maximum=defaults["max_port"], preferred=preferred,
             ))
         state.port = endpoint.getsockname()[1]
-        # Windows Proactor can fail to detach a reset socket. Keep the bounded Selector shutdown.
-        server = uvicorn.Server(uvicorn.Config(
-            app, host="127.0.0.1", port=state.port, proxy_headers=False, access_log=False,
-            loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
-            timeout_graceful_shutdown=5,
-        ))
-
-        def shut_down():
-            server.should_exit = True
 
         def clear_control():
             state.selected_layout = None
@@ -207,7 +220,7 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
             state.port = None
 
         ownership.callback(clear_control)
-        state.shutdown = shut_down
+        state.shutdown = shutdown
         state.control_token = secrets.token_urlsafe(32)
         control_path = data / f".termgrid-control-{state.port}.json"
         ownership.callback(control_path.unlink, missing_ok=True)
@@ -220,6 +233,29 @@ def serve_layout(selected, endpoint, resources, app, *, managed=False):
             timings["dlbd_ms"] = round((time.perf_counter() - before) * 1000, 2)
         if managed:
             log_launch(profile, started, timings)
+        yield endpoint
+
+
+def serve_layout(selected, endpoint, resources, app, *, managed=False):
+    import uvicorn
+
+    from backend.workspace_session import WorkspaceSession
+
+    state = app.state.termgrid
+
+    def shut_down():
+        server.should_exit = True
+
+    with layout_resources(selected, endpoint, resources, state, managed=managed, shutdown=shut_down) as endpoint:
+        if selected.path == INSTALL_ROOT / "config/dtu.jsonc":
+            state.workspace = WorkspaceSession(app, endpoint, layout_resources)
+        # Windows Proactor can fail to detach a reset socket. Keep the bounded Selector shutdown.
+        server = uvicorn.Server(uvicorn.Config(
+            app, host="127.0.0.1", port=state.port, proxy_headers=False, access_log=False,
+            loop="asyncio:SelectorEventLoop" if os.name == "nt" else "auto",
+            timeout_graceful_shutdown=5,
+        ))
+
         # Uvicorn closes its listener. Keep the original port reserved for the next layout.
         with endpoint.dup() as listener:
             server.run(sockets=[listener])

@@ -248,6 +248,11 @@ class SessionTests(unittest.TestCase):
     def test_loopback_shutdown_verifies_real_service_release(self):
         self.run_transitions(False)
 
+    @unittest.skipUnless((ROOT / "tests/desktop/bin/Debug/net8.0-windows/Smoke.exe").exists(),
+                         "Build tests/desktop to run the hidden WebView2 test")
+    def test_hidden_builder_survives_all_team_operations(self):
+        self.run_transitions(True, desktop=True)
+
     def test_dtu_management_launch_switch_and_stop(self):
         self.run_transitions(True)
 
@@ -275,7 +280,7 @@ class SessionTests(unittest.TestCase):
         with patch.object(TeamStore, "read", with_spaces):
             self.run_transitions(True, named=True)
 
-    def run_transitions(self, dtu, named=False, slot="1"):
+    def run_transitions(self, dtu, named=False, slot="1", desktop=False):
         path = self.folder / "start.jsonc"
         if dtu:
             path = self.store.root / "config/dtu.jsonc"
@@ -322,7 +327,8 @@ class SessionTests(unittest.TestCase):
             def ready(index):
                 deadline = time.monotonic() + 8
                 while thread.is_alive() and time.monotonic() < deadline:
-                    if len(apps) > index and apps[index].state.termgrid.layout:
+                    current = 0 if dtu else index
+                    if len(apps) > current and apps[current].state.termgrid.layout:
                         with urlopen(base + "/api/bootstrap", timeout=4) as response:
                             payload = json.load(response)
                             self.assertEqual(payload["chatPort"], [52041, 52042, None][index - int(dtu)])
@@ -352,6 +358,27 @@ class SessionTests(unittest.TestCase):
 
             try:
                 token = ready(0)
+                if desktop:
+                    import subprocess
+                    with TemporaryDirectory(dir=TEMP, ignore_cleanup_errors=True) as directory:
+                        result = subprocess.run(
+                            [ROOT / "tests/desktop/bin/Debug/net8.0-windows/Smoke.exe",
+                             str(sock.getsockname()[1]), directory, "--teams"],
+                            creationflags=subprocess.CREATE_NO_WINDOW, timeout=60, capture_output=True,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr.decode())
+                    return
+                presence = apps[0].state.termgrid.presence
+                if dtu:
+                    from websockets.sync.client import connect
+                    ticket = Request(base + "/api/ws-ticket", data=b'{"purpose":"presence"}',
+                                     headers={"Origin": base, "Content-Type": "application/json",
+                                              "X-Termgrid-Token": token})
+                    with urlopen(ticket, timeout=4) as response:
+                        key = json.load(response)["ticket"]
+                    builder = self.enterContext(connect(
+                        base.replace("http:", "ws:") + "/ws/presence?ticket=" + key, origin=base, proxy=None
+                    ))
                 switches = [("Alpha", "Beta"), ("Beta", None)]
                 if dtu:
                     switches.insert(0, (None, "Alpha"))
@@ -361,7 +388,21 @@ class SessionTests(unittest.TestCase):
                         body.update(chatFirst=index == 1, meetingSpace="Forged")
                     review = post(token, body)
                     self.assertEqual(outgoing, review["outgoing"])
-                    self.assertTrue(post(token, body | {"confirm": review})["disconnecting"])
+                    result = post(token, body | {"confirm": review})
+                    self.assertEqual(result["disconnecting"], not dtu)
+                    if dtu:
+                        self.assertTrue(result["refreshWorkspaces"])
+                        self.assertTrue(builder.ping().wait(2), "Builder socket disconnected")
+                        self.assertEqual(len(apps), 1)
+                        self.assertIs(apps[0].state.termgrid.presence, presence)
+                        from urllib.error import HTTPError
+                        # An empty POST avoids racing Windows closing an unread request body.
+                        stale_request = Request(base + "/api/teams/transition", data=b"",
+                                                headers={"Origin": base, "X-Termgrid-Token": token})
+                        with self.assertRaises(HTTPError) as stale:
+                            urlopen(stale_request, timeout=5)
+                        self.assertEqual(stale.exception.code, 403)
+                        stale.exception.close()
                     previous, token = token, ready(index)
                     self.assertNotEqual(token, previous)
                 records = [json.loads(line) for log in (self.store.root / "logs").glob("*/launch.jsonl")
@@ -373,7 +414,7 @@ class SessionTests(unittest.TestCase):
                         self.assertTrue(0 <= row[key] <= row["pre_serve_ms"])
                 self.assertEqual([entry.args[0] for entry in register.call_args_list], ["Alpha", "Beta"])
                 self.assertEqual(events, ([("start", None)] if dtu else []) + [("start", "Alpha"), ("stop", "Ada"), ("stop", "Lee"),
-                                          ("start", "Beta"), ("stop", "Sam"), ("start", None)])
+                                          ("start", "Beta"), ("stop", "Sam")] + ([] if dtu else [("start", None)]))
             finally:
                 if apps and apps[-1].state.termgrid.shutdown:
                     apps[-1].state.termgrid.shutdown()

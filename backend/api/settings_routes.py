@@ -67,6 +67,7 @@ async def bootstrap(state: ServiceState):
         "providers": [key for key, provider in PROVIDERS.items() if provider.executable()],
         "panes": [editor_pane(state.panes[definition["id"]]) for definition in runtime.config.panes],
         "replayBoundary": True,
+        "workspaceInstance": state.workspace.home.instance_id if state.workspace else None,
         "sessionToken": state.token,
         "notice": state.notice,
     }

@@ -46,11 +46,15 @@ async def lifespan(app):
     state = app.state.termgrid
     with service_lock(INSTALL_ROOT) if state.selected_layout is None else contextlib.nullcontext():
         async with layout_session(state):
-            yield
+            try:
+                yield
+            finally:
+                if state.workspace:
+                    await state.workspace.close()
 
 
 @asynccontextmanager
-async def layout_session(state):
+async def layout_session(state, *, parent=None):
     if state.lifecycle.phase is Phase.DISCONNECTED:
         state.lifecycle = ApplicationLifecycle()
     selected = state.selected_layout
@@ -58,7 +62,7 @@ async def layout_session(state):
     if selected is None and managed_team(INSTALL_ROOT, state.layout.path) is not None:
         raise RuntimeError("Use the TermGrid launcher or control CLI to start a managed team.")
     state.layout.check_disk()
-    state.presence = Presence()
+    state.presence = parent.presence if parent else Presence()
     state.panes.clear()
     loop = asyncio.get_running_loop()
     parser = None
@@ -76,7 +80,8 @@ async def layout_session(state):
     parser_task = asyncio.create_task(parser.run()) if parser else None
     try:
         automatic = asyncio.create_task(start_automatic(list(state.panes.values())))
-        task = asyncio.create_task(presence_watch(state))
+        if parent is None:
+            task = asyncio.create_task(presence_watch(state))
         state.lifecycle.started()
         yield
     finally:
@@ -128,6 +133,7 @@ async def finish_shutdown(panes):
 
 async def guard(request, call_next):
     state = get_app_state(request)
+    request.state.termgrid = state
     host, origin = request.headers.get("host", ""), request.headers.get("origin")
     if request.client.host not in ("127.0.0.1", "::1") or not local_headers(host, origin, state.port):
         response = JSONResponse({"error": "invalid host or origin"}, status_code=403)
@@ -141,6 +147,10 @@ async def guard(request, call_next):
         and (origin is None or not token_matches(request.headers.get("x-termgrid-token"), state.token))
     ):
         response = JSONResponse({"error": "origin or session token required"}, status_code=403)
+    elif state.workspace and state.workspace.busy and request.url.path not in (
+        "/api/heartbeat", "/api/ws-ticket", "/api/diagnostics"
+    ):
+        response = JSONResponse({"detail": "Team change in progress."}, status_code=503)
     elif state.lifecycle.phase is Phase.DISCONNECTING:
         response = JSONResponse({"detail": "Disconnecting sessions."}, status_code=503)
     else:
