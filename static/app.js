@@ -298,10 +298,14 @@ async function addCatalogPane(target, options, startNow) {
   });
 }
 
+function resolvedTheme(mode) {
+  const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+  return light ? 'day' : 'night';
+}
+
 function applyTheme(mode) {
   store.state.settings.theme = mode;
-  const light = mode === 'light' || (mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
-  document.documentElement.dataset.theme = light ? 'day' : 'night';
+  document.documentElement.dataset.theme = resolvedTheme(mode);
   try { localStorage.setItem('termgrid-theme', mode); } catch { /* storage is optional */ }
   const names = { system: 'System', light: 'Day', dark: 'Night' };
   const next = { system: 'light', light: 'dark', dark: 'system' };
@@ -409,8 +413,12 @@ async function start() {
     try {
       const latest = preferences((await transport.bootstrap()).settings);
       if (pending !== store.layoutWrites || store.layoutConflict) return;
+      const unchanged = Object.keys(latest).every(key =>
+        JSON.stringify(latest[key]) === JSON.stringify(store.state.settings[key]));
+      const currentTheme = resolvedTheme(latest.theme || store.state.settings.theme || 'system');
       Object.assign(store.savedSettings, structuredClone(latest));
       Object.assign(store.state.settings, latest);
+      if (unchanged && currentTheme === document.documentElement.dataset.theme) return;
       restorePreferences(store.state.settings);
       terminals.setScrollback(store.state.settings.scrollback || 5000);
       applyTheme(store.state.settings.theme || 'system');
@@ -451,7 +459,12 @@ async function start() {
   }
   render();
   installSettings({tabs, transport, desktop, applyTheme, scheduleSave, scheduleFit, terminals, updateTabs, selectLayoutStyle});
-  desktop?.ready?.();
+  // Hidden WebViews may not run animation frames until the host shows them.
+  // Size xterm before handing the host its first frame.
+  if (desktop) {
+    terminals.prepareDesktop();
+    desktop.ready();
+  }
   if (store.state.notice) showNotice(`${store.state.notice} (E_STARTUP)`);
   if (store.state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();
 }

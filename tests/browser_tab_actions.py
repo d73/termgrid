@@ -155,11 +155,27 @@ try:
             addEventListener(_, handler) { this.handler = handler },
             postMessage(msg) {
                 window.lastMessage = msg
-                if (msg.action === 'ready') this.handler({data:{order:msg.ids, detached:[]}})
+                if (msg.action === 'ready') {
+                    window.widths = () => [...document.querySelectorAll('.xterm-screen')].map(el => el.offsetWidth)
+                    window.initialWidths = widths()
+                    this.handler({data:{order:msg.ids, detached:[]}})
+                }
             }
         }''')
         page.goto(url + '#desktop=', wait_until='networkidle')
 
+        assert page.evaluate('initialWidths.length && initialWidths.every((w,i) => w > 0 && w === widths()[i])')
+        # Simulate a window resize while this desktop workspace is hidden.
+        page.evaluate("Object.defineProperty(document, 'hidden', {value:true, configurable:true})")
+        page.set_viewport_size({'width': 980, 'height': 800})
+        resumed = page.evaluate('''() => {
+            delete document.hidden
+            document.dispatchEvent(new Event('visibilitychange'))
+            return widths()
+        }''')
+        assert resumed != page.evaluate('initialWidths')
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))")
+        assert resumed == page.evaluate('widths()')
         active = page.locator('.tab[data-workspace][aria-selected=true]')
         active.click()
         assert active.get_by_label('Close tab', exact=True).is_visible()

@@ -53,13 +53,13 @@ export function createTerminals(grid, {
     });
   }
 
-  function fitAll() {
-    if (store.dragging || document.hidden || !grid.clientWidth || !grid.clientHeight) return;
+  function fitAll(prepareHidden = false) {
+    if (store.dragging || (!prepareHidden && document.hidden) || !grid.clientWidth || !grid.clientHeight) return;
     for (const [id, entry] of terminals) {
       if (!workspace().layout[id] || !entry.element.clientWidth || !entry.element.clientHeight) continue;
       try {
         entry.fit.fit();
-        if (!entry.owner) continue;
+        if (document.hidden || !entry.owner) continue;
         const { cols, rows } = entry.term;
         if (entry.lastResize?.[0] === cols && entry.lastResize[1] === rows) continue;
         const resize = [cols, rows];
@@ -308,7 +308,7 @@ export function createTerminals(grid, {
   const fitObserver = new ResizeObserver(scheduleFit);
   fitObserver.observe(grid);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) scheduleFit();
+    if (!document.hidden) fitAll();
   });
 
   document.addEventListener('termgrid:theme-pack', refreshAppearance);
@@ -332,5 +332,5 @@ export function createTerminals(grid, {
     return terminals.get(id).term.buffer.active;
   }
 
-  return { setupTerminal, scheduleFit, flush, refreshAppearance, setScrollback, dispose, activeBuffer };
+  return { setupTerminal, prepareDesktop: () => fitAll(true), scheduleFit, flush, refreshAppearance, setScrollback, dispose, activeBuffer };
 }
