@@ -32,11 +32,15 @@ export function installSettings({history, stop, tabs, transport, desktop, applyT
   }
   function sendPack(frame) {
     if (!frame.isConnected || !frames.has(frame)) return;
+    if (document.documentElement.hasAttribute('data-theme-pending')) return;
     const source = window.suitePacks?.current() || '';
     if (frames.get(frame) === source) return;
     frames.set(frame,source);
     frame.contentWindow.postMessage({suite:'settings-v1', action:'pack', source}, new URL(frame.src).origin);
   }
+  new MutationObserver(() => {
+    for (const frame of frames.keys()) sendPack(frame);
+  }).observe(document.documentElement, {attributeFilter:['data-theme-pending']});
   document.addEventListener('termgrid:theme-pack',()=>{
     for (const frame of frames.keys()) sendPack(frame);
   });

@@ -18,4 +18,4 @@ document.querySelector('#retry-builder').onclick = open;
 document.addEventListener('close', event => {
   if (event.target.matches?.('.team-wizard')) open();
 }, true);
-open();
+open().finally(() => window.suitePacks?.pageReady?.());

@@ -432,6 +432,13 @@ async function start() {
   applyTheme(mode);
   // Native tabs have separate documents. Refresh only shared preferences,
   // leaving each tab's layout and its pending writes alone.
+  if (desktop) window.addEventListener('storage', event => {
+    if (event.key !== 'termgrid-theme' || !['light','dark','system'].includes(event.newValue)) return;
+    if (event.newValue !== localStorage.getItem(event.key)) return;
+    if (store.state.settings.theme !== store.savedSettings.theme) return;
+    store.savedSettings.theme = event.newValue;
+    applyTheme(event.newValue);
+  });
   if (desktop) window.addEventListener('focus', async () => {
     const pending = store.layoutWrites;
     await pending;
@@ -628,7 +635,8 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
-start().catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')));
+start().catch(error => showNotice(formatError('Workspace could not load:', error.message, '(E_BOOTSTRAP)')))
+  .finally(() => window.suitePacks?.pageReady?.());
 
 const tooltip = el('div', { className: 'floating-tooltip', attrs: { hidden: '', role: 'tooltip' } });
 document.body.append(tooltip);
