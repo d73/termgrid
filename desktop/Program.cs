@@ -13,11 +13,8 @@ static class Program
         ApplicationConfiguration.Initialize();
         using var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         using var main = new Form { Icon = icon, Text = WorkspaceHost.WindowTitle(null), ClientSize = new Size(1280, 800) };
-        if (builder)
-        {
-            main.Text = "DTU • Team Builder";
-            main.WindowState = FormWindowState.Maximized;
-        }
+        main.WindowState = FormWindowState.Maximized;
+        if (builder) main.Text = "DTU • Team Builder";
         WorkspaceHost? host = null;
         bool running = false;
         main.Shown += async (_, _) => {
