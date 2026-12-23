@@ -31,7 +31,7 @@ def main():
         workspace_launch = path == home
         if workspace_launch:
             # Keep the home reservation while this window switches team profiles.
-            reservation = workspace_lock_path(INSTALL_ROOT)
+            reservation = workspace_lock_path(INSTALL_ROOT, os.environ.get("DTU_HOME_SLOT", "1"))
             reservation.parent.mkdir(parents=True, exist_ok=True)
             resources.enter_context(closing(InstanceLock(reservation)))
             managed = True

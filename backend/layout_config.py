@@ -485,6 +485,11 @@ def load_layout(layout_path, catalog_path=None, *, root=None, environ=None, defa
     fields = {key: bindings.resolve(item) if key not in LAYOUT_SELECTORS | {"workspaces"} else item
               for key, item in fields.items()}
     profile = layout_profile(path, fields, location)
+    if path == root / "config/dtu.jsonc":
+        # Each window must be able to return home even while another builder is open.
+        slot = environment(environ).get("DTU_HOME_SLOT", "1")
+        if slot != "1" and re.fullmatch(r"[0-9]{1,6}", slot):
+            profile = f"{profile}-{slot}"
     port_error = "port must be an integer between 1 and 65535"
     port = optional(fields, "port", int, None, error=port_error)
     if port is not None and not 1 <= port <= 65535:

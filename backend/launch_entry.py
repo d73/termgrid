@@ -2,7 +2,7 @@
 
 import argparse
 import os
-import subprocess
+from contextlib import closing
 import sys
 from pathlib import Path
 
@@ -78,16 +78,18 @@ def main(argv=None):
         if not args.validate:
             reject_recursive_launch()
             if config == root / "config/dtu.jsonc":
-                from backend.instance_lock import locked, workspace_lock_path
+                from backend.instance_lock import InstanceLock, locked, workspace_lock_path
+                from backend.launcher import main as launch
 
-                if locked(workspace_lock_path(root)):
-                    # The native splash waits for this process. Let the builder own its lifetime.
-                    subprocess.Popen(
-                        [sys.executable, "-B", "-m", "backend.launch_entry", "--team-builder"],
-                        cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-                    )
-                    return 0
+                # Serialize selection until the child service owns its lifetime lock.
+                gate = workspace_lock_path(root).with_suffix(".launch")
+                gate.parent.mkdir(parents=True, exist_ok=True)
+                with closing(InstanceLock.wait(gate, 30)):
+                    slot = 1
+                    while locked(workspace_lock_path(root, str(slot))):
+                        slot += 1
+                    os.environ["DTU_HOME_SLOT"] = str(slot)
+                    return launch(apply_config(config, os.environ))
         layout = apply_config(config, os.environ)
         if args.validate:
             return 0

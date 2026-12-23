@@ -181,11 +181,14 @@ class SessionTests(unittest.TestCase):
         reservation.parent.mkdir(parents=True, exist_ok=True)
         home = root / "config/dtu.jsonc"
         home.write_bytes((ROOT / "config/dtu.jsonc").read_bytes())
-        with closing(InstanceLock(reservation)):
+        with closing(InstanceLock(reservation)), patch.dict(launch_entry.os.environ):
             with (patch.object(launch_entry, "app_root", return_value=root),
-                  patch.object(launch_entry.subprocess, "Popen") as spawn):
+                  patch("backend.launcher.main", return_value=0) as launch):
                 self.assertEqual(launch_entry.main(["--config", str(home)]), 0)
-                self.assertEqual(spawn.call_args.args[0][-1], "--team-builder")
+                layout = launch.call_args.args[0]
+                self.assertEqual(layout.path, home)
+                self.assertEqual(layout.profile, "dtu-2")
+                self.assertTrue(locked(reservation))
             self.run_two_teams()
 
     def test_two_managed_services_use_independent_ports(self):
@@ -248,6 +251,16 @@ class SessionTests(unittest.TestCase):
     def test_dtu_management_launch_switch_and_stop(self):
         self.run_transitions(True)
 
+    def test_second_workspace_deploy_switch_and_return_home(self):
+        from contextlib import closing
+
+        first = workspace_lock_path(self.store.root)
+        first.parent.mkdir(parents=True, exist_ok=True)
+        with closing(InstanceLock(first)), patch.dict("os.environ", DTU_HOME_SLOT="2"):
+            self.run_transitions(True, slot="2")
+            self.assertTrue(locked(first))
+            self.assertFalse(locked(workspace_lock_path(self.store.root, "2")))
+
     def test_meeting_space_selected_only_when_requested(self):
         # Supply the same optional team field that Step 1 saves, after fixture creation.
         self.prepare_services()
@@ -262,7 +275,7 @@ class SessionTests(unittest.TestCase):
         with patch.object(TeamStore, "read", with_spaces):
             self.run_transitions(True, named=True)
 
-    def run_transitions(self, dtu, named=False):
+    def run_transitions(self, dtu, named=False, slot="1"):
         path = self.folder / "start.jsonc"
         if dtu:
             path = self.store.root / "config/dtu.jsonc"
@@ -284,7 +297,7 @@ class SessionTests(unittest.TestCase):
 
         async def automatic(panes):
             self.assertFalse(locked(service_lock_path(self.store.root)))
-            self.assertEqual(locked(workspace_lock_path(self.store.root)), dtu)
+            self.assertEqual(locked(workspace_lock_path(self.store.root, slot)), dtu)
             events.append(("start", self.store.activation()["activeTeam"]))
 
         def stop(pane, **kwargs):

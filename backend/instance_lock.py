@@ -95,7 +95,11 @@ def service_lock_path(root):
     return runtime_dir(root) / SERVICE_LOCK_NAME
 
 
-def workspace_lock_path(root):
+def workspace_lock_path(root, slot="1"):
+    if slot != "1":
+        if not slot.isascii() or not slot.isdecimal() or len(slot) > 6:
+            raise ValueError("Invalid DTU workspace slot")
+        return runtime_dir(root) / f".termgrid-workspace-{slot}.lock"
     return runtime_dir(root) / ".termgrid-workspace.lock"
 
 
@@ -122,7 +126,8 @@ def service_lock(root):
     with closing(lock):
         # Older releases only took the per-profile lock.
         legacy = root / "data"
-        if locked(workspace_lock_path(root)) or locked(legacy / path.name) or any(
+        workspace_busy = any(locked(item) for item in path.parent.glob(".termgrid-workspace*.lock"))
+        if workspace_busy or locked(legacy / path.name) or any(
             locked(item) for base in (path.parent, legacy) for item in base.glob(f"*/{DATA_LOCK_NAME}")
         ):
             raise InstanceBusy("Close the existing TermGrid profile before starting TermGrid.")
