@@ -205,6 +205,12 @@ class StartupWindow:
 
 
 def desktop_executable(root):
+    version = os.environ.pop("DTU_DESKTOP_VERSION", None)
+    if version and re.fullmatch(r"[A-F0-9]{24}", version):
+        executable = root / "desktop" / "bin" / "versions" / version / "TermGrid.exe"
+        if executable.is_file():
+            return executable
+        raise RuntimeError("The selected DTU desktop build is missing. Reopen DTU.")
     for mode in ("Release", "Debug"):
         executable = root / "desktop" / "bin" / mode / "net8.0-windows" / "TermGrid.exe"
         if executable.is_file():
