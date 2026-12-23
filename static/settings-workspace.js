@@ -1,6 +1,6 @@
 import { renderAppearance, renderThemes } from './suite/appearance.js';
 import {providerPreferences} from './team-choices.js';
-import { settingsShell, localSpaces, read } from './suite/settings.js';
+import { settingsShell, localSpaces, read, save } from './suite/settings.js';
 import { isBuilder } from './web-workspaces.js';
 import { store, workspace } from './workspace-store.js';
 import { createOpenSettings } from './dialogs/settings.js';
@@ -68,8 +68,8 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       }
       return renderAppearance(content,chats,show,{settings,theme,scheduleSave,chatFrame,post,scheduleFit});
     },
-    alerts(content,chats,show,field,action) {
-      for (const chat of chats) action(content,chat.name+' alerts and sounds ›',()=>show('alerts:'+chat.id));
+    alertTarget(chats) {
+      return chats.find(chat=>chat.id === workspace().id) || chats[0];
     },
     builderSettings:providerPreferences(() => transport.request('/api/teams/providers')),
     advanced(content,action,note) {
@@ -353,6 +353,11 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
       if (e.data.product === 'aichat') document.dispatchEvent(new Event('suite-chat-ready'));
       post(frame,selected ? 'open':'preferences',{section:selected ? shell.active.split(':')[0] : undefined});
     } else if (active && frames.has(frame)) {
+      if (e.data.action === 'volume' && shell.active === 'alerts:'+workspace().id &&
+          view.classList.contains('embedded-aichat') && Number.isInteger(e.data.percent) &&
+          e.data.percent >= 0 && e.data.percent <= 100) {
+        save('volume',String(e.data.percent));
+      }
       if (e.data.action === 'packs') {
         open('themes');
         shell.root.querySelector('.theme-options')?.focus();

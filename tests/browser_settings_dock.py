@@ -105,9 +105,9 @@ def check(page, host, chat):
     assert cards.last.bounding_box()["y"] > cards.first.bounding_box()["y"]
     page.set_viewport_size({"width": 1440, "height": 900})
     nav.get_by_role("button", name="Alerts & sounds").click()
-    page.get_by_label("Alert volume (%)").fill("45")
-    page.get_by_label("Alert volume (%)").press("Tab")
-    page.get_by_role("button", name="aiChat alerts and sounds").click()
+    panel.get_by_label("Alert volume (%)").fill("45")
+    panel.get_by_label("Alert volume (%)").press("Tab")
+    page.wait_for_function("window.suiteVolume === 0.45")
     expect(panel.locator("details[open]")).to_have_attribute("data-section", "alerts")
     page.keyboard.press("Control+k")
     search = page.get_by_role("searchbox", name="Search settings")
