@@ -527,8 +527,6 @@ document.querySelector('[data-action="add-pane"]').addEventListener('click', () 
 document.addEventListener('termgrid:add-pane', event => dialogs.openAddPane(event.detail));
 const teamPanel = document.querySelector('#team-panel');
 const views = document.querySelector('.workspace-views');
-const reopen = el('button', { className: 'team-build', text: 'Open Team Builder', attrs: { type: 'button' } });
-reopen.onclick = () => showTeams();
 let loadingTeam = false;
 
 function selectBuilder(active, workspaces) {
@@ -552,7 +550,11 @@ async function showTeams() {
   } finally {
     loadingTeam = false;
     if (teamPanel.firstChild?.nodeType === Node.TEXT_NODE) teamPanel.firstChild.remove();
-    if (!teamPanel.childElementCount) teamPanel.append(reopen);
+    if (!teamPanel.childElementCount && !teamPanel.hidden) {
+      const retry = el('button', { className: 'team-build', text: 'Retry loading teams', attrs: { type: 'button' } });
+      retry.onclick = showTeams;
+      teamPanel.append(retry);
+    }
   }
 }
 function afterPaneMove() {
@@ -578,8 +580,8 @@ teamPanel.addEventListener('builder-exit', () => {
 });
 teamPanel.addEventListener('close', event => {
   if (event.target.parentElement !== teamPanel) return;
-  teamPanel.append(reopen);
-  if (!teamPanel.hidden) reopen.focus();
+  // Wait for the wizard's close handler to remove it before loading management.
+  setTimeout(showTeams, 0);
 }, true);
 window.addEventListener('keydown', event => {
   if (event.key === 'Escape' && teamPanel.hidden && !grid.hidden && !dialog.open && !store.paneLayoutPending && store.state) {

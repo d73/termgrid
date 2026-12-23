@@ -110,7 +110,6 @@ def exercise(page, root):
     page.get_by_text("Install or add these CLIs", exact=False).wait_for()
     assert not (root.parent / "Temp").exists()
     click("Done")
-    click("Open Team Builder")
     page.get_by_text("Trio", exact=True).wait_for()
     click("Create team")
     page.get_by_label("Team name").fill("Second")
@@ -143,7 +142,6 @@ def exercise(page, root):
     assert TeamStore(root).snapshot()["directory"]["teams"]["Second"]["meetingSpace"] == "Review room"
     assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
     click("Done")
-    click("Open Team Builder")
     page.get_by_role("heading", name="Saved teams").wait_for()
     capture("saved")
     click("Edit Second")
@@ -152,7 +150,6 @@ def exercise(page, root):
     page.get_by_role("heading", name="Second is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"]["Second"]["meetingSpace"] == "Review room"
     click("Done")
-    click("Open Team Builder")
     page.get_by_role("heading", name="Saved teams").wait_for()
     assert "project" not in page.locator(".team-wizard").inner_text().lower()
     click("Edit Trio")
@@ -161,7 +158,6 @@ def exercise(page, root):
     page.get_by_role("heading", name="Trio is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"]["Trio"] == team
     click("Done")
-    click("Open Team Builder")
     click("Edit Trio")
     click("Next →")
     page.get_by_label("Reporting structure").select_option("-2")
@@ -218,7 +214,6 @@ def exercise(page, root):
     assert edited["members"]["Agy"]["reportsTo"] == "Claude"
     assert edited["members"]["Claude"]["instructions"] == "Check the patch before handoff."
     click("Done")
-    click("Open Team Builder")
     click("Edit Trio")
     page.once("dialog", lambda dialog: dialog.accept())
     click("Remove member 2")
@@ -227,7 +222,6 @@ def exercise(page, root):
     click("Save team")
     page.get_by_role("heading", name="Trio is ready").wait_for()
     click("Done")
-    click("Open Team Builder")
     click("Edit Second")
     click("＋ Add agent")
     page.get_by_label("Name 2", exact=True).fill("AGY")
@@ -236,10 +230,9 @@ def exercise(page, root):
     page.get_by_text("Agy is reserved.", exact=False).wait_for()
     page.once("dialog", lambda dialog: dialog.accept())
     click("Cancel")
-    click("Exit")
     for source in ("4-Grandmasters", "5-Gods"):
         page.evaluate(legacy_draft)
-        click("Open Team Builder")
+        click("Refresh")
         click("Resume draft")
         click("Import layout")
         page.get_by_label("Source layout").select_option(source + "/start.jsonc")
@@ -272,14 +265,13 @@ def exercise(page, root):
     assert saved["4-Grandmasters"]["members"]["EditedLead"]["jobTitle"] == "Reviewer"
     assert "a1" in saved["4-Grandmasters"]["members"]
     assert "Gods-a1" in saved["5-Gods"]["members"]
-    click("Open Team Builder")
+    click("Refresh")
     click("Edit 5-Gods")
     page.locator('nav [data-index="3"]').click()
     click("Save team")
     page.get_by_role("heading", name="5-Gods is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["teams"] == saved
     click("Done")
-    click("Open Team Builder")
     click("Edit Trio")
     page.get_by_label("Availability of Claude").select_option("on_leave")
     assert page.locator(".edit-roster td").evaluate_all(
@@ -293,7 +285,6 @@ def exercise(page, root):
     page.get_by_role("heading", name="Trio is ready").wait_for()
     assert TeamStore(root).snapshot()["directory"]["agents"]["Claude"]["status"] == "on_leave"
     click("Done")
-    click("Open Team Builder")
     click("Edit Trio")
     page.get_by_label("Availability of Claude").select_option("active")
     page.locator('nav [data-index="3"]').click()
@@ -306,7 +297,7 @@ def exercise(page, root):
         {"name": "Claude", "status": "running"}, {"name": "Codex", "status": "busy"}]}}
     with (patch.object(TeamStore, "activation", return_value=active),
           patch("backend.api.team_routes.transition", return_value=reviewed) as change):
-        click("Open Team Builder")
+        click("Refresh")
         click("Edit Trio")
         page.locator('nav [data-index="3"]').click()
         click("Save team")
@@ -316,7 +307,6 @@ def exercise(page, root):
         page.locator(".shutdown .primary").wait_for()
         click("Cancel")
         click("Done")
-        click("Open Team Builder")
         page.get_by_role("button", name="Switch team").first.click()
         page.get_by_role("button", name="Stop and switch").wait_for()
         capture("switch")
@@ -337,7 +327,7 @@ def exercise(page, root):
     files = profile_files(store.snapshot()["directory"], "Trio")
     layout = offline_layout(store, store.profile_folder("Trio"), files)
     publish_instructions(store, layout, "Trio")
-    click("Open Team Builder")
+    click("Refresh")
     click("Agents")
     capture("agents")
     click("Retire Codex")
@@ -427,8 +417,7 @@ def exercise_tab(page, root):
     page.evaluate("document.activeElement.blur()")
     assert page.evaluate("document.activeElement === document.body")
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="Open Team Builder").wait_for()
-    page.locator(".team-build").first.click()
+    assert not page.get_by_role("button", name="Open Team Builder").count()
     page.get_by_role("button", name="Create team", exact=True).click()
     name.fill("Review")
     name.press("Enter")
