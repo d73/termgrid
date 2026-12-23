@@ -54,7 +54,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
   const shell = settingsShell({
     mount:stage, theme, setTheme, terminal,
     themes(content) {
-      return renderThemes(content,{settings,theme,setTheme,scheduleFit});
+      return renderThemes(content,{settings,theme,scheduleFit});
     },
     appearance(content,chats,show) {
       const primary = chats.find(s=>s.id === workspace().id) || chats[0];
@@ -66,7 +66,7 @@ export function installSettings({tabs, transport, desktop, applyTheme, scheduleS
         }
         selectTab(primary);
       }
-      return renderAppearance(content,chats,show,{settings,theme,scheduleSave,chatFrame,post,scheduleFit});
+      return renderAppearance(content,chats,show,{settings,theme,setTheme,scheduleSave,chatFrame,post,scheduleFit});
     },
     alertTarget(chats) {
       return chats.find(chat=>chat.id === workspace().id) || chats[0];

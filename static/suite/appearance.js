@@ -52,11 +52,8 @@ function previewColors(light, colors, palette) {
   return {bg,ink,background,color};
 }
 
-export function renderThemes(content,{settings,theme,setTheme,scheduleFit}) {
+export function renderThemes(content,{settings,theme,scheduleFit}) {
   content.innerHTML = `<div class="mode-card">
-    <div><strong>Display mode</strong><div role="group" aria-label="Display mode">
-      <button data-mode="light">Day</button><button data-mode="dark">Night</button>
-    </div></div>
     <section class="theme-browser">
       <section class="theme-library">
         <section class="theme-options" tabindex="-1" aria-label="Theme choices"></section>
@@ -68,22 +65,14 @@ export function renderThemes(content,{settings,theme,setTheme,scheduleFit}) {
   const get = selector => content.querySelector(selector);
   const scenes = themeScenes(get('.theme-scenes'));
   const status = get('[role=status]');
-  let mode = displayMode(theme()), selection = 0, colors = {};
+  let selection = 0, colors = {};
   const packs = window.suitePacks;
   const controller = new AbortController();
   function paint() {
-    const light = mode === 'light';
+    const light = displayMode(theme()) === 'light';
     const {background,color} = previewColors(light, colors, settings().terminalPalette);
     scenes(light, colors, background, color);
-    for (const button of content.querySelectorAll('[data-mode]'))
-      button.setAttribute('aria-pressed',String(button.dataset.mode === mode));
   }
-  for (const button of content.querySelectorAll('[data-mode]')) button.onclick = ()=>{
-    mode = button.dataset.mode;
-    setTheme(mode);
-    scheduleFit();
-    paint();
-  };
   let request = 0;
   async function sample(item) {
     const pending = ++request;
@@ -156,8 +145,17 @@ export function renderThemes(content,{settings,theme,setTheme,scheduleFit}) {
   return () => { editing?.abort(); controller.abort(); };
 }
 
-export function renderAppearance(content,chats,show,{settings,theme,scheduleSave,chatFrame,post,scheduleFit}) {
-  content.innerHTML = '<div class="font-grid"></div>';
+export function renderAppearance(content,chats,show,{settings,theme,setTheme,scheduleSave,chatFrame,post,scheduleFit}) {
+  content.innerHTML = `<div class="mode-card">
+    <div><strong>Display mode</strong><div role="group" aria-label="Display mode">
+      <button data-mode="system">System</button><button data-mode="light">Day</button><button data-mode="dark">Night</button>
+    </div></div>
+  </div><div class="font-grid"></div>`;
+  const modes = content.querySelectorAll('[data-mode]');
+  for (const button of modes) button.onclick = () => {
+    setTheme(button.dataset.mode);
+    scheduleFit();
+  };
   const get = selector => content.querySelector(selector);
   const grid = get('.font-grid');
   function save(update) {
@@ -191,6 +189,8 @@ export function renderAppearance(content,chats,show,{settings,theme,scheduleSave
     };
   }
   function paint() {
+    for (const button of modes)
+      button.setAttribute('aria-pressed',String(button.dataset.mode === theme()));
     const colors = window.suitePacks?.currentColors() || {};
     const palette = term.querySelector('[name=terminalPalette]').value;
     const {bg,ink,background,color} = previewColors(displayMode(theme()) === 'light',colors,palette);

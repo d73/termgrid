@@ -78,6 +78,7 @@ body:has(.suite-settings:not([hidden])) .topbar :is(.workspace-layout-controls,.
 .mode-card button[aria-pressed=true] {color:var(--accent);background:var(--surface);box-shadow:0 1px 5px #0002}
 .mode-card [data-theme-packs] {color:var(--accent)}
 .mode-card + h3 {margin:26px 0 14px}
+.mode-card + .font-grid {margin-top:18px}
 .font-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:18px}
 .font-card {padding:18px;min-width:0}
 .font-card .sample {display:grid;align-content:center;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:14px;min-height:116px;margin:16px 0}

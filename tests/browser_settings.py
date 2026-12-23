@@ -92,9 +92,13 @@ try:
         assert all(old != new for old, new in zip(blueprint, images()))
         assert page.evaluate("document.adoptedStyleSheets.length") > before
         page.locator('.theme-options').get_by_text('Default', exact=True).click()
+        select_section('appearance')
         page.locator('[data-mode=light]').click()
+        select_section('themes')
         day = images()
+        select_section('appearance')
         page.locator('[data-mode=dark]').click()
+        select_section('themes')
         assert all(old != new for old, new in zip(day, images()))
         page.set_viewport_size({'width': 390, 'height': 840})
         assert scenes.first.bounding_box()['y'] < scenes.last.bounding_box()['y']
@@ -104,7 +108,7 @@ try:
         assert page.locator('.theme-options [aria-pressed=true]').inner_text() == 'Default'
         select_section('appearance')
         assert panel.locator('.apply, .discard').count() == 0
-        assert page.locator('.mode-card').count() == 0
+        assert page.locator('.mode-card [data-mode]').count() == 3
         page.get_by_label('TermGrid terminal font size', exact=True).fill('18')
         page.locator('.tabs .tab-label').nth(1).click()
         assert panel.is_hidden() and tab.get_attribute('aria-selected') == 'false'
@@ -144,7 +148,6 @@ try:
         page.get_by_label('Terminal palette').select_option('light')
         page.locator('[name=cursorStyle]').select_option('bar')
         page.get_by_label('Cursor blink').uncheck()
-        select_section('themes')
         page.locator('[data-mode=dark]').click()
         select_section('terminal')
         page.get_by_role('switch', name='Multi-line paste guard').check()
@@ -211,7 +214,6 @@ try:
         select_section('terminal')
         select_section('appearance')
         assert page.get_by_label('TermGrid terminal font size', exact=True).input_value() == '16'
-        select_section('themes')
         page.locator('[data-mode=light]').click()
         page.get_by_role('button', name='Close settings').click()
         page.wait_for_function("document.documentElement.dataset.theme === 'day'")

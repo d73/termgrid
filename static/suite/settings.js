@@ -115,8 +115,8 @@ export function settingsShell({mount, builderSettings, standalone, onSelect, onC
     }
   });
   const keywords = {
-    themes:'theme color day night import preview edit delete wallpaper',
-    appearance:'font text size color palette contrast cursor blink',
+    themes:'theme color import preview edit delete wallpaper',
+    appearance:'display mode system day night font text size color palette contrast cursor blink',
     sounds:'volume mute bell mention notifications',
     terminal:'paste copy scrollback behavior queue steer attention emergency stop confirm exit',
     layout:'toolbar controls', away:'email smtp', server:'history data'
