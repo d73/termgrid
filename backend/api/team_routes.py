@@ -4,9 +4,10 @@ import asyncio
 from threading import Event
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from backend.api.dependencies import ServiceState, layout_runtime
+from backend.chat_preload import preload_interface
 from backend.error_report import format_error
 from backend.team_catalog import discover
 from backend.team_controls import team_action
@@ -68,10 +69,11 @@ def team_status(store: RequestStore):
 
 
 @router.get("")
-def get_teams(store: RequestStore):
+def get_teams(store: RequestStore, background: BackgroundTasks):
     snapshot = store.snapshot()
     directory = snapshot["directory"]
     generated = {name: InstructionGenerator(directory, name).generated_sections() for name in directory["teams"]}
+    background.add_task(preload_interface)
     return snapshot | {"efforts": EFFORTS, "generatedSections": generated, "jobTitles": known_titles(store.data)}
 
 
