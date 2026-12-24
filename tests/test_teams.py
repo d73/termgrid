@@ -409,6 +409,20 @@ class TeamTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stale runtime"):
                 validate_profile(self.root, profile)
 
+    def test_recovery_uses_one_registry_snapshot_and_keeps_live_owners(self):
+        self.store.save(self.value, "new")
+        markers = []
+        for name in ("Alpha", "Beta"):
+            marker, lock = self.store.lease_paths(name)
+            record = json.dumps({"team": name, "pid": os.getpid()})
+            marker.write_text(record)
+            lock.write_text("0" + record)
+            markers.append(marker)
+        with self.store.transaction(), patch.object(self.store, "read", wraps=self.store.read) as read:
+            self.store.repair_abandoned(["Alpha", "Beta"])
+            read.assert_called_once_with()
+        self.assertTrue(all(marker.exists() for marker in markers))
+
     def test_abandoned_lease_becomes_deployable(self):
         import subprocess
         self.store.save(self.value, "new")

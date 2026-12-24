@@ -125,7 +125,9 @@ class TeamStore:
 
     def lease_paths(self, name):
         record = self.read()[0].root.value["teams"][name]
-        identity = record.get("profileId", profile_name(name))
+        return self._lease_paths(record.get("profileId", profile_name(name)))
+
+    def _lease_paths(self, identity):
         return (self.data / f".termgrid-active-{identity}.json",
                 self.data / f".termgrid-{identity}.lock")
 
@@ -167,14 +169,14 @@ class TeamStore:
         for name in names:
             if name not in teams:
                 continue
-            marker, lease = self.lease_paths(name)
+            identity = teams[name].get("profileId", profile_name(name))
+            marker, lease = self._lease_paths(identity)
             try:
                 owner = lock_owner(lease)
                 pid = owner.get("pid")
                 if (type(pid) is not int or not 0 < pid < 2**32 or owner.get("team") != name
                         or json.loads(marker.read_bytes()) != {"team": name, "pid": pid}):
                     continue
-                identity = teams[name].get("profileId", profile_name(name))
                 if locked(self.data / identity / DATA_LOCK_NAME) or locked(lease):
                     continue
                 try:
