@@ -35,7 +35,7 @@ def windows_port_owners():
         return {}
 
 
-def claim_port(profile, layout, *, fixed, minimum, maximum, preferred=None):
+def claim_port(profile, layout, *, fixed, minimum, maximum, preferred=None, dynamic_fallback=False):
     if fixed is not None:
         candidates = (fixed,)
     else:
@@ -43,6 +43,8 @@ def claim_port(profile, layout, *, fixed, minimum, maximum, preferred=None):
         candidates = automatic
         if preferred is not None and preferred in automatic:
             candidates = (preferred, *(candidate for candidate in automatic if candidate != preferred))
+    if dynamic_fallback and fixed is None:
+        candidates = (*candidates, 0)  # Let Windows reserve a free port before checking occupants.
     for port in candidates:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:

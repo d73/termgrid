@@ -10,6 +10,8 @@ static class Program
     {
         bool builder = args.Length == 2 && args[1] == "--builder";
         if ((!builder && args.Length != 1) || !ushort.TryParse(args[0], out var port) || port == 0) return 2;
+        var signal = Environment.GetEnvironmentVariable("DTU_WINDOW_READY");
+        using var ready = signal == null ? null : EventWaitHandle.OpenExisting(signal);
         ApplicationConfiguration.Initialize();
         using var icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         using var main = new Form { Icon = icon, Text = WorkspaceHost.WindowTitle(null), ClientSize = new Size(1280, 800) };
@@ -42,12 +44,13 @@ static class Program
                 }
                 host = new WorkspaceHost(main, env, url);
                 await host.Start();
+                ready?.Set();
                 running = true;
             }
             catch (Exception ex)
             {
                 if (main.IsDisposed) return;
-                MessageBox.Show(main, ex.Message, "TermGrid could not open");
+                if (ready == null) MessageBox.Show(main, ex.Message, "TermGrid could not open");
                 main.Close();
             }
         };

@@ -1,6 +1,7 @@
 """One managed service per profile, from before startup hooks through verified shutdown."""
 
 import json
+import os
 from contextlib import closing
 from time import monotonic
 
@@ -87,7 +88,9 @@ class TeamLease:
             if name in state["activeTeams"]:
                 raise TeamConflict(f"Team {name!r} is already running.")
             if name in state["recoveryTeams"]:
-                raise TeamConflict(f"Verify the previous shutdown of {name!r} before relaunching.")
+                store.repair_abandoned([name])
+                if name in store.activation()["recoveryTeams"]:
+                    raise TeamConflict(f"Verify the previous shutdown of {name!r} before relaunching.")
             self.owner, lock_path = store.lease_paths(name)
             check_sessions(store, [p["title"] for p in layout.panes if p["kind"] != "shell"])
             if project is not None:
@@ -101,10 +104,11 @@ class TeamLease:
                 if getattr(layout, "profile", "").startswith("team-"):
                     from backend.team_profiles import publish_instructions
                     publish_instructions(store, layout, name)
-                write_bytes(self.owner, json.dumps({"team": name}).encode(), replace=False)
+                write_bytes(self.owner, json.dumps({"team": name, "pid": os.getpid()}).encode(), replace=False)
             except BaseException:
                 lock.close()
                 raise
+            self.meeting_team = name
             self.lock = lock
 
     def release(self, panes):
@@ -113,5 +117,6 @@ class TeamLease:
         lock, self.lock = self.lock, None
         with closing(lock):
             if any(p.process is not None and p.process.isalive() for p in panes):
+                write_bytes(self.owner, json.dumps({"team": self.meeting_team, "livePanes": True}).encode())
                 raise TeamConflict("Team sessions are still running. Activation blocked until exit is verified.")
             self.owner.unlink()

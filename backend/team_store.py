@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from backend.deleted_profiles import purge_deleted
-from backend.instance_lock import InstanceBusy, InstanceLock, locked
+from backend.instance_lock import InstanceBusy, InstanceLock, locked, lock_owner
 from backend.jsonc import Document, patch
 from backend.organization import Organization, TeamConflict
 from backend.paths import _checked_layout_exists, runtime_dir, team_folder
@@ -158,12 +158,52 @@ class TeamStore:
     def read(self):
         return self.repository.read()
 
+    def repair_abandoned(self, names):
+        """Under the directory transaction, recover only a dead service's own lease."""
+        import _winapi
+        from backend.paths import DATA_LOCK_NAME
+
+        teams = self.read()[0].root.value["teams"]
+        for name in names:
+            if name not in teams:
+                continue
+            marker, lease = self.lease_paths(name)
+            try:
+                owner = lock_owner(lease)
+                pid = owner.get("pid")
+                if (type(pid) is not int or not 0 < pid < 2**32 or owner.get("team") != name
+                        or json.loads(marker.read_bytes()) != {"team": name, "pid": pid}):
+                    continue
+                identity = teams[name].get("profileId", profile_name(name))
+                if locked(self.data / identity / DATA_LOCK_NAME) or locked(lease):
+                    continue
+                try:
+                    handle = _winapi.OpenProcess(0x100000, False, pid)
+                except OSError as exc:
+                    if exc.winerror != 87:  # ERROR_INVALID_PARAMETER: PID no longer exists
+                        continue
+                else:
+                    _winapi.CloseHandle(handle)
+                    continue
+                marker.unlink()
+            except (OSError, ValueError):
+                continue
+
     def snapshot(self):
         if self.journal.exists():
             with self.transaction():
                 pass
         doc, revision = self.read()
-        return {"directory": doc.root.value, "revision": revision, **self.activation()}
+        state = self.activation()
+        if state.get("recoveryTeams"):
+            try:
+                with self.transaction():
+                    self.repair_abandoned(state["recoveryTeams"])
+                    doc, revision = self.read()
+                    state = self.activation()
+            except TeamConflict:
+                pass  # An enclosing transaction or concurrent edit owns recovery.
+        return {"directory": doc.root.value, "revision": revision, **state}
 
     def preview(self, value, *, renames=None):
         candidate = directory_document(self.path, value)

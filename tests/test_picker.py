@@ -60,6 +60,20 @@ class PickerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 picker.prepare(self.profile, print, self.endpoint | dict(port=52107))
 
+    def test_restore_missing_runtime_only_after_live_handshake(self):
+        env = chat_environment(self.root, self.profile)
+        logs = Path(env["DTU_CHAT_HOME"]) / "logs"
+        runtime = logs / "web-port-runtime.json"
+        owner = self.endpoint | {"profile": env["DTU_CHAT_ID"]}
+        with (patch.object(picker, "lock_owner", return_value=owner),
+              patch.object(picker, "locked", return_value=True),
+              patch.object(picker, "ready", return_value=False) as probe):
+            self.assertIsNone(picker.current_endpoint(runtime, logs / "server.lock", env["DTU_CHAT_ID"]))
+            self.assertFalse(runtime.exists())
+            probe.return_value = True
+            self.assertEqual(picker.prepare(self.profile, print)[1], self.endpoint)
+            self.assertEqual(picker.endpoint_from(runtime), self.endpoint)
+
     def test_blocked_start_pid(self):
         logs = Path(chat_environment(self.root, self.profile)["DTU_CHAT_HOME"]) / "logs"
         lock = logs / "server.lock"

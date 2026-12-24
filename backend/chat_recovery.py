@@ -1,8 +1,10 @@
-"""Confirm recovery only for the same Windows process that recorded the profile lock."""
+"""Allow automatic recovery only for the same Windows process that recorded the profile lock."""
 
 import _winapi
 import ctypes
+import msvcrt
 import os
+import time
 from contextlib import contextmanager
 
 from backend.instance_lock import lock_owner, locked
@@ -12,13 +14,13 @@ from backend.instance_lock import lock_owner, locked
 def verified_owner(lock, profile):
     owner = lock_owner(lock)
     pid = owner.get("pid")
-    if (type(pid) is not int or not 0 < pid < 2**32 or pid == os.getpid()
+    if (type(owner.get("created")) is not int or type(pid) is not int or not 0 < pid < 2**32 or pid == os.getpid()
             or owner.get("profile") != profile or not owner.get("created")):
         yield None
         return
     try:
-        # PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE
-        handle = _winapi.OpenProcess(0x101001, False, pid)
+        # PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_DUP_HANDLE | PROCESS_TERMINATE | SYNCHRONIZE
+        handle = _winapi.OpenProcess(0x101041, False, pid)
     except OSError:
         yield None
         return
@@ -33,20 +35,56 @@ def verified_owner(lock, profile):
         _winapi.CloseHandle(handle)
 
 
-def offer_stop(lock, env, recovered):
-    with verified_owner(lock, env["DTU_CHAT_ID"]) as target:
+def owns_file(handle, owner, lock):
+    source = owner.get("lockHandle")
+    if type(source) is not int or source <= 0:
+        return False
+    try:
+        copy = _winapi.DuplicateHandle(handle, source, _winapi.GetCurrentProcess(),
+                                       0, False, _winapi.DUPLICATE_SAME_ACCESS)
+        try:
+            fd = msvcrt.open_osfhandle(copy, os.O_RDONLY)
+        except OSError:
+            _winapi.CloseHandle(copy)
+            raise
+        try:
+            return os.path.samestat(os.fstat(fd), lock.stat())
+        finally:
+            os.close(fd)
+    except (OSError, OverflowError):
+        return False
+
+
+def recover_chat(lock, identity, recovered, active):
+    """Caller holds the per-profile launch gate. Never trust a PID or port alone."""
+    with verified_owner(lock, identity) as target:
         if target is None:
             return
         handle, owner = target
-        pid = owner["pid"]
-        message = (f'{env["DTU_CHAT_TEAM"]} already has an aiChat process that is not ready.\n\n'
-                   f'Force quit aiChat (PID {pid})? Active work may be lost.')
-        # Yes/No, warning, default No, foreground.
-        if ctypes.windll.user32.MessageBoxW(None, message, "DTU – Team start blocked", 0x10134) != 6:
+
+        def orphan():
+            return (not recovered() and not active() and locked(lock)
+                    and lock_owner(lock) == owner and owns_file(handle, owner, lock))
+
+        # A second launcher may have arrived while a server was still warming up.
+        age = time.time() + 11644473600 - owner["created"] / 10_000_000
+        if age < 60 or not orphan():
             return
-        if recovered() or not locked(lock) or lock_owner(lock) != owner:
-            raise RuntimeError("aiChat recovered or changed. Try starting the team again.")
-        _winapi.TerminateProcess(handle, 1)
-        if _winapi.WaitForSingleObject(handle, 5000):
-            raise RuntimeError(f"Could not verify aiChat PID {pid} stopped.")
-        raise RuntimeError(f"Stopped aiChat PID {pid}. Start the team again.")
+        if _winapi.WaitForSingleObject(handle, 1500) == 0 or not orphan():
+            return
+        name = f"Local\\DTU-chat-{owner['pid']}-{owner['created']}"
+        try:
+            stop = _winapi.OpenEventW(2, False, name)
+        except FileNotFoundError:
+            pass  # The server stalled before its event loop started.
+        else:
+            try:
+                _winapi.SetEvent(stop)
+            finally:
+                _winapi.CloseHandle(stop)
+            if _winapi.WaitForSingleObject(handle, 5000) == 0:
+                return
+        if orphan():
+            _winapi.TerminateProcess(handle, 1)
+            if _winapi.WaitForSingleObject(handle, 5000):
+                raise RuntimeError("The previous chat server did not release this team.")

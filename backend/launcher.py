@@ -1,5 +1,6 @@
 """Start the local server and open an isolated WebView2 window."""
 
+import _winapi
 import ctypes
 import json
 import os
@@ -219,10 +220,37 @@ def desktop_executable(root):
 
 
 def open_desktop(executable, port, *, builder=False):
-    return subprocess.Popen(
-        [str(executable), str(port)] + (["--builder"] if builder else []), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True,
-    )
+    def spawn(env):
+        return subprocess.Popen(
+            [str(executable), str(port)] + (["--builder"] if builder else []),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True, env=env,
+        )
+
+    # Only DTU's source-versioned builds guarantee the readiness handshake.
+    # Standalone users may still have a pre-handshake Release host installed.
+    if builder or Path(executable).parent.parent.name != "versions":
+        return spawn(None)
+    for attempt in range(2):
+        name = "Local\\DTU-window-" + secrets.token_hex(16)
+        event = _winapi.CreateEventW(0, True, False, name)
+        try:
+            child = spawn(os.environ | {"DTU_WINDOW_READY": name})
+            # Wait on the exact child and its one-use signal, never a port or window title.
+            result = _winapi.WaitForMultipleObjects([event, int(child._handle)], False, 30000)
+            if result == 0:
+                return child
+            if result == _winapi.WAIT_TIMEOUT:
+                if _winapi.WaitForSingleObject(event, 0) == 0:
+                    return child
+                child.terminate()
+                child.wait(timeout=5)
+        except OSError:
+            if attempt:
+                raise
+        finally:
+            _winapi.CloseHandle(event)
+    raise RuntimeError("The workspace server started but its window could not open.")
 
 
 def report_endpoint(instance):
@@ -257,8 +285,17 @@ def main(layout):
             sys.stderr = stream
         desktop = desktop_executable(profile.root)
         instance = start(profile, **options)
-        report_endpoint(instance)
         open_desktop(desktop, instance.port)
+        try:
+            report_endpoint(instance)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            # The window is already running. Registration cannot justify a second launch.
+            target = os.environ.get("DTU_GRID_REPORT")
+            if not target:
+                raise
+            from backend.state_io import write_text
+            write_text(Path(target), json.dumps({"registrationUnavailable": True}))
+            print(f"Endpoint registration unavailable: {exc}", file=stream)
         if picker:
             picker()
         return 0

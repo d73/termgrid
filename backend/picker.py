@@ -11,8 +11,12 @@ from pathlib import Path
 
 from backend.chat_profile import chat_environment
 from backend.instance_lock import InstanceLock, lock_owner, locked
-from backend.paths import app_root
+from backend.paths import app_root, runtime_dir
 from backend.state_io import write_text
+
+
+class ChatStartupFailed(RuntimeError):
+    pass
 
 
 def ready(endpoint, identity):
@@ -37,11 +41,27 @@ def endpoint_from(path):
         data = json.loads(path.read_bytes())
     except (FileNotFoundError, ValueError):
         return None
+    return endpoint_fields(data)
+
+
+def endpoint_fields(data):
     if (isinstance(data, dict) and type(data.get("pid")) is int and data["pid"] > 0
             and all(type(data.get(k)) is int and 1024 <= data[k] <= 65535 for k in ("port", "mcp_port"))
             and data["port"] != data["mcp_port"]):
         return {key: data[key] for key in ("pid", "port", "mcp_port")}
     return None
+
+
+def current_endpoint(runtime, lock, identity):
+    endpoint = endpoint_from(runtime)
+    owner = lock_owner(lock)
+    alternate = endpoint_fields(owner)
+    if (alternate and alternate != endpoint and owner.get("profile") == identity
+            and locked(lock) and ready(alternate, identity) and lock_owner(lock) == owner):
+        # Restore discovery only after a live, profile-specific handshake.
+        write_text(runtime, json.dumps(dict(alternate, host="127.0.0.1")))
+        return alternate
+    return endpoint
 
 
 def chat_pid_detail(lock):
@@ -54,7 +74,7 @@ def chat_pid_detail(lock):
         if not endpoint:
             return "aiChat PID unavailable."
         pid = endpoint["pid"]
-    return f"Last recorded aiChat PID {pid}. Verify before ending it."
+    return f"Last recorded aiChat PID {pid}."
 
 
 def prepare(profile, report, supplied=None, *, on_spawn=None):
@@ -64,22 +84,33 @@ def prepare(profile, report, supplied=None, *, on_spawn=None):
     runtime = home / "logs/web-port-runtime.json"
     lock = home / "logs/server.lock"
     with closing(InstanceLock.wait(home / "logs/launch.lock", 60)):
-        endpoint = endpoint_from(runtime)
+        endpoint = current_endpoint(runtime, lock, env["DTU_CHAT_ID"])
         if supplied is not None and (not endpoint or supplied != endpoint):
             raise RuntimeError(f"The launcher and aiChat endpoints disagree. {chat_pid_detail(lock)}")
         if not endpoint or not ready(endpoint, env["DTU_CHAT_ID"]):
             if supplied is not None:
                 raise RuntimeError(f"The supplied aiChat endpoint is no longer ready (supplied PID {endpoint['pid']}).")
             if locked(lock):
-                if on_spawn is not None:
-                    from backend.chat_recovery import offer_stop
+                from backend.chat_recovery import recover_chat
 
-                    def recovered():
-                        current = endpoint_from(runtime)
-                        return current and ready(current, env["DTU_CHAT_ID"])
+                identity = env["DTU_CHAT_ID"]
+                data = runtime_dir(root)
 
-                    offer_stop(lock, env, recovered)
-                raise RuntimeError(f"This profile already has an aiChat process but it is not ready. {chat_pid_detail(lock)}")
+                def recovered():
+                    current = current_endpoint(runtime, lock, identity)
+                    return current and ready(current, identity)
+
+                def active():
+                    return (locked(data / f".termgrid-{identity}.lock")
+                            or locked(data / ".termgrid-team.lock"))
+
+                recover_chat(lock, identity, recovered, active)
+                endpoint = endpoint_from(runtime)
+                if endpoint and ready(endpoint, identity):
+                    env.update(AICHAT_PORT=str(endpoint["port"]), AICHAT_MCP_HTTP_PORT=str(endpoint["mcp_port"]))
+                    return env, endpoint
+                if locked(lock):
+                    raise RuntimeError(f"Cannot safely replace this team's chat server. {chat_pid_detail(lock)}")
             report("Starting aiChat for " + env["DTU_CHAT_TEAM"])
             directory = root.parent / "aiChat"
             command = [directory / ".venv/Scripts/python.exe", "-B", directory / "scripts/run.py", "--dtu"]
@@ -95,13 +126,16 @@ def prepare(profile, report, supplied=None, *, on_spawn=None):
                 on_spawn(child)
             deadline = time.monotonic() + 60
             while child.poll() is None and time.monotonic() < deadline:
-                current = endpoint_from(runtime)
+                current = current_endpoint(runtime, lock, env["DTU_CHAT_ID"])
                 if current and current != endpoint and ready(current, env["DTU_CHAT_ID"]):
                     endpoint = current
                     break
                 time.sleep(0.25)
             else:
-                raise RuntimeError(f"aiChat failed to become ready (launched PID {child.pid}). {chat_pid_detail(lock)} See {log}")
+                if child.poll() is None and not on_spawn:
+                    child.terminate()
+                    child.wait(timeout=5)
+                raise ChatStartupFailed("The team chat server did not finish starting.")
         report(f"aiChat PID {endpoint['pid']} ready on port {endpoint['port']}")
         env.update(AICHAT_PORT=str(endpoint["port"]), AICHAT_MCP_HTTP_PORT=str(endpoint["mcp_port"]))
         return env, endpoint

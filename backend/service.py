@@ -43,6 +43,7 @@ def main():
         selected.project = json.loads(os.environ.pop("TERMGRID_PROJECT", "null"))
         endpoint = None
         notice = ""
+        retried = False
         while selected is not None:
             # serve_layout returns only after shutdown, lease release and profile unlock.
             if workspace_launch and not managed_team(INSTALL_ROOT, selected.path) and selected.path != home:
@@ -53,11 +54,17 @@ def main():
             try:
                 selected, endpoint = serve_layout(selected, endpoint, resources, app, managed=managed)
                 notice = ""
+                retried = False
             except (OSError, ValueError, RuntimeError) as exc:
                 # Recover only a failed incoming launch, never a failed disconnect.
                 if (endpoint is None or state.lifecycle.phase is not Phase.STARTING
                         or not managed_team(INSTALL_ROOT, selected.path)):
                     raise
+                if not retried and isinstance(exc, (OSError, picker.ChatStartupFailed)):
+                    # The failed mount has unwound. Preserve this window, port and selection.
+                    retried = True
+                    time.sleep(0.5)
+                    continue
                 selected = empty_layout(INSTALL_ROOT)
                 notice = f"Could not start the next team. {exc}"
 
@@ -222,6 +229,7 @@ def layout_resources(selected, endpoint, resources, state, *, managed, shutdown)
             endpoint = resources.enter_context(claim_port(
                 profile.name, selected.path, fixed=selected.config.port,
                 minimum=defaults["min_port"], maximum=defaults["max_port"], preferred=preferred,
+                dynamic_fallback=managed,
             ))
         state.port = endpoint.getsockname()[1]
 

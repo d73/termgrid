@@ -107,7 +107,7 @@ class SessionTests(unittest.TestCase):
             attempts.append(selected.path)
             if len(attempts) == 1:
                 return SimpleNamespace(path=self.folder / "start.jsonc"), object()
-            if len(attempts) == 2:
+            if len(attempts) in (2, 3):
                 raise OSError("workspace unavailable")
             self.assertIn("workspace unavailable", app.state.termgrid.notice)
             self.assertFalse(selected.config.panes)
@@ -116,7 +116,7 @@ class SessionTests(unittest.TestCase):
         with (patch.object(service, "INSTALL_ROOT", self.store.root), patch.object(service, "select_layout", return_value=path),
               patch.object(service, "serve_layout", side_effect=serve)):
             service.main()
-        self.assertEqual(attempts, [path, self.folder / "start.jsonc", path])
+        self.assertEqual(attempts, [path, self.folder / "start.jsonc", self.folder / "start.jsonc", path])
 
     def test_leave_resolves_reporting_without_altering_approved_text(self):
         from backend.team_instructions import InstructionGenerator
@@ -213,8 +213,8 @@ class SessionTests(unittest.TestCase):
         with (patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
               patch.object(service, "report_team_switch", return_value="ok"),
               patch.object(service.picker, "prepare", side_effect=[
-                  ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {}),
-                  ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {})]),
+                  ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {"port": 52041, "pid": 52041}),
+                  ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042, "pid": 52042})]),
               patch("backend.app_factory.start_automatic"),
               patch.object(service, "select_layout", side_effect=paths),
               patch.object(service, "create_app", side_effect=create)):
@@ -311,8 +311,8 @@ class SessionTests(unittest.TestCase):
         with (socket.socket() as sock, patch.multiple(service, INSTALL_ROOT=self.store.root, STATIC_ROOT=ROOT / "static"),
               patch.object(service, "report_team_switch", return_value="ok") as register,
               patch.object(service.picker, "prepare", side_effect=[
-                  ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {"port": 52041}),
-                  ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042})]),
+                  ({"AICHAT_PORT": "52041", "DTU_CHAT_TEAM": "Alpha"}, {"port": 52041, "pid": 52041}),
+                  ({"AICHAT_PORT": "52042", "DTU_CHAT_TEAM": "Beta"}, {"port": 52042, "pid": 52042})]),
               patch("backend.app_factory.start_automatic", side_effect=automatic),
               patch.object(Pane, "stop", stop),
               patch("backend.team_profiles.providers", return_value={"codex": True, "claude": True}),

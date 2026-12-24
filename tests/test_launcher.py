@@ -23,10 +23,12 @@ class LauncherTests(unittest.TestCase):
                       patch.object(launcher, "picker_notifier", return_value=MagicMock()) as picker,
                       patch.object(launcher, "desktop_executable", return_value="host.exe"),
                       patch.object(launcher, "open_desktop") as native,
+                      patch.object(launcher, "report_endpoint", side_effect=lambda _: native.assert_called_once()) as report,
                       patch.object(launcher, "start", return_value=SimpleNamespace(port=8791)) as start):
                     self.assertEqual(launcher.main(layout), 0)
                     start.assert_called_once()
                     native.assert_called_once_with("host.exe", 8791)
+                    report.assert_called_once()
                     picker.return_value.assert_called_once_with()
 
     def test_missing_host_reports_build_instructions_before_start(self):
@@ -100,6 +102,28 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(body['target'], 'http://127.0.0.1:8791/')
         finally:
             window.close()
+
+    def test_busy_range_uses_free_port_without_probing_or_killing_owner(self):
+        import socket
+        from backend.ports import claim_port
+
+        with socket.socket() as busy, patch("backend.ports.windows_port_owners") as inspect:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen()
+            port = busy.getsockname()[1]
+            with claim_port("team", "layout", fixed=None, minimum=port, maximum=port,
+                            dynamic_fallback=True) as fresh:
+                self.assertNotEqual(port, fresh.getsockname()[1])
+                self.assertEqual(port, busy.getsockname()[1])
+                inspect.assert_not_called()
+
+    def test_window_retry_reuses_same_server(self):
+        with (patch.object(launcher.subprocess, "Popen") as spawn,
+              patch.object(launcher._winapi, "WaitForMultipleObjects", side_effect=[1, 0])):
+            host = "versions/test/host.exe"
+            launcher.open_desktop(host, 18791)
+            self.assertEqual([call.args[0] for call in spawn.call_args_list], [[host, "18791"]] * 2)
+            self.assertNotEqual(*(call.kwargs["env"]["DTU_WINDOW_READY"] for call in spawn.call_args_list))
 
     def test_builder_uses_native_host_with_separate_mode(self):
         with patch.object(launcher.subprocess, "Popen") as launch:

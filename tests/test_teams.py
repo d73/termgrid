@@ -409,6 +409,19 @@ class TeamTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stale runtime"):
                 validate_profile(self.root, profile)
 
+    def test_abandoned_lease_becomes_deployable(self):
+        import subprocess
+        self.store.save(self.value, "new")
+        marker, lock = self.store.lease_paths("Alpha")
+        with subprocess.Popen([sys.executable, "-c", "pass"], creationflags=subprocess.CREATE_NO_WINDOW) as child:
+            pid = child.pid
+        del child
+        record = json.dumps({"team": "Alpha", "pid": pid})
+        marker.write_text(record)
+        lock.write_text("0" + record)
+        self.assertFalse(self.store.snapshot()["recoveryRequired"])
+        self.assertFalse(marker.exists())
+
     def test_unverified_shutdown_blocks_only_its_team(self):
         self.store.save(self.value, "new")
         lease = TeamLease(self.root)
@@ -465,7 +478,7 @@ class TeamTests(unittest.TestCase):
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": str(path)}),
               patch.dict(os.environ, {"DTU_CHAT_ENDPOINT": "{}"}),
-              patch("backend.picker.prepare", return_value=({"AICHAT_PORT": "8338", "DTU_CHAT_TEAM": "Alpha"}, {})),
+              patch("backend.picker.prepare", return_value=({"AICHAT_PORT": "8338", "DTU_CHAT_TEAM": "Alpha"}, {"pid": 1234})),
               patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=web),
               patch.object(service, "run_startup_hook", side_effect=check_hook) as hook):
             other = TeamLease(self.root)
