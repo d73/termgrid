@@ -150,7 +150,9 @@ class TeamProfileTests(unittest.TestCase):
 
         with (patch.dict(os.environ, {"TERMGRID_INSTANCE_CONFIG": result["path"]}),
               patch.dict(os.environ, {"DTU_CHAT_ENDPOINT": "{}"}),
-              patch("backend.picker.prepare", return_value=({"AICHAT_PORT": "8338"}, {})),
+              patch("backend.picker.prepare", return_value=(
+                  {"AICHAT_PORT": "8338", "DTU_CHAT_TEAM": "Trio"}, {"pid": 1234},
+              )),
               patch.multiple(service, INSTALL_ROOT=self.root, STATIC_ROOT=ROOT / "static"),
               patch.object(service, "claim_port") as port, patch("uvicorn.Server") as server,
               patch.object(app_factory, "start_automatic", side_effect=automatic)):
@@ -158,6 +160,9 @@ class TeamProfileTests(unittest.TestCase):
             server.return_value.run.side_effect = lambda **_: asyncio.run(serve(server.call_args.args[0].app))
             service.main()
         self.assertEqual(observed, ["Codex", "Claude", "Agy"])
+        state = self.store.activation()
+        self.assertEqual(state["activeTeams"], [])
+        self.assertFalse(state["recoveryRequired"])
         self.assertFalse(self.store.owner.exists())
 
     def test_edited_profile_never_runs_or_gets_replaced(self):
