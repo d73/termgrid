@@ -7,8 +7,12 @@ export const defaults = {
 for (let i=1; i<=24; i++) defaults['screen'+i] = ['Alt+F'+i];
 
 export const reserved = ['Ctrl+W','Alt+W','Alt+F4','Ctrl+Wheel','F5','Ctrl+R','Ctrl+F5','Ctrl+Shift+R','F11','F12'];
+function readLegacy(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
 export function composerPair() {
-  const pair=(read('composer','') || localStorage.getItem('dtu.lastComposer') || 'Enter|Shift+Enter').split('|');
+  const pair=(read('composer','') || readLegacy('dtu.lastComposer') || 'Enter|Shift+Enter').split('|');
   return pair.length===2 && pair.every(k=>/^(Ctrl\+)?(Shift\+)?(Alt\+)?Enter$/.test(k)) && pair[0]!==pair[1] ? pair : ['Enter','Shift+Enter'];
 }
 export function bindings() {
@@ -25,7 +29,7 @@ export function assign(id, keys) {
   save('hotkeys', JSON.stringify(Object.fromEntries(changes)));
 }
 export function brakeMode() {
-  return !bindings().stop.length ? 'disabled' : localStorage.getItem('showEmergencyStop')==='off' ? 'hidden' : 'enabled';
+  return !bindings().stop.length ? 'disabled' : readLegacy('showEmergencyStop')==='off' ? 'hidden' : 'enabled';
 }
 export function setBrake(mode) {
   localStorage.setItem('showEmergencyStop',mode==='hidden'?'off':'on');

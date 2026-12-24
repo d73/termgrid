@@ -29,14 +29,24 @@ export function validatePreferences(value) {
 }
 
 // The suite widgets also run standalone and read these compatibility keys.
+function restoreKey(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    // A full or blocked browser cache must not prevent workspace startup.
+    return false;
+  }
+}
+
 export function restorePreferences(settings) {
-  if (typeof settings.showEmergencyStop === 'boolean') {
-    localStorage.setItem('showEmergencyStop', settings.showEmergencyStop ? 'on' : 'off');
+  if (typeof settings.showEmergencyStop === 'boolean' &&
+      restoreKey('showEmergencyStop', settings.showEmergencyStop ? 'on' : 'off')) {
     window.dispatchEvent(new Event('brake-preference'));
   }
   if (allowed.suitePreferences(settings.suitePreferences)) {
     for (const [name,value] of Object.entries(settings.suitePreferences)) {
-      localStorage.setItem('suite.settings.v1.' + name, value);
+      if (!restoreKey('suite.settings.v1.' + name, value)) continue;
       window.dispatchEvent(new CustomEvent('suite-change', {detail:name}));
     }
   }

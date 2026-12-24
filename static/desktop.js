@@ -163,15 +163,20 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     closed = data.closed || [];
     window.dispatchEvent(new Event("workspace-history"));
     updateTabs();
-    const until = Number(localStorage.getItem(intent(id)));
-    if (until) {
-      localStorage.removeItem(intent(id));
-      if (until > Date.now() && !detached.includes(id)) {
-        const section = localStorage.getItem(intent(id)+'.section');
-        localStorage.removeItem(intent(id)+'.section');
-        showSettings?.(section);
+    let section, until;
+    const key = intent(id);
+    try {
+      until = Number(localStorage.getItem(key));
+      if (until) {
+        section = localStorage.getItem(key + '.section');
+        localStorage.removeItem(key);
+        localStorage.removeItem(key + '.section');
       }
+    } catch {
+      // A storage failure must not interrupt native tab layout.
+      until = 0;
     }
+    if (until > Date.now() && !detached.includes(id)) showSettings?.(section);
     requestAnimationFrame(scheduleFit);
   });
   return {
@@ -198,8 +203,15 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     onSettings(callback) { showSettings = callback; },
     selectSettings(target, section = '') {
       if (detached.includes(target) || detached.includes(id)) return;
-      localStorage.setItem(intent(target)+'.section',section);
-      localStorage.setItem(intent(target),String(Date.now()+15000));
+      const key = intent(target);
+      try {
+        localStorage.removeItem(key);
+        localStorage.setItem(key + '.section', section);
+        localStorage.setItem(key, String(Date.now() + 15000));
+      } catch {
+        showNotice('Open Settings in the target workspace. Browser storage is unavailable.');
+        return;
+      }
       send('select',target);
     },
     ready: () => bridge.postMessage({ action: 'ready', target: id, team: state.managedTeam, ids: spaces.map(s => s.id) }),
