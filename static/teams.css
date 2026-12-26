@@ -129,6 +129,8 @@ td .person{gap:6px}
 .team-entry .tools{width:390px;max-width:100%}
 @container (max-width:540px){.team-entry .tools{width:100%}}
 .team-entry .tools{gap:8px}
+/* Match the transparent Rename button's border and left padding. */
+.team-entry .tag:has(+ [data-do=stop]){margin-left:15px}
 .team-entry [data-do=delete]{color:var(--danger)}
 button.team-icon{display:inline-grid;place-items:center;width:40px;height:40px;padding:0}
 .summary{padding:12px 0;border-bottom:1px solid var(--line)}
