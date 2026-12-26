@@ -287,7 +287,13 @@ class LayoutRuntime:
         self.prepare_workspaces(candidate, previous)
         selection = self.selection(candidate)
         if selection != self.last_selection:
-            self.save_session(self.disk_config, selection)
+            from backend.team_workspace_names import sync_names
+            previous_names = {s['id']: s['name'] for s in self.config.workspaces}
+            changes = {s['id']: (previous_names[s['id']], s['name'])
+                       for s in candidate.workspaces
+                       if s['id'] in previous_names and previous_names[s['id']] != s['name']}
+            with sync_names(self, managed_team(self.root, self.path), changes):
+                self.save_session(self.disk_config, selection)
             self.last_selection = selection
         self.config = candidate
         self.revision = secrets.token_urlsafe(18)

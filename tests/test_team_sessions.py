@@ -42,6 +42,45 @@ class SessionTests(unittest.TestCase):
         self.revision = result["revision"]
         self.folder = Path(result["path"]).parent
 
+    def test_workspace_labels_reopen_in_builder(self):
+        from backend.layout_runtime import LayoutRuntime
+        for path in (".venv/Scripts/python.exe", "scripts/wrapper.py", "aichat/wrappers/managed.py", "aichat/common/pty_bridge.py"):
+            file = self.store.root.parent / "aiChat" / path
+            file.parent.mkdir(parents=True)
+            file.touch()
+        for member in self.team["members"]:
+            (self.store.root.parent / "Temp" / member).mkdir(parents=True, exist_ok=True)
+        runtime = LayoutRuntime(self.folder / "start.jsonc", self.store.root, allow_missing_workspaces=True)
+        for label in ("Leaders", "Leadership"):
+            settings = runtime.settings()
+            settings["workspaces"][0]["name"] = label
+            with patch.object(runtime, "prepare_workspaces"):
+                runtime.commit(runtime.settings_update(settings))
+            directory = self.store.snapshot()["directory"]
+            _, _, members = preview(self.store, directory, "Alpha")
+            self.assertEqual({m["workspace"] for m in members}, {label})
+            reopened = LayoutRuntime(runtime.path, self.store.root, allow_missing_workspaces=True)
+            self.assertEqual(reopened.config.workspaces[0]["name"], label)
+
+        before = runtime.path.read_bytes()
+        revision = self.store.read()[1]
+        settings["workspaces"][0]["name"] = "Rollback"
+        with patch.object(runtime, "prepare_workspaces"), patch.object(runtime, "save_session", side_effect=OSError):
+            with self.assertRaises(OSError):
+                runtime.commit(runtime.settings_update(settings))
+        self.assertEqual(runtime.path.read_bytes(), before)
+        self.assertEqual(self.store.read()[1], revision)
+
+    def test_imported_workspace_names_follow_ids(self):
+        from backend.team_workspace_names import rename_spaces
+        team = {"imported": {"workspaces": [{"id": "a", "workspace": "Leaders"},
+                                            {"id": "b", "workspace": "Workers"}],
+                             "shells": [{"position": {"workspace": "Workers"}}]},
+                "positions": {"Ada": {"workspace": "Leaders"}}}
+        rename_spaces(team, {"a": ("Old", "Leadership"), "b": ("Workers", "Peons")})
+        self.assertEqual(team["positions"]["Ada"]["workspace"], "Leadership")
+        self.assertEqual(team["imported"]["shells"][0]["position"]["workspace"], "Peons")
+
     def active(self):
         self.lock = InstanceLock(self.store.activation_lock)
         self.addCleanup(lambda: self.lock.close() if self.lock else None)
