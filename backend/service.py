@@ -96,6 +96,20 @@ def log_launch(profile, started, timings):
         pass  # Diagnostics must never prevent startup.
 
 
+def stop_launcher_tree(child):
+    from pathlib import Path
+
+    if child.poll() is not None:
+        return
+    # Popen holds the original launcher handle. Target its tree so the venv
+    # redirector and server exit together, even when they have different PIDs.
+    subprocess.run(
+        [Path(os.environ["SystemRoot"]) / "System32/taskkill.exe", "/T", "/F", "/PID", str(child.pid)],
+        creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=5, check=False,
+    )
+    child.wait(timeout=5)
+
+
 def recover_owned_chat(runtime, child, endpoint, *, force):
     """Only escalate for the original mounted server, never a reused port or PID."""
     from pathlib import Path
@@ -119,13 +133,7 @@ def recover_owned_chat(runtime, child, endpoint, *, force):
         if not force:
             signal_shutdown(owner)
             return
-        # Popen holds the original launcher handle. Target its tree so the venv
-        # redirector and server exit together, even when they have different PIDs.
-        subprocess.run(
-            [Path(os.environ["SystemRoot"]) / "System32/taskkill.exe", "/T", "/F", "/PID", str(child.pid)],
-            creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=5, check=False,
-        )
-        child.wait(timeout=5)
+        stop_launcher_tree(child)
         if picker.locked(lock):
             raise RuntimeError("The chat server lock is still held after shutdown.")
 
@@ -138,8 +146,8 @@ def close_owned_chat(runtime, child, endpoint):
     if child.poll() is not None:
         return
     if endpoint is None:
-        child.terminate()
-        child.wait(timeout=30)
+        # Startup failed before readiness. Only the spawned launcher is known.
+        stop_launcher_tree(child)
         return
     try:
         stop_chat(runtime, expected_pid=endpoint["pid"])

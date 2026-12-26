@@ -110,3 +110,12 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(RuntimeError):
                         close_owned_chat(Mock(), child, endpoint)
                     kill.assert_not_called()
+
+    def test_failed_startup_stops_launcher_tree_before_endpoint(self):
+        child = Mock(pid=10)
+        child.poll.return_value = None
+        with patch("backend.service.subprocess.run") as kill:
+            close_owned_chat(object(), child, None)
+        self.assertEqual(kill.call_args.args[0][1:], ["/T", "/F", "/PID", "10"])
+        child.wait.assert_called_once_with(timeout=5)
+        child.terminate.assert_not_called()
