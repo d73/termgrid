@@ -221,4 +221,5 @@ dialog.deployment{width:min(540px,86vw);max-height:84vh;overflow:auto;padding:28
 .deployment [data-state=Running],.deployment summary{color:var(--accent)}
 .deployment [data-state=Failed],.deployment p{color:var(--danger,currentColor)}
 .deployment summary{cursor:pointer;margin:14px 0 4px}
+.deployment section>div:has([data-state=Running]){background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .deployment pre{white-space:pre-wrap;background:var(--bg);padding:14px;font:inherit}

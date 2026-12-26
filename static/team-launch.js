@@ -144,8 +144,10 @@ export async function launchAction(state, ui, action, i) {
     await transport.flushLayout?.();
     transport.transitionPending = true;
     if (payload.confirm.deployment && transport.refreshWorkspaces) {
-      await deployWithProgress(ui, payload, async () => {
-        await transport.refreshWorkspaces();
+      if (transport.canVerifyDeployment?.() === false)
+        throw new Error('Restart with the updated desktop to verify workspace readiness before deploying.');
+      await deployWithProgress(ui, payload, async progress => {
+        await transport.refreshWorkspaces(progress);
         dialog.close();
       });
       return;

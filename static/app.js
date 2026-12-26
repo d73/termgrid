@@ -1,6 +1,6 @@
 import { preferences, restorePreferences } from './settings-preferences.js';
 import { installSettings } from './settings-workspace.js';
-import { desktopWorkspace, refreshSiblingNames, writeHostedLayout } from './desktop.js';
+import { desktopWorkspace, workspaceInputStatus, refreshSiblingNames, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
 import { createSidePanes } from './side-panes.js';
 import { createWebWorkspaces, isBuilder } from './web-workspaces.js';
@@ -405,12 +405,20 @@ async function start() {
   };
   if (desktop) {
     transport.keepBuilder = () => desktop.supportsTeamTabs;
-    transport.refreshWorkspaces = async () => {
-      if (!desktop.supportsTeamTabs || !isBuilder(workspace())) return desktop.sessionChanged();
+    transport.canVerifyDeployment = () => desktop.supportsDeployment && isBuilder(workspace());
+    transport.refreshWorkspaces = async progress => {
+      if (!desktop.supportsTeamTabs || !isBuilder(workspace())) {
+        if (progress) throw new Error('Lost connection to the desktop Builder.');
+        return desktop.sessionChanged();
+      }
       try {
-        const next = await transport.bootstrap(undefined, true);
+        const next = await transport.bootstrap({ signal: AbortSignal.timeout(20000) }, true);
         const builder = next.settings.workspaces.find(isBuilder);
-        if (!desktop.teamTabs(next, builder)) return desktop.sessionChanged();
+        const loaded = desktop.teamTabs(next, builder, progress);
+        if (!loaded) {
+          if (progress) throw new Error('The Builder workspace changed. Reopen the desktop.');
+          return desktop.sessionChanged();
+        }
         store.settingsGeneration++;
         store.layoutConflict = undefined;
         store.state = next;
@@ -418,7 +426,9 @@ async function start() {
         window.suitePacks?.connect(transport.token);
         applySavedSettings(next.settings, builder.id);
         if (next.notice) showNotice(next.notice);
+        await loaded;
       } catch (error) {
+        if (progress) throw error;
         showNotice(error.message);
         desktop.sessionChanged();
       }
@@ -506,7 +516,7 @@ async function start() {
   // Size xterm before handing the host its first frame.
   if (desktop) {
     terminals.prepareDesktop();
-    desktop.ready();
+    desktop.ready(() => workspaceInputStatus(workspace(), store.state.panes, terminals.inputReady));
   }
   if (store.state.notice) showNotice(`${store.state.notice} (E_STARTUP)`);
   if (store.state.panes.some(pane => pane.status === 'starting')) pollStartingPanes();

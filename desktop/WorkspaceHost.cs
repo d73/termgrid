@@ -14,6 +14,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
     internal sealed record View(string Id, CoreWebView2Controller Controller)
     {
         public Form? Window;
+        public TaskCompletionSource<JsonElement>? Probe;
         public CoreWebView2 Web => Controller.CoreWebView2;
     }
 
@@ -134,13 +135,16 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
                     else if (ready.Task.IsCompletedSuccessfully && roster.Contains(target))
                     {
                         var sender = ready.Task.Result;
-                        if (action == "teamTabs" && sender.Id == target)
+                        if (action == "inputStatus" && sender.Id == target)
+                            sender.Probe?.TrySetResult(root.Clone());
+                        else if (action == "teamTabs" && sender.Id == target)
                         {
                             var ids = root.GetProperty("ids").Deserialize<string[]>();
                             var selected = root.GetProperty("selected").GetString();
                             var team = root.GetProperty("team").GetString();
                             if (ids != null && ids.Contains(target) && selected != null && ids.Contains(selected))
-                                _ = UpdateTeamTabs(sender, ids, selected, team);
+                                _ = UpdateTeamTabs(sender, ids, selected, team,
+                                    root.TryGetProperty("deployment", out var request) ? request.GetString() : null);
                         }
                         else if (action is "drag" or "drop" or "cancelDrag")
                             Track(sender, action, target, root);
@@ -177,7 +181,7 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
     void Publish()
     {
         var json = JsonSerializer.Serialize(new {
-            teamTabs = true, order, closed = closedSlots.Values, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
+            teamTabs = true, deploymentReady = true, order, closed = closedSlots.Values, detached = views.Values.Where(v => v.Window != null).Select(v => v.Id)
         });
         foreach (var view in views.Values) view.Web.PostWebMessageAsJson(json);
     }
@@ -270,12 +274,37 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
         Publish();
     }
 
-    async Task UpdateTeamTabs(View builder, string[] ids, string selected, string? team)
+    async Task CheckInputs(View builder, string deployment, string[] targets)
+    {
+        // Recheck earlier workspaces while other terminals finish attaching.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        while (!closing)
+        {
+            var checks = targets.Select(async id => {
+                var view = views[id];
+                view.Probe = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                try
+                {
+                    view.Web.PostWebMessageAsJson("{\"checkInput\":true}");
+                    var result = await view.Probe.Task.WaitAsync(timeout.Token);
+                    builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { deployment, result }));
+                    return result.GetProperty("usable").GetBoolean();
+                }
+                finally { view.Probe = null; }
+            });
+            if ((await Task.WhenAll(checks)).All(ok => ok)) return;
+            await Task.Delay(250, timeout.Token);
+        }
+        throw new OperationCanceledException();
+    }
+
+    async Task UpdateTeamTabs(View builder, string[] ids, string selected, string? team, string? deployment)
     {
         // A tab load can finish while the backend prepares the selected team.
         while (busy && !closing) await Task.Delay(20);
         if (closing || views.GetValueOrDefault(builder.Id) != builder) return;
         busy = true;
+        string? failure = null;
         try
         {
             if (builder.Window != null) Return(builder);
@@ -293,14 +322,28 @@ internal sealed class WorkspaceHost(Form main, CoreWebView2Environment environme
             order.AddRange(ids);
             main.Text = WindowTitle(team);
             Publish();
+            if (deployment != null)
+            {
+                var targets = ids.Where(id => id != builder.Id).ToArray();
+                foreach (var target in targets)
+                {
+                    builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { deployment, loading = target }));
+                    await Load(target);
+                }
+                await CheckInputs(builder, deployment, targets);
+            }
             if (selected != builder.Id) Select(await Load(selected));
             Publish();
         }
         catch (Exception ex) when (!closing)
         {
-            builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { error = ex.Message }));
+            failure = ex is OperationCanceledException ? "Timed out waiting for workspace input." : ex.Message;
+            if (deployment == null)
+                builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { error = failure }));
         }
         finally { busy = false; }
+        if (deployment != null && !closing)
+            builder.Web.PostWebMessageAsJson(JsonSerializer.Serialize(new { deployment, finished = true, failure }));
     }
 
     async Task ReplaceSession()

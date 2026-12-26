@@ -332,5 +332,11 @@ export function createTerminals(grid, {
     return terminals.get(id).term.buffer.active;
   }
 
-  return { setupTerminal, prepareDesktop: () => fitAll(true), scheduleFit, flush, refreshAppearance, setScrollback, dispose, activeBuffer };
+  function inputReady(id) {
+    const entry = terminals.get(id);
+    return Boolean(entry?.owner && !entry.replaying &&
+      (entry.managed ? entry.managed.inputReady : !entry.term.options.disableStdin));
+  }
+
+  return { setupTerminal, inputReady, prepareDesktop: () => fitAll(true), scheduleFit, flush, refreshAppearance, setScrollback, dispose, activeBuffer };
 }

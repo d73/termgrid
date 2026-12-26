@@ -38,6 +38,7 @@ export function createWebWorkspaces(grid, selectBuilder) {
         link.textContent = url.origin + ' ↗';
         link.setAttribute('aria-label', 'Open ' + url.origin + ' in a new tab');
         reload.onclick = () => { frame.src = url.href; };
+        frame.onload = () => { frame.dataset.loaded = 'true'; };
         frame.src = url.href;
       }
       grid.after(view);

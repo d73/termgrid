@@ -13,6 +13,27 @@ export async function writeHostedLayout(transport, write, base, local, id) {
   }
 }
 
+export function workspaceInputStatus(space, panes, inputReady) {
+  const waiting = [];
+  const ids = Object.keys(space.layout || {});
+  for (const id of ids) {
+    const pane = panes.find(item => item.id === id);
+    // Manual panes expose a Start button and have no socket until started.
+    if ((pane?.status === 'stopped' && !pane.autoStart) || (pane?.status === 'running' && inputReady(id))) continue;
+    waiting.push(pane?.title || id);
+  }
+  const count = ids.length - waiting.length;
+  if (space.type === 'web') {
+    const frame = document.querySelector('.web-workspace:not([hidden]) iframe');
+    const ready = space.url === 'termgrid://aichat'
+      ? frame?.closest('.embedded-aichat') : frame?.dataset.loaded;
+    if (!ready) waiting.push(space.name);
+  }
+  if (space.sidePane?.startsWith('chat:') && !space.maximized &&
+      !document.querySelector('iframe.side-chat.embedded-aichat:not([hidden])')) waiting.push('Chat');
+  return { count, total: ids.length, waiting, usable: !waiting.length };
+}
+
 export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   const bridge = window.chrome?.webview;
   const native = Boolean(bridge && location.hash.startsWith('#desktop='));
@@ -30,7 +51,8 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   // Carry the requested section across the switch without remounting an app iframe.
   let showSettings, accelerator;
   const intent = key => 'suite.open.' + key;
-  let supportsTeamTabs = false;
+  let supportsTeamTabs = false, supportsDeployment = false;
+  let pending, checkInput;
   let closed = [], detached = [], order = spaces.map(space => space.id), canDrag = false;
   const bar = tabs.closest('.topbar');
   let drag;
@@ -152,11 +174,22 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     }
   }
   bridge.addEventListener('message', ({ data }) => {
+    if (data.checkInput) {
+      bridge.postMessage({ action: 'inputStatus', target: id, ...checkInput() });
+      return;
+    }
+    if (data.deployment) {
+      if (pending?.token !== data.deployment) return;
+      if (data.finished) pending.finish(data.failure);
+      else pending.progress(data);
+      return;
+    }
     if (data.accelerator) return accelerator?.(data.accelerator);
     if (data.error) return showNotice(data.error);
     if (data.phase) return preview(data);
     // A running older executable may load newer static assets after an update.
     supportsTeamTabs = data.teamTabs === true;
+    supportsDeployment = data.deploymentReady === true;
     canDrag = Array.isArray(data.order);
     if (canDrag) order = data.order;
     cancel();
@@ -183,7 +216,8 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
   return {
     selected, updateTabs,
     get supportsTeamTabs() { return supportsTeamTabs; },
-    teamTabs(next, builder) {
+    get supportsDeployment() { return supportsDeployment; },
+    teamTabs(next, builder, progress) {
       if (!supportsTeamTabs || builder?.id !== id) return false;
       cancel();
       closed = [];
@@ -191,9 +225,28 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
       spaces = next.settings.workspaces;
       order = spaces.map(space => space.id);
       detached = [];
-      bridge.postMessage({ action: 'teamTabs', target: id, ids: order,
-        team: next.managedTeam, selected: next.settings.activeWorkspaceId });
-      return true;
+      const message = { action: 'teamTabs', target: id, ids: order,
+        team: next.managedTeam, selected: next.settings.activeWorkspaceId };
+      if (!progress) {
+        bridge.postMessage(message);
+        return true;
+      }
+      const targets = spaces.filter(space => space.id !== id);
+      progress({ targets });
+      const token = crypto.randomUUID();
+      return new Promise((resolve, reject) => {
+        function finish(error) {
+          clearTimeout(timer);
+          pending = null;
+          if (error) reject(new Error(error));
+          else resolve(true);
+        }
+        const timer = setTimeout(() => finish('Desktop did not confirm workspace readiness.'),
+          120000 + targets.length * 20000);
+        pending = { token, progress, finish };
+        try { bridge.postMessage({ ...message, deployment: token }); }
+        catch (error) { finish(error.message); }
+      });
     },
     closedWorkspaces: () => closed.map(key=>spaces.find(space=>space.id===key)).filter(Boolean),
     restoreWorkspace: key => { if (closed.includes(key)) send('restoreWorkspace',key); },
@@ -216,7 +269,10 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
       }
       send('select',target);
     },
-    ready: () => bridge.postMessage({ action: 'ready', target: id, team: state.managedTeam, ids: spaces.map(s => s.id) }),
+    ready(probe) {
+      checkInput = probe;
+      bridge.postMessage({ action: 'ready', target: id, team: state.managedTeam, ids: spaces.map(s => s.id) });
+    },
   };
 }
 

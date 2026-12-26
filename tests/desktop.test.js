@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { refreshSiblingNames, mergeDesktopSettings, writeHostedLayout } from '../static/desktop.js';
+import { workspaceInputStatus, refreshSiblingNames, mergeDesktopSettings, writeHostedLayout } from '../static/desktop.js';
 
 const base = {
   activeWorkspaceId: 'one', theme: 'system',
@@ -99,4 +99,28 @@ test('sibling rename updates tab and baseline without replacing local edits', ()
   assert.equal(saved.workspaces[1].name, 'Planning');
   assert.deepEqual(view.workspaces[1].layout, {});
   assert.equal(refreshSiblingNames(view, saved, latest, 'one'), false);
+});
+
+test('deployment waits for every automatic pane, including missing panes, but allows manual starts', () => {
+  const space = { layout: { manual: {}, auto: {}, late: {} } };
+  const panes = [
+    { id: 'manual', status: 'stopped', autoStart: false },
+    { id: 'auto', title: 'Auto', status: 'stopped', autoStart: true },
+  ];
+  const status = () => workspaceInputStatus(space, panes, id => id === 'auto');
+  assert.deepEqual(status().waiting, ['Auto', 'late']);
+  panes[1].status = 'running';
+  panes.push({ id: 'late', status: 'running', title: 'Late' });
+  assert.deepEqual(status(), { count: 2, total: 3, waiting: ['Late'], usable: false });
+  assert.equal(workspaceInputStatus(space, panes, () => true).usable, true);
+});
+
+test('aiChat needs the embedded app handshake even after its frame loads', t => {
+  let connected = false;
+  globalThis.document = { querySelector: () => ({ dataset: { loaded: 'true' }, closest: () => connected }) };
+  t.after(() => { delete globalThis.document; });
+  const chat = { type: 'web', url: 'termgrid://aichat', name: 'Chat' };
+  assert.deepEqual(workspaceInputStatus(chat, []).waiting, ['Chat']);
+  connected = true;
+  assert.equal(workspaceInputStatus(chat, []).usable, true);
 });

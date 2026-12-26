@@ -226,6 +226,7 @@ export function managedPane(element, send, notify, paneTitle) {
   }
   paint();
   return {
+    get inputReady() { return !input.disabled; },
     setTurnAction(value) {
       const action = value === 'steer' ? 'steer' : 'queue';
       if (turnAction === action) return;
