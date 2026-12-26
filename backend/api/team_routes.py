@@ -140,6 +140,12 @@ def review_project(store: RequestStore, body: dict):
     return project_review(store, body.get("team"), body.get("path"))
 
 
+@router.get("/deployment")
+async def deployment_status(state: ServiceState):
+    deployment = getattr(state.workspace, "deployment", None)
+    return deployment.snapshot(state) if deployment else None
+
+
 @router.post("/transition")
 async def transition_team(state: ServiceState, store: RequestStore, body: dict):
     return await transition(state, store, body.get("outgoing"), body.get("incoming"),

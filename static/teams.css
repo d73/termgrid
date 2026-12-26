@@ -209,3 +209,16 @@ details{margin-top:10px}summary{color:var(--accent);cursor:pointer}
 @media(max-width:760px){
   .team-wizard .split:has(.instruction-tree){grid-template-columns:minmax(0,1fr)}
 }
+
+dialog.deployment{width:min(540px,86vw);max-height:84vh;overflow:auto;padding:28px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;font:15px/1.5 "Segoe UI",sans-serif;overflow-wrap:anywhere}
+.deployment::backdrop{background:var(--scrim)}
+.deployment header,.deployment section>div{display:flex;align-items:baseline;justify-content:space-between;gap:18px;padding:7px 0}
+.deployment strong{font-size:21px}
+.deployment progress{width:100%;accent-color:var(--accent);margin:6px 0 12px}
+.deployment b,.deployment header span{font-size:14px;white-space:nowrap}
+.deployment [data-state=Done]{color:var(--ok)}
+.deployment [data-state=Pending]{font-weight:400;opacity:.75}
+.deployment [data-state=Running],.deployment summary{color:var(--accent)}
+.deployment [data-state=Failed],.deployment p{color:var(--danger,currentColor)}
+.deployment summary{cursor:pointer;margin:14px 0 4px}
+.deployment pre{white-space:pre-wrap;background:var(--bg);padding:14px;font:inherit}

@@ -2,6 +2,7 @@
 
 import asyncio
 
+from backend.deployment import Deployment, plan
 from backend.layout_runtime import LayoutRuntime
 from backend.lifecycle import Phase, session_review
 from backend.paths import managed_team
@@ -59,6 +60,8 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
         if incoming and chat_first:
             target.meeting_space = directory.root.value["teams"][incoming].get("meetingSpace") or "aiChat"
             summary["meetingSpace"] = target.meeting_space
+        if workspace and incoming:
+            summary["deployment"] = plan(target.config, target.meeting_space, outgoing)
         if confirm is None:
             return summary
         if confirm != summary:
@@ -75,5 +78,6 @@ async def transition(state, store, outgoing, incoming, *, confirm=None, project=
             state.lifecycle.disconnect(state, target)
             return {"disconnecting": True}
         workspace.reserve(state)
+        workspace.deployment = Deployment(summary["deployment"], state.instance_id) if incoming else None
     # Never hold the team directory transaction during process startup or shutdown.
     return await workspace.change(target)

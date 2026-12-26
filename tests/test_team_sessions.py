@@ -431,6 +431,14 @@ class SessionTests(unittest.TestCase):
                     self.assertEqual(result["disconnecting"], not dtu)
                     if dtu:
                         self.assertTrue(result["refreshWorkspaces"])
+                        with urlopen(base + "/api/teams/deployment", timeout=4) as response:
+                            progress = json.load(response)
+                        if incoming:
+                            self.assertEqual(progress["instance"], review["instance"])
+                            self.assertEqual(len(progress["rows"]), len(review["deployment"]))
+                            self.assertEqual(progress["rows"][0]["status"], "Done")
+                        else:
+                            self.assertIsNone(progress)
                         self.assertTrue(builder.ping().wait(2), "Builder socket disconnected")
                         self.assertEqual(len(apps), 1)
                         self.assertIs(apps[0].state.termgrid.presence, presence)

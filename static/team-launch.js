@@ -1,3 +1,4 @@
+import { deployWithProgress } from './deployment.js';
 import { PAGE } from './team-model.js';
 import { button, esc, iconButton } from './team-ui.js';
 
@@ -142,6 +143,13 @@ export async function launchAction(state, ui, action, i) {
   try {
     await transport.flushLayout?.();
     transport.transitionPending = true;
+    if (payload.confirm.deployment && transport.refreshWorkspaces) {
+      await deployWithProgress(ui, payload, async () => {
+        await transport.refreshWorkspaces();
+        dialog.close();
+      });
+      return;
+    }
     const result = await post('/transition', payload);
     if (result?.refreshWorkspaces && transport.refreshWorkspaces) {
       await transport.refreshWorkspaces();

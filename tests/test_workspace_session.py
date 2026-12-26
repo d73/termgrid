@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from backend.app_state import AppState
+from backend.deployment import Deployment, plan
 from backend.service import close_owned_chat
 from backend.team_store import TeamConflict
 from backend.workspace_session import WorkspaceSession
@@ -17,6 +18,27 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.app = SimpleNamespace(state=SimpleNamespace(termgrid=self.home))
         self.host = WorkspaceSession(self.app, object(), Mock())
         self.home.workspace = self.host
+
+    def test_deployment_uses_profile_names_and_only_automatic_terminals(self):
+        config = SimpleNamespace(
+            workspaces=[{"name": "Leadership", "layout": {"a": {}, "b": {}}},
+                        {"name": "Peons", "layout": {"c": {}}}],
+            panes=[{"id": "a", "title": "Leader", "autoStart": True},
+                   {"id": "b", "title": "Manual"},
+                   {"id": "c", "title": "Worker", "autoStart": True}])
+        steps = plan(config, "Danger Room", "Previous")
+        progress = Deployment(steps, "test")
+        self.assertEqual(steps[1]["label"], "Stop Previous")
+        progress.checking_profile()
+        self.assertEqual(steps[progress.index + 1]["label"], "Connect to Danger Room")
+        self.assertEqual(steps[-2]["label"], "Start Leadership workspace")
+        self.assertEqual(steps[-1]["label"], "Start Peons workspace")
+        progress.index = len(steps)
+        self.home.panes = {"a": SimpleNamespace(status="running"), "c": SimpleNamespace(status="starting")}
+        rows = progress.snapshot(self.home)["rows"]
+        self.assertEqual([r["status"] for r in rows[-2:]], ["Done", "Running"])
+        self.home.panes["c"].status = "failed"
+        self.assertEqual(progress.snapshot(self.home)["rows"][-1]["status"], "Failed")
 
     async def test_failed_start_releases_partial_setup_and_allows_retry(self):
         released = Mock()

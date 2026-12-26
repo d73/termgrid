@@ -20,6 +20,7 @@ class WorkspaceSession:
         self.team = None
         self.busy = False
         self.pending = None
+        self.deployment = None
         self.failed_stop = False
 
     def reserve(self, state):
@@ -70,13 +71,21 @@ class WorkspaceSession:
             try:
                 await self.stop()
             except TeamConflict:
+                if self.deployment:
+                    self.deployment.error = self.home.notice
                 return {"disconnecting": False, "refreshWorkspaces": True}
             self.home.notice = ""
             if target is not None:
                 try:
+                    if self.deployment:
+                        self.deployment.checking_profile()
                     await self.start(target)
+                    if self.deployment:
+                        self.deployment.index = len(self.deployment.steps)
                 except (OSError, ValueError, RuntimeError) as exc:
                     self.home.notice = f"Could not start the team. {exc}"
+                    if self.deployment:
+                        self.deployment.error = self.home.notice
             return {"disconnecting": False, "refreshWorkspaces": True}
         finally:
             self.busy = False

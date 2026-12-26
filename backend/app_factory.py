@@ -161,7 +161,7 @@ async def guard(request, call_next):
     ):
         response = JSONResponse({"error": "origin or session token required"}, status_code=403)
     elif state.workspace and state.workspace.busy and request.url.path not in (
-        "/api/heartbeat", "/api/ws-ticket", "/api/diagnostics"
+        "/api/heartbeat", "/api/ws-ticket", "/api/diagnostics", "/api/teams/deployment"
     ):
         response = JSONResponse({"detail": "Team change in progress."}, status_code=503)
     elif state.lifecycle.phase is Phase.DISCONNECTING:

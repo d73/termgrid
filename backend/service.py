@@ -208,7 +208,12 @@ def layout_resources(selected, endpoint, resources, state, *, managed, shutdown)
                     owned_chat = True
                     ownership.callback(progress.run, "chat", lambda: close_owned_chat(selected, child, chat_endpoint))
                 options["on_spawn"] = track_chat
+            deployment = getattr(state.workspace, "deployment", None)
+            if deployment:
+                deployment.index += 1
             chat, chat_endpoint = picker.prepare(selected.path, lambda message: None, supplied, **options)
+            if deployment:
+                deployment.index += 1
             timings["chat_ms"] = round((time.perf_counter() - before) * 1000, 2)
             if supplied is None:
                 handoff = (chat["DTU_CHAT_TEAM"], chat_endpoint)
