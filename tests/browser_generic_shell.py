@@ -1,26 +1,23 @@
 """Opt-in, headless generic shell dialog smoke test with a mock transport."""
 import os
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+from browser_fixture import serve_browser_files
+
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
-Thread(target=server.serve_forever, daemon=True).start()
-try:
+with serve_browser_files(root) as base_url:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER'))
         page = browser.new_page(viewport={'width': 1280, 'height': 760})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
+        page.goto(f'{base_url}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
-        first = page.get_by_role('button', name='Create PowerShell pane')
-        assert first.evaluate('button => button === document.activeElement')
+        assert page.get_by_role('button', name='Chatroom', exact=True).evaluate('button => button === document.activeElement')
+        first = page.get_by_role('button', name='Add PowerShell', exact=True)
         first.press('Enter')
         shell = page.get_by_label('Shell', exact=True)
         shell.wait_for()
@@ -38,5 +35,3 @@ try:
         assert not errors, errors
         browser.close()
         print('PASS: generic shell creation in mock UI')
-finally:
-    server.shutdown()

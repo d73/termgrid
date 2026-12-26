@@ -243,7 +243,8 @@ body:has(.web-workspace:not([hidden])) :is(.workspace-layout-controls,.topbar-di
 .agent-fields .shell-autostart { display:flex; align-items:center; gap:6px; }
 .agent-workspace { justify-self:start; border:1px solid var(--border); border-radius:20px; padding:3px 10px; color:var(--muted); }
 .add-pane-dialog { box-sizing:border-box; width:min(410px, 90vw); min-width:0; }
-.add-pane-dialog .agent-fields { min-width:0; }
+.add-pane-dialog .agent-fields { min-width:0; grid-template-columns:minmax(0, 1fr); overflow-wrap:anywhere; }
+.add-pane-dialog .agent-fields :is(label, input, select) { min-width:0; }
 .add-pane-dialog h3 { margin:0 0 7px; font-size:13px; color:var(--muted); }
 .agent-picker { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(82px, 100%), 1fr)); gap:8px; max-height:176px; overflow-y:auto; padding:2px; }
 .agent-picker .agent-card { min-width:0; padding:8px 4px; overflow-wrap:anywhere; }

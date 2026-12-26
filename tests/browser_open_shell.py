@@ -1,30 +1,32 @@
 """Headless Add-pane shell choice checks using TermGrid's mock transport."""
 import os
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+from browser_fixture import serve_browser_files
+
 root = Path(__file__).resolve().parent.parent
-server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
-Thread(target=server.serve_forever, daemon=True).start()
-try:
+with serve_browser_files(root) as base_url:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get('TERMGRID_TEST_BROWSER'))
         page = browser.new_page(viewport={'width': 1280, 'height': 760})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1', wait_until='networkidle')
+        page.goto(f'{base_url}/static/index.html?mock=1', wait_until='networkidle')
         page.get_by_role('button', name='Team A', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
+        assert page.get_by_role('button', name='Add cmd', exact=True).count() == 1
+        assert page.get_by_role('button', name='Chatroom', exact=True).evaluate(
+            'button => button === document.activeElement')
+        page.get_by_role('button', name='Add Builder', exact=True).click()
+        page.get_by_role('radio', name='Builder').wait_for()
         assert page.get_by_role('button', name='Create cmd pane').count() == 1
         assert page.get_by_role('button', name='Create Other pane').count() == 1
         shell_row = page.locator('.shell-picker')
         assert shell_row.locator('button').all_text_contents() == ['PowerShell', 'cmd', 'Other']
         assert page.get_by_role('button', name='Create PowerShell pane').count() == 1
-        assert page.get_by_role('button', name='Create PowerShell pane').evaluate(
+        assert page.get_by_role('button', name='Cancel', exact=True).evaluate(
             'button => button === document.activeElement')
         assert page.get_by_role('radio', name='Builder').count() == 1
         dialog = page.locator('.add-pane-dialog')
@@ -41,6 +43,7 @@ try:
         columns = "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
         assert services.evaluate(columns) == 4
         dialog.evaluate("dialog => dialog.style.width = '220px'")
+        assert dialog.evaluate('d => d.scrollWidth === d.clientWidth')
         assert shell_row.evaluate("""row => [...row.children].every(chip =>
             chip.offsetTop === row.firstElementChild.offsetTop) && row.scrollWidth > row.clientWidth &&
             row.getBoundingClientRect().right < row.closest('dialog').getBoundingClientRect().right""")
@@ -65,7 +68,7 @@ try:
         page.get_by_role('button', name='Add pane', exact=True).click()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
-        page.get_by_role('button', name='Create cmd pane').click()
+        page.get_by_role('button', name='Add cmd', exact=True).click()
         assert page.get_by_label('Shell', exact=True).input_value() == 'cmd'
         assert not page.get_by_label('Run as administrator').is_checked()
         assert page.locator('.admin-warning').is_hidden()
@@ -73,7 +76,7 @@ try:
         page.keyboard.press('Escape')
         assert not page.locator('.dialog').evaluate('(el) => el.open')
         page.get_by_role('button', name='Add pane', exact=True).click()
-        page.get_by_role('button', name='Create cmd pane').click()
+        page.get_by_role('button', name='Add cmd', exact=True).click()
         page.get_by_label('Pane name').fill('Newcmd')
         page.get_by_label('Run as administrator').check()
         assert page.locator('.admin-warning').is_visible()
@@ -120,25 +123,19 @@ try:
             else:
                 route.fulfill(json={'ok': True})
         page.route('**/api/**', handle)
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html', wait_until='networkidle')
-        page.get_by_role('button', name='Workspace', exact=True).click()
-        state['status'] = 'stopped'
-        page.get_by_role('button', name='Add pane', exact=True).click()
-        page.locator('.dialog[open]').wait_for()
-        assert page.get_by_role('button', name='Create cmd pane').count() == 1
-        page.locator('.dialog button[value=cancel]').click()
-        state['status'] = 'running'
-        page.get_by_role('button', name='Add pane', exact=True).click()
-        page.locator('.dialog[open]').wait_for()
-        assert page.get_by_role('button', name='Create cmd pane').count() == 1
+        for status in ('stopped', 'running'):
+            state['status'] = status
+            page.goto(f'{base_url}/static/index.html', wait_until='networkidle')
+            page.get_by_role('button', name='Workspace', exact=True).click()
+            page.get_by_role('button', name='Add pane', exact=True).click()
+            page.locator('.dialog[open]').wait_for()
+            assert page.get_by_role('button', name='Add cmd', exact=True).count() == 1
         page.close()
         page = browser.new_page()
-        page.goto(f'http://127.0.0.1:{server.server_port}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
+        page.goto(f'{base_url}/static/index.html?mock=1&profile=generic', wait_until='networkidle')
         page.get_by_role('button', name='Workspace', exact=True).click()
         page.get_by_role('button', name='Add pane', exact=True).click()
-        page.get_by_role('button', name='Create Other pane').click()
+        page.get_by_role('button', name='Add Other', exact=True).click()
         page.get_by_label('Startup command (required)').wait_for()
         browser.close()
         print('PASS: catalog shell choice, independent pane and launchpad preselection')
-finally:
-    server.shutdown()

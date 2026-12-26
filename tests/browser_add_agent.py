@@ -1,36 +1,31 @@
 """Headless mock test. Set TERMGRID_TEST_BROWSER to use an installed Chromium browser."""
 
 import os
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+from browser_fixture import serve_browser_files
 
-class BrowserTestServer(ThreadingHTTPServer):
-    request_queue_size = 32
-
-
-root=Path(__file__).resolve().parent.parent
-s=BrowserTestServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,directory=str(root)))
-Thread(target=s.serve_forever,daemon=True).start()
-try:
+root = Path(__file__).resolve().parent.parent
+with serve_browser_files(root) as base_url:
  with sync_playwright() as p:
   browser_path = os.environ.get('TERMGRID_TEST_BROWSER')
   b=p.chromium.launch(headless=True,executable_path=browser_path or None,args=['--disable-gpu'])
   page=b.new_page()
-  page.goto(f'http://127.0.0.1:{s.server_port}/static/index.html?mock=1',wait_until='networkidle')
+  page.goto(f'{base_url}/static/index.html?mock=1',wait_until='networkidle')
   page.get_by_role('button',name='Team B').click()
   page.get_by_role('button',name='Add pane',exact=True).first.click()
   name = page.get_by_label('Pane name')
-  assert name.is_disabled() and name.input_value() == ''
-  assert page.get_by_role('button', name='Create', exact=True).is_disabled()
+  assert name.count() == 0
+  assert page.get_by_role('button', name='Create', exact=True).count() == 0
+  page.get_by_role('button', name='Add Writer', exact=True).click()
+  assert name.is_enabled() and name.input_value() == 'Writer2'
   services = page.get_by_role('radiogroup', name='Services')
   cards = services.get_by_role('radio')
   assert cards.count() == 3
-  assert services.locator('[role=radio][aria-checked=false]').count() == cards.count()
+  assert services.locator('[role=radio][aria-checked=false]').count() == cards.count() - 1
+  assert services.get_by_role('radio', name='Writer').get_attribute('aria-checked') == 'true'
   planner = page.get_by_role('radio', name='Planner')
   assert planner.locator('.agent-badge path').get_attribute('d') == 'M4 5h16v14H4z M7 9l3 3-3 3 M12 16h4'
   planner.hover()
@@ -58,7 +53,7 @@ try:
   assert tile.locator('.tile-agent-badge').get_attribute('data-template') == 'builder'
   pane_id = tile.get_attribute('data-pane')
   page.get_by_role('button',name='Add pane',exact=True).first.click()
-  page.get_by_role('radio', name='Planner').click()
+  page.get_by_role('button', name='Add Planner', exact=True).click()
   page.get_by_label('Pane name').fill('bigbird1')
   assert page.get_by_text('That name is unavailable.').is_visible()
   assert page.get_by_role('button',name='Create & start').is_disabled()
@@ -67,4 +62,3 @@ try:
   assert tile.get_by_role('button', name='Configure pane').count() == 0
   print('PASS: add a catalog pane')
   b.close()
-finally: s.shutdown()
