@@ -45,6 +45,7 @@ export function createTabBar(tabs, {
         className: 'tab',
         attrs: { role: 'button', tabindex: '0', draggable: 'true', 'data-workspace-index': String(index) },
       });
+      tab.dataset.inspectWorkspace = space.id;
       const paneIds = Object.keys(space.layout);
       const paneStates = paneIds.map(id => store.state.panes.find(p => p.id === id)?.status);
       const dot = el('span', { className: 'tab-status' });

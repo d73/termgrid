@@ -52,7 +52,7 @@ export function reporting(state) {
     const controls = group
       ? button('renameGroup', 'Rename', '', `data-index="${i}"`) + button('ungroup', 'Ungroup', '', `data-index="${i}"`)
       : '';
-    return `<div class="node ${group ? 'group-header' : ''}" ${group ? 'tabindex="0"' : ''} draggable="true" data-drop="${i}">⠿
+    return `<div class="node ${group ? 'group-header' : ''}" ${group ? 'tabindex="0"' : ''} draggable="true" data-inspect-kind="${group ? 'Group' : 'Member'}" data-inspect-id="${esc(row.name)}" data-drop="${i}">⠿
         ${group ? '' : `<input type="checkbox" data-group-member value="${i}" aria-label="Select ${esc(row.name)}">` + icon(row.ai)}
         <div class="grow"><b>${esc(row.name)}</b><small>${group ? 'Group · ' + count + ' direct member' + (count === 1 ? '' : 's') : esc(row.title+' · '+summary(state.detected,row))}</small></div>
         <label>Reports to <select data-field="parent" data-index="${i}" aria-label="Manager of ${esc(row.name)}">

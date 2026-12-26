@@ -80,6 +80,7 @@ export async function openTeams(transport, build, panel = null) {
     if (state.setup) error.scrollIntoView({ block: "nearest" });
   }
   function render() {
+    dialog.dataset.inspectTeam = state.editingName || "";
     dialog.classList.toggle('onboarding', Boolean(state.setup));
     if (state.setup) {
       dialog.innerHTML = drawSetup();
@@ -89,7 +90,7 @@ export async function openTeams(transport, build, panel = null) {
     const { page, editingName, activeTeam, preview, rows, tab } = state;
     const editing = wizard.editing;
     dialog.innerHTML = `<div class="wrap"><div class="row"><h1 id="team-heading">${page === PAGE.SAVED ? 'Team Builder' : editingName ? 'Edit ' + esc(editingName) : 'Build a team'}</h1>
-      <div class="tools">${activeTeam ? `<span class="tag">${esc(activeTeam)} active</span>` : ''}
+      <div class="tools"><button type="button" data-inspect-open>Inspector</button><button type="button" data-inspect-pick aria-pressed="false" title="Pick an object to inspect">Pick</button>${activeTeam ? `<span class="tag">${esc(activeTeam)} active</span>` : ''}
       ${page === PAGE.SAVED ? iconButton('manage', 'Refresh', 'M20 11a8 8 0 1 0-2 6M20 4v7h-7', 'quiet') : ''}</div></div>
       ${page === PAGE.SAVED || page === PAGE.COMPLETE ? '' : `<nav aria-label="Team setup">${steps.map((s, i) => `<button data-do="step" data-index="${i}" class="${i === page ? 'selected' : i < page ? 'done' : ''}" ${i === page || (!editingName && i > page) || !editing ? 'disabled' : ''}><i>${i < page ? '✓' : i + 1}</i>${s}</button>`).join('<hr>')}</nav>`}
       <main><article>${page === PAGE.SAVED ? list(state) : screens[page](state)}<div role="alert" tabindex="-1"></div></article>

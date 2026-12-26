@@ -1,0 +1,21 @@
+.topbar [data-inspect-open], .topbar [data-inspect-pick] {
+  color: inherit; background: transparent; border: 1px solid currentColor;
+  border-radius: 6px; padding: 4px 7px; cursor: pointer;
+}
+.inspect-bar, .inspect-menu {
+  position: fixed; z-index: 100000; padding: 6px 12px; border-radius: 8px;
+  background: #ffad54; color: #241305; font: 600 14px system-ui;
+}
+.inspect-bar { bottom: 12px; left: 50%; transform: translateX(-50%); pointer-events: none; }
+.inspect-menu { display: grid; gap: 4px; max-width: 95vw; padding: 5px; }
+.inspect-menu button { cursor: pointer; overflow-wrap: anywhere; padding: 8px; text-align: left; }
+.inspect-highlight, [data-inspect-pick][aria-pressed=true] {
+  outline: 3px solid #ff9426 !important; outline-offset: -3px;
+}
+dialog.inspect-dialog {
+  width: min(1100px, 94vw); height: 90vh; padding: 0; border: none;
+  border-radius: 12px; background: Canvas; color: CanvasText;
+}
+.inspect-dialog::backdrop { background: #0008; }
+.inspect-dialog button { float: right; cursor: pointer; width: 40px; height: 32px; font-size: 20px; }
+.inspect-dialog iframe { display: block; width: 100%; height: calc(100% - 32px); border: none; }

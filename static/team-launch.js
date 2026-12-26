@@ -81,7 +81,7 @@ export function list({ draft, saved, directory, activeTeam, activeTeams = [activ
     const running = activeTeams.includes(name);
     const manage = running ? '' : ['Rename', 'Delete'].map(action =>
       button(action.toLowerCase(), action, 'quiet', `data-index="${index}" aria-label="${action} ${label}"`)).join('');
-    return `<div class="row summary team-entry">
+    return `<div class="row summary team-entry" data-inspect-team="${label}">
       <div><b>${label}</b><p>${count} member${count === 1 ? '' : 's'}</p></div>
       <div class="tools">${edit}${manage}${recoveryTeams.includes(name) ? '<small>Verify this team’s previous shutdown</small>' :
         running && name !== activeTeam ? '<span class="tag">Running</span>' : launchControls(name, index, activeTeam, allOnLeave, standalone)}</div>
