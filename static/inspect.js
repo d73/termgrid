@@ -32,9 +32,13 @@
     bar.remove();
   }
 
-  function open(kind, id) {
+  function open(kind, id, directory = false, team = "") {
     stop();
-    frame.src = '/inspector/' + (kind ? '?' + new URLSearchParams({ kind, id }) : '');
+    const params = new URLSearchParams();
+    if (kind) { params.set('kind', kind); params.set('id', id); }
+    if (directory) params.set('directory', '1');
+    if (team) params.set('team', team);
+    frame.src = '/inspector/?' + params;
     modal.showModal();
     frame.focus();
   }
@@ -71,7 +75,7 @@
     const button = event.target.closest('[data-inspect-open],[data-inspect-pick]');
     if (!button) return;
     consume(event);
-    if (button.hasAttribute('data-inspect-open')) return open();
+    if (button.hasAttribute('data-inspect-open')) return open(null, null, !!button.closest('.team-wizard'));
     if (toggle) return stop();
     toggle = button;
     toggle.setAttribute('aria-pressed', 'true');
@@ -107,7 +111,8 @@
         const item = document.createElement('button');
         item.type = 'button';
         item.textContent = kind + ' · ' + id;
-        item.onclick = () => open(kind, id);
+        const wizard = event.target.closest('.team-wizard');
+        item.onclick = () => open(kind, id, !!wizard, wizard?.dataset.inspectTeam);
         menu.append(item);
       }
       bar.parentElement.append(menu);
