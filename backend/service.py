@@ -96,12 +96,12 @@ def log_launch(profile, started, timings):
         pass  # Diagnostics must never prevent startup.
 
 
-def force_owned_chat(runtime, child, endpoint):
+def recover_owned_chat(runtime, child, endpoint, *, force):
     """Only escalate for the original mounted server, never a reused port or PID."""
     from pathlib import Path
 
     from backend.chat_profile import chat_environment
-    from backend.chat_recovery import owns_file, verified_owner
+    from backend.chat_recovery import owns_file, signal_shutdown, verified_owner
 
     env = chat_environment(runtime.root, runtime.path)
     lock = Path(env["DTU_CHAT_HOME"]) / "logs/server.lock"
@@ -109,11 +109,16 @@ def force_owned_chat(runtime, child, endpoint):
         if child.poll() is not None:
             return
         if target is None:
+            if not force:
+                return
             raise RuntimeError("Cannot verify the stalled chat server.")
         handle, owner = target
         if (any(owner.get(key) != endpoint[key] for key in ("pid", "port", "mcp_port"))
                 or not owns_file(handle, owner, lock)):
             raise RuntimeError("The chat server changed during shutdown.")
+        if not force:
+            signal_shutdown(owner)
+            return
         # Popen holds the original launcher handle. Target its tree so the venv
         # redirector and server exit together, even when they have different PIDs.
         subprocess.run(
@@ -143,10 +148,11 @@ def close_owned_chat(runtime, child, endpoint):
         # Keep identity mismatches and explicit refusals fatal.
         if not isinstance(exc.__cause__, (ConnectionError, TimeoutError)):
             raise
+        recover_owned_chat(runtime, child, endpoint, force=False)
     try:
         child.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        force_owned_chat(runtime, child, endpoint)
+        recover_owned_chat(runtime, child, endpoint, force=True)
 
 
 @contextmanager

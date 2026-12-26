@@ -55,6 +55,21 @@ def owns_file(handle, owner, lock):
         return False
 
 
+def signal_shutdown(owner):
+    """Ask a verified DTU server to exit even if its HTTP listener has closed."""
+    name = f"Local\\DTU-chat-{owner['pid']}-{owner['created']}"
+    try:
+        stop = _winapi.OpenEventW(2, False, name)
+    except FileNotFoundError:
+        return False
+    else:
+        try:
+            _winapi.SetEvent(stop)
+        finally:
+            _winapi.CloseHandle(stop)
+    return True
+
+
 def recover_chat(lock, identity, recovered, active):
     """Caller holds the per-profile launch gate. Never trust a PID or port alone."""
     with verified_owner(lock, identity) as target:
@@ -72,16 +87,7 @@ def recover_chat(lock, identity, recovered, active):
             return
         if _winapi.WaitForSingleObject(handle, 1500) == 0 or not orphan():
             return
-        name = f"Local\\DTU-chat-{owner['pid']}-{owner['created']}"
-        try:
-            stop = _winapi.OpenEventW(2, False, name)
-        except FileNotFoundError:
-            pass  # The server stalled before its event loop started.
-        else:
-            try:
-                _winapi.SetEvent(stop)
-            finally:
-                _winapi.CloseHandle(stop)
+        if signal_shutdown(owner):
             if _winapi.WaitForSingleObject(handle, 5000) == 0:
                 return
         if orphan():

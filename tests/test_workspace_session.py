@@ -68,8 +68,11 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         child.poll.return_value = None
         failure = TeamConflict("unavailable")
         failure.__cause__ = ConnectionRefusedError()
-        with patch("backend.team_controls.stop_chat", side_effect=failure):
-            close_owned_chat(object(), child, {"pid": 11})
+        with (patch("backend.team_controls.stop_chat", side_effect=failure),
+              patch("backend.service.recover_owned_chat") as recover):
+            runtime = object()
+            close_owned_chat(runtime, child, {"pid": 11})
+            recover.assert_called_once_with(runtime, child, {"pid": 11}, force=False)
         child.wait.assert_called_once()
         child.terminate.assert_not_called()
 
