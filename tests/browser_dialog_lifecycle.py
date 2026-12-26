@@ -20,13 +20,19 @@ def check_tab_focus(page):
 def check_dialogs(page):
     dialog = page.get_by_role("dialog")
     add_pane = page.get_by_role("button", name="Add pane", exact=True)
-    add_pane.click()
+
+    def open_writer():
+        add_pane.click()
+        expect(dialog.get_by_role("button", name="Chatroom", exact=True)).to_be_focused()
+        dialog.get_by_role("button", name="Add Writer", exact=True).click()
+        expect(writer).to_have_attribute("aria-checked", "true")
+        expect(dialog.get_by_role("button", name="Cancel", exact=True)).to_be_focused()
 
     services = dialog.get_by_role("radiogroup", name="Services")
     planner = services.get_by_role("radio", name="Planner")
     writer = services.get_by_role("radio", name="Writer")
     shell = dialog.get_by_role("button", name="Create PowerShell pane")
-    expect(shell).to_be_focused()
+    open_writer()
     assert shell.get_attribute("role") is None
     assert shell.evaluate("button => button.tabIndex") == 0
     expect(writer).to_have_attribute("tabindex", "0")
@@ -40,8 +46,7 @@ def check_dialogs(page):
     expect(dialog).to_be_hidden()
     expect(add_pane).to_be_focused()
 
-    add_pane.click()
-    expect(shell).to_be_focused()
+    open_writer()
     expect(planner).to_have_attribute("aria-checked", "false")
     shell.click()
     expect(dialog.get_by_label("Pane name")).to_be_focused()
@@ -50,12 +55,17 @@ def check_dialogs(page):
     expect(dialog).to_be_hidden()
 
     page.get_by_role("button", name="Settings", exact=True).click()
-    first_tab = dialog.get_by_role("tab", name="Appearance")
-    first_tab.focus()
-    first_tab.press("ArrowRight")
-    expect(dialog.get_by_role("tab", name="Terminal")).to_be_focused()
+    settings = page.locator(".suite-settings")
+    page.keyboard.press("Control+k")
+    search = settings.locator('input[type="search"]')
+    expect(search).to_be_focused()
+    search.fill("scrollback")
+    search.press("Enter")
+    expect(settings.locator('nav [data-section="terminal"]')).to_have_attribute("aria-current", "page")
+    expect(settings.locator(".suite-page > h2")).to_have_text("Terminal")
     page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
+    expect(settings).to_be_hidden()
+    expect(page.locator(".grid")).to_be_visible()
 
     page.locator(".tile").first.get_by_role("button", name="Close pane").click()
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
