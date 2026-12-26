@@ -35,7 +35,7 @@ class WebWorkspaceTests(unittest.TestCase):
         client = TestClient(app, base_url="http://127.0.0.1:8791", client=("127.0.0.1", 4321))
         self.addCleanup(client.close)
         editor = "http://127.0.0.1:8791/static/design/Theme-Editor.html"
-        self.assertTrue(client.get("/").headers["Content-Security-Policy"].endswith(f"frame-src {editor} http://127.0.0.1:52041"))
+        self.assertTrue(client.get("/").headers["Content-Security-Policy"].endswith(f"frame-src {editor} http://127.0.0.1:8791/inspector/ http://127.0.0.1:52041"))
         editor_policy = client.get(editor).headers["Content-Security-Policy"]
         self.assertIn("frame-ancestors 'self'", editor_policy)
         self.assertIn("default-src 'none'", editor_policy)
@@ -45,5 +45,5 @@ class WebWorkspaceTests(unittest.TestCase):
             "https://example.org/other"))
         policy = client.get("/").headers["Content-Security-Policy"]
         self.assertIn("frame-ancestors 'none'", policy)
-        self.assertTrue(policy.endswith(f"frame-src {editor} http://127.0.0.1:52041 http://localhost:8765 https://example.org"))
+        self.assertTrue(policy.endswith(f"frame-src {editor} http://127.0.0.1:8791/inspector/ http://127.0.0.1:52041 http://localhost:8765 https://example.org"))
         self.assertEqual(client.get("/api/chat-workspace").status_code, 404)

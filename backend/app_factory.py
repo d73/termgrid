@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.api import control_routes, pane_routes, settings_routes, team_routes, ws_routes
 from backend.api.dependencies import get_app_state
+from backend.api.inspector import register_inspector
 from backend.app_state import AppState
 from backend.core import Presence, local_headers, token_matches
 from backend.diagnostics import PARSER_DIAGNOSTICS_ENV, ParserDiagnostics
@@ -150,6 +151,9 @@ async def guard(request, call_next):
     host, origin = request.headers.get("host", ""), request.headers.get("origin")
     if request.client.host not in ("127.0.0.1", "::1") or not local_headers(host, origin, state.port):
         response = JSONResponse({"error": "invalid host or origin"}, status_code=403)
+    elif (request.url.path.startswith("/inspector/")
+          and request.headers.get("sec-fetch-site") not in (None, "same-origin", "none")):
+        response = JSONResponse({"error": "same origin required"}, status_code=403)
     elif request.url.path.startswith("/api/control/") and not token_matches(
         request.headers.get("x-control-token"), state.control_token
     ):
@@ -174,9 +178,10 @@ async def guard(request, call_next):
     sources = getattr(request.state, "frame_sources", "'none'")
     editor = "/static/design/Theme-Editor.html"
     if response.status_code == 200 and request.url.path in ("/", "/static/index.html", "/static/team-builder.html"):
-        # Permit just the bundled tool alongside configured web workspaces.
-        editor_url = f"http://{host}{editor}"
-        sources = editor_url if sources == "'none'" else f"{editor_url} {sources}"
+        tools = f"http://{host}{editor} http://{host}/inspector/"
+        sources = tools if sources == "'none'" else f"{tools} {sources}"
+    elif response.status_code == 200 and request.url.path == "/inspector/":
+        policy = policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
     elif response.status_code == 200 and request.url.path == editor:
         # The offline editor contains its own scripts, fonts and srcdoc preview.
         # It has no reason to connect to any service, including the local API.
@@ -197,6 +202,7 @@ def create_app() -> FastAPI:
     if STATIC_ROOT.is_dir():
         app.mount("/static", StaticFiles(directory=STATIC_ROOT), name="static")
     app.middleware("http")(guard)
+    register_inspector(app)
     # Keep ticket issuance before pane actions and sockets after them.
     app.include_router(control_routes.router)
     app.include_router(settings_routes.router)

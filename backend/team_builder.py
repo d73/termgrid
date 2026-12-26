@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.api import team_routes
 from backend.app_factory import guard
+from backend.api.inspector import register_inspector
 from backend.app_state import AppState
 from backend.launcher import desktop_executable, open_desktop
 from backend.paths import STATIC_ROOT
@@ -74,6 +75,7 @@ def builder_app(root, port):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.termgrid = AppState(port=port)
     app.middleware("http")(guard)
+    register_inspector(app, builder_root=root)
 
     # Share the directory with TermGrid, without constructing a LayoutRuntime.
     def store():
