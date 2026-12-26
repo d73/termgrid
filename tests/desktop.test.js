@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeDesktopSettings, writeHostedLayout } from '../static/desktop.js';
+import { refreshSiblingNames, mergeDesktopSettings, writeHostedLayout } from '../static/desktop.js';
 
 const base = {
   activeWorkspaceId: 'one', theme: 'system',
@@ -85,4 +85,18 @@ test('native close targets only the current workspace and preserves the bootstra
   host.closeWorkspace();
   assert.deepEqual(sent, [{ action: 'closeEmpty', target: 'two' }]);
   assert.deepEqual(host.roster().order, ['one', 'two']);
+});
+
+test('sibling rename updates tab and baseline without replacing local edits', () => {
+  const saved = structuredClone(base), view = structuredClone(base), latest = structuredClone(base);
+  view.workspaces[0].name = 'Editing';
+  latest.workspaces.reverse();
+  latest.workspaces[0].name = 'Planning';
+  latest.workspaces[0].layout = { other: {} };
+  assert.equal(refreshSiblingNames(view, saved, latest, 'one'), true);
+  assert.equal(view.workspaces[0].name, 'Editing');
+  assert.equal(view.workspaces[1].name, 'Planning');
+  assert.equal(saved.workspaces[1].name, 'Planning');
+  assert.deepEqual(view.workspaces[1].layout, {});
+  assert.equal(refreshSiblingNames(view, saved, latest, 'one'), false);
 });

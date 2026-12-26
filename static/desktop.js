@@ -114,6 +114,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
     }
   }
   function updateTabs() {
+    spaces = state.settings.workspaces;
     if (drag || tabBar?.editing()) return;
     const floating = detached.includes(id);
     tabs.replaceChildren();
@@ -186,6 +187,7 @@ export function desktopWorkspace(tabs, state, showNotice, scheduleFit, tabBar) {
       if (!supportsTeamTabs || builder?.id !== id) return false;
       cancel();
       closed = [];
+      state = next;
       spaces = next.settings.workspaces;
       order = spaces.map(space => space.id);
       detached = [];
@@ -243,4 +245,19 @@ export function mergeDesktopSettings(base, proposed, current, id) {
     if (equal(base[key], proposed[key])) proposed[key] = value;
     else if (!equal(base[key], value) && !equal(value, proposed[key])) conflict();
   }
+}
+
+// Each native view owns its pinned workspace. Only copy sibling labels, so
+// refreshing a tab strip never replaces an in-progress edit or pane layout.
+export function refreshSiblingNames(settings, saved, latest, pinned) {
+  const names = new Map(latest.workspaces.map(space => [space.id, space.name]));
+  let changed = false;
+  for (const space of settings.workspaces) {
+    if (space.id === pinned || !names.has(space.id)) continue;
+    const baseline = saved.workspaces.find(item => item.id === space.id);
+    if (!baseline || baseline.name !== space.name || space.name === names.get(space.id)) continue;
+    baseline.name = space.name = names.get(space.id);
+    changed = true;
+  }
+  return changed;
 }

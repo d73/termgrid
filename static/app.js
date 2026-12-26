@@ -1,6 +1,6 @@
 import { preferences, restorePreferences } from './settings-preferences.js';
 import { installSettings } from './settings-workspace.js';
-import { desktopWorkspace, writeHostedLayout } from './desktop.js';
+import { desktopWorkspace, refreshSiblingNames, writeHostedLayout } from './desktop.js';
 import { createTerminals } from './terminals.js';
 import { createSidePanes } from './side-panes.js';
 import { createWebWorkspaces, isBuilder } from './web-workspaces.js';
@@ -205,6 +205,8 @@ layoutGroup.addEventListener('keydown', event => {
   styleButtons[next].focus();
 });
 
+let workspaceNames;
+
 function scheduleSave() {
   const settings = structuredClone(store.state.settings);
   const generation = store.settingsGeneration;
@@ -250,6 +252,10 @@ function writeLayout(write, settings) {
       if (result?.revision !== undefined) store.state.revision = result.revision;
       if (result?.catalog) store.state.catalog = result.catalog;
       if (result && (result.settings || settings)) {
+        if (local && local.workspaces.find(s => s.id === editing)?.name !==
+            store.savedSettings.workspaces.find(s => s.id === editing)?.name) {
+          workspaceNames?.postMessage('refresh');
+        }
         store.savedSettings = local || structuredClone(result.settings || settings);
       }
       return result;
@@ -439,11 +445,16 @@ async function start() {
     store.savedSettings.theme = event.newValue;
     applyTheme(event.newValue);
   });
-  if (desktop) window.addEventListener('focus', async () => {
+  let refreshVersion = 0;
+  async function refreshSharedSettings(namesOnly = false) {
+    const version = ++refreshVersion;
     const pending = store.layoutWrites;
     await pending;
     try {
-      const latest = preferences((await transport.bootstrap()).settings);
+      const snapshot = (await transport.bootstrap()).settings;
+      if (version === refreshVersion && refreshSiblingNames(store.state.settings, store.savedSettings, snapshot, workspace().id)) updateTabs();
+      if (namesOnly) return;
+      const latest = preferences(snapshot);
       if (pending !== store.layoutWrites || store.layoutConflict) return;
       const unchanged = Object.keys(latest).every(key =>
         JSON.stringify(latest[key]) === JSON.stringify(store.state.settings[key]));
@@ -456,9 +467,15 @@ async function start() {
       applyTheme(store.state.settings.theme || 'system');
       scheduleFit();
     } catch (error) {
-      showNotice(formatError('Could not refresh preferences', error.message));
+      showNotice(formatError(namesOnly ? 'Could not refresh workspace names' : 'Could not refresh preferences', error.message));
     }
-  });
+  }
+  if (desktop) {
+    window.addEventListener('focus', () => refreshSharedSettings());
+    // Signal only after persistence. Read names from this profile's backend.
+    workspaceNames = new BroadcastChannel('termgrid.workspace-names');
+    workspaceNames.onmessage = () => refreshSharedSettings(true);
+  }
   const clientId = crypto.randomUUID();
   transport.connectPresence(action => {
     if (action === 'reload') location.reload();
