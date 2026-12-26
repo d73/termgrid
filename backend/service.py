@@ -96,22 +96,57 @@ def log_launch(profile, started, timings):
         pass  # Diagnostics must never prevent startup.
 
 
+def force_owned_chat(runtime, child, endpoint):
+    """Only escalate for the original mounted server, never a reused port or PID."""
+    from pathlib import Path
+
+    from backend.chat_profile import chat_environment
+    from backend.chat_recovery import owns_file, verified_owner
+
+    env = chat_environment(runtime.root, runtime.path)
+    lock = Path(env["DTU_CHAT_HOME"]) / "logs/server.lock"
+    with verified_owner(lock, env["DTU_CHAT_ID"]) as target:
+        if child.poll() is not None:
+            return
+        if target is None:
+            raise RuntimeError("Cannot verify the stalled chat server.")
+        handle, owner = target
+        if (any(owner.get(key) != endpoint[key] for key in ("pid", "port", "mcp_port"))
+                or not owns_file(handle, owner, lock)):
+            raise RuntimeError("The chat server changed during shutdown.")
+        # Popen holds the original launcher handle. Target its tree so the venv
+        # redirector and server exit together, even when they have different PIDs.
+        subprocess.run(
+            [Path(os.environ["SystemRoot"]) / "System32/taskkill.exe", "/T", "/F", "/PID", str(child.pid)],
+            creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=5, check=False,
+        )
+        child.wait(timeout=5)
+        if picker.locked(lock):
+            raise RuntimeError("The chat server lock is still held after shutdown.")
+
+
 def close_owned_chat(runtime, child, endpoint):
     """Only stop a chat process started by this mount, never a reused endpoint."""
     from backend.team_controls import stop_chat
+    from backend.team_store import TeamConflict
 
     if child.poll() is not None:
         return
     if endpoint is None:
-        # Startup failed before readiness. Only the newly spawned handle is ours.
         child.terminate()
-    else:
-        # A Windows venv launcher and its server may have different PIDs.
-        stop_chat(runtime, expected_pid=endpoint["pid"])
-    try:
         child.wait(timeout=30)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("Could not verify aiChat shutdown.") from exc
+        return
+    try:
+        stop_chat(runtime, expected_pid=endpoint["pid"])
+    except TeamConflict as exc:
+        # A previous shutdown may already have closed the HTTP listener.
+        # Keep identity mismatches and explicit refusals fatal.
+        if not isinstance(exc.__cause__, (ConnectionError, TimeoutError)):
+            raise
+    try:
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        force_owned_chat(runtime, child, endpoint)
 
 
 @contextmanager

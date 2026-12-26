@@ -62,3 +62,48 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             stop.assert_called_once_with(runtime, expected_pid=11)
         child.wait.assert_called_once()
         child.terminate.assert_not_called()
+
+    def test_closed_listener_waits_for_exit(self):
+        child = Mock()
+        child.poll.return_value = None
+        failure = TeamConflict("unavailable")
+        failure.__cause__ = ConnectionRefusedError()
+        with patch("backend.team_controls.stop_chat", side_effect=failure):
+            close_owned_chat(object(), child, {"pid": 11})
+        child.wait.assert_called_once()
+        child.terminate.assert_not_called()
+
+    def test_rejected_shutdown_does_not_escalate(self):
+        child = Mock()
+        child.poll.return_value = None
+        with (patch("backend.team_controls.stop_chat", side_effect=TeamConflict("wrong profile")),
+              self.assertRaises(TeamConflict)):
+            close_owned_chat(object(), child, {"pid": 11})
+        child.wait.assert_not_called()
+
+    def test_stalled_chat_only_stops_verified_tree(self):
+        import subprocess
+        from contextlib import nullcontext
+
+        endpoint = {"pid": 11, "port": 3456, "mcp_port": 3457}
+        env = {"DTU_CHAT_HOME": "example", "DTU_CHAT_ID": "team"}
+        for matches in (False, True):
+            child = Mock(pid=10)
+            child.poll.return_value = None
+            child.wait.side_effect = [subprocess.TimeoutExpired("chat", 5), 1]
+            owner = dict(endpoint, pid=11 if matches else 12)
+            with (self.subTest(matches=matches),
+                  patch("backend.team_controls.stop_chat"),
+                  patch("backend.chat_profile.chat_environment", return_value=env),
+                  patch("backend.chat_recovery.verified_owner", return_value=nullcontext((1, owner))),
+                  patch("backend.chat_recovery.owns_file", return_value=True),
+                  patch("backend.picker.locked", return_value=False),
+                  patch("backend.service.subprocess.run") as kill):
+                if matches:
+                    close_owned_chat(Mock(), child, endpoint)
+                    self.assertEqual(kill.call_args.args[0][1:], ["/T", "/F", "/PID", "10"])
+                    self.assertEqual(child.wait.call_count, 2)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        close_owned_chat(Mock(), child, endpoint)
+                    kill.assert_not_called()
