@@ -154,7 +154,7 @@ def window():
                          relief="flat", padx=10, pady=8, wrap="char", font=("Segoe UI", 10))
 
     def toggle():
-        if panel.winfo_manager():
+        if panel.frame.winfo_manager():
             panel.pack_forget()
             button.config(text="Show details")
         else:
