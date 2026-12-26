@@ -174,7 +174,7 @@ def check_terminal_css(browser, path, pack=None):
     terminal = page.frame_locator("iframe").locator(".terminal").first
     terminal.wait_for()
     page.locator("#panel").select_option("terminals")
-    page.locator("#file").set_input_files(pack or ROOT / "static/design/Midnight-Lake.css")
+    page.locator("#file").set_input_files(pack or ROOT / "../themes/user-created/Midnight-Lake.css")
     remove = page.locator("#remove-image")
     expect(remove).to_be_enabled()
     assert terminal.evaluate("el => getComputedStyle(el).backgroundImage.includes('url(')")

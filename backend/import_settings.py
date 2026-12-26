@@ -93,6 +93,9 @@ def import_settings(source, target, names):
             for provider, entry in Document(catalog).object_value().items():
                 if isinstance(entry, dict) and entry.get("acp") and isinstance(entry.get("models"), list):
                     remember_acp(target, provider, entry["models"])
+        library = target / "data/theme-packs"
+        if (target.parent / "themes/pre-installed").is_dir():
+            library = target.parent / "themes/user-created"
         for pack in (source / "data/theme-packs").glob("*.css"):
-            copy_missing(pack, target / "data/theme-packs" / pack.name)
+            copy_missing(pack, library / pack.name)
         save(marker, b"1\n")

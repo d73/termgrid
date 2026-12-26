@@ -54,7 +54,7 @@ def migrate(root, team, channels):
         (data / "messages.jsonl").write_bytes(b"".join(line + b"\n" for line in messages))
         for name in ("jobs.json.next-id", "messages.jsonl.next-id", "rules.json"):
             shutil.copyfile(source / name, data / name)
-        if (source / "theme-packs").exists():
+        if not (root.parent / "themes/pre-installed").is_dir() and (source / "theme-packs").exists():
             shutil.copytree(source / "theme-packs", data / "theme-packs")
         records = (data / "jobs.json").read_bytes() + (data / "messages.jsonl").read_bytes()
         for upload in (source / "uploads").iterdir():

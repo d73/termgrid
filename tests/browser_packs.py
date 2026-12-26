@@ -265,7 +265,7 @@ def check(page, chat):
         page.locator("#pack-list li:has([aria-pressed=true]) button:last-child").click()
         expect(page.locator("#pack-list li")).to_have_count(0)
         assert not installed.exists()
-        picker.set_input_files(ROOT / "static/design/Default.css")
+        picker.set_input_files(ROOT / "../themes/pre-installed/Default.css")
         expect(page.locator("#pack-status")).to_contain_text("Previewing")
         page.locator("#pack-cancel").click()
         original = page.evaluate("document.documentElement.dataset.theme")
@@ -297,7 +297,7 @@ def check(page, chat):
         expect(warning).to_contain_text("Day theme does not support night mode")
         warning.get_by_text("Keep enabled", exact=True).click()
         page.locator("#pack-cancel").click()
-        picker.set_input_files(root / "static/design/Midnight-Lake.css")
+        picker.set_input_files(root / "../themes/user-created/Midnight-Lake.css")
         expect(page.locator("#pack-status")).to_contain_text("Previewing")
         sample = page.locator("#content-area" if chat else ".terminal").first
         assert sample.evaluate("node => getComputedStyle(node).backgroundImage.includes('data:image/webp')")
@@ -321,7 +321,7 @@ def check(page, chat):
             expect(sample).to_have_css("background-image", "none")
         switch(original)
 
-        picker.set_input_files(ROOT / "static/design/Aurora.css")
+        picker.set_input_files(ROOT / "../themes/pre-installed/Aurora.css")
         expect(page.locator("#pack-status")).to_contain_text("Previewing")
         assert "gradient" in target.evaluate("el => getComputedStyle(el).backgroundImage")
         if chat:
@@ -368,7 +368,7 @@ def check(page, chat):
             expect(page.locator("#pack-status")).not_to_be_empty()
             expect(page.locator("#pack-apply")).to_be_hidden()
             expect(target).to_have_css("background-image", before)
-        picker.set_input_files(ROOT / "static/design/Aurora.css")
+        picker.set_input_files(ROOT / "../themes/pre-installed/Aurora.css")
         page.locator("#pack-apply").click()
         if chat:
             page.locator("#pack-close").click()

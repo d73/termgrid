@@ -103,12 +103,13 @@ Packs without a mode work in both. If the current mode is unsupported,
 choose whether to disable that pack temporarily or keep it visible. A disabled
 pack returns automatically in its supported mode. Check **Do not ask again** to remember either choice in this browser. Use **Forget mode
 choice for this pack** in Theme packs to clear it.
-[Midnight Lake](static/design/Midnight-Lake.css) is a night-only example with an embedded
+[Midnight Lake](../themes/user-created/Midnight-Lake.css) is a night-only example with an embedded
 landscape for terminals, managed agents and aiChat.
 
 Select a theme in TermGrid to theme the grid, Settings, aiChat and myDash together.
-TermGrid stores installed CSS files in `data/theme-packs/`. Standalone aiChat
-uses `theme-packs/` under its configured data directory. Each browser profile
+DTU shares themes/pre-installed and themes/user-created across both apps and all teams.
+Imports and edits go into user-created. Removing an override reveals the original.
+Standalone installations use `theme-packs/` under its configured data directory. Each browser profile
 and address remembers its selection. Selecting a legacy browser pack copies
 it into the app's folder. Removing a file affects everyone using that folder.
 The offline editor previews TermGrid and aiChat.
