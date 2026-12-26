@@ -29,7 +29,31 @@ with serve_browser_files(root) as base_url:
         assert page.get_by_label('Start automatically when TermGrid starts').is_checked()
         if os.environ.get('TERMGRID_TEST_SCREENSHOT'):
             page.screenshot(path=os.environ['TERMGRID_TEST_SCREENSHOT'])
-        page.get_by_role('button', name='Create & start').click()
+        # Hold the first write so a pending save and a retry exercise the same draft.
+        page.evaluate("""async () => {
+            const { MockTransport } = await import('/static/mock.js');
+            const create = MockTransport.prototype.createLayoutPane;
+            MockTransport.prototype.createLayoutPane = function () {
+                MockTransport.prototype.createLayoutPane = create;
+                return new Promise((resolve, reject) => {
+                    window.failSave = () => reject(new Error('Layout write failed'));
+                });
+            };
+        }""")
+        submit = page.get_by_role('button', name='Create & start')
+        submit.click()
+        page.wait_for_function('typeof window.failSave === "function"')
+        dialog = page.get_by_role('dialog')
+        assert dialog.is_visible() and submit.is_disabled()
+        page.keyboard.press('Escape')
+        assert dialog.is_visible()
+        page.evaluate('window.failSave()')
+        page.get_by_text('Layout write failed').wait_for(timeout=3000)
+        assert submit.is_enabled()
+        assert page.get_by_label('Pane name').input_value() == 'Buildconsole'
+        assert page.get_by_label('Startup command (optional)').input_value() == 'Get-Location'
+        assert page.locator('.tile').count() == 0
+        submit.click()
         page.get_by_text('Buildconsole', exact=True).wait_for()
         assert page.get_by_role('button', name='Configure pane').count() == 0
         assert not errors, errors

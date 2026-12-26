@@ -3,7 +3,7 @@ import { paneChoices, suggestPaneName } from '../pane-options.js';
 import { store } from '../workspace-store.js';
 import { showModal } from './modal.js';
 
-export function createShellDialog(dialog, { transport, addCatalogPane, showNotice, writePaneLayout, paneDialogField, addAutoStartField, submitPaneDialogOnEnter, applyUpdatedPane }) {
+export function createShellDialog(dialog, { transport, addCatalogPane, showNotice, writePaneLayout, paneDialogField, addAutoStartField, submitPaneDialogOnEnter, savePaneDraft, applyUpdatedPane }) {
   function shellDialog(targetWorkspace, recipe, editedPane = null) {
     const other = recipe.other === true;
     dialog.querySelector('.dialog-title').textContent = other ? (editedPane ? 'Configure Other pane' : 'Add Other pane') : (editedPane ? 'Configure terminal pane' : 'Add terminal pane');
@@ -72,30 +72,31 @@ export function createShellDialog(dialog, { transport, addCatalogPane, showNotic
     }
     const form = dialog.querySelector('form');
     const removeEnterListener = submitPaneDialogOnEnter(form, confirm);
-    const validate = event => {
+    const submit = async event => {
       if (event.submitter?.value !== 'confirm') return;
-      if (!name.value.trim() || !name.reportValidity() || !cwd.reportValidity() ||
-          (other && !command.value.trim()) || !command.reportValidity()) {
-        event.preventDefault();
+      event.preventDefault();
+      if (confirm.disabled || !name.value.trim() || !name.reportValidity() || !cwd.reportValidity() ||
+          (other && !command.value.trim()) || !command.reportValidity()) return;
+      const options = {
+        name: name.value, template: shell.value, cwd: cwd.value, command: command.value,
+        autoStart: autoStart.checked, elevated: !other && elevated.checked,
+      };
+      try {
+        await savePaneDraft(form, () => editedPane
+          ? writePaneLayout(
+              revision => transport.updateLayoutPane(editedPane.id, options, revision),
+              updated => applyUpdatedPane(editedPane, updated),
+            )
+          : addCatalogPane(targetWorkspace, options, options.autoStart));
+        if (editedPane) showNotice('Saved to this profile. Changes take effect the next time this pane starts.');
+      } catch (error) {
+        showNotice(error.message || 'Could not save terminal. Try again. (E_PANE_CREATE)', { kind: 'error' });
       }
     };
-    form.addEventListener('submit', validate);
-    showModal(dialog, async result => {
-      form.removeEventListener('submit', validate);
+    form.addEventListener('submit', submit);
+    showModal(dialog, () => {
+      form.removeEventListener('submit', submit);
       removeEnterListener();
-      try {
-        if (result !== 'confirm') return;
-        const options = {
-          name: name.value, template: shell.value, cwd: cwd.value, command: command.value,
-          autoStart: autoStart.checked, elevated: !other && elevated.checked,
-        };
-        if (editedPane) {
-          await writePaneLayout(revision => transport.updateLayoutPane(editedPane.id, options, revision), updated => applyUpdatedPane(editedPane, updated));
-          showNotice('Saved to this profile. Changes take effect the next time this pane starts.');
-        } else {
-          await addCatalogPane(targetWorkspace, options, options.autoStart);
-        }
-      } catch (error) { showNotice(error.message || 'Could not add terminal. Try again. (E_PANE_CREATE)'); }
     }, name);
     name.select();
   }
